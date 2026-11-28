@@ -172,8 +172,8 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 	t.Parallel()
 
 	const (
-		globalAccess  = time.Hour
-		globalRefresh = 30 * 24 * time.Hour
+		globalAccess  = 20 * time.Minute
+		globalRefresh = 7 * 24 * time.Hour
 		customAccess  = 15 * time.Minute
 		customRefresh = 24 * time.Hour
 	)
@@ -185,6 +185,20 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		[]string{"https://app.example.test/cb"},
 		client.WithAccessTokenLifetime(customAccess),
 		client.WithRefreshTokenLifetime(customRefresh),
+	)
+	explicitDefaultValuesClient := client.New(
+		"client-explicit-hour",
+		"Explicit 1h/30d Client",
+		"web",
+		[]string{"https://app.example.test/cb"},
+		client.WithAccessTokenLifetime(time.Hour),
+		client.WithRefreshTokenLifetime(720*time.Hour),
+	)
+	omittedClient := client.New(
+		"client-omitted",
+		"Omitted TTL Client",
+		"web",
+		[]string{"https://app.example.test/cb"},
 	)
 	zeroClient := client.New(
 		"client-zero",
@@ -206,9 +220,11 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 	storage, tokenRepo, key := newLifetimeTestStorage(
 		t,
 		map[string]client.Client{
-			"client-custom":  customClient,
-			"client-zero":    zeroClient,
-			"client-partial": partialClient,
+			"client-custom":        customClient,
+			"client-explicit-hour": explicitDefaultValuesClient,
+			"client-omitted":       omittedClient,
+			"client-zero":          zeroClient,
+			"client-partial":       partialClient,
 		},
 		globalAccess,
 		globalRefresh,
@@ -273,6 +289,40 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "client-custom", stored.ClientID())
 		require.InDelta(t, customRefresh.Seconds(), stored.ExpiresAt().Sub(stored.CreatedAt()).Seconds(), 2)
+	})
+
+	t.Run("client created without lifetime options falls back to global defaults", func(t *testing.T) {
+		req := audienceOnlyTokenReq{
+			subject:  "42",
+			audience: []string{"client-omitted"},
+			scopes:   []string{"openid", "offline_access"},
+		}
+		before := time.Now()
+		accessToken, refreshToken, exp, err := storage.CreateAccessAndRefreshTokens(ctx, req, "")
+		require.NoError(t, err)
+		require.InDelta(t, globalAccess.Seconds(), exp.Sub(before).Seconds(), 2)
+		assertJWTLifetime(t, accessToken, &key.PublicKey, globalAccess)
+
+		stored, err := tokenRepo.GetByTokenHash(ctx, hashRefreshToken(refreshToken))
+		require.NoError(t, err)
+		require.InDelta(t, globalRefresh.Seconds(), stored.ExpiresAt().Sub(stored.CreatedAt()).Seconds(), 2)
+	})
+
+	t.Run("client with explicit 1h/720h options overrides shorter global defaults", func(t *testing.T) {
+		req := audienceOnlyTokenReq{
+			subject:  "42",
+			audience: []string{"client-explicit-hour"},
+			scopes:   []string{"openid", "offline_access"},
+		}
+		before := time.Now()
+		accessToken, refreshToken, exp, err := storage.CreateAccessAndRefreshTokens(ctx, req, "")
+		require.NoError(t, err)
+		require.InDelta(t, time.Hour.Seconds(), exp.Sub(before).Seconds(), 2)
+		assertJWTLifetime(t, accessToken, &key.PublicKey, time.Hour)
+
+		stored, err := tokenRepo.GetByTokenHash(ctx, hashRefreshToken(refreshToken))
+		require.NoError(t, err)
+		require.InDelta(t, (720 * time.Hour).Seconds(), stored.ExpiresAt().Sub(stored.CreatedAt()).Seconds(), 2)
 	})
 
 	t.Run("client with zero lifetimes falls back to global defaults", func(t *testing.T) {

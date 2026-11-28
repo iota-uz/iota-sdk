@@ -308,13 +308,20 @@ host.Mount(subRouter) // mounts /document, /query, /panel, /export, /release, /f
 
 Key `serve.Host` behaviors:
 
-- **Cache-key-first & cube caching**: configure `HostConfig.ResolveCacheKey`
-  (or return a lazy `ResolvedCube.LoadSpec` with optional `CubeCacheKey`) when
-  cube/dashboard resolution performs expensive DB work. `Host` then checks
-  `ReportCache`, coalesces concurrent requests, and acquires `BuildLimiter`
-  admission before invoking the resolver/loader, and reuses the cached cube
-  across `/document` drills and `/facet-options` requests (scoped by tenant
-  `DataScope`, locale, timezone, and variant).
+- **Cache-key-first & cube caching**:
+  - Configure `HostConfig.ResolveCacheKey` when `ResolveCube` or
+    `ResolveDashboard` itself performs expensive DB work: `Host` derives the
+    effective cache identity (`DataScope`, `Namespace`, `Locale`, `Timezone`,
+    `Variant`, `CacheKey`) before checking `ReportCache`, coalescing concurrent
+    requests, and acquiring `BuildLimiter` admission, and caches resolved cubes
+    for `/document` and `/facet-options`.
+  - Alternatively, return a lazy `ResolvedCube.LoadSpec` to defer only cube
+    spec construction (not `ResolveCube` itself) behind `ReportCache` and
+    `BuildLimiter` and cache the loaded `CubeSpec` across `/document` and
+    `/facet-options`.
+  - The default cube cache key retains normalized `_f` drill state; to reuse
+    one loaded cube across drill levels, supply a shared
+    `RequestCacheKey.CubeKey` (or `ResolvedCube.CubeCacheKey`) that omits `_f`.
 - **Recompute cooldown**: when `/panel` receives `recompute=true` within
   `RecomputeCooldown` (e.g. a global recompute immediately after initial load),
   `Host.Panel` waits out the remaining cooldown window instead of failing panels,

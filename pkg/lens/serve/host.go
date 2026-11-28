@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -91,8 +92,11 @@ type CacheOptions struct {
 // RequestCacheKey supplies the lightweight cache identity for one HTTP request
 // before ResolveCube or ResolveDashboard executes.
 type RequestCacheKey struct {
-	// Request supplies the runtime scope (DataScope, Namespace, Locale,
-	// Timezone, DataSources) used to partition cached entries.
+	// Request supplies the effective cache identity (DataScope, Namespace,
+	// Locale, Timezone) used to partition cached entries, and may also attach
+	// runtime DataSources/DataSourceIdentities. Because ReportKey does not
+	// include datasource maps or identities, result-affecting datasource changes
+	// must be reflected in DataScope or Variant.
 	Request lensruntime.Request
 	// CacheKey overrides the canonical query-string params portion of ReportKey.
 	// When empty, Host derives it from the normalized URL query.
@@ -197,7 +201,9 @@ type HostConfig struct {
 }
 
 type hostEntry struct {
-	progressive bool
+	progressive          bool
+	dataSources          map[string]datasource.DataSource
+	dataSourceIdentities map[string]string
 }
 
 // Host is a unified, parameter-keyed HTTP host built on top of serve.Handlers,
@@ -346,7 +352,7 @@ func NewHost(cfg HostConfig) (*Host, error) {
 		executor:          cfg.Executor,
 		snapshots:         snapshots,
 		cache:             cache,
-		cubeCache:         newHostCubeCache(ttl, maxEntries, execTimeout, limiter),
+		cubeCache:         newHostCubeCache(ttl, maxEntries, maxDocumentBytes, execTimeout, budget, limiter),
 		budget:            budget,
 		buildLimiter:      limiter,
 		cacheVersion:      cacheVersion,
@@ -463,11 +469,15 @@ func (h *Host) serveCubeDocument(w http.ResponseWriter, r *http.Request) {
 		reqSnapshot := r.Clone(r.Context())
 
 		h.materializeReportAndWrite(w, r, key, func(buildCtx context.Context) (ReportDefinition[*hostEntry], error) {
-			resolved, err := h.resolveCubeCached(buildCtx, reqSnapshot, drillCtx, cubeKey, false)
+			resolved, err := h.resolveCubeCached(buildCtx, reqSnapshot, drillCtx, baseReq, cubeKey, false)
 			if err != nil {
 				return ReportDefinition[*hostEntry]{}, err
 			}
-			runtimeReq := h.normalizeRuntimeRequest(reqSnapshot, mergeRuntimeRequest(baseReq, resolved.Request))
+			merged, err := mergeResolvedRuntimeRequest(baseReq, resolved.Request)
+			if err != nil {
+				return ReportDefinition[*hostEntry]{}, err
+			}
+			runtimeReq := h.normalizeRuntimeRequest(reqSnapshot, merged)
 			return h.buildCubeReportDefinition(buildCtx, resolved, drillCtx, rawQuery, runtimeReq)
 		})
 		return
@@ -558,7 +568,11 @@ func (h *Host) serveDashboardDocument(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return ReportDefinition[*hostEntry]{}, err
 			}
-			runtimeReq := h.normalizeRuntimeRequest(reqSnapshot, mergeRuntimeRequest(baseReq, resolved.Request))
+			merged, err := mergeResolvedRuntimeRequest(baseReq, resolved.Request)
+			if err != nil {
+				return ReportDefinition[*hostEntry]{}, err
+			}
+			runtimeReq := h.normalizeRuntimeRequest(reqSnapshot, merged)
 			docOpts := h.mergeDocumentOptions(resolved.DocumentOptions)
 			prepare := func(built *document.DashboardDocument) error {
 				if resolved.Prepare != nil {
@@ -634,7 +648,11 @@ func (h *Host) newReportDefinition(
 		Request: runtimeReq,
 		Options: docOpts,
 		Prepare: prepare,
-		State:   &hostEntry{progressive: h.progressive},
+		State: &hostEntry{
+			progressive:          h.progressive,
+			dataSources:          maps.Clone(runtimeReq.DataSources),
+			dataSourceIdentities: maps.Clone(runtimeReq.DataSourceIdentities),
+		},
 	}
 }
 
@@ -679,6 +697,7 @@ func (h *Host) Query(w http.ResponseWriter, r *http.Request) {
 		h.writeInternalError(r.Context(), w, "lens/serve.Host.Query", "request scope resolution failed", err)
 		return
 	}
+	current = applyEntryDataSources(current, entry.State)
 	proxy := r.Clone(context.WithValue(r.Context(), hostRuntimeRequestContextKey{}, current))
 	proxy.Body = io.NopCloser(bytes.NewReader(body))
 	entry.Handlers.Query(w, proxy)
@@ -736,6 +755,7 @@ func (h *Host) Panel(w http.ResponseWriter, r *http.Request) {
 		h.writeInternalError(r.Context(), w, "lens/serve.Host.Panel", "request scope resolution failed", err)
 		return
 	}
+	current = applyEntryDataSources(current, entry.State)
 	// Keep the request context unmarked here; Handlers.queuePanelValue sets the
 	// per-job recompute marker from each PanelRequest.Recompute so non-recompute
 	// siblings and background prefetch never inherit it.
@@ -839,6 +859,7 @@ func (h *Host) Drawer(w http.ResponseWriter, r *http.Request) {
 		h.writeInternalError(r.Context(), w, "lens/serve.Host.Drawer", "request scope resolution failed", err)
 		return
 	}
+	current = applyEntryDataSources(current, entry.State)
 	proxy := r.Clone(context.WithValue(r.Context(), hostRuntimeRequestContextKey{}, current))
 	proxy.Body = io.NopCloser(bytes.NewReader(body))
 	entry.Handlers.Drawer(w, proxy)
@@ -879,12 +900,17 @@ func (h *Host) FacetOptions(w http.ResponseWriter, r *http.Request) {
 		}
 		baseReq := h.normalizeRuntimeRequest(r, keyID.Request)
 		cubeKey := h.cubeCacheKey(baseReq, keyID.Variant, keyID.CubeKey, drillCtx, rawQuery)
-		resolved, err = h.resolveCubeCached(r.Context(), r, drillCtx, cubeKey, true)
+		resolved, err = h.resolveCubeCached(r.Context(), r, drillCtx, baseReq, cubeKey, true)
 		if err != nil {
 			h.writeInternalError(r.Context(), w, "lens/serve.Host.FacetOptions", "cube resolution failed", err)
 			return
 		}
-		runtimeReq = h.normalizeRuntimeRequest(r, mergeRuntimeRequest(baseReq, resolved.Request))
+		merged, mergeErr := mergeResolvedRuntimeRequest(baseReq, resolved.Request)
+		if mergeErr != nil {
+			h.writeInternalError(r.Context(), w, "lens/serve.Host.FacetOptions", "cube resolution failed", mergeErr)
+			return
+		}
+		runtimeReq = h.normalizeRuntimeRequest(r, merged)
 	} else {
 		resolved, err = h.resolveCube(r.Context(), r, drillCtx)
 		if err != nil {
@@ -1298,13 +1324,17 @@ func (h *Host) resolveCubeCached(
 	ctx context.Context,
 	r *http.Request,
 	drillCtx cube.DrillContext,
+	baseReq lensruntime.Request,
 	cubeKey ReportKey,
 	admit bool,
 ) (ResolvedCube, error) {
-	baseReq := r.Clone(ctx)
+	reqCopy := r.Clone(ctx)
 	return h.cubeCache.getOrLoad(ctx, cubeKey, admit, func(loadCtx context.Context) (ResolvedCube, error) {
-		resolved, err := h.resolveCube(loadCtx, baseReq.Clone(loadCtx), drillCtx)
+		resolved, err := h.resolveCube(loadCtx, reqCopy.Clone(loadCtx), drillCtx)
 		if err != nil {
+			return ResolvedCube{}, err
+		}
+		if err := validateResolvedCacheIdentity(baseReq, resolved.Request); err != nil {
 			return ResolvedCube{}, err
 		}
 		if resolved.LoadSpec != nil {
@@ -1315,6 +1345,9 @@ func (h *Host) resolveCubeCached(
 			resolved.Spec = spec
 			resolved.LoadSpec = nil
 		}
+		// Never retain per-request URL inputs in the shared cube cache entry.
+		resolved.Request.Path = ""
+		resolved.Request.Request = nil
 		return resolved, nil
 	})
 }
@@ -1334,10 +1367,7 @@ func (h *Host) loadCubeSpecCached(
 		if err != nil {
 			return ResolvedCube{}, err
 		}
-		out := resolved
-		out.Spec = spec
-		out.LoadSpec = nil
-		return out, nil
+		return ResolvedCube{Spec: spec}, nil
 	})
 	if err != nil {
 		return ResolvedCube{}, err
@@ -1348,33 +1378,53 @@ func (h *Host) loadCubeSpecCached(
 	return out, nil
 }
 
-func mergeRuntimeRequest(base, override lensruntime.Request) lensruntime.Request {
+func validateResolvedCacheIdentity(base, resolved lensruntime.Request) error {
+	if resolved.DataScope != "" && resolved.DataScope != base.DataScope {
+		return fmt.Errorf("resolved data scope %q differs from cache key %q", resolved.DataScope, base.DataScope)
+	}
+	if resolved.Namespace != "" && resolved.Namespace != base.Namespace {
+		return fmt.Errorf("resolved namespace %q differs from cache key %q", resolved.Namespace, base.Namespace)
+	}
+	if resolved.Locale != "" && resolved.Locale != base.Locale {
+		return fmt.Errorf("resolved locale %q differs from cache key %q", resolved.Locale, base.Locale)
+	}
+	if resolved.Timezone != "" && resolved.Timezone != base.Timezone {
+		return fmt.Errorf("resolved timezone %q differs from cache key %q", resolved.Timezone, base.Timezone)
+	}
+	return nil
+}
+
+// mergeResolvedRuntimeRequest combines the authoritative early-key request
+// (cache identity plus current HTTP request Path/Request URL values) with
+// reusable non-identity runtime fields supplied by ResolveCube/ResolveDashboard.
+func mergeResolvedRuntimeRequest(base, resolved lensruntime.Request) (lensruntime.Request, error) {
+	if err := validateResolvedCacheIdentity(base, resolved); err != nil {
+		return lensruntime.Request{}, err
+	}
 	out := base
-	if override.DataScope != "" {
-		out.DataScope = override.DataScope
+	if resolved.DataSources != nil {
+		out.DataSources = resolved.DataSources
 	}
-	if override.Namespace != "" {
-		out.Namespace = override.Namespace
+	if resolved.DataSourceIdentities != nil {
+		out.DataSourceIdentities = resolved.DataSourceIdentities
 	}
-	if override.Locale != "" {
-		out.Locale = override.Locale
+	if resolved.Overrides != nil {
+		out.Overrides = resolved.Overrides
 	}
-	if override.Timezone != "" {
-		out.Timezone = override.Timezone
+	return out, nil
+}
+
+func applyEntryDataSources(req lensruntime.Request, entry *hostEntry) lensruntime.Request {
+	if entry == nil {
+		return req
 	}
-	if override.Path != "" {
-		out.Path = override.Path
+	if len(req.DataSources) == 0 && len(entry.dataSources) > 0 {
+		req.DataSources = maps.Clone(entry.dataSources)
 	}
-	if override.Request != nil {
-		out.Request = override.Request
+	if len(req.DataSourceIdentities) == 0 && len(entry.dataSourceIdentities) > 0 {
+		req.DataSourceIdentities = maps.Clone(entry.dataSourceIdentities)
 	}
-	if override.DataSources != nil {
-		out.DataSources = override.DataSources
-	}
-	if override.Overrides != nil {
-		out.Overrides = override.Overrides
-	}
-	return out
+	return req
 }
 
 func (h *Host) normalizeRuntimeRequest(r *http.Request, req lensruntime.Request) lensruntime.Request {

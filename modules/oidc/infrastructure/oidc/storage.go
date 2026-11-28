@@ -357,14 +357,22 @@ func (s *Storage) resolveTokenLifetimes(ctx context.Context, req op.TokenRequest
 		return accessLifetime, refreshLifetime
 	}
 	c, err := s.clientRepo.GetByClientID(ctx, clientID)
-	if err != nil || c == nil {
+	if err != nil {
 		return accessLifetime, refreshLifetime
 	}
-	if d := c.AccessTokenLifetime(); d > 0 {
-		accessLifetime = d
+	if c == nil {
+		return accessLifetime, refreshLifetime
 	}
-	if d := c.RefreshTokenLifetime(); d > 0 {
-		refreshLifetime = d
+	type explicitLifetimes interface {
+		HasAccessTokenLifetime() bool
+		HasRefreshTokenLifetime() bool
+	}
+	explicit, hasExplicit := c.(explicitLifetimes)
+	if (!hasExplicit || explicit.HasAccessTokenLifetime()) && c.AccessTokenLifetime() > 0 {
+		accessLifetime = c.AccessTokenLifetime()
+	}
+	if (!hasExplicit || explicit.HasRefreshTokenLifetime()) && c.RefreshTokenLifetime() > 0 {
+		refreshLifetime = c.RefreshTokenLifetime()
 	}
 	return accessLifetime, refreshLifetime
 }

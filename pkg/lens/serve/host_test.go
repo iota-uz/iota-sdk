@@ -1066,7 +1066,14 @@ func TestHost_ResolveCacheKey_SkipsResolveCubeOnCacheHitFacetsDrillsAndAdmission
 	rt := lensruntime.New(lensruntime.Options{})
 	exec := &countingExecutor{base: engine.New(rt).Executor()}
 	limiter := serve.NewReportBuildLimiter(1, 0)
-	var resolveCalls atomic.Int32
+	baseSpec := buildTestCubeSpec(t)
+	var (
+		resolveCalls  atomic.Int32
+		coalesceKey   atomic.Bool
+		loaderEntered = make(chan struct{}, 1)
+		releaseLoader = make(chan struct{})
+		joinObserved  atomic.Int32
+	)
 
 	host, err := serve.NewHost(serve.HostConfig{
 		BasePath: "/analytics/cached-cube/lens",
@@ -1082,6 +1089,9 @@ func TestHost_ResolveCacheKey_SkipsResolveCubeOnCacheHitFacetsDrillsAndAdmission
 				scope = "tenant-1"
 			}
 			q := r.URL.Query()
+			if coalesceKey.Load() && q.Get("range-start") == "2026-07-01" {
+				joinObserved.Add(1)
+			}
 			// Dataset-mode cube depends only on the date range, so share one cached
 			// ResolvedCube across drill levels (_f) and facet dropdown queries.
 			cubeKey := "range=" + q.Get("range-start") + ".." + q.Get("range-end")
@@ -1095,11 +1105,18 @@ func TestHost_ResolveCacheKey_SkipsResolveCubeOnCacheHitFacetsDrillsAndAdmission
 		},
 		ResolveCube: func(_ context.Context, r *http.Request, _ cube.DrillContext) (serve.ResolvedCube, error) {
 			resolveCalls.Add(1)
+			if coalesceKey.Load() && r.URL.Query().Get("range-start") == "2026-07-01" {
+				select {
+				case loaderEntered <- struct{}{}:
+				default:
+				}
+				<-releaseLoader
+			}
 			scope := r.Header.Get("X-Tenant")
 			if scope == "" {
 				scope = "tenant-1"
 			}
-			spec := buildTestCubeSpec(t)
+			spec := baseSpec
 			spec.Title = "Agent Program (" + scope + ")"
 			return serve.ResolvedCube{
 				Spec: spec,
@@ -1191,7 +1208,9 @@ func TestHost_ResolveCacheKey_SkipsResolveCubeOnCacheHitFacetsDrillsAndAdmission
 	release()
 	require.Equal(t, int32(2), resolveCalls.Load(), "rejected misses must never invoke ResolveCube")
 
-	// 7. Concurrent identical /facet-options cache misses coalesce via singleflight.
+	// 7. Concurrent identical /facet-options cache misses coalesce via singleflight
+	// even with BuildLimiter(1, 0): block the loader until all 8 requests overlap.
+	coalesceKey.Store(true)
 	const concurrentFacets = 8
 	codes := make([]int, concurrentFacets)
 	var wg sync.WaitGroup
@@ -1207,6 +1226,16 @@ func TestHost_ResolveCacheKey_SkipsResolveCubeOnCacheHitFacetsDrillsAndAdmission
 		}(i)
 	}
 	close(start)
+	// Confirm loader started and all concurrent callers reached the cache before releasing.
+	select {
+	case <-loaderEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for facet loader to start")
+	}
+	require.Eventually(t, func() bool {
+		return joinObserved.Load() == concurrentFacets
+	}, 5*time.Second, 5*time.Millisecond, "all concurrent callers should enter before loader finishes")
+	close(releaseLoader)
 	wg.Wait()
 	for _, code := range codes {
 		require.Equal(t, http.StatusOK, code)
@@ -1222,6 +1251,7 @@ func TestHost_LoadSpec_DefersAndCachesAcrossDocumentAndFacetOptions(t *testing.T
 	rt := lensruntime.New(lensruntime.Options{})
 	exec := &countingExecutor{base: engine.New(rt).Executor()}
 	limiter := serve.NewReportBuildLimiter(1, 0)
+	baseSpec := buildTestCubeSpec(t)
 	var loadCalls atomic.Int32
 
 	host, err := serve.NewHost(serve.HostConfig{
@@ -1241,7 +1271,7 @@ func TestHost_LoadSpec_DefersAndCachesAcrossDocumentAndFacetOptions(t *testing.T
 				},
 				LoadSpec: func(context.Context) (cube.CubeSpec, error) {
 					loadCalls.Add(1)
-					return buildTestCubeSpec(t), nil
+					return baseSpec, nil
 				},
 			}, nil
 		},
@@ -1344,4 +1374,185 @@ func TestHost_ResolveCacheKey_DashboardModeSkipsResolverOnCacheHitAndAdmission(t
 	release()
 	require.Equal(t, http.StatusServiceUnavailable, recBusy.Code)
 	require.Equal(t, int32(1), resolveCalls.Load(), "rejected dashboard miss must not invoke ResolveDashboard")
+}
+
+func TestHost_ResolveCacheKey_PreservesDataSourceIdentitiesOnDeferredPanelAndValidatesIdentity(t *testing.T) {
+	t.Parallel()
+
+	// Would be falsely green if DataSourceIdentities were dropped by mergeResolvedRuntimeRequest,
+	// if deferred /panel lost the resolver-supplied SQL datasource/identity, or if a timezone
+	// mismatch between ResolveCacheKey and the resolver were silently accepted.
+	rt := lensruntime.New(lensruntime.Options{})
+	sqlDS := &stubSQLDataSource{
+		queryFunc: func(_ context.Context, _ datasource.QueryRequest) (*frame.FrameSet, error) {
+			return frame.FromRows("sql_kpi", frame.Row{"value": 123.0})
+		},
+	}
+	dashSpec := lens.DashboardSpec{
+		ID:    "sql_prog_dash",
+		Title: "SQL Progressive Dashboard",
+		Datasets: []lens.DatasetSpec{{
+			Name:   "sql_kpi",
+			Kind:   lens.DatasetKindQuery,
+			Source: "primary",
+			Query: &lens.QuerySpec{
+				Text: "SELECT 123 AS value",
+				Kind: datasource.QueryKindRaw,
+			},
+		}},
+		Rows: []lens.RowSpec{{
+			Panels: []panel.Spec{
+				panel.Stat("sql_stat", "SQL KPI", "sql_kpi").ValueField("value").Terminal().Build(),
+			},
+		}},
+	}
+	require.NoError(t, lensruntime.Validate(dashSpec))
+
+	var injectMismatch atomic.Bool
+	host, err := serve.NewHost(serve.HostConfig{
+		BasePath:    "/analytics/sql-prog/lens",
+		Executor:    engine.New(rt).Executor(),
+		Progressive: true,
+		ResolveCacheKey: func(_ context.Context, _ *http.Request) (serve.RequestCacheKey, error) {
+			return serve.RequestCacheKey{
+				Request: lensruntime.Request{
+					DataScope: "tenant-1",
+					Locale:    "en",
+					Timezone:  "UTC",
+				},
+			}, nil
+		},
+		ResolveDashboard: func(_ context.Context, _ *http.Request) (serve.ResolvedDashboard, error) {
+			tz := "UTC"
+			if injectMismatch.Load() {
+				tz = "Asia/Tashkent"
+			}
+			return serve.ResolvedDashboard{
+				Spec: dashSpec,
+				Request: lensruntime.Request{
+					Timezone:             tz,
+					DataSources:          map[string]datasource.DataSource{"primary": sqlDS},
+					DataSourceIdentities: map[string]string{"primary": "primary:v1"},
+				},
+			}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer host.Close()
+
+	handler := host.Handler()
+
+	// 1. Progressive /document succeeds (DataSourceIdentities copied cleanly).
+	recDoc := httptest.NewRecorder()
+	handler.ServeHTTP(recDoc, httptest.NewRequest(http.MethodGet, "/analytics/sql-prog/lens/document?tab=ok", nil))
+	require.Equal(t, http.StatusOK, recDoc.Code, recDoc.Body.String())
+	var doc document.DashboardDocument
+	require.NoError(t, json.Unmarshal(recDoc.Body.Bytes(), &doc))
+	require.NotEmpty(t, doc.SnapshotID)
+
+	// 2. Deferred /panel restores resolver-supplied DataSources & DataSourceIdentities
+	// even when HostConfig.Request is nil and ResolveCacheKey does not set them.
+	panelBody, err := json.Marshal(document.PanelBatchRequest{
+		SnapshotID: doc.SnapshotID,
+		Panels:     []document.PanelRequest{{PanelID: "sql_stat"}},
+	})
+	require.NoError(t, err)
+	recPanel := httptest.NewRecorder()
+	handler.ServeHTTP(recPanel, httptest.NewRequest(http.MethodPost, "/analytics/sql-prog/lens/panel", bytes.NewReader(panelBody)))
+	require.Equal(t, http.StatusOK, recPanel.Code, recPanel.Body.String())
+
+	dec := json.NewDecoder(recPanel.Body)
+	var sawPanel bool
+	for dec.More() {
+		var evt document.PanelBatchStreamEvent
+		require.NoError(t, dec.Decode(&evt))
+		if evt.PanelID == "sql_stat" {
+			sawPanel = true
+			require.NotNil(t, evt.Result)
+			require.Nil(t, evt.Result.Error, "deferred SQL panel must preserve DataSources and DataSourceIdentities")
+		}
+	}
+	require.True(t, sawPanel)
+
+	// 3. Identity mismatch between ResolveCacheKey (UTC) and ResolveDashboard (Asia/Tashkent) is rejected.
+	injectMismatch.Store(true)
+	recMismatch := httptest.NewRecorder()
+	handler.ServeHTTP(recMismatch, httptest.NewRequest(http.MethodGet, "/analytics/sql-prog/lens/document?tab=mismatch", nil))
+	require.Equal(t, http.StatusInternalServerError, recMismatch.Code)
+}
+
+type capturingParamExecutor struct {
+	base engine.Executor
+	on   func(lensruntime.Request)
+}
+
+func (e *capturingParamExecutor) Execute(ctx context.Context, spec lens.DashboardSpec, req lensruntime.Request, scope lensruntime.Scope) (*lensruntime.DashboardResult, error) {
+	if e.on != nil {
+		e.on(req)
+	}
+	return e.base.Execute(ctx, spec, req, scope)
+}
+
+func TestHost_ResolveCacheKey_SharedCubeDoesNotLeakFirstRequestURLValues(t *testing.T) {
+	t.Parallel()
+
+	// Would be falsely green if ResolvedCube.Request.Request from the first drill
+	// overwrote subsequent requests' URL query values when sharing CubeKey.
+	rt := lensruntime.New(lensruntime.Options{})
+	baseSpec := buildTestCubeSpec(t)
+
+	var (
+		mu              sync.Mutex
+		seenCustomParam []string
+	)
+	capturingExec := &capturingParamExecutor{
+		base: engine.New(rt).Executor(),
+		on: func(req lensruntime.Request) {
+			mu.Lock()
+			seenCustomParam = append(seenCustomParam, req.Request.Get("custom_param"))
+			mu.Unlock()
+		},
+	}
+
+	var resolveCalls atomic.Int32
+	host, err := serve.NewHost(serve.HostConfig{
+		BasePath: "/analytics/url-iso/lens",
+		Executor: capturingExec,
+		ResolveCacheKey: func(_ context.Context, r *http.Request) (serve.RequestCacheKey, error) {
+			return serve.RequestCacheKey{
+				Request: lensruntime.Request{DataScope: "tenant-1", Locale: "ru", Timezone: "UTC"},
+				CubeKey: "shared-range",
+			}, nil
+		},
+		ResolveCube: func(_ context.Context, r *http.Request, _ cube.DrillContext) (serve.ResolvedCube, error) {
+			resolveCalls.Add(1)
+			return serve.ResolvedCube{
+				Spec: baseSpec,
+				Request: lensruntime.Request{
+					DataScope: "tenant-1",
+					Locale:    "ru",
+					Timezone:  "UTC",
+					Path:      r.URL.Path,
+					Request:   r.URL.Query(), // Resolver echoes first request's URL values.
+				},
+			}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer host.Close()
+
+	handler := host.Handler()
+
+	rec1 := httptest.NewRecorder()
+	handler.ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/analytics/url-iso/lens/document?custom_param=first", nil))
+	require.Equal(t, http.StatusOK, rec1.Code, rec1.Body.String())
+
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/analytics/url-iso/lens/document?_f=agent_type:legal&custom_param=second", nil))
+	require.Equal(t, http.StatusOK, rec2.Code, rec2.Body.String())
+
+	require.Equal(t, int32(1), resolveCalls.Load(), "second drill sharing CubeKey should reuse cached cube")
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []string{"first", "second"}, seenCustomParam, "cached cube must never override the current request's URL values")
 }
