@@ -29,7 +29,7 @@ func TestDefaults_CSP(t *testing.T) {
 func TestRoundTrip_CSP(t *testing.T) {
 	t.Parallel()
 
-	for _, mode := range []string{"enforce", "off", "Report-Only"} {
+	for _, mode := range []string{"enforce", "off", "Report-Only", ""} {
 		cfg, err := register(t, map[string]any{"http.csp.mode": mode})
 		require.NoError(t, err, mode)
 		assert.Equal(t, mode, cfg.Mode)

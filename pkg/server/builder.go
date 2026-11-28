@@ -82,8 +82,11 @@ func WithRateLimit(cfg RateLimitOptions) Option {
 	}
 }
 
-// WithSecurityHeaders replaces the options of the default security headers
-// middleware (middleware.CSP). A nil Logger falls back to the runtime logger.
+// WithSecurityHeaders sets the options of the default security headers
+// middleware (middleware.CSP). An empty Mode keeps the configured
+// HTTP_CSP_MODE, nil SkipPrefixes keep the public uploads prefix (pass an
+// empty non-nil slice to skip nothing) and a nil Logger uses the runtime
+// logger.
 func WithSecurityHeaders(opts middleware.CSPOptions) Option {
 	return func(o *options) {
 		securityOpts := opts
@@ -138,18 +141,15 @@ func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 	stack := make([]mux.MiddlewareFunc, 0, len(cfg.before)+len(cfg.after)+11)
 	stack = append(stack, cfg.before...)
 	if !cfg.securityHeadersOff {
-		securityOpts := cfg.securityHeaders
-		if securityOpts == nil {
-			defaults, err := defaultSecurityHeaders(rt.Container())
-			if err != nil {
-				return nil, fmt.Errorf("server.New: %w", err)
-			}
-			securityOpts = &defaults
+		defaults, err := defaultSecurityHeaders(rt.Container())
+		if err != nil {
+			return nil, fmt.Errorf("server.New: %w", err)
 		}
+		securityOpts := mergeSecurityHeaders(defaults, cfg.securityHeaders)
 		if securityOpts.Logger == nil {
 			securityOpts.Logger = cfg.logger
 		}
-		stack = append(stack, middleware.CSP(*securityOpts))
+		stack = append(stack, middleware.CSP(securityOpts))
 	}
 	stack = append(stack,
 		middleware.WithLogger(cfg.logger, middleware.DefaultLoggerOptions(), headersCfg),
@@ -256,6 +256,20 @@ func securityHeaderDefaults(cspCfg *csp.Config, uploadsCfg *uploadsconfig.Config
 	}
 	opts.SkipPrefixes = []string{path.Join("/", root) + "/"}
 	return opts
+}
+
+func mergeSecurityHeaders(defaults middleware.CSPOptions, override *middleware.CSPOptions) middleware.CSPOptions {
+	if override == nil {
+		return defaults
+	}
+	merged := *override
+	if merged.Mode == "" {
+		merged.Mode = defaults.Mode
+	}
+	if merged.SkipPrefixes == nil {
+		merged.SkipPrefixes = defaults.SkipPrefixes
+	}
+	return merged
 }
 
 // Shutdown gracefully stops a server started with Start: readiness paths

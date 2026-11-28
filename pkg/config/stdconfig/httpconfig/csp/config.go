@@ -35,10 +35,10 @@ type Config struct {
 func (Config) ConfigPrefix() string { return "http.csp" }
 
 // Validate rejects unknown modes, so a typo fails at startup instead of
-// silently falling back to report-only.
+// silently falling back to report-only. An empty mode means report-only.
 func (c *Config) Validate() error {
 	switch strings.ToLower(strings.TrimSpace(c.Mode)) {
-	case ModeReportOnly, ModeEnforce, ModeOff:
+	case "", ModeReportOnly, ModeEnforce, ModeOff:
 		return nil
 	default:
 		return fmt.Errorf("cspconfig: mode must be %q, %q or %q, got %q", ModeReportOnly, ModeEnforce, ModeOff, c.Mode)

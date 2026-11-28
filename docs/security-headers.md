@@ -81,8 +81,9 @@ browsers send reports without a token.
 `WithBeforeMiddleware` entries, in the mode from `HTTP_CSP_MODE` and with the
 public uploads prefix (`/` + `UPLOADS_PATH` + `/`) in `SkipPrefixes`.
 
-- `server.WithSecurityHeaders(middleware.CSPOptions{...})` replaces those
-  options, e.g. to add `ExtraOrigins` for an analytics host.
+- `server.WithSecurityHeaders(middleware.CSPOptions{...})` sets the options,
+  e.g. to add `ExtraOrigins` for an analytics host. An empty `Mode` keeps
+  `HTTP_CSP_MODE` and nil `SkipPrefixes` keep the uploads prefix.
 - `server.WithoutSecurityHeaders()` removes it, for applications that mount
   `middleware.CSP` themselves or set these headers at a proxy.
 
@@ -103,8 +104,12 @@ authentication.
    cover handler attributes.
 4. Add every external origin pages load scripts from or connect to to
    `ExtraOrigins`.
-5. htmx executes inline scripts of swapped fragments; such a fragment rendered
+5. The policy has no `frame-src`, so `default-src 'self'` limits the pages
+   may embed in an `<iframe>`. The BiChat artifact preview embeds an
+   external office document viewer and absolute artifact URLs; those are
+   reported now and would be blocked in enforce mode.
+6. htmx executes inline scripts of swapped fragments; such a fragment rendered
    in its own request carries that request's nonce, not the page's. Move
    fragment scripts into external files or Alpine components, or configure
    htmx `inlineScriptNonce`.
-6. Switch `HTTP_CSP_MODE=enforce` once reports stop.
+7. Switch `HTTP_CSP_MODE=enforce` once reports stop.

@@ -43,3 +43,21 @@ func TestSecurityHeaderOptions(t *testing.T) {
 	assert.True(t, o.securityHeadersOff)
 	assert.Nil(t, o.securityHeaders)
 }
+
+func TestMergeSecurityHeaders(t *testing.T) {
+	t.Parallel()
+
+	defaults := securityHeaderDefaults(&csp.Config{Mode: csp.ModeEnforce}, nil)
+
+	assert.Equal(t, defaults, mergeSecurityHeaders(defaults, nil))
+
+	merged := mergeSecurityHeaders(defaults, &middleware.CSPOptions{ExtraOrigins: []string{"https://cdn.example.test"}})
+	assert.Equal(t, middleware.CSPModeEnforce, merged.Mode, "an empty Mode keeps the configured one")
+	assert.Equal(t, []string{"/static/"}, merged.SkipPrefixes, "nil SkipPrefixes keep the uploads prefix")
+	assert.Equal(t, []string{"https://cdn.example.test"}, merged.ExtraOrigins)
+
+	merged = mergeSecurityHeaders(defaults, &middleware.CSPOptions{Mode: middleware.CSPModeOff, SkipPrefixes: []string{}})
+	assert.Equal(t, middleware.CSPModeOff, merged.Mode)
+	assert.Empty(t, merged.SkipPrefixes)
+	assert.NotNil(t, merged.SkipPrefixes)
+}
