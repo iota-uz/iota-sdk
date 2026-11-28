@@ -8,12 +8,17 @@ import (
 	"io"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/sirupsen/logrus"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
+	"github.com/iota-uz/iota-sdk/pkg/constants"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
@@ -27,6 +32,7 @@ type UploadService struct {
 	storage     upload.Storage
 	publisher   eventbus.EventBus
 	uploadsPath string
+	policy      upload.Policy
 }
 
 // NewConfiguredUploadService uses the same upload root as the mounted file controller.
@@ -34,6 +40,7 @@ func NewConfiguredUploadService(repo upload.Repository, storage upload.Storage, 
 	service := NewUploadService(repo, storage, publisher)
 	if cfg != nil {
 		service.uploadsPath = cfg.Path
+		service.policy = PolicyFromConfig(cfg)
 	}
 	return service
 }
@@ -47,7 +54,90 @@ func NewUploadService(
 		repo:      repo,
 		publisher: publisher,
 		storage:   storage,
+		policy:    upload.DefaultPolicy(),
 	}
+}
+
+// PolicyFromConfig builds the acceptance policy the uploads configuration describes.
+func PolicyFromConfig(cfg *uploadsconfig.Config) upload.Policy {
+	return upload.NewPolicy(upload.PolicyOptions{
+		AllowedExtensions:    cfg.AllowedExtensions,
+		DeniedExtensions:     cfg.DeniedExtensions,
+		PermittedExtensions:  cfg.PermittedExtensions,
+		PrivateRefusesMarkup: cfg.PrivateRefusesMarkup,
+	})
+}
+
+// Policy is the acceptance policy every Create* call enforces.
+func (s *UploadService) Policy() upload.Policy {
+	return s.policy
+}
+
+// SetPolicy replaces the acceptance policy.
+func (s *UploadService) SetPolicy(policy upload.Policy) {
+	s.policy = policy
+}
+
+// publicProfile is the profile a file stored in the public root is checked
+// with: one that is not PublicSafe falls back to ProfilePublic.
+func publicProfile(profile upload.Profile) upload.Profile {
+	if profile.PublicSafe() {
+		return profile
+	}
+	return upload.ProfilePublic
+}
+
+// Check refuses a file Create would refuse, before anything is stored, and
+// rewinds data.File. Entry points that store several files check them all
+// first, so a refused file leaves no stored sibling behind.
+func (s *UploadService) Check(ctx context.Context, data *upload.CreateDTO) error {
+	err := s.policy.CheckReader(publicProfile(data.Profile), data.Name, data.File)
+	logRejection(ctx, err)
+	return err
+}
+
+// VerifyAssignable loads the upload a typed field of tenantID is about to
+// reference and checks it against the field's profile: it must belong to that
+// tenant and its stored content must pass the profile, including the SVG check.
+// The client-sent field name of the upload request is only a hint; this is
+// the check that decides.
+func (s *UploadService) VerifyAssignable(ctx context.Context, tenantID uuid.UUID, id uint, profile upload.Profile) (upload.Upload, error) {
+	const op serrors.Op = "UploadService.VerifyAssignable"
+	entity, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	if tenantID == uuid.Nil || entity.TenantID() != tenantID {
+		rejection := &upload.RejectionError{FileName: "", Profile: profile, Reason: upload.RejectWrongTenant, Rule: "upload of another tenant"}
+		logRejection(ctx, rejection)
+		return nil, rejection
+	}
+	content, err := s.storage.Open(ctx, entity.Path())
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	if err := s.policy.CheckStored(profile, entity, content); err != nil {
+		logRejection(ctx, err)
+		return nil, err
+	}
+	return entity, nil
+}
+
+func logRejection(ctx context.Context, err error) {
+	rejection, ok := upload.AsRejection(err)
+	if !ok {
+		return
+	}
+	logger, ok := ctx.Value(constants.LoggerKey).(*logrus.Entry)
+	if !ok {
+		logger = logrus.NewEntry(logrus.StandardLogger())
+	}
+	logger.WithFields(logrus.Fields{
+		"reason":  rejection.Reason,
+		"profile": rejection.Profile,
+		"rule":    rejection.Rule,
+		"file":    strconv.Quote(rejection.LogFileName()),
+	}).Warn("upload refused")
 }
 
 func (s *UploadService) GetByID(ctx context.Context, id uint) (upload.Upload, error) {
@@ -211,6 +301,16 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 	if err != nil {
 		return nil, err
 	}
+	profile := data.Profile
+	if len(requiredPath) == 0 {
+		profile = publicProfile(profile)
+	} else if profile == upload.ProfileDefault {
+		profile = upload.ProfilePrivate
+	}
+	if err := s.policy.Check(profile, entity.Name(), bytes); err != nil {
+		logRejection(ctx, err)
+		return nil, err
+	}
 	if err := data.ValidateType.Check(entity); err != nil {
 		return nil, err
 	}
@@ -231,6 +331,10 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 	}
 	if up != nil {
 		if up.Hash() == entity.Hash() {
+			if err := s.policy.CheckStored(profile, up, bytes); err != nil {
+				logRejection(ctx, err)
+				return nil, err
+			}
 			if err := data.ValidateType.Check(up); err != nil {
 				return nil, err
 			}
@@ -247,6 +351,10 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 				return nil, err
 			}
 			if existing != nil {
+				if err := s.policy.CheckStored(profile, existing, bytes); err != nil {
+					logRejection(ctx, err)
+					return nil, err
+				}
 				if err := data.ValidateType.Check(existing); err != nil {
 					return nil, err
 				}
@@ -350,7 +458,13 @@ func (s *UploadService) moveSlugToExisting(ctx context.Context, holder, existing
 	return nil
 }
 
+// CreateMany checks every file before it stores the first one.
 func (s *UploadService) CreateMany(ctx context.Context, data []*upload.CreateDTO) ([]upload.Upload, error) {
+	for _, d := range data {
+		if err := s.Check(ctx, d); err != nil {
+			return nil, err
+		}
+	}
 	entities := make([]upload.Upload, 0, len(data))
 	for _, d := range data {
 		entity, err := s.Create(ctx, d)

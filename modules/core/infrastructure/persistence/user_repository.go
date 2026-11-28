@@ -1172,14 +1172,16 @@ func (g *PgUserRepository) validateUserRelations(ctx context.Context, entity use
 		return err
 	}
 	if id := entity.AvatarID(); id != 0 {
-		files, err := g.uploadRepo.GetByIDs(ctx, []uint{id})
+		files, err := g.uploadRepo.GetByIDs(composables.WithTenantID(ctx, tenantID), []uint{id})
 		if err != nil {
 			return err
 		}
 		if len(files) != 1 {
 			return upload.ErrAvatarType
 		}
-		if err := upload.TypePolicy(upload.ValidateAvatarType).Check(files[0]); err != nil {
+		// The repository has no storage: the type sniffed when the upload was
+		// stored decides, which is enough for the raster-image profile.
+		if err := upload.DefaultPolicy().CheckStored(upload.ProfileRasterImage, files[0], nil); err != nil {
 			if existingUserID == 0 {
 				return err
 			}

@@ -6,6 +6,7 @@ import (
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/base/card"
 	"github.com/iota-uz/iota-sdk/components/base/input"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
@@ -36,7 +37,7 @@ templ LogoForm(props *LogoPageProps) {
 							Label:       pageCtx.T("Account.BrowseFilesystem"),
 							Placeholder: pageCtx.T("Account.Logo.FullLogoPlaceholder"),
 							Name:        "LogoID",
-							Accept:      "image/*",
+							Profile:     upload.ProfileImageOrSVG,
 							Uploads:     []*viewmodels.Upload{},
 						})
 					} else {
@@ -44,7 +45,7 @@ templ LogoForm(props *LogoPageProps) {
 							Label:       pageCtx.T("Account.BrowseFilesystem"),
 							Placeholder: pageCtx.T("Account.Logo.FullLogoPlaceholder"),
 							Name:        "LogoID",
-							Accept:      "image/*",
+							Profile:     upload.ProfileImageOrSVG,
 							Uploads:     []*viewmodels.Upload{props.LogoUpload},
 						})
 					}
@@ -62,7 +63,7 @@ templ LogoForm(props *LogoPageProps) {
 							Label:       pageCtx.T("Account.BrowseFilesystem"),
 							Placeholder: pageCtx.T("Account.Logo.CompactLogoPlaceholder"),
 							Name:        "LogoCompactID",
-							Accept:      "image/*",
+							Profile:     upload.ProfileImageOrSVG,
 							Uploads:     []*viewmodels.Upload{},
 						})
 					} else {
@@ -70,7 +71,7 @@ templ LogoForm(props *LogoPageProps) {
 							Label:       pageCtx.T("Account.BrowseFilesystem"),
 							Placeholder: pageCtx.T("Account.Logo.CompactLogoPlaceholder"),
 							Name:        "LogoCompactID",
-							Accept:      "image/*",
+							Profile:     upload.ProfileImageOrSVG,
 							Uploads:     []*viewmodels.Upload{props.LogoCompactUpload},
 						})
 					}

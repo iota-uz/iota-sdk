@@ -1,0 +1,179 @@
+# Upload policy
+
+Every file stored through `services.UploadService` (`Create`, `CreateMany`,
+`CreateKeeping`, `CreatePrivate`) is checked by an acceptance policy before
+anything is written. The SDK's upload routes (`POST /uploads`,
+`POST /uploads/avatar`, `POST /api/uploads`) and the GraphQL mutations
+`uploadFile` and `uploadFileWithSlug` go through the service, and so does any
+consumer module that calls it directly. Files of the public uploads root are
+served with protective headers.
+
+The types live in `modules/core/domain/entities/upload` (`policy.go`,
+`policy_svg.go`).
+
+## Rules
+
+Checks use the file name and the content sniffed with
+`gabriel-vasile/mimetype`, the detector the service stores `Mimetype` with. A
+client-declared `Content-Type` is never consulted.
+
+Refused under every profile:
+
+- executables and scripts by final extension (`exe dll msi bat cmd com scr ps1
+  vbs js jar sh php phtml jsp asp aspx py rb pl cgi htaccess` and others);
+- the same extensions hidden inside a name (`photo.php.jpg`). Segments that are
+  also ordinary words or domains (`com`, `class`, `application`, `pl`, ...) are
+  refused only as the final extension, so `user@mail.com.pdf` and
+  `business.class.pdf` pass;
+- executable content whatever the name: PE, ELF, Mach-O, MSI, JAR, shortcuts,
+  PHP/Python/Perl/Lua/Tcl/shell sniffed as such, and any `#!` script;
+- names with control characters.
+
+Refused on public uploads: active markup, by extension and by content (HTML,
+XHTML, SVG, XML and every XML dialect, JavaScript).
+
+A file named as a raster image (`png jpg jpeg gif webp bmp tiff heic avif ico`)
+must contain a raster image. One raster type under another raster extension
+(PNG bytes in `photo.jpg`) is accepted.
+
+## Profiles
+
+`upload.Profile` names what a field accepts. `CreateDTO.Profile` carries it to
+the service.
+
+| Profile | Accepts |
+| --- | --- |
+| `ProfileDefault` (`""`) | `ProfilePublic` for `Create*`, `ProfilePrivate` for `CreatePrivate` |
+| `ProfilePublic` (`public`) | everything the rules above allow |
+| `ProfilePrivate` (`private`) | as public, plus markup unless `PrivateRefusesMarkup` is set |
+| `ProfileRasterImage` (`raster-image`) | PNG, JPEG, GIF, WebP whose extension agrees with the content |
+| `ProfileImageOrSVG` (`image-or-svg`) | the raster images above, or an SVG named `.svg` that passes the SVG check |
+
+The public root never stores a file under a profile that is not
+`Profile.PublicSafe()` (public, raster-image, image-or-svg): `Create` with
+`ProfilePrivate` is checked as `ProfilePublic`.
+
+A refusal is a `*upload.RejectionError` (`errors.Is(err, upload.ErrTypeRejected)`;
+raster-image refusals also match `upload.ErrAvatarType`). `Reason` is a stable
+code (`executable_extension`, `double_extension`, `executable_content`,
+`markup`, `image_content_mismatch`, `extension_not_allowed`,
+`not_raster_image`, `svg_unsafe`, `svg_malformed`, `svg_too_large`,
+`wrong_tenant`, `invalid_name`). `Message(ctx)` is the translated text
+(`UploadPolicy.*` keys of the core locales). `Rule` names the check for logs;
+it never quotes file content. The service logs one `upload refused` warning
+with the reason, profile, rule and file name.
+
+## Configuration
+
+| Key (env) | Default | Effect |
+| --- | --- | --- |
+| `uploads.allowedextensions` (`UPLOADS_ALLOWEDEXTENSIONS`) | empty | non-empty: public and private uploads accept only these final extensions; every other rule still applies |
+| `uploads.deniedextensions` (`UPLOADS_DENIEDEXTENSIONS`) | empty | refused under every profile, in addition to the built-in list |
+| `uploads.permittedextensions` (`UPLOADS_PERMITTEDEXTENSIONS`) | empty | removed from the built-in executable and markup lists; a file with such a final extension is also not refused as markup by its content. Executable content is refused regardless |
+| `uploads.privaterefusesmarkup` (`UPLOADS_PRIVATEREFUSESMARKUP`) | `false` | the private namespace refuses HTML, SVG and XML as the public root does |
+
+Lists are comma-separated, with or without the dot. `NewConfiguredUploadService`
+builds the policy from the configuration (`services.PolicyFromConfig`);
+`UploadService.SetPolicy(upload.NewPolicy(...))` replaces it in code.
+
+To keep accepting a markup type in the public root, permit it, for example
+`UPLOADS_PERMITTEDEXTENSIONS=xml`. The file is still served as a sandboxed
+attachment. Permitting `svg` skips the SVG check: prefer `ProfileImageOrSVG` on
+the fields that need SVG. HTML that must be stored belongs in the private
+namespace (`CreatePrivate`).
+
+## Per-field profiles
+
+An upload field declares its profile once; the server enforces it and the
+browser `accept` attribute is derived from it.
+
+```go
+@components.UploadInput(&components.UploadInputProps{
+	Name:    "BrandMarkID",
+	Profile: upload.ProfileImageOrSVG, // Accept defaults to Profile.Accept()
+})
+```
+
+The widget posts `_profile` with the file. `POST /uploads` honours a
+`_profile` that is `PublicSafe`; any other value falls back to the field
+defaults (`AvatarID` raster-image, `LogoID` and `LogoCompactID` image-or-svg)
+and then to `public`. `POST /uploads/avatar` is always raster-image.
+`POST /api/uploads` reads the optional `profile` form field the same way. A
+GraphQL resolver or REST handler of a consumer sets `CreateDTO.Profile`.
+
+The profile sent with the upload is a client hint. Where an upload id is
+assigned to a typed field, the server checks the stored upload again:
+
+- `UploadService.VerifyAssignable(ctx, tenantID, id, profile)` loads the
+  upload, refuses one of a tenant other than the one whose field is written
+  (`wrong_tenant`), re-reads the stored bytes and checks
+  them, including the SVG check. The tenant logo page calls it for `LogoID` and
+  `LogoCompactID` when the id changes.
+- Avatars are checked by the user repository on create and update by the type
+  sniffed when the upload was stored; an unchanged legacy avatar stays usable.
+
+## SVG check
+
+`upload.CheckSVG` refuses, never rewrites. An SVG passes only when it is:
+
+- a strict XML document (UTF-8, or UTF-16/UTF-8 with a BOM) with one `<svg>`
+  root in the SVG namespace, at most 2 MiB, nesting depth 64, 200 000 tokens;
+- made of icon and logo elements (shapes, text, gradients, patterns, masks,
+  filters, `use`, `image`, `style`, animation) plus inert editor metadata
+  namespaces; `script`, `foreignObject`, `a`, `iframe`, `embed`, `object`,
+  `audio`, `video`, XHTML, MathML, XInclude and every other element are refused;
+- free of `on*` attributes, `xml:base`, `src`, `action`, `formaction`, `data`,
+  `codebase`;
+- linking only to `#id` with `href`/`xlink:href`, except an `<image>` with a
+  base64 PNG, JPEG, GIF or WebP `data:` URI;
+- free of `javascript:`, `vbscript:`, `livescript:`, `data:text/html`,
+  `data:application/xhtml` and `data:image/svg` in any value after entity
+  decoding, whitespace removal and case folding;
+- styled without `@import`, `@namespace`, CSS escapes, `expression(`,
+  `-moz-binding`, `behavior:`, `image-set(` or a `url()` outside the document;
+  a `<style>` body is checked as one stylesheet, so `@im<![CDATA[port]]>` and
+  `u<!-- -->rl(...)` are caught;
+- without entity declarations or processing instructions other than the
+  leading XML declaration;
+- without animation elements whose `attributeName` is a link or an event
+  handler.
+
+The only DOCTYPE accepted is the public SVG 1.0 or 1.1 one, without an
+internal subset, once, before the root:
+
+```xml
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.0//EN" "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">
+```
+
+## Serving headers
+
+The upload controller serves the public uploads root with:
+
+| Content type | Headers |
+| --- | --- |
+| every response | `X-Content-Type-Options: nosniff`; any page `Content-Security-Policy(-Report-Only)` and `Reporting-Endpoints` removed |
+| raster images, video, audio | inline, `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'` |
+| `application/pdf` | inline, `nosniff` only (browsers refuse to render a sandboxed PDF) |
+| everything else (HTML, SVG, XML, text, archives, ...) | `Content-Disposition: attachment`, `Content-Security-Policy: sandbox; default-src 'none'` |
+
+The type is the one `http.FileServer` chose. A `304` and a multi-range answer
+are classified by the extension; for a file without a known extension the
+conditional and multi-range headers are dropped so the full response is
+sniffed. A single range keeps its `206`.
+
+The handler is the innermost writer, so its headers replace a page policy that
+an outer middleware set before it. `pkg/middleware.CSP` skips the uploads
+prefix and sends nothing there. The private namespace answers `404`. The
+signed-in download route `GET /uploads/{id}` keeps its own headers
+(`nosniff`, `sandbox`, `private, no-store`, inline disposition).
+
+## Responses
+
+| Caller | Refusal |
+| --- | --- |
+| upload widget (`POST /uploads`, `/uploads/avatar`) | `422`, the translated message as a short `text/plain` body, which the widget shows |
+| `POST /api/uploads` | `422`, `{"error": "<message>", "code": "UPLOAD_TYPE_REJECTED", "reason": "<reason>"}` |
+| GraphQL `uploadFile`, `uploadFileWithSlug` | an error with `extensions.code = "UPLOAD_TYPE_REJECTED"` and `extensions.reason`; the HTTP status stays `200` as for every GraphQL error |
+| `/account` avatar save | `422` with `Onboarding.Errors.AvatarNotImage` |
+| users form, logo page | the form again with the message on the field |

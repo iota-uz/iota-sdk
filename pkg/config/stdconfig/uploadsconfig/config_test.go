@@ -85,3 +85,41 @@ func TestDefaults_NonZeroValuesUnchanged(t *testing.T) {
 		t.Errorf("MaxMemory should be unchanged: got %d", cfg.MaxMemory)
 	}
 }
+
+func TestPolicyKeys(t *testing.T) {
+	t.Parallel()
+
+	r := config.NewRegistry(buildSource(t, nil))
+	cfg, err := config.Register[uploadsconfig.Config](r)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if cfg.PrivateRefusesMarkup || len(cfg.AllowedExtensions) != 0 || len(cfg.DeniedExtensions) != 0 || len(cfg.PermittedExtensions) != 0 {
+		t.Fatalf("policy defaults: %+v", cfg)
+	}
+
+	r = config.NewRegistry(buildSource(t, map[string]any{
+		"uploads.allowedextensions":    "pdf, docx",
+		"uploads.deniedextensions":     []string{"zip"},
+		"uploads.permittedextensions":  "xml",
+		"uploads.privaterefusesmarkup": true,
+	}))
+	cfg, err = config.Register[uploadsconfig.Config](r)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if !cfg.PrivateRefusesMarkup {
+		t.Error("PrivateRefusesMarkup should be switchable on")
+	}
+	// An environment variable arrives as one comma-separated entry; the upload
+	// policy splits entries on commas.
+	if len(cfg.AllowedExtensions) != 1 || cfg.AllowedExtensions[0] != "pdf, docx" {
+		t.Errorf("AllowedExtensions: %q", cfg.AllowedExtensions)
+	}
+	if len(cfg.DeniedExtensions) != 1 || cfg.DeniedExtensions[0] != "zip" {
+		t.Errorf("DeniedExtensions: %q", cfg.DeniedExtensions)
+	}
+	if len(cfg.PermittedExtensions) != 1 || cfg.PermittedExtensions[0] != "xml" {
+		t.Errorf("PermittedExtensions: %q", cfg.PermittedExtensions)
+	}
+}

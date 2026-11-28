@@ -225,7 +225,11 @@
   "Uploads": {
     "Path": "static",
     "MaxSize": 33554432,
-    "MaxMemory": 33554432
+    "MaxMemory": 33554432,
+    "AllowedExtensions": null,
+    "DeniedExtensions": null,
+    "PermittedExtensions": null,
+    "PrivateRefusesMarkup": false
   },
   "UploadStore": {
     "Storage": {
