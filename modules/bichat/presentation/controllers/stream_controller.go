@@ -2,6 +2,7 @@
 package controllers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -227,16 +228,15 @@ func (c *StreamController) StreamMessage(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}()
-	if req.DebugMode {
-		ctx = bichatservices.WithDebugMode(ctx, true)
-	}
+	debugMode := c.debugModeAllowed(ctx, req.DebugMode)
+	ctx = bichatservices.WithDebugMode(ctx, debugMode)
 
 	err = c.streamService.SendMessageStream(ctx, bichatservices.SendMessageRequest{
 		SessionID:            req.SessionID,
 		UserID:               int64(user.ID()),
 		Content:              req.Content,
 		Attachments:          domainAttachments,
-		DebugMode:            req.DebugMode,
+		DebugMode:            debugMode,
 		ReplaceFromMessageID: req.ReplaceFrom,
 		ReasoningEffort:      req.ReasoningEffort,
 		Model:                req.Model,
@@ -278,6 +278,16 @@ func (c *StreamController) StreamMessage(w http.ResponseWriter, r *http.Request)
 		Type:      "done",
 		Timestamp: time.Now().UnixMilli(),
 	})
+}
+
+// debugModeAllowed is the only place a client request can turn debug mode
+// on. The result overwrites both carriers (request field and context) so the
+// async run queue and the agent see the same decision.
+func (c *StreamController) debugModeAllowed(ctx context.Context, requested bool) bool {
+	if !requested || c.opts.DebugModeAuthorizer == nil {
+		return false
+	}
+	return c.opts.DebugModeAuthorizer(ctx)
 }
 
 // StopStream handles POST /stream/stop to cancel active generation for a session.

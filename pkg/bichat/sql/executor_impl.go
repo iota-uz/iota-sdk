@@ -51,6 +51,7 @@ type SafeQueryExecutor struct {
 	queryTimeout   time.Duration
 	maxResultRows  int
 	policy         QueryPolicy
+	catalogPolicy  QueryPolicy // nil unless BIChatDefaults installed it
 	tenantResolver TenantResolver
 	statementCapMS int64 // SET LOCAL statement_timeout. 0 disables.
 }
@@ -95,6 +96,26 @@ func WithQueryPolicy(p QueryPolicy) ExecutorOption {
 		if p != nil {
 			e.policy = p
 		}
+	}
+}
+
+// withSystemCatalogGuard installs NewSystemCatalogPolicy in its own slot, so
+// WithQueryPolicy does not replace it. BIChatDefaults applies it.
+func withSystemCatalogGuard() ExecutorOption {
+	return func(e *SafeQueryExecutor) {
+		e.catalogPolicy = NewSystemCatalogPolicy()
+	}
+}
+
+// WithSystemCatalogAccess removes the system-catalog guard that
+// BIChatDefaults installs, so SQL run through this executor may read
+// information_schema, pg_* relations and the other constructs
+// NewSystemCatalogPolicy refuses. Apply it after BIChatDefaults. Use it only
+// for executors whose SQL is not written by a model; the SDK schema tools
+// work with the guard in place.
+func WithSystemCatalogAccess() ExecutorOption {
+	return func(e *SafeQueryExecutor) {
+		e.catalogPolicy = nil
 	}
 }
 
@@ -175,6 +196,11 @@ func (e *SafeQueryExecutor) ValidateQuery(ctx context.Context, query string) err
 	// read-data contract.
 	if !isReadOnlyStatement(normalized) {
 		return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: %w", ErrNotReadOnly)
+	}
+	if e.catalogPolicy != nil {
+		if err := e.catalogPolicy.Check(ctx, query); err != nil {
+			return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: policy: %w", err)
+		}
 	}
 	if err := e.policy.Check(ctx, query); err != nil {
 		return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: policy: %w", err)

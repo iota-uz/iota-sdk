@@ -4,7 +4,10 @@ import "time"
 
 // BIChatDefaults returns the ExecutorOption bundle that matches the
 // spotlight / bichat production wiring: 10-second query timeout, 200-row
-// result cap, 12 KB max query length, and the supplied TenantResolver.
+// result cap, 12 KB max query length, the supplied TenantResolver, and the
+// system-catalog guard (NewSystemCatalogPolicy). The guard has its own slot:
+// WithQueryPolicy adds to it instead of replacing it, and
+// WithSystemCatalogAccess removes it.
 // Consumers apply these as a starting point and override specific knobs
 // as needed:
 //
@@ -24,5 +27,6 @@ func BIChatDefaults(resolver TenantResolver) []ExecutorOption {
 		WithMaxResultRows(200),
 		WithMaxQueryLength(12_000),
 		WithTenantResolver(resolver),
+		withSystemCatalogGuard(),
 	}
 }

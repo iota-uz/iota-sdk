@@ -2,6 +2,7 @@
 package controllers
 
 import (
+	"context"
 	"strings"
 
 	"github.com/iota-uz/iota-sdk/modules/bichat/permissions"
@@ -14,6 +15,9 @@ type ControllerOptions struct {
 	RequireAccessPermission permission.Permission
 	ReadAllPermission       permission.Permission
 	Logger                  *logrus.Logger
+	// DebugModeAuthorizer decides whether the caller may enable debug mode.
+	// Nil means debug mode is never enabled from a request.
+	DebugModeAuthorizer func(ctx context.Context) bool
 }
 
 type ControllerOption func(*ControllerOptions)
@@ -32,6 +36,14 @@ func WithReadAllPermission(p permission.Permission) ControllerOption {
 
 func WithLogger(logger *logrus.Logger) ControllerOption {
 	return func(o *ControllerOptions) { o.Logger = logger }
+}
+
+// WithDebugModeAuthorizer lets callers for whom authorize returns true turn on
+// debug mode from the stream request. Debug mode tells the model to disclose
+// implementation details (tool calls, SQL), so it is off unless authorized; a
+// refused request is served without it rather than rejected.
+func WithDebugModeAuthorizer(authorize func(ctx context.Context) bool) ControllerOption {
+	return func(o *ControllerOptions) { o.DebugModeAuthorizer = authorize }
 }
 
 func defaultControllerOptions() ControllerOptions {

@@ -44,7 +44,7 @@
 //
 //	// SQL executor service (tools/sql sub-package)
 //	executor := bichatsql.NewSafeQueryExecutor(pool,
-//	    bichatsql.WithTenantResolver(composables.UseTenantID),
+//	    bichatsql.BIChatDefaults(composables.UseTenantID)...,
 //	)
 //	sqlTool := toolsql.NewSQLExecuteTool(executor)
 //

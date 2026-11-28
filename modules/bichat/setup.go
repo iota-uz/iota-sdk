@@ -41,7 +41,7 @@ func ValidateBiChatDependencies(pool *pgxpool.Pool) error {
 //
 // 3. Create PostgreSQL query executor:
 //    executor := bichatsql.NewSafeQueryExecutor(app.DB(),
-//        bichatsql.WithTenantResolver(composables.UseTenantID),
+//        bichatsql.BIChatDefaults(composables.UseTenantID)...,
 //    )
 //
 // 4. Configure module:

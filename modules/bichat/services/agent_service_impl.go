@@ -3,6 +3,7 @@ package services
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -286,7 +287,8 @@ You are assisting a developer in diagnostic mode. Provide complete and explicit 
 	// Use compiled.Messages directly (now canonical []types.Message)
 	executorMessages := compiled.Messages
 
-	executor := s.buildExecutor(ctx, sessionID, tenantID)
+	model := s.resolveModel(ctx)
+	executor := s.buildExecutor(model, sessionID, tenantID)
 
 	// Execute agent and get event generator
 	input := agents.Input{
@@ -297,10 +299,14 @@ You are assisting a developer in diagnostic mode. Provide complete and explicit 
 		PreviousResponseID: session.LLMPreviousResponseID(),
 	}
 
-	// Apply per-request reasoning effort override from context
+	// Apply per-request reasoning effort override from context. An effort the
+	// resolved model does not offer is dropped and the default applies.
 	if effort, ok := services.UseReasoningEffort(ctx); ok {
-		re := agents.ReasoningEffort(effort)
-		input.ReasoningEffort = &re
+		if re, supported := supportedReasoningEffort(model, effort); supported {
+			input.ReasoningEffort = &re
+		} else {
+			s.logger.WithField("reasoning_effort", effort).Warn("requested reasoning effort not offered by the model, using default")
+		}
 	}
 
 	// Return executor generator directly — no conversion needed.
@@ -333,27 +339,51 @@ func (s *agentServiceImpl) ResumeWithAnswer(
 		return nil, serrors.Wrap(op, err)
 	}
 
-	executor := s.buildExecutor(ctx, sessionID, tenantID)
+	executor := s.buildExecutor(s.resolveModel(ctx), sessionID, tenantID)
 
 	// Return resume generator directly — no conversion needed.
 	return executor.Resume(ctx, checkpointID, answers), nil
 }
 
-// buildExecutor creates an Executor with shared options (delegation, formatter, checkpointer).
-// Used by both ProcessMessage and ResumeWithAnswer to avoid duplicating setup logic.
-func (s *agentServiceImpl) buildExecutor(ctx context.Context, sessionID, tenantID uuid.UUID) *agents.Executor {
-	// Resolve model: context override > default
-	model := s.model
+// resolveModel picks the per-request model override when the registry holds
+// it, else the default model.
+func (s *agentServiceImpl) resolveModel(ctx context.Context) agents.Model {
 	if s.modelRegistry != nil {
 		if overrideName, ok := services.UseModelOverride(ctx); ok {
 			if resolved, found := s.modelRegistry.Get(overrideName); found {
-				model = resolved
-			} else {
-				s.logger.WithField("model", overrideName).Warn("requested model not found in registry, using default")
+				return resolved
 			}
+			s.logger.WithField("model", overrideName).Warn("requested model not found in registry, using default")
 		}
 	}
+	return s.model
+}
 
+// knownReasoningEfforts applies to models missing from the model catalog.
+var knownReasoningEfforts = []agents.ReasoningEffort{
+	agents.ReasoningNone, agents.ReasoningLow, agents.ReasoningMedium,
+	agents.ReasoningHigh, agents.ReasoningXHigh, agents.ReasoningMax,
+}
+
+// supportedReasoningEffort accepts effort only when the model offers it: the
+// catalog options for a catalogued model (the list the UI shows), the known
+// effort values otherwise.
+func supportedReasoningEffort(model agents.Model, effort string) (agents.ReasoningEffort, bool) {
+	re := agents.ReasoningEffort(strings.TrimSpace(effort))
+	options := knownReasoningEfforts
+	if model != nil {
+		info := model.Info()
+		provider := strings.ToLower(strings.TrimSpace(info.Provider))
+		if _, catalogued := agents.LookupModelSpec(provider, info.Name); catalogued {
+			options = agents.ReasoningEffortOptionsForModel(provider, info.Name)
+		}
+	}
+	return re, slices.Contains(options, re)
+}
+
+// buildExecutor creates an Executor with shared options (delegation, formatter, checkpointer).
+// Used by both ProcessMessage and ResumeWithAnswer to avoid duplicating setup logic.
+func (s *agentServiceImpl) buildExecutor(model agents.Model, sessionID, tenantID uuid.UUID) *agents.Executor {
 	opts := []agents.ExecutorOption{
 		agents.WithCheckpointer(s.checkpointer),
 		agents.WithEventBus(s.eventBus),

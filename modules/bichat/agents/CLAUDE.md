@@ -16,7 +16,7 @@ import (
 )
 
 executor := bichatsql.NewSafeQueryExecutor(dbPool,
-    bichatsql.WithTenantResolver(composables.UseTenantID),
+    bichatsql.BIChatDefaults(composables.UseTenantID)...,
 )
 agent, err := bichatagents.NewDefaultBIAgent(executor,
     bichatagents.WithSchemaAllowlist([]string{"public"}),

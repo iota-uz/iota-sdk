@@ -25,6 +25,11 @@ const systemSchemaExclusion = `n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'info
 // CacheKeyFunc extracts a cache key (typically tenant ID) from context.
 type CacheKeyFunc func(context.Context) (string, error)
 
+// SchemaAllowlistFunc resolves the schemas visible to the caller in ctx. It
+// runs on every call, before any query reaches the database. An error fails
+// the call; an empty result makes no schema visible.
+type SchemaAllowlistFunc func(ctx context.Context) ([]string, error)
+
 // SchemaListerOption configures a QueryExecutorSchemaLister.
 type SchemaListerOption func(*QueryExecutorSchemaLister)
 
@@ -68,6 +73,15 @@ func WithAllSchemas() SchemaListerOption {
 	}
 }
 
+// WithSchemaAllowlistFunc resolves the allowlist per call, so one lister can
+// serve callers that may see different schemas (for example, hiding a schema
+// from callers without a permission). It takes precedence over
+// WithSchemaAllowlist and WithAllSchemas. Cached view counts are keyed by the
+// resolved allowlist as well as the cache key.
+func WithSchemaAllowlistFunc(fn SchemaAllowlistFunc) SchemaListerOption {
+	return func(l *QueryExecutorSchemaLister) { l.allowlistFunc = fn }
+}
+
 type cachedCounts struct {
 	counts    map[string]int64
 	fetchedAt time.Time
@@ -76,13 +90,14 @@ type cachedCounts struct {
 // QueryExecutorSchemaLister adapts a QueryExecutor to implement SchemaLister
 // by executing SQL queries to list tables.
 type QueryExecutorSchemaLister struct {
-	executor     QueryExecutor
-	cacheTTL     time.Duration
-	cacheKeyFunc CacheKeyFunc
-	allowlist    []string
-	allSchemas   bool
-	mu           sync.Mutex
-	cache        map[string]*cachedCounts
+	executor      QueryExecutor
+	cacheTTL      time.Duration
+	cacheKeyFunc  CacheKeyFunc
+	allowlist     []string
+	allowlistFunc SchemaAllowlistFunc
+	allSchemas    bool
+	mu            sync.Mutex
+	cache         map[string]*cachedCounts
 }
 
 // NewQueryExecutorSchemaLister creates a schema lister that uses a query executor.
@@ -105,12 +120,16 @@ func NewQueryExecutorSchemaLister(executor QueryExecutor, opts ...SchemaListerOp
 // has_table_privilege check filters by per-relation grant so a restricted
 // role (e.g. ai_readonly) sees only what it can actually read.
 func (l *QueryExecutorSchemaLister) SchemaList(ctx context.Context) ([]TableInfo, error) {
+	allowlist, allSchemas, err := resolveSchemaAllowlist(ctx, l.allowlistFunc, l.allowlist, l.allSchemas)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list schema: %w", err)
+	}
 	// schemaPredicate / args are the only part that differs between the
 	// inclusion-allowlist mode and the all-schemas mode. Both predicates are
 	// constant SQL (no user input), so the format below cannot inject.
 	schemaPredicate := "n.nspname = ANY($1)"
-	args := []any{l.allowlist}
-	if l.allSchemas {
+	args := []any{allowlist}
+	if allSchemas {
 		schemaPredicate = systemSchemaExclusion
 		args = nil
 	}
@@ -130,7 +149,7 @@ func (l *QueryExecutorSchemaLister) SchemaList(ctx context.Context) ([]TableInfo
 		ORDER BY n.nspname, c.relname
 	`, schemaPredicate)
 
-	result, err := l.executor.ExecuteQuery(ctx, query, args, 10*time.Second)
+	result, err := l.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, query), query, args, 10*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list schema: %w", err)
 	}
@@ -166,8 +185,8 @@ func (l *QueryExecutorSchemaLister) SchemaList(ctx context.Context) ([]TableInfo
 	// secondary SQL builder would have to track schema per view too.
 	// EAI's only consumer queries one schema at a time, so this path is
 	// preserved unchanged for it.
-	if len(viewsNeedingCounts) > 0 && len(l.allowlist) == 1 {
-		counts := l.getViewCounts(ctx, l.allowlist[0], viewsNeedingCounts)
+	if len(viewsNeedingCounts) > 0 && !allSchemas && len(allowlist) == 1 {
+		counts := l.getViewCounts(ctx, allowlist[0], viewsNeedingCounts)
 		if counts != nil {
 			for i := range tables {
 				if c, ok := counts[tables[i].Name]; ok && c > 0 {
@@ -188,7 +207,9 @@ func (l *QueryExecutorSchemaLister) getViewCounts(ctx context.Context, schema st
 	if l.cacheKeyFunc != nil {
 		key, err := l.cacheKeyFunc(ctx)
 		if err == nil {
-			cacheKey = key
+			// The schema is the resolved allowlist: callers in one tenant
+			// with different allowlists must not share counts.
+			cacheKey = key + "\x00" + schema
 			cacheEnabled = true
 		}
 	}
@@ -259,7 +280,7 @@ func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema 
 	}
 
 	batchSQL := strings.Join(parts, " UNION ALL ")
-	result, err := l.executor.ExecuteQuery(ctx, batchSQL, nil, 30*time.Second)
+	result, err := l.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, batchSQL), batchSQL, nil, 30*time.Second)
 	if err != nil {
 		return nil // graceful degradation
 	}
@@ -276,14 +297,29 @@ func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema 
 	return counts
 }
 
-// containsString reports whether needle is present in haystack. Small
-// helper used by SchemaDescribe's allowlist-enforcement check.
+// resolveSchemaAllowlist applies the precedence allowlist func > all schemas >
+// static allowlist.
+func resolveSchemaAllowlist(ctx context.Context, fn SchemaAllowlistFunc, static []string, all bool) ([]string, bool, error) {
+	if fn == nil {
+		return static, all, nil
+	}
+	schemas, err := fn(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("resolve schema allowlist: %w", err)
+	}
+	if schemas == nil {
+		schemas = []string{}
+	}
+	return schemas, false, nil
+}
+
 // isSystemSchema reports whether name is a Postgres-internal schema that the
 // all-schemas mode keeps hidden (mirrors systemSchemaExclusion in Go).
 func isSystemSchema(name string) bool {
 	return strings.HasPrefix(name, "pg_") || name == "information_schema"
 }
 
+// containsString reports whether needle is present in haystack.
 func containsString(haystack []string, needle string) bool {
 	for _, h := range haystack {
 		if h == needle {
@@ -339,6 +375,14 @@ func WithDescribeAllSchemas() SchemaDescriberOption {
 	}
 }
 
+// WithDescribeSchemaAllowlistFunc is the describer counterpart to
+// WithSchemaAllowlistFunc: the allowlist is resolved per call and applies to
+// qualified and unqualified lookups alike. It takes precedence over
+// WithDescribeSchemaAllowlist and WithDescribeAllSchemas.
+func WithDescribeSchemaAllowlistFunc(fn SchemaAllowlistFunc) SchemaDescriberOption {
+	return func(d *QueryExecutorSchemaDescriber) { d.allowlistFunc = fn }
+}
+
 // WithDescribeSampleRows opts the describer into fetching a small
 // preview of actual table rows (up to n) via the executor. The rows
 // land in TableSchema.SampleRows. Setting n <= 0 disables the feature
@@ -359,10 +403,11 @@ func WithDescribeSampleRows(n int) SchemaDescriberOption {
 // QueryExecutorSchemaDescriber adapts a QueryExecutor to implement SchemaDescriber
 // by executing SQL queries to describe table schemas.
 type QueryExecutorSchemaDescriber struct {
-	executor   QueryExecutor
-	allowlist  []string
-	allSchemas bool
-	sampleRows int
+	executor      QueryExecutor
+	allowlist     []string
+	allowlistFunc SchemaAllowlistFunc
+	allSchemas    bool
+	sampleRows    int
 }
 
 // NewQueryExecutorSchemaDescriber creates a schema describer that uses a query executor.
@@ -396,19 +441,23 @@ func NewQueryExecutorSchemaDescriber(executor QueryExecutor, opts ...SchemaDescr
 // values. Table-level description comes from the same pg_description join
 // at objsubid=0.
 func (d *QueryExecutorSchemaDescriber) SchemaDescribe(ctx context.Context, tableName string) (*TableSchema, error) {
-	schemaFilter := d.allowlist
+	allowlist, allSchemas, err := resolveSchemaAllowlist(ctx, d.allowlistFunc, d.allowlist, d.allSchemas)
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up table: %w", err)
+	}
+	schemaFilter := allowlist
 	bareName := tableName
 	pinned := ""
 	if idx := strings.Index(tableName, "."); idx > 0 && idx < len(tableName)-1 {
 		pinned = tableName[:idx]
 		switch {
-		case d.allSchemas:
+		case allSchemas:
 			// Any non-system schema is describable; system schemas stay
 			// invisible even when qualified explicitly.
 			if isSystemSchema(pinned) {
 				return nil, fmt.Errorf("schema %q is a system schema and cannot be described", pinned)
 			}
-		case !containsString(d.allowlist, pinned):
+		case !containsString(allowlist, pinned):
 			// Allowlist mode: a schema outside the allowlist is rejected
 			// rather than silently widening access.
 			return nil, fmt.Errorf("schema %q is not in the describer allowlist", pinned)
@@ -425,7 +474,7 @@ func (d *QueryExecutorSchemaDescriber) SchemaDescribe(ctx context.Context, table
 	// alphabetical.
 	var tableQuery string
 	var tableArgs []any
-	if d.allSchemas && pinned == "" {
+	if allSchemas && pinned == "" {
 		tableQuery = `
 		SELECT
 			n.nspname AS schema,
@@ -454,7 +503,7 @@ func (d *QueryExecutorSchemaDescriber) SchemaDescribe(ctx context.Context, table
 	`
 		tableArgs = []any{bareName, schemaFilter}
 	}
-	tableRes, err := d.executor.ExecuteQuery(ctx, tableQuery, tableArgs, 10*time.Second)
+	tableRes, err := d.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, tableQuery), tableQuery, tableArgs, 10*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("failed to look up table: %w", err)
 	}
@@ -487,7 +536,7 @@ func (d *QueryExecutorSchemaDescriber) SchemaDescribe(ctx context.Context, table
 		ORDER BY a.attnum
 	`
 
-	columnsResult, err := d.executor.ExecuteQuery(ctx, columnsQuery, []any{bareName, resolvedSchema}, 10*time.Second)
+	columnsResult, err := d.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, columnsQuery), columnsQuery, []any{bareName, resolvedSchema}, 10*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("failed to describe columns: %w", err)
 	}
@@ -534,7 +583,7 @@ func (d *QueryExecutorSchemaDescriber) SchemaDescribe(ctx context.Context, table
 			`SELECT * FROM "%s"."%s" LIMIT %d`,
 			resolvedSchema, bareName, d.sampleRows,
 		)
-		if sampleRes, sampleErr := d.executor.ExecuteQuery(ctx, sampleSQL, nil, 10*time.Second); sampleErr == nil && sampleRes != nil {
+		if sampleRes, sampleErr := d.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, sampleSQL), sampleSQL, nil, 10*time.Second); sampleErr == nil && sampleRes != nil {
 			ts.SampleRows = sampleRes.AllMaps()
 		}
 		// Sample failure is non-fatal — column metadata is the
