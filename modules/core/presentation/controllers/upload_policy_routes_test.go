@@ -13,16 +13,22 @@ import (
 	"os"
 	"testing"
 
+	gqlgen "github.com/99designs/gqlgen/graphql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 
 	"github.com/iota-uz/iota-sdk/modules/core"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/core/interfaces/graph"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
 	"github.com/iota-uz/iota-sdk/pkg/defaults"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
@@ -243,4 +249,37 @@ func TestUploadPolicyRoutes_AvatarAssignmentIsVerified(t *testing.T) {
 	updated, err := users.UpdateSelf(ctx, e.suite.Environment().User.SetAvatarID(picture.ID()))
 	require.NoError(t, err)
 	assert.Equal(t, picture.ID(), updated.AvatarID())
+}
+
+// GraphQL callers get the refusal code in the error extensions. Falsely green
+// if the mutation never ran: a PDF through the same resolver is stored.
+func TestUploadPolicyRoutes_GraphQLRefusalCarriesCode(t *testing.T) {
+	e := setupUploadPolicyRoutes(t)
+	env := e.suite.Environment()
+	resolver := graph.NewResolver(
+		env.App,
+		itf.GetService[services.UserService](env),
+		e.uploads,
+		itf.GetService[services.AuthService](env),
+		itf.GetService[services.BrowserSessionService](env),
+		itf.GetService[httpconfig.Config](env),
+		itf.GetService[cookies.Config](env),
+		itf.GetService[appconfig.Config](env),
+	)
+	mutation := resolver.Mutation()
+
+	_, err := mutation.UploadFile(env.Ctx, &gqlgen.Upload{File: bytes.NewReader(peExecutable()), Filename: "photo.jpg", Size: 512}, nil)
+	var gqlErr *gqlerror.Error
+	require.ErrorAs(t, err, &gqlErr)
+	assert.Equal(t, upload.RejectionCode, gqlErr.Extensions["code"])
+	assert.Equal(t, string(upload.RejectExecutableContent), gqlErr.Extensions["reason"])
+	assert.NotEmpty(t, gqlErr.Message)
+
+	_, err = mutation.UploadFile(env.Ctx, &gqlgen.Upload{File: bytes.NewReader([]byte(safeLogoSVG)), Filename: "logo.svg", Size: int64(len(safeLogoSVG))}, nil)
+	require.ErrorAs(t, err, &gqlErr)
+	assert.Equal(t, string(upload.RejectMarkup), gqlErr.Extensions["reason"])
+
+	stored, err := mutation.UploadFile(env.Ctx, &gqlgen.Upload{File: bytes.NewReader([]byte("%PDF-1.4\n%%EOF\n")), Filename: "doc.pdf", Size: 15}, nil)
+	require.NoError(t, err)
+	assert.NotEmpty(t, stored.ID)
 }
