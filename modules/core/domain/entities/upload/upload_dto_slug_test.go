@@ -2,7 +2,6 @@ package upload_test
 
 import (
 	"bytes"
-	"errors"
 	"testing"
 
 	"github.com/go-playground/validator/v10"
@@ -20,7 +19,7 @@ func TestCreateDTO_ValidationRefusesSlugsThatAreNotAlphanumeric(t *testing.T) {
 		dto := &upload.CreateDTO{File: bytes.NewReader([]byte("x")), Name: "note", Size: 1, Slug: slug}
 		err := constants.Validate.Struct(dto)
 		var invalid validator.ValidationErrors
-		require.True(t, errors.As(err, &invalid), slug)
+		require.ErrorAs(t, err, &invalid, slug)
 		require.Equal(t, "Slug", invalid[0].Field(), slug)
 	}
 }
