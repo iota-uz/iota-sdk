@@ -200,7 +200,7 @@ templ Index(props IndexProps) {
 			</div>
 		</div>
 		<script src={ mermaidJS }></script>
-		<script>
+		<script nonce={ templ.GetNonce(ctx) }>
 			(() => {
 				const shell = document.getElementById("help-center-shell");
 				if (!shell) return;

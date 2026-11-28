@@ -30,7 +30,7 @@ templ Streamer(m Manager) {
 			<template id={ tempID }>
 				@tagged.Chunk
 			</template>
-			<script>
+			<script nonce={ templ.GetNonce(ctx) }>
 				(function(){
 					let targetId = "{{ targetID }}"
 					let tempId = "{{ tempID }}"

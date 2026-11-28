@@ -120,6 +120,9 @@
     "OAuthState": "oauthState",
     "Domain": ""
   },
+  "CSP": {
+    "Mode": "report-only"
+  },
   "Session": {
     "Duration": 2592000000000000
   },

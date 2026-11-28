@@ -110,7 +110,7 @@ templ SetupComplete(p *SetupCompleteProps) {
 			</div>
 		</div>
 	}
-	<script>
+	<script nonce={ templ.GetNonce(ctx) }>
 		function copyRecoveryCodes() {
 			const codes = Array.from(document.querySelectorAll('[class*="grid"] > div'))
 				.map(el => el.textContent.trim())

@@ -192,7 +192,20 @@ func SearchSelect(props *SearchSelectProps) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\"><ul x-show=\"open\" id=\"results-container\" class=\"absolute border bg-white w-full mt-1 max-h-60 overflow-auto\"><!-- Server-rendered results will be injected here --></ul></div><script>\n        function fetchResults() {\n            const endpoint = document.getElementById('search-select').getAttribute('endpoint');\n            if (this.query.length < 2) {\n                document.getElementById('results-container').innerHTML = '<li class=\"p-2 text-gray-300\">No results found.</li>';\n                return;\n            }\n            fetch(`${endpoint}?q=${encodeURIComponent(this.query)}`)\n                .then((response) => response.text())\n                .then((html) => {\n                    document.getElementById('results-container').innerHTML = html;\n                })\n                .catch((error) => {\n                    console.error('Error fetching results:', error);\n                    document.getElementById('results-container').innerHTML = '<li class=\"p-2 text-gray-300\">Error loading results.</li>';\n                });\n        }\n\n        function selectResult(name, id) {\n            const input = document.querySelector('[x-model=\"query\"]');\n            input.value = name;\n            input.dispatchEvent(new Event('input', { bubbles: true }));\n            this.selectedId = id;\n            this.open = false;\n            // Handle further actions, such as navigating or updating the UI.\n        }\n    </script>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\"><ul x-show=\"open\" id=\"results-container\" class=\"absolute border bg-white w-full mt-1 max-h-60 overflow-auto\"><!-- Server-rendered results will be injected here --></ul></div><script nonce=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var10 string
+		templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(templ.GetNonce(ctx))
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/base/selects/search_select.templ`, Line: 66, Col: 36}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "\">\n        function fetchResults() {\n            const endpoint = document.getElementById('search-select').getAttribute('endpoint');\n            if (this.query.length < 2) {\n                document.getElementById('results-container').innerHTML = '<li class=\"p-2 text-gray-300\">No results found.</li>';\n                return;\n            }\n            fetch(`${endpoint}?q=${encodeURIComponent(this.query)}`)\n                .then((response) => response.text())\n                .then((html) => {\n                    document.getElementById('results-container').innerHTML = html;\n                })\n                .catch((error) => {\n                    console.error('Error fetching results:', error);\n                    document.getElementById('results-container').innerHTML = '<li class=\"p-2 text-gray-300\">Error loading results.</li>';\n                });\n        }\n\n        function selectResult(name, id) {\n            const input = document.querySelector('[x-model=\"query\"]');\n            input.value = name;\n            input.dispatchEvent(new Event('input', { bubbles: true }));\n            this.selectedId = id;\n            this.open = false;\n            // Handle further actions, such as navigating or updating the UI.\n        }\n    </script>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

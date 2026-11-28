@@ -11,7 +11,7 @@ templ handoff() {
 				@composables.CSRFTokenField()
 				<input type="hidden" name="Token"/>
 			</form>
-			<script>
+			<script nonce={ templ.GetNonce(ctx) }>
 			const token = new URLSearchParams(location.hash.slice(1)).get('token');
 			history.replaceState(null, '', location.pathname);
 			if (token) {

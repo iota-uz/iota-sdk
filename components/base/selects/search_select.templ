@@ -63,7 +63,7 @@ templ SearchSelect(props *SearchSelectProps) {
 			<!-- Server-rendered results will be injected here -->
 		</ul>
 	</div>
-	<script>
+	<script nonce={ templ.GetNonce(ctx) }>
         function fetchResults() {
             const endpoint = document.getElementById('search-select').getAttribute('endpoint');
             if (this.query.length < 2) {

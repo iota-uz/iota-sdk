@@ -252,7 +252,7 @@ templ (p *UploadInputProps) render() {
 // `__upload.fn(this, event)` callbacks plus per-instance config in
 // data-* attributes.
 templ UploadHelpersScript() {
-	<script>
+	<script nonce={ templ.GetNonce(ctx) }>
 		if (typeof window.__upload === 'undefined') {
 			window.__upload = (function () {
 				function acceptMatches(file, accept) {

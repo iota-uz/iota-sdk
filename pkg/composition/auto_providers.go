@@ -18,6 +18,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/googleoauthconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/csp"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/headers"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/pagination"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/session"
@@ -170,6 +171,7 @@ func installStdconfigFromSource(container *Container, ctx *BuildContext) error {
 		func() error { return registerAuto[httpconfig.Config](reg, container, ctx, "auto:httpconfig") },
 		func() error { return registerAuto[headers.Config](reg, container, ctx, "auto:headersconfig") },
 		func() error { return registerAuto[cookies.Config](reg, container, ctx, "auto:cookiesconfig") },
+		func() error { return registerAuto[csp.Config](reg, container, ctx, "auto:cspconfig") },
 		func() error { return registerAuto[session.Config](reg, container, ctx, "auto:sessionconfig") },
 		func() error {
 			return registerAuto[pagination.Config](reg, container, ctx, "auto:paginationconfig")

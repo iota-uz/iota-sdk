@@ -176,7 +176,7 @@ templ TransferDrawer(props *TransferDrawerProps) {
 		}
 	</div>
 	<!-- JavaScript for exchange rate calculations -->
-	<script>
+	<script nonce={ templ.GetNonce(ctx) }>
 		function checkCurrencyMismatch() {
 			const select = document.getElementById('destination-account-select');
 			const exchangeFields = document.getElementById('exchange-fields');
