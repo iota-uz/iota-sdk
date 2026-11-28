@@ -32,9 +32,11 @@ var uploadsInlineMedia = map[string]bool{
 	"image/vnd.microsoft.icon": true,
 }
 
-// publicUploadHeaders hardens GET and HEAD responses of the public uploads
-// file server. Headers are decided at WriteHeader from the Content-Type the
-// file server chose:
+// publicUploadHeaders hardens the public uploads file server. Only GET and
+// HEAD reach it; http.FileServer ignores the method, so any other method
+// would be served the file too, outside these headers. They answer 405.
+// Headers are decided at WriteHeader from the Content-Type the file server
+// chose:
 //
 //   - raster images, video, audio: inline with UploadsMediaCSP;
 //   - application/pdf: inline with nosniff only, since browsers refuse to
@@ -47,7 +49,9 @@ var uploadsInlineMedia = map[string]bool{
 func publicUploadHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			next.ServeHTTP(w, r)
+			w.Header().Set("Allow", "GET, HEAD")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 			return
 		}
 		name := path.Base(r.URL.Path)

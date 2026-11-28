@@ -13,6 +13,7 @@ import (
 
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
+	"github.com/iota-uz/iota-sdk/pkg/middleware"
 )
 
 const (
@@ -186,4 +187,46 @@ func TestPublicUploads_PrivateNamespaceStaysHidden(t *testing.T) {
 	h, prefix := publicUploads(t)
 	rec := fetch(t, h, http.MethodGet, prefix+uploadsconfig.PrivateDirectory+"/x.pdf", nil)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestPublicUploads_OnlyGetAndHeadReachFiles(t *testing.T) {
+	t.Parallel()
+	h, prefix := publicUploads(t)
+	methods := []string{
+		http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete,
+		http.MethodOptions, http.MethodTrace, http.MethodConnect, "PROPFIND",
+	}
+	for _, method := range methods {
+		for _, name := range []string{"page.html", "photo.png", "doc.pdf", "missing.html"} {
+			t.Run(method+" "+name, func(t *testing.T) {
+				rec := fetch(t, h, method, prefix+name, nil)
+				assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+				assert.Equal(t, "GET, HEAD", rec.Header().Get("Allow"))
+				assert.NotContains(t, rec.Body.String(), "<script>")
+				assert.NotContains(t, rec.Header().Get("Content-Type"), "text/html")
+				assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+			})
+		}
+	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		rec := fetch(t, h, method, prefix+"photo.png", nil)
+		assert.Equal(t, http.StatusOK, rec.Code, method)
+	}
+}
+
+func TestPublicUploads_CORSPreflightStillAnswered(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "photo.png"), []byte("\x89PNG\r\n\x1a\n0000"), 0o600))
+	router := mux.NewRouter()
+	router.Use(middleware.Cors("https://app.example"))
+	controllers.NewUploadController(nil, &uploadsconfig.Config{Path: dir}).Register(router)
+	prefix := filepath.ToSlash(filepath.Clean(dir)) + "/"
+
+	rec := fetch(t, router, http.MethodOptions, prefix+"photo.png", map[string]string{
+		"Origin":                        "https://app.example",
+		"Access-Control-Request-Method": http.MethodGet,
+	})
+	assert.Equal(t, http.StatusNoContent, rec.Code)
+	assert.Equal(t, "https://app.example", rec.Header().Get("Access-Control-Allow-Origin"))
 }
