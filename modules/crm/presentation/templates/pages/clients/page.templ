@@ -143,7 +143,7 @@ templ NewClientDrawer() {
 
 // ---- Chats -----
 templ Chats(props chatsui.SelectedChatProps) {
-	<script>
+	<script nonce={ templ.GetNonce(ctx) }>
 		function onUseTemplate(template) {
 			const textarea = document.getElementById("message");
 			textarea.value = template;

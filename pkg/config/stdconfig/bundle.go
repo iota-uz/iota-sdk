@@ -13,6 +13,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/googleoauthconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/csp"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/headers"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/pagination"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/session"
@@ -41,6 +42,7 @@ type Bundle struct {
 	HTTP        *httpconfig.Config
 	Headers     *headers.Config
 	Cookies     *cookies.Config
+	CSP         *csp.Config
 	Session     *session.Config
 	Pagination  *pagination.Config
 	Jev         *jevconfig.Config
@@ -96,6 +98,9 @@ func RegisterAll(r *config.Registry) (*Bundle, error) {
 		return nil, err
 	}
 	if b.Cookies, err = config.Register[cookies.Config](r); err != nil {
+		return nil, err
+	}
+	if b.CSP, err = config.Register[csp.Config](r); err != nil {
 		return nil, err
 	}
 	if b.Session, err = config.Register[session.Config](r); err != nil {

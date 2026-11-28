@@ -255,7 +255,7 @@ templ meta(v tasks.TaskView, compact bool) {
 
 // relativeTimes refreshes every relative time of the screen with one timer a minute.
 templ relativeTimes() {
-	<script>
+	<script nonce={ templ.GetNonce(ctx) }>
 		(function () {
 			if (window.__iotaTaskTimes) { window.__iotaTaskTimes(); return; }
 			var lang = document.documentElement.lang || navigator.language || "en";

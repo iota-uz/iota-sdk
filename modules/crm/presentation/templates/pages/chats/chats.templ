@@ -94,7 +94,7 @@ templ SelectedChat(props SelectedChatProps) {
 		client := props.Chat.Client
 		clientPageURL := fmt.Sprintf("%s?tab=profile&view=%s&dp=true", props.ClientsURL, client.ID)
 	}}
-	<script>
+	<script nonce={ templ.GetNonce(ctx) }>
 		function onUseTemplate(template) {
 			const textarea = document.getElementById("message");
 			textarea.value = template;
@@ -367,7 +367,7 @@ templ Index(props *IndexPageProps) {
 	@layouts.Authenticated(layouts.AuthenticatedProps{
 		BaseProps: layouts.BaseProps{Title: pageCtx.T("Chats.Meta.Title")},
 	}) {
-		<script>
+		<script nonce={ templ.GetNonce(ctx) }>
 			function handleMobileNavigation() {
 				// Use Tailwind's md breakpoint via media query
 				const isMobile = !window.matchMedia('(min-width: 768px)').matches;

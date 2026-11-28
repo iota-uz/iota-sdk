@@ -39,7 +39,20 @@ func handoff() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<input type=\"hidden\" name=\"Token\"></form><script>\n\t\t\tconst token = new URLSearchParams(location.hash.slice(1)).get('token');\n\t\t\thistory.replaceState(null, '', location.pathname);\n\t\t\tif (token) {\n\t\t\t\tconst form = document.getElementById('agent-sign-in');\n\t\t\t\tform.elements.Token.value = token;\n\t\t\t\tform.submit();\n\t\t\t}\n\t\t</script></body></html>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<input type=\"hidden\" name=\"Token\"></form><script nonce=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var2 string
+		templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(templ.GetNonce(ctx))
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/agentsignin/handoff.templ`, Line: 14, Col: 38}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "\">\n\t\t\tconst token = new URLSearchParams(location.hash.slice(1)).get('token');\n\t\t\thistory.replaceState(null, '', location.pathname);\n\t\t\tif (token) {\n\t\t\t\tconst form = document.getElementById('agent-sign-in');\n\t\t\t\tform.elements.Token.value = token;\n\t\t\t\tform.submit();\n\t\t\t}\n\t\t</script></body></html>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

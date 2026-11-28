@@ -367,7 +367,7 @@ templ NotificationBell() {
 		</summary>
 		<div class="fixed inset-x-4 top-[4.5rem] z-[80] max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-xl border border-secondary bg-surface-300 shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:max-h-[75vh] sm:w-96 sm:max-w-[calc(100vw-2rem)]" id="notification-dropdown" data-htmx-error-toast="off" hx-get="/notifications/dropdown" hx-trigger="load, notificationsChanged from:body" hx-swap="innerHTML"></div>
 	</details>
-	<script>
+	<script nonce={ templ.GetNonce(ctx) }>
  if (!window.iotaNotificationRealtimeInstalled) {
  window.iotaNotificationRealtimeInstalled = true;
  document.addEventListener("htmx:wsBeforeMessage",function(event){
