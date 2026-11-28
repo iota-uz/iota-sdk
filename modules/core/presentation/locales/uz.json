@@ -2055,5 +2055,13 @@
 		},
 		"FewerCurrencies": "Valyutalarni yig'ish",
 		"Empty": "Hech narsa topilmadi: summalar nolga teng. Davr yoki filtrlarni o'zgartiring."
+	},
+	"UploadPolicy": {
+		"Refused": "Bu turdagi faylni yuklab bo'lmaydi.",
+		"NotImage": "Fayl PNG, JPEG, GIF yoki WebP rasm bo'lishi kerak.",
+		"NotImageSVG": "Fayl PNG, JPEG, GIF, WebP rasm yoki SVG bo'lishi kerak.",
+		"SVGUnsafe": "Bu SVG ichida skriptlar, havolalar yoki ruxsat etilmagan elementlar bor. Uni oddiy SVG sifatida eksport qiling.",
+		"SVGMalformed": "Bu fayl yaroqli SVG rasm emas.",
+		"SVGTooLarge": "Bu SVG juda katta yoki juda murakkab."
 	}
 }

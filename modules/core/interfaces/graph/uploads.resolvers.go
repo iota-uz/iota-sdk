@@ -42,6 +42,9 @@ func (r *mutationResolver) UploadFile(ctx context.Context, file *graphql.Upload,
 	}
 
 	uploadEntity, err := r.uploadService.Create(ctx, dto)
+	if rejection, ok := upload.AsRejection(err); ok {
+		return nil, uploadRejectionError(ctx, rejection)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to create upload: %w", err)
 	}
@@ -67,6 +70,9 @@ func (r *mutationResolver) UploadFileWithSlug(ctx context.Context, file *graphql
 	}
 
 	uploadEntity, err := r.uploadService.Create(ctx, dto)
+	if rejection, ok := upload.AsRejection(err); ok {
+		return nil, uploadRejectionError(ctx, rejection)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to create upload: %w", err)
 	}

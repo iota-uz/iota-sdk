@@ -72,7 +72,7 @@ func (c *UploadController) Register(r *mux.Router) {
 	prefix := path.Join("/", c.cfg.Path) + "/"
 	privatePrefix := path.Join(prefix, uploadsconfig.PrivateDirectory)
 	neuteredFS := multifs.NewNeuteredFileSystem(http.Dir(fullPath))
-	publicFiles := http.StripPrefix(prefix, http.FileServer(neuteredFS))
+	publicFiles := publicUploadHeaders(http.StripPrefix(prefix, http.FileServer(neuteredFS)))
 	r.PathPrefix(prefix).Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == privatePrefix || strings.HasPrefix(r.URL.Path, privatePrefix+"/") {
 			http.NotFound(w, r)
@@ -111,15 +111,7 @@ func (c *UploadController) create(w http.ResponseWriter, r *http.Request, avatar
 	formName := r.FormValue("_formName")
 	multiple := r.FormValue("_multiple") == "true"
 
-	avatar = avatar || name == "AvatarID" // Older profile forms post to the shared route.
-	if avatar {
-		for _, header := range files {
-			if err := validateAvatarFile(header); err != nil {
-				http.Error(w, http.StatusText(http.StatusUnsupportedMediaType), http.StatusUnsupportedMediaType)
-				return
-			}
-		}
-	}
+	profile := requestedUploadProfile(r.FormValue("_profile"), name, avatar)
 
 	dtos := make([]*upload.CreateDTO, 0, len(files))
 	for _, header := range files {
@@ -135,13 +127,10 @@ func (c *UploadController) create(w http.ResponseWriter, r *http.Request, avatar
 		}(file)
 
 		dto := &upload.CreateDTO{
-			File: file,
-			Name: header.Filename,
-			Size: int(header.Size),
-		}
-
-		if avatar {
-			dto.ValidateType = upload.ValidateAvatarType
+			Profile: profile,
+			File:    file,
+			Name:    header.Filename,
+			Size:    int(header.Size),
 		}
 
 		// TODO: proper error handling
@@ -162,6 +151,13 @@ func (c *UploadController) create(w http.ResponseWriter, r *http.Request, avatar
 			templ.Handler(components.UploadTarget(props), templ.WithStreaming()).ServeHTTP(w, r)
 			return
 		}
+		if err := c.uploadService.Check(r.Context(), dto); err != nil {
+			if writeUploadRefusalText(w, r, err) {
+				return
+			}
+			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusBadRequest, nil)
+			return
+		}
 		dtos = append(dtos, dto)
 	}
 
@@ -171,8 +167,7 @@ func (c *UploadController) create(w http.ResponseWriter, r *http.Request, avatar
 		uploadEntities, err = c.uploadService.CreateMany(txCtx, dtos)
 		return err
 	})
-	if errors.Is(err, upload.ErrAvatarType) {
-		http.Error(w, http.StatusText(http.StatusUnsupportedMediaType), http.StatusUnsupportedMediaType)
+	if writeUploadRefusalText(w, r, err) {
 		return
 	}
 	if err != nil {
@@ -189,6 +184,31 @@ func (c *UploadController) create(w http.ResponseWriter, r *http.Request, avatar
 	}
 
 	templ.Handler(components.UploadTarget(props), templ.WithStreaming()).ServeHTTP(w, r)
+}
+
+// uploadFieldProfiles are the SDK's own upload fields, for forms that post
+// without _profile.
+var uploadFieldProfiles = map[string]upload.Profile{
+	"AvatarID":      upload.ProfileRasterImage,
+	"LogoID":        upload.ProfileImageOrSVG,
+	"LogoCompactID": upload.ProfileImageOrSVG,
+}
+
+// requestedUploadProfile reads the profile an upload form asks for. It is a
+// client hint: only a profile whose own checks suffice for the public root
+// can be selected, and the field the upload is later assigned to verifies the
+// stored file again.
+func requestedUploadProfile(hint, fieldName string, avatarRoute bool) upload.Profile {
+	if avatarRoute {
+		return upload.ProfileRasterImage
+	}
+	if profile, ok := upload.ParseProfile(hint); ok && profile.PublicSafe() {
+		return profile
+	}
+	if profile, ok := uploadFieldProfiles[fieldName]; ok {
+		return profile
+	}
+	return upload.ProfilePublic
 }
 
 // Download streams one upload of the current tenant to a signed-in user. It

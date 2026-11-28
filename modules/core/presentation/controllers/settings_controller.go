@@ -2,12 +2,17 @@
 package controllers
 
 import (
+	"errors"
 	"net/http"
+
+	"github.com/sirupsen/logrus"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/tenant"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/phone"
+	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 
@@ -158,33 +163,33 @@ func (c *SettingsLogoController) PostLogo(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	logoErrors := map[string]string{}
 	if dto.LogoID > 0 {
-		exists, err := c.uploadService.Exists(r.Context(), uint(dto.LogoID))
-		if err != nil {
-			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
-			return
-		}
-		if !exists {
-			logger.Error("logo upload not found")
-			http.Error(w, "Logo upload not found", http.StatusBadRequest)
-			return
-		}
 		logoID := dto.LogoID
+		if current := tenant.LogoID(); current == nil || *current != logoID {
+			if !c.verifyLogo(w, r, logger, uint(logoID), "LogoID", logoErrors) {
+				return
+			}
+		}
 		tenant = tenant.SetLogoID(&logoID)
 	}
 	if dto.LogoCompactID > 0 {
-		exists, err := c.uploadService.Exists(r.Context(), uint(dto.LogoCompactID))
+		logoCompactID := dto.LogoCompactID
+		if current := tenant.LogoCompactID(); current == nil || *current != logoCompactID {
+			if !c.verifyLogo(w, r, logger, uint(logoCompactID), "LogoCompactID", logoErrors) {
+				return
+			}
+		}
+		tenant = tenant.SetLogoCompactID(&logoCompactID)
+	}
+	if len(logoErrors) > 0 {
+		props, err := c.logoProps(r, logoErrors, nil)
 		if err != nil {
 			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 			return
 		}
-		if !exists {
-			logger.Error("compact logo upload not found")
-			http.Error(w, "Compact logo upload not found", http.StatusBadRequest)
-			return
-		}
-		logoCompactID := dto.LogoCompactID
-		tenant = tenant.SetLogoCompactID(&logoCompactID)
+		templ.Handler(settings.LogoForm(props)).ServeHTTP(w, r)
+		return
 	}
 
 	if dto.Phone != "" {
@@ -289,4 +294,25 @@ func (c *SettingsLogoController) logoProps(r *http.Request, errors map[string]st
 	}
 
 	return props, nil
+}
+
+// verifyLogo checks the upload a logo field is set to against the field's
+// profile (a raster image or a safe SVG of the tenant). A refusal is recorded
+// in fieldErrors; any other failure is answered and reported as false.
+func (c *SettingsLogoController) verifyLogo(w http.ResponseWriter, r *http.Request, logger *logrus.Entry, id uint, field string, fieldErrors map[string]string) bool {
+	_, err := c.uploadService.VerifyAssignable(r.Context(), id, upload.ProfileImageOrSVG)
+	if rejection, ok := upload.AsRejection(err); ok {
+		fieldErrors[field] = rejection.Message(r.Context())
+		return true
+	}
+	if errors.Is(err, persistence.ErrUploadNotFound) {
+		logger.Error("logo upload not found")
+		http.Error(w, "Logo upload not found", http.StatusBadRequest)
+		return false
+	}
+	if err != nil {
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+		return false
+	}
+	return true
 }

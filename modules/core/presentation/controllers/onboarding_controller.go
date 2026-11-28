@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/gabriel-vasile/mimetype"
 	"github.com/gorilla/mux"
 
 	coreuser "github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
@@ -272,11 +271,7 @@ func validateAvatarFile(header *multipart.FileHeader) error {
 		return err
 	}
 	defer func() { _ = file.Close() }()
-	detected, err := mimetype.DetectReader(file)
-	if err != nil {
-		return err
-	}
-	return upload.ValidateAvatarType(header.Filename, detected)
+	return upload.DefaultPolicy().CheckReader(upload.ProfileRasterImage, header.Filename, file)
 }
 
 func (c *OnboardingController) saveAvatar(ctx context.Context, r *http.Request) (uint, error) {
@@ -290,10 +285,10 @@ func (c *OnboardingController) saveAvatar(ctx context.Context, r *http.Request) 
 	}
 	defer func() { _ = file.Close() }()
 	created, err := c.uploadService.Create(ctx, &upload.CreateDTO{
-		ValidateType: upload.ValidateAvatarType,
-		File:         file,
-		Name:         header.Filename,
-		Size:         int(header.Size),
+		Profile: upload.ProfileRasterImage,
+		File:    file,
+		Name:    header.Filename,
+		Size:    int(header.Size),
 	})
 	if err != nil {
 		return 0, err

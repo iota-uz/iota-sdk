@@ -2056,5 +2056,13 @@
 		},
 		"FewerCurrencies": "Fewer currencies",
 		"Empty": "Nothing found: totals are zero. Change the period or filters."
+	},
+	"UploadPolicy": {
+		"Refused": "This file type cannot be uploaded.",
+		"NotImage": "The file must be a PNG, JPEG, GIF or WebP image.",
+		"NotImageSVG": "The file must be a PNG, JPEG, GIF or WebP image or an SVG.",
+		"SVGUnsafe": "This SVG contains scripts, links or elements that are not allowed. Export it as a plain SVG.",
+		"SVGMalformed": "This file is not a valid SVG image.",
+		"SVGTooLarge": "This SVG is too large or too complex."
 	}
 }

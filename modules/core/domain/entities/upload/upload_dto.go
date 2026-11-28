@@ -40,6 +40,10 @@ type GeoPoint struct {
 // uploadsconfig.Config and httpconfig.Config respectively. A zero UploadsPath
 // defaults to "static"; a zero Domain leaves URL host-relative.
 type CreateDTO struct {
+	// Profile is what the upload service accepts for this file; zero means
+	// ProfilePublic for the public root and ProfilePrivate for CreatePrivate.
+	// The public root never accepts a profile that is not PublicSafe.
+	Profile      Profile       `json:"-" form:"-" validate:"-"`
 	ValidateType TypePolicy    `json:"-" form:"-" validate:"-"`
 	File         io.ReadSeeker `validate:"required"`
 	Name         string        `validate:"required"`
