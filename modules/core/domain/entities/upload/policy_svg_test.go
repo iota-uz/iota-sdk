@@ -153,6 +153,16 @@ func TestValidateSVG(t *testing.T) {
 		{"too deep", []byte(svgDoc(strings.Repeat("<g>", svgMaxDepth+1) + strings.Repeat("</g>", svgMaxDepth+1))), RejectSVGTooLarge},
 		{"too many tokens", []byte(svgDoc(strings.Repeat("<g/>", svgMaxTokens))), RejectSVGTooLarge},
 		{"too large", []byte(svgDoc(`<!--` + strings.Repeat("x", SVGMaxBytes) + `-->`)), RejectSVGTooLarge},
+		{"escaped url in fill", []byte(svgDoc(`<rect fill="u\72l(https://evil.example/p.svg#g)"/>`)), RejectSVGUnsafe},
+		{"escaped url in cursor", []byte(svgDoc(`<rect cursor="u\72l(https://evil.example/c.png),auto"/>`)), RejectSVGUnsafe},
+		{"escaped url in filter", []byte(svgDoc(`<rect filter="ur\l(https://evil.example/f.svg#f)"/>`)), RejectSVGUnsafe},
+		{"escaped url in mask", []byte(svgDoc(`<rect mask="\75 rl(https://evil.example/m.svg#m)"/>`)), RejectSVGUnsafe},
+		{"escaped url set by animation", []byte(svgDoc(`<rect><set attributeName="fill" to="u\72l(https://evil.example/p.svg#g)"/></rect>`)), RejectSVGUnsafe},
+		{"escaped url in animation from", []byte(svgDoc(`<rect><animate attributeName="fill" from="u\72l(https://evil.example/p.svg#g)" to="red" dur="1s"/></rect>`)), RejectSVGUnsafe},
+		{"escaped url in animation values", []byte(svgDoc(`<rect><animate attributeName="fill" values="red;u\72l(https://evil.example/p.svg#g)" dur="1s"/></rect>`)), RejectSVGUnsafe},
+		{"escaped url in animation by", []byte(svgDoc(`<rect><animate attributeName="fill" by="u\72l(https://evil.example/p.svg#g)" dur="1s"/></rect>`)), RejectSVGUnsafe},
+		{"escaped attribute name of animation", []byte(svgDoc(`<rect><set attributeName="\66 ill" to="red"/></rect>`)), RejectSVGUnsafe},
+		{"editor path with backslashes", []byte(svgDoc(`<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" inkscape:export-filename="C:\Users\me\logo.png" sodipodi:docname="D:\work\logo.svg"><path d="M0 0h1v1z"/></g>`)), ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

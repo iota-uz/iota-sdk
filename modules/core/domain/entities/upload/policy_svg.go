@@ -350,6 +350,13 @@ func checkSVGAttr(attr xml.Attr, isImage, isAnimation bool) *svgViolation {
 		return nil // namespace declarations; the elements using them are checked
 	}
 	value := attr.Value
+	if strings.ContainsRune(value, '\\') && !isInertNamespace(space) {
+		// Presentation attributes and animation values are parsed as CSS,
+		// which decodes escapes in a function name (u\72l( is url().
+		// Attributes of editor namespaces are never parsed and keep their
+		// Windows paths.
+		return svgUnsafe("backslash in attribute %s", truncate(attr.Name.Local, 32))
+	}
 	switch {
 	case strings.HasPrefix(local, "on"):
 		return svgUnsafe("event handler attribute %s", truncate(attr.Name.Local, 32))
