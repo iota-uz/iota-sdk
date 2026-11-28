@@ -1072,8 +1072,13 @@ func TestHost_ResolveCacheKey_SkipsResolveCubeOnCacheHitFacetsDrillsAndAdmission
 		coalesceKey   atomic.Bool
 		loaderEntered = make(chan struct{}, 1)
 		releaseLoader = make(chan struct{})
+		releaseOnce   sync.Once
 		joinObserved  atomic.Int32
 	)
+	closeReleaseLoader := func() {
+		releaseOnce.Do(func() { close(releaseLoader) })
+	}
+	t.Cleanup(closeReleaseLoader)
 
 	host, err := serve.NewHost(serve.HostConfig{
 		BasePath: "/analytics/cached-cube/lens",
@@ -1103,14 +1108,18 @@ func TestHost_ResolveCacheKey_SkipsResolveCubeOnCacheHitFacetsDrillsAndAdmission
 				CubeKey: cubeKey,
 			}, nil
 		},
-		ResolveCube: func(_ context.Context, r *http.Request, _ cube.DrillContext) (serve.ResolvedCube, error) {
+		ResolveCube: func(loadCtx context.Context, r *http.Request, _ cube.DrillContext) (serve.ResolvedCube, error) {
 			resolveCalls.Add(1)
 			if coalesceKey.Load() && r.URL.Query().Get("range-start") == "2026-07-01" {
 				select {
 				case loaderEntered <- struct{}{}:
 				default:
 				}
-				<-releaseLoader
+				select {
+				case <-releaseLoader:
+				case <-loadCtx.Done():
+					return serve.ResolvedCube{}, loadCtx.Err()
+				}
 			}
 			scope := r.Header.Get("X-Tenant")
 			if scope == "" {
@@ -1235,7 +1244,7 @@ func TestHost_ResolveCacheKey_SkipsResolveCubeOnCacheHitFacetsDrillsAndAdmission
 	require.Eventually(t, func() bool {
 		return joinObserved.Load() == concurrentFacets
 	}, 5*time.Second, 5*time.Millisecond, "all concurrent callers should enter before loader finishes")
-	close(releaseLoader)
+	closeReleaseLoader()
 	wg.Wait()
 	for _, code := range codes {
 		require.Equal(t, http.StatusOK, code)
@@ -1555,4 +1564,274 @@ func TestHost_ResolveCacheKey_SharedCubeDoesNotLeakFirstRequestURLValues(t *test
 	mu.Lock()
 	defer mu.Unlock()
 	require.Equal(t, []string{"first", "second"}, seenCustomParam, "cached cube must never override the current request's URL values")
+}
+
+func TestHost_ResolveCacheKey_DashboardPanicContainedAndRetryable(t *testing.T) {
+	t.Parallel()
+
+	// Would be falsely green if a panic inside ResolveDashboard on ReportCache.run's
+	// worker goroutine crashed the process, leaked BuildLimiter, or blocked retries.
+	rt := lensruntime.New(lensruntime.Options{})
+	limiter := serve.NewReportBuildLimiter(1, 0)
+	frames, err := frame.FromRows("root", frame.Row{"value": 7.0})
+	require.NoError(t, err)
+	dashSpec := lens.DashboardSpec{
+		ID:       "panic_dash",
+		Title:    "Panic Recovery Dashboard",
+		Datasets: []lens.DatasetSpec{{Name: "root_ds", Kind: lens.DatasetKindStatic, Static: frames}},
+		Rows: []lens.RowSpec{{
+			Panels: []panel.Spec{panel.Stat("kpi", "KPI", "root_ds").ValueField("value").Terminal().Build()},
+		}},
+	}
+	require.NoError(t, lensruntime.Validate(dashSpec))
+
+	var shouldPanic atomic.Bool
+	shouldPanic.Store(true)
+	host, err := serve.NewHost(serve.HostConfig{
+		BasePath: "/analytics/panic-dash/lens",
+		Executor: engine.New(rt).Executor(),
+		Cache:    serve.CacheOptions{BuildLimiter: limiter},
+		ResolveCacheKey: func(_ context.Context, _ *http.Request) (serve.RequestCacheKey, error) {
+			return serve.RequestCacheKey{
+				Request: lensruntime.Request{DataScope: "tenant-1", Locale: "en", Timezone: "UTC"},
+			}, nil
+		},
+		ResolveDashboard: func(_ context.Context, _ *http.Request) (serve.ResolvedDashboard, error) {
+			if shouldPanic.CompareAndSwap(true, false) {
+				panic("dashboard resolver panic")
+			}
+			return serve.ResolvedDashboard{
+				Spec:    dashSpec,
+				Request: lensruntime.Request{DataScope: "tenant-1", Locale: "en", Timezone: "UTC"},
+			}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer host.Close()
+
+	handler := host.Handler()
+	recPanic := httptest.NewRecorder()
+	handler.ServeHTTP(recPanic, httptest.NewRequest(http.MethodGet, "/analytics/panic-dash/lens/document", nil))
+	require.Equal(t, http.StatusInternalServerError, recPanic.Code)
+
+	recRetry := httptest.NewRecorder()
+	handler.ServeHTTP(recRetry, httptest.NewRequest(http.MethodGet, "/analytics/panic-dash/lens/document", nil))
+	require.Equal(t, http.StatusOK, recRetry.Code, recRetry.Body.String())
+}
+
+func TestHost_SharedBudget_ReportReclaimsCubeCacheEntries(t *testing.T) {
+	t.Parallel()
+
+	// Would be falsely green if cached cubes on the shared Budget blocked ReportCache
+	// from admitting a report that fits once cube entries are reclaimed.
+	rt := lensruntime.New(lensruntime.Options{})
+	baseSpec := buildTestCubeSpec(t)
+
+	// Measure the approximate bytes of one document build + one cube entry using a
+	// generous budget, then pick a tight budget that fits the document build + cube
+	// eviction, but NOT two warm cubes plus the document simultaneously.
+	probeBudget := resource.NewBudget(4 << 20)
+	probeHost, err := serve.NewHost(serve.HostConfig{
+		BasePath: "/analytics/probe/lens",
+		Executor: engine.New(rt).Executor(),
+		Cache:    serve.CacheOptions{Budget: probeBudget},
+		ResolveCacheKey: func(_ context.Context, r *http.Request) (serve.RequestCacheKey, error) {
+			return serve.RequestCacheKey{
+				Request: lensruntime.Request{DataScope: "tenant-1", Locale: "ru", Timezone: "UTC"},
+				CubeKey: r.URL.Query().Get("range"),
+			}, nil
+		},
+		ResolveCube: func(_ context.Context, _ *http.Request, _ cube.DrillContext) (serve.ResolvedCube, error) {
+			return serve.ResolvedCube{Spec: baseSpec}, nil
+		},
+	})
+	require.NoError(t, err)
+	recProbe := httptest.NewRecorder()
+	probeHost.Handler().ServeHTTP(recProbe, httptest.NewRequest(http.MethodGet, "/analytics/probe/lens/document?range=r0", nil))
+	require.Equal(t, http.StatusOK, recProbe.Code, recProbe.Body.String())
+	singleDocPlusCubeBytes := probeBudget.Used()
+	probeHost.Close()
+
+	// Set a tight budget slightly larger than one document + cube, then pre-fill
+	// cube cache via /facet-options on distinct ranges before requesting /document.
+	tightBudget := resource.NewBudget(singleDocPlusCubeBytes + 4096)
+	host, err := serve.NewHost(serve.HostConfig{
+		BasePath: "/analytics/reclaim/lens",
+		Executor: engine.New(rt).Executor(),
+		Cache:    serve.CacheOptions{Budget: tightBudget},
+		ResolveCacheKey: func(_ context.Context, r *http.Request) (serve.RequestCacheKey, error) {
+			return serve.RequestCacheKey{
+				Request: lensruntime.Request{DataScope: "tenant-1", Locale: "ru", Timezone: "UTC"},
+				CubeKey: r.URL.Query().Get("range"),
+			}, nil
+		},
+		ResolveCube: func(_ context.Context, _ *http.Request, _ cube.DrillContext) (serve.ResolvedCube, error) {
+			return serve.ResolvedCube{Spec: baseSpec}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer host.Close()
+
+	handler := host.Handler()
+	for _, rKey := range []string{"r1", "r2", "r3", "r4"} {
+		recFacet := httptest.NewRecorder()
+		handler.ServeHTTP(recFacet, httptest.NewRequest(http.MethodGet, "/analytics/reclaim/lens/facet-options?_facet=agent_type&range="+rKey, nil))
+		require.Equal(t, http.StatusOK, recFacet.Code, recFacet.Body.String())
+	}
+	require.Positive(t, tightBudget.Used())
+
+	// Building /document for a new range must reclaim cube cache entries instead of 503.
+	recDoc := httptest.NewRecorder()
+	handler.ServeHTTP(recDoc, httptest.NewRequest(http.MethodGet, "/analytics/reclaim/lens/document?range=r5", nil))
+	require.Equal(t, http.StatusOK, recDoc.Code, recDoc.Body.String())
+}
+
+func TestHost_ResolveCacheKey_CurrentOverridesTakePrecedenceAndPartialDataSourcesMerge(t *testing.T) {
+	t.Parallel()
+
+	// Would be falsely green if cached cube Overrides replaced current request Overrides,
+	// or if a partial DataSources map from ResolveCacheKey prevented restoring "primary"
+	// on deferred /panel execution.
+	rt := lensruntime.New(lensruntime.Options{})
+	baseSpec := buildTestCubeSpec(t)
+
+	var (
+		ovMu         sync.Mutex
+		seenOverride []any
+	)
+	exec := &capturingParamExecutor{
+		base: engine.New(rt).Executor(),
+		on: func(req lensruntime.Request) {
+			ovMu.Lock()
+			seenOverride = append(seenOverride, req.Overrides["tier"])
+			ovMu.Unlock()
+		},
+	}
+
+	host, err := serve.NewHost(serve.HostConfig{
+		BasePath: "/analytics/ov-precedence/lens",
+		Executor: exec,
+		ResolveCacheKey: func(_ context.Context, r *http.Request) (serve.RequestCacheKey, error) {
+			ov := map[string]any{}
+			if tier := r.URL.Query().Get("tier"); tier != "" {
+				ov["tier"] = tier
+			}
+			return serve.RequestCacheKey{
+				Request: lensruntime.Request{
+					DataScope: "tenant-1",
+					Locale:    "ru",
+					Timezone:  "UTC",
+					Overrides: ov,
+				},
+				CubeKey: "shared-overrides",
+			}, nil
+		},
+		ResolveCube: func(_ context.Context, _ *http.Request, _ cube.DrillContext) (serve.ResolvedCube, error) {
+			return serve.ResolvedCube{
+				Spec: baseSpec,
+				Request: lensruntime.Request{
+					Overrides: map[string]any{"tier": "cached-default"},
+				},
+			}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer host.Close()
+
+	// 1. First request without explicit override gets cube default ("cached-default").
+	rec1 := httptest.NewRecorder()
+	host.Handler().ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/analytics/ov-precedence/lens/document?v=1", nil))
+	require.Equal(t, http.StatusOK, rec1.Code, rec1.Body.String())
+
+	// 2. Second request sharing the cached cube supplies tier=vip; current override must win.
+	rec2 := httptest.NewRecorder()
+	host.Handler().ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/analytics/ov-precedence/lens/document?v=2&tier=vip", nil))
+	require.Equal(t, http.StatusOK, rec2.Code, rec2.Body.String())
+
+	ovMu.Lock()
+	require.Equal(t, []any{"cached-default", "vip"}, seenOverride)
+	ovMu.Unlock()
+
+	// 3. Partial DataSources in ResolveCacheKey ("secondary") must still merge with
+	// resolver-supplied "primary" on deferred /panel execution.
+	primaryDS := &stubSQLDataSource{
+		queryFunc: func(_ context.Context, _ datasource.QueryRequest) (*frame.FrameSet, error) {
+			return frame.FromRows("sql_kpi", frame.Row{"value": 55.0})
+		},
+	}
+	secondaryDS := &stubSQLDataSource{
+		queryFunc: func(_ context.Context, _ datasource.QueryRequest) (*frame.FrameSet, error) {
+			return frame.FromRows("secondary", frame.Row{"value": 1.0})
+		},
+	}
+	dashSpec := lens.DashboardSpec{
+		ID:    "partial_ds_dash",
+		Title: "Partial DS Dashboard",
+		Datasets: []lens.DatasetSpec{{
+			Name:   "sql_kpi",
+			Kind:   lens.DatasetKindQuery,
+			Source: "primary",
+			Query:  &lens.QuerySpec{Text: "SELECT 55 AS value", Kind: datasource.QueryKindRaw},
+		}},
+		Rows: []lens.RowSpec{{
+			Panels: []panel.Spec{panel.Stat("sql_stat", "SQL KPI", "sql_kpi").ValueField("value").Terminal().Build()},
+		}},
+	}
+	require.NoError(t, lensruntime.Validate(dashSpec))
+
+	dsHost, err := serve.NewHost(serve.HostConfig{
+		BasePath:    "/analytics/partial-ds/lens",
+		Executor:    engine.New(rt).Executor(),
+		Progressive: true,
+		ResolveCacheKey: func(_ context.Context, _ *http.Request) (serve.RequestCacheKey, error) {
+			return serve.RequestCacheKey{
+				Request: lensruntime.Request{
+					DataScope:            "tenant-1",
+					Locale:               "en",
+					Timezone:             "UTC",
+					DataSources:          map[string]datasource.DataSource{"secondary": secondaryDS},
+					DataSourceIdentities: map[string]string{"secondary": "secondary:v1"},
+				},
+			}, nil
+		},
+		ResolveDashboard: func(_ context.Context, _ *http.Request) (serve.ResolvedDashboard, error) {
+			return serve.ResolvedDashboard{
+				Spec: dashSpec,
+				Request: lensruntime.Request{
+					DataSources:          map[string]datasource.DataSource{"primary": primaryDS},
+					DataSourceIdentities: map[string]string{"primary": "primary:v1"},
+				},
+			}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer dsHost.Close()
+
+	recDoc := httptest.NewRecorder()
+	dsHost.Handler().ServeHTTP(recDoc, httptest.NewRequest(http.MethodGet, "/analytics/partial-ds/lens/document", nil))
+	require.Equal(t, http.StatusOK, recDoc.Code, recDoc.Body.String())
+	var doc document.DashboardDocument
+	require.NoError(t, json.Unmarshal(recDoc.Body.Bytes(), &doc))
+
+	panelBody, err := json.Marshal(document.PanelBatchRequest{
+		SnapshotID: doc.SnapshotID,
+		Panels:     []document.PanelRequest{{PanelID: "sql_stat"}},
+	})
+	require.NoError(t, err)
+	recPanel := httptest.NewRecorder()
+	dsHost.Handler().ServeHTTP(recPanel, httptest.NewRequest(http.MethodPost, "/analytics/partial-ds/lens/panel", bytes.NewReader(panelBody)))
+	require.Equal(t, http.StatusOK, recPanel.Code, recPanel.Body.String())
+
+	dec := json.NewDecoder(recPanel.Body)
+	var sawPanel bool
+	for dec.More() {
+		var evt document.PanelBatchStreamEvent
+		require.NoError(t, dec.Decode(&evt))
+		if evt.PanelID == "sql_stat" {
+			sawPanel = true
+			require.NotNil(t, evt.Result)
+			require.Nil(t, evt.Result.Error, "partial ResolveCacheKey DataSources must not prevent restoring primary on /panel")
+		}
+	}
+	require.True(t, sawPanel)
 }

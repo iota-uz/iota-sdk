@@ -16,6 +16,7 @@ type cubeCacheEntry struct {
 	value       ResolvedCube
 	expiresAt   time.Time
 	gen         uint64
+	bytes       int64
 	reservation *resource.Reservation
 	element     *list.Element
 }
@@ -50,6 +51,7 @@ type hostCubeCache struct {
 	// admission so duplicate same-key facet misses coalesce before competing for
 	// limiter slots, while already-admitted document builds never wait on them.
 	pendingAdmit map[string]*cubeFlight
+	directLoads  map[string]int
 	latestGen    map[string]uint64
 	nextGen      uint64
 	lru          *list.List
@@ -87,6 +89,7 @@ func newHostCubeCache(
 		byKey:         make(map[string]*cubeCacheEntry),
 		flights:       make(map[string]*cubeFlight),
 		pendingAdmit:  make(map[string]*cubeFlight),
+		directLoads:   make(map[string]int),
 		latestGen:     make(map[string]uint64),
 		lru:           list.New(),
 		closeCh:       make(chan struct{}),
@@ -141,7 +144,10 @@ func (c *hostCubeCache) getOrLoad(
 		return c.waitFlight(ctx, canonical, flight)
 	}
 
-	// Already admitted (or no limiter configured): publish immediately into flights.
+	// Already admitted (e.g. ReportCache.run holding a BuildLimiter permit) or no
+	// limiter configured: execute synchronously on the caller's goroutine so the
+	// caller's permit stays held until load actually exits, while still publishing
+	// into flights so concurrent requests can coalesce onto it.
 	workCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.buildTimeout)
 	flight := &cubeFlight{
 		done:    make(chan struct{}),
@@ -153,8 +159,39 @@ func (c *hostCubeCache) getOrLoad(
 	gen := c.nextGen
 	c.mu.Unlock()
 
-	go c.executeFlight(workCtx, canonical, flight, gen, nil, load)
-	return c.waitFlight(ctx, canonical, flight)
+	stopWatch := context.AfterFunc(ctx, func() {
+		var cancelWork context.CancelFunc
+		c.mu.Lock()
+		if flight.waiters <= 1 {
+			flight.abandoned = true
+			if c.flights[canonical] == flight {
+				delete(c.flights, canonical)
+			}
+			c.pruneGenLocked(canonical)
+			cancelWork = flight.cancel
+		}
+		c.mu.Unlock()
+		if cancelWork != nil {
+			cancelWork()
+		}
+	})
+	c.executeFlight(workCtx, canonical, flight, gen, nil, load)
+	stopWatch()
+
+	c.mu.Lock()
+	flight.waiters--
+	if flight.waiters == 0 {
+		if c.flights[canonical] == flight {
+			delete(c.flights, canonical)
+		}
+		c.pruneGenLocked(canonical)
+	}
+	val, loadErr := flight.value, flight.err
+	c.mu.Unlock()
+	if ctx.Err() != nil {
+		return ResolvedCube{}, ctx.Err()
+	}
+	return val, loadErr
 }
 
 func (c *hostCubeCache) runPendingAdmitFlight(
@@ -299,9 +336,24 @@ func (c *hostCubeCache) loadDirect(
 		}
 	}
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return ResolvedCube{}, context.Canceled
+	}
+	c.directLoads[canonical]++
 	c.nextGen++
 	gen := c.nextGen
 	c.mu.Unlock()
+
+	defer func() {
+		c.mu.Lock()
+		c.directLoads[canonical]--
+		if c.directLoads[canonical] <= 0 {
+			delete(c.directLoads, canonical)
+		}
+		c.pruneGenLocked(canonical)
+		c.mu.Unlock()
+	}()
 
 	val, err := load(ctx)
 	if err != nil {
@@ -386,9 +438,13 @@ func (c *hostCubeCache) storeLocked(canonical string, val ResolvedCube, gen uint
 	c.latestGen[canonical] = gen
 
 	existing := c.byKey[canonical]
-	var res *resource.Reservation
+	var (
+		res   *resource.Reservation
+		bytes int64
+	)
 	if c.budget != nil {
-		bytes, cacheable := estimateCubeEntryBytes(canonical, val, c.maxEntryBytes)
+		var cacheable bool
+		bytes, cacheable = estimateCubeEntryBytes(canonical, val, c.maxEntryBytes)
 		if !cacheable {
 			if existing != nil {
 				c.removeLocked(existing)
@@ -401,6 +457,7 @@ func (c *hostCubeCache) storeLocked(canonical string, val ResolvedCube, gen uint
 				existing.value = val
 				existing.expiresAt = time.Now().Add(c.ttl)
 				existing.gen = gen
+				existing.bytes = bytes
 				existing.reservation = replaced
 				c.lru.MoveToFront(existing.element)
 				return
@@ -430,6 +487,7 @@ func (c *hostCubeCache) storeLocked(canonical string, val ResolvedCube, gen uint
 		existing.value = val
 		existing.expiresAt = now.Add(c.ttl)
 		existing.gen = gen
+		existing.bytes = bytes
 		if res != nil {
 			if existing.reservation != nil {
 				existing.reservation.Release()
@@ -444,6 +502,7 @@ func (c *hostCubeCache) storeLocked(canonical string, val ResolvedCube, gen uint
 		value:       val,
 		expiresAt:   now.Add(c.ttl),
 		gen:         gen,
+		bytes:       bytes,
 		reservation: res,
 	}
 	entry.element = c.lru.PushFront(entry)
@@ -455,6 +514,27 @@ func (c *hostCubeCache) storeLocked(canonical string, val ResolvedCube, gen uint
 		}
 		c.removeLocked(back.Value.(*cubeCacheEntry))
 	}
+}
+
+// Reclaim evicts least-recently-used cube entries to free at least needed bytes
+// in the shared resource.Budget, returning the total bytes released.
+func (c *hostCubeCache) Reclaim(needed int64) int64 {
+	if needed <= 0 || c.budget == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var freed int64
+	for freed < needed {
+		back := c.lru.Back()
+		if back == nil {
+			break
+		}
+		entry := back.Value.(*cubeCacheEntry)
+		freed += entry.bytes
+		c.removeLocked(entry)
+	}
+	return freed
 }
 
 func (c *hostCubeCache) removeLocked(entry *cubeCacheEntry) {
@@ -472,11 +552,15 @@ func (c *hostCubeCache) removeLocked(entry *cubeCacheEntry) {
 		entry.reservation.Release()
 		entry.reservation = nil
 	}
+	entry.bytes = 0
 	c.pruneGenLocked(entry.key)
 }
 
 func (c *hostCubeCache) pruneGenLocked(canonical string) {
-	if c.byKey[canonical] == nil && c.flights[canonical] == nil && c.pendingAdmit[canonical] == nil {
+	if c.byKey[canonical] == nil &&
+		c.flights[canonical] == nil &&
+		c.pendingAdmit[canonical] == nil &&
+		c.directLoads[canonical] == 0 {
 		delete(c.latestGen, canonical)
 	}
 }
@@ -485,34 +569,48 @@ func estimateCubeEntryBytes(canonical string, val ResolvedCube, limit int64) (in
 	if limit <= 0 {
 		limit = document.DefaultMaxDocumentBytes
 	}
-	size := int64(len(canonical)) + 1024 +
+	size := int64(len(canonical)+len(val.PagePath)+len(val.CacheKey)+len(val.Variant)) + 1024 +
 		int64(len(val.Spec.Dimensions)+len(val.Spec.Measures)+len(val.Spec.Joins)+len(val.Spec.Where))*256
 	if size > limit {
 		return 0, false
 	}
-	if val.Spec.Data != nil {
-		dataBytes, err := resource.Estimate(val.Spec.Data, limit-size)
+	addEstimate := func(v any) bool {
+		n, err := resource.Estimate(v, limit-size)
 		if err != nil {
-			return 0, false
+			return false
 		}
-		size += dataBytes
+		size += n
+		return size <= limit
+	}
+	if val.Spec.Data != nil && !addEstimate(val.Spec.Data) {
+		return 0, false
+	}
+	if len(val.Spec.Params) > 0 && !addEstimate(val.Spec.Params) {
+		return 0, false
+	}
+	if len(val.Request.Overrides) > 0 && !addEstimate(val.Request.Overrides) {
+		return 0, false
+	}
+	if len(val.Request.DataSourceIdentities) > 0 && !addEstimate(val.Request.DataSourceIdentities) {
+		return 0, false
+	}
+	if len(val.DocumentOptions.Filters) > 0 && !addEstimate(val.DocumentOptions.Filters) {
+		return 0, false
+	}
+	if len(val.DocumentOptions.I18n) > 0 && !addEstimate(val.DocumentOptions.I18n) {
+		return 0, false
 	}
 	for _, dim := range val.Spec.Dimensions {
-		if dim.Override != nil && dim.Override.Static != nil {
-			overrideBytes, err := resource.Estimate(dim.Override.Static, limit-size)
-			if err != nil {
-				return 0, false
-			}
-			size += overrideBytes
+		if len(dim.LabelMap) > 0 && !addEstimate(dim.LabelMap) {
+			return 0, false
+		}
+		if dim.Override != nil && dim.Override.Static != nil && !addEstimate(dim.Override.Static) {
+			return 0, false
 		}
 	}
 	for _, measure := range val.Spec.Measures {
-		if measure.Override != nil && measure.Override.Static != nil {
-			overrideBytes, err := resource.Estimate(measure.Override.Static, limit-size)
-			if err != nil {
-				return 0, false
-			}
-			size += overrideBytes
+		if measure.Override != nil && measure.Override.Static != nil && !addEstimate(measure.Override.Static) {
+			return 0, false
 		}
 	}
 	if size > limit {
@@ -539,6 +637,7 @@ func (c *hostCubeCache) Close() {
 			entry.reservation.Release()
 			entry.reservation = nil
 		}
+		entry.bytes = 0
 	}
 	clear(c.byKey)
 	clear(c.latestGen)

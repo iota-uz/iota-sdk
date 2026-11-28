@@ -14,6 +14,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/lens/cube"
 	"github.com/iota-uz/iota-sdk/pkg/lens/frame"
 	"github.com/iota-uz/iota-sdk/pkg/lens/resource"
+	lensruntime "github.com/iota-uz/iota-sdk/pkg/lens/runtime"
 )
 
 func cubeTestKey(params string) ReportKey {
@@ -62,7 +63,8 @@ func TestHostCubeCache_PanicContainmentAndRetry(t *testing.T) {
 }
 
 // Falsely green if a new request joins a flight abandoned by its last waiter,
-// or if the old abandoned worker deletes the replacement flight.
+// or if the old abandoned worker deletes a replacement flight registered while
+// the old worker is still exiting.
 func TestHostCubeCache_AbandonedFlightNotJoinable(t *testing.T) {
 	t.Parallel()
 
@@ -70,34 +72,65 @@ func TestHostCubeCache_AbandonedFlightNotJoinable(t *testing.T) {
 	defer cache.Close()
 
 	key := cubeTestKey("abandon-case")
+	canonical, err := key.canonical()
+	require.NoError(t, err)
+
 	firstStarted := make(chan struct{})
 	firstRelease := make(chan struct{})
+	firstWorkerDone := make(chan struct{})
+	replaceStarted := make(chan struct{})
+	replaceRelease := make(chan struct{})
 	replacementVal := smallTestResolvedCube(t, "fresh")
 
 	ctx1, cancel1 := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := cache.getOrLoad(ctx1, key, true, func(loadCtx context.Context) (ResolvedCube, error) {
+		_, loadErr := cache.getOrLoad(ctx1, key, true, func(loadCtx context.Context) (ResolvedCube, error) {
+			defer close(firstWorkerDone)
 			close(firstStarted)
 			<-firstRelease
 			return ResolvedCube{}, loadCtx.Err()
 		})
-		errCh <- err
+		errCh <- loadErr
 	}()
 
 	<-firstStarted
 	cancel1()
 	require.ErrorIs(t, <-errCh, context.Canceled)
 
-	// Old worker is still blocked on firstRelease; a live request must start a fresh flight.
-	got, err := cache.getOrLoad(context.Background(), key, true, func(context.Context) (ResolvedCube, error) {
-		return replacementVal, nil
-	})
-	require.NoError(t, err)
-	require.Equal(t, "fresh", got.Spec.Title)
+	// Start a replacement flight while the old abandoned worker is still blocked.
+	var (
+		replaceVal ResolvedCube
+		replaceErr error
+		replaceWG  sync.WaitGroup
+	)
+	replaceWG.Add(1)
+	go func() {
+		defer replaceWG.Done()
+		replaceVal, replaceErr = cache.getOrLoad(context.Background(), key, true, func(context.Context) (ResolvedCube, error) {
+			close(replaceStarted)
+			<-replaceRelease
+			return replacementVal, nil
+		})
+	}()
+	<-replaceStarted
 
-	// Unblock the abandoned worker; it must not clobber the cached replacement.
+	// Release the old abandoned worker and wait for it to fully exit while the
+	// replacement flight is still active.
 	close(firstRelease)
+	<-firstWorkerDone
+
+	// Confirm the replacement flight is still registered (old worker did not delete it).
+	cache.mu.Lock()
+	activeFlight := cache.flights[canonical]
+	cache.mu.Unlock()
+	require.NotNil(t, activeFlight, "exiting abandoned worker must not delete the replacement flight")
+
+	close(replaceRelease)
+	replaceWG.Wait()
+	require.NoError(t, replaceErr)
+	require.Equal(t, "fresh", replaceVal.Spec.Title)
+
 	hit, err := cache.getOrLoad(context.Background(), key, true, func(context.Context) (ResolvedCube, error) {
 		return ResolvedCube{}, errors.New("expected cache hit from replacement flight")
 	})
@@ -105,8 +138,8 @@ func TestHostCubeCache_AbandonedFlightNotJoinable(t *testing.T) {
 	require.Equal(t, "fresh", hit.Spec.Title)
 }
 
-// Falsely green if retained cube bytes are not reserved, evicted on pressure,
-// released on Close, or skipped when oversized.
+// Falsely green if retained cube bytes (including Request.Overrides) are not
+// reserved, released on Close, or skipped when oversized.
 func TestHostCubeCache_ByteBudgetAccountingAndOversizedSkip(t *testing.T) {
 	t.Parallel()
 
@@ -122,7 +155,7 @@ func TestHostCubeCache_ByteBudgetAccountingAndOversizedSkip(t *testing.T) {
 	require.Equal(t, "v1", got1.Spec.Title)
 	require.Positive(t, budget.Used(), "cached cube must reserve bytes in shared budget")
 
-	// 2. Oversized cube (> maxEntryBytes) is served without caching.
+	// 2. Oversized Spec.Data (> maxEntryBytes) is served without caching.
 	bigPayload := strings.Repeat("x", 4096) // ~24 KiB estimated > 8 KiB maxEntryBytes
 	bigFS, err := frame.FromRows("big", frame.Row{"payload": bigPayload})
 	require.NoError(t, err)
@@ -139,12 +172,30 @@ func TestHostCubeCache_ByteBudgetAccountingAndOversizedSkip(t *testing.T) {
 	}
 	require.Equal(t, int32(2), bigLoads.Load(), "oversized cube must be served without caching")
 
-	// 3. Close releases every retained byte reservation back to the shared budget.
+	// 3. Oversized Request.Overrides (> maxEntryBytes) is also accounted and served without caching.
+	bigOverrideVal := smallTestResolvedCube(t, "big-override")
+	bigOverrideVal.Request = lensruntime.Request{
+		Overrides: map[string]any{"huge": strings.Repeat("y", 4096)},
+	}
+	var overrideLoads atomic.Int32
+	for range 2 {
+		gotOv, ovErr := cache.getOrLoad(context.Background(), cubeTestKey("k-big-override"), false, func(context.Context) (ResolvedCube, error) {
+			overrideLoads.Add(1)
+			return bigOverrideVal, nil
+		})
+		require.NoError(t, ovErr)
+		require.Equal(t, "big-override", gotOv.Spec.Title)
+	}
+	require.Equal(t, int32(2), overrideLoads.Load(), "cube with oversized Request.Overrides must not bypass byte budget")
+
+	// 4. Close releases every retained byte reservation back to the shared budget.
 	cache.Close()
 	require.Zero(t, budget.Used(), "Close must release all cube cache budget reservations")
 }
 
-// Falsely green if a slower earlier load overwrites a fresher recompute entry.
+// Falsely green if a slower earlier load overwrites a fresher recompute entry,
+// or if an eviction drops the generation watermark while an older loadDirect is
+// still active.
 func TestHostCubeCache_GenerationPreventsStaleOverwrite(t *testing.T) {
 	t.Parallel()
 
@@ -159,7 +210,7 @@ func TestHostCubeCache_GenerationPreventsStaleOverwrite(t *testing.T) {
 	releaseSlow := make(chan struct{})
 	slowDone := make(chan error, 1)
 	go func() {
-		_, err := cache.getOrLoad(context.Background(), key, false, func(context.Context) (ResolvedCube, error) {
+		_, err := cache.getOrLoad(WithRecompute(context.Background()), key, false, func(context.Context) (ResolvedCube, error) {
 			close(slowStarted)
 			<-releaseSlow
 			return staleVal, nil
@@ -169,22 +220,70 @@ func TestHostCubeCache_GenerationPreventsStaleOverwrite(t *testing.T) {
 
 	<-slowStarted
 
-	// Recompute starts later and finishes first.
+	// Recompute starts later, finishes first, and is then reclaimed from the cache.
 	recomputeGot, err := cache.getOrLoad(WithRecompute(context.Background()), key, false, func(context.Context) (ResolvedCube, error) {
 		return freshVal, nil
 	})
 	require.NoError(t, err)
 	require.Equal(t, "fresh-v2", recomputeGot.Spec.Title)
 
-	// Allow the older flight to finish; it must NOT overwrite fresh-v2.
+	// Reclaim the entry while the older loadDirect is still active; latestGen
+	// must stay pinned so the older loadDirect cannot publish stale-v1.
+	reclaimed := cache.Reclaim(1 << 20)
+	require.Positive(t, reclaimed)
+
 	close(releaseSlow)
 	require.NoError(t, <-slowDone)
 
-	cached, err := cache.getOrLoad(context.Background(), key, false, func(context.Context) (ResolvedCube, error) {
-		return ResolvedCube{}, errors.New("expected cached fresh-v2 entry")
+	// Key must miss (stale-v1 was NOT stored after fresh-v2).
+	v3 := smallTestResolvedCube(t, "v3")
+	got, err := cache.getOrLoad(context.Background(), key, false, func(context.Context) (ResolvedCube, error) {
+		return v3, nil
 	})
 	require.NoError(t, err)
-	require.Equal(t, "fresh-v2", cached.Spec.Title, "older flight must not overwrite newer recompute result")
+	require.Equal(t, "v3", got.Spec.Title, "older direct load must not store stale value after newer load was evicted")
+}
+
+// Falsely green if an admitted caller (admit=false) returns early on cancel
+// while its cube callback is still running, allowing its BuildLimiter permit to
+// be released prematurely.
+func TestHostCubeCache_AdmittedDocumentBuildHoldsPermitUntilCallbackExits(t *testing.T) {
+	t.Parallel()
+
+	cache := newHostCubeCache(time.Minute, 8, 1<<20, 5*time.Second, resource.NewBudget(4<<20), NewReportBuildLimiter(1, 0))
+	defer cache.Close()
+
+	key := cubeTestKey("sync-admit-false")
+	started := make(chan struct{})
+	releaseCallback := make(chan struct{})
+	var callbackExited atomic.Bool
+
+	ctx, cancel := context.WithCancel(context.Background())
+	returned := make(chan error, 1)
+	go func() {
+		_, err := cache.getOrLoad(ctx, key, false, func(loadCtx context.Context) (ResolvedCube, error) {
+			close(started)
+			<-releaseCallback
+			callbackExited.Store(true)
+			return ResolvedCube{}, loadCtx.Err()
+		})
+		returned <- err
+	}()
+
+	<-started
+	cancel()
+
+	// getOrLoad(admit=false) must NOT return before the callback finishes unwinding.
+	select {
+	case err := <-returned:
+		t.Fatalf("admit=false returned before callback exited: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	require.False(t, callbackExited.Load())
+
+	close(releaseCallback)
+	require.ErrorIs(t, <-returned, context.Canceled)
+	require.True(t, callbackExited.Load())
 }
 
 // Falsely green if Close does not cancel a queued BuildLimiter.Acquire, or if
@@ -209,8 +308,14 @@ func TestHostCubeCache_CloseCancelsPendingAcquireWithoutClosingSharedLimiter(t *
 		errCh <- loadErr
 	}()
 
-	// Wait briefly so cacheA's worker enters sharedLimiter.Acquire queue, then close cacheA.
-	time.Sleep(25 * time.Millisecond)
+	// Deterministically observe cacheA's worker queued in sharedLimiter before closing.
+	require.Eventually(t, func() bool {
+		sharedLimiter.mu.Lock()
+		admitted := sharedLimiter.admitted
+		sharedLimiter.mu.Unlock()
+		return admitted == 2
+	}, 3*time.Second, 2*time.Millisecond, "cacheA must enter BuildLimiter queue before Close")
+
 	cacheA.Close()
 
 	select {
@@ -240,6 +345,8 @@ func TestHostCubeCache_AdmittedDocumentBuildNeverDeadlocksOnQueuedFacet(t *testi
 	defer cache.Close()
 
 	key := cubeTestKey("no-deadlock")
+	canonical, err := key.canonical()
+	require.NoError(t, err)
 	docVal := smallTestResolvedCube(t, "from-doc")
 	facetFallbackVal := smallTestResolvedCube(t, "from-facet")
 
@@ -261,8 +368,13 @@ func TestHostCubeCache_AdmittedDocumentBuildNeverDeadlocksOnQueuedFacet(t *testi
 		})
 	}()
 
-	// Give facet goroutine time to publish into pendingAdmit and block on limiter.
-	time.Sleep(25 * time.Millisecond)
+	// Deterministically wait until the facet flight is registered in pendingAdmit.
+	require.Eventually(t, func() bool {
+		cache.mu.Lock()
+		_, queued := cache.pendingAdmit[canonical]
+		cache.mu.Unlock()
+		return queued
+	}, 3*time.Second, 2*time.Millisecond, "facet miss must enter pendingAdmit before document build starts")
 
 	// Now the already-admitted document build (admit=false) runs for the SAME key.
 	// It must NOT wait on the pending facet flight.

@@ -316,6 +316,7 @@ func NewHost(cfg HostConfig) (*Host, error) {
 	if cacheVersion == "" {
 		cacheVersion = defaultHostCacheVersion
 	}
+	cubeCache := newHostCubeCache(ttl, maxEntries, maxDocumentBytes, execTimeout, budget, limiter)
 	cache, err := NewReportCache(ReportCacheOptions[*hostEntry]{
 		Budget:              budget,
 		BuildLimiter:        limiter,
@@ -326,8 +327,10 @@ func NewHost(cfg HostConfig) (*Host, error) {
 		MaxPendingBuilds:    pending,
 		MaxWaitersPerBuild:  cfg.Cache.MaxWaitersPerBuild,
 		BuildTimeout:        execTimeout,
+		Reclaim:             cubeCache.Reclaim,
 	})
 	if err != nil {
+		cubeCache.Close()
 		return nil, serrors.Wrap(op, err)
 	}
 	observer := cfg.Observer
@@ -352,7 +355,7 @@ func NewHost(cfg HostConfig) (*Host, error) {
 		executor:          cfg.Executor,
 		snapshots:         snapshots,
 		cache:             cache,
-		cubeCache:         newHostCubeCache(ttl, maxEntries, maxDocumentBytes, execTimeout, budget, limiter),
+		cubeCache:         cubeCache,
 		budget:            budget,
 		buildLimiter:      limiter,
 		cacheVersion:      cacheVersion,
@@ -473,7 +476,7 @@ func (h *Host) serveCubeDocument(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return ReportDefinition[*hostEntry]{}, err
 			}
-			merged, err := mergeResolvedRuntimeRequest(baseReq, resolved.Request)
+			merged, err := mergeResolvedRuntimeRequest(baseReq, resolved.Request, true)
 			if err != nil {
 				return ReportDefinition[*hostEntry]{}, err
 			}
@@ -568,7 +571,7 @@ func (h *Host) serveDashboardDocument(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return ReportDefinition[*hostEntry]{}, err
 			}
-			merged, err := mergeResolvedRuntimeRequest(baseReq, resolved.Request)
+			merged, err := mergeResolvedRuntimeRequest(baseReq, resolved.Request, false)
 			if err != nil {
 				return ReportDefinition[*hostEntry]{}, err
 			}
@@ -905,7 +908,7 @@ func (h *Host) FacetOptions(w http.ResponseWriter, r *http.Request) {
 			h.writeInternalError(r.Context(), w, "lens/serve.Host.FacetOptions", "cube resolution failed", err)
 			return
 		}
-		merged, mergeErr := mergeResolvedRuntimeRequest(baseReq, resolved.Request)
+		merged, mergeErr := mergeResolvedRuntimeRequest(baseReq, resolved.Request, true)
 		if mergeErr != nil {
 			h.writeInternalError(r.Context(), w, "lens/serve.Host.FacetOptions", "cube resolution failed", mergeErr)
 			return
@@ -1397,19 +1400,45 @@ func validateResolvedCacheIdentity(base, resolved lensruntime.Request) error {
 // mergeResolvedRuntimeRequest combines the authoritative early-key request
 // (cache identity plus current HTTP request Path/Request URL values) with
 // reusable non-identity runtime fields supplied by ResolveCube/ResolveDashboard.
-func mergeResolvedRuntimeRequest(base, resolved lensruntime.Request) (lensruntime.Request, error) {
+// When preferBaseOverrides is true (cached cube path), current request overrides
+// take precedence over cached cube defaults; when false (uncached dashboard
+// path), resolver overrides overlay early-key defaults.
+func mergeResolvedRuntimeRequest(base, resolved lensruntime.Request, preferBaseOverrides bool) (lensruntime.Request, error) {
 	if err := validateResolvedCacheIdentity(base, resolved); err != nil {
 		return lensruntime.Request{}, err
 	}
 	out := base
-	if resolved.DataSources != nil {
-		out.DataSources = resolved.DataSources
+	if len(resolved.DataSources) > 0 {
+		merged := maps.Clone(resolved.DataSources)
+		for name, ds := range out.DataSources {
+			merged[name] = ds
+		}
+		out.DataSources = merged
 	}
-	if resolved.DataSourceIdentities != nil {
-		out.DataSourceIdentities = resolved.DataSourceIdentities
+	if len(resolved.DataSourceIdentities) > 0 {
+		merged := maps.Clone(resolved.DataSourceIdentities)
+		for name, id := range out.DataSourceIdentities {
+			merged[name] = id
+		}
+		out.DataSourceIdentities = merged
 	}
-	if resolved.Overrides != nil {
-		out.Overrides = resolved.Overrides
+	if len(resolved.Overrides) > 0 {
+		if preferBaseOverrides {
+			merged := maps.Clone(resolved.Overrides)
+			for k, v := range out.Overrides {
+				merged[k] = v
+			}
+			out.Overrides = merged
+		} else {
+			merged := maps.Clone(out.Overrides)
+			if merged == nil {
+				merged = make(map[string]any, len(resolved.Overrides))
+			}
+			for k, v := range resolved.Overrides {
+				merged[k] = v
+			}
+			out.Overrides = merged
+		}
 	}
 	return out, nil
 }
@@ -1418,11 +1447,19 @@ func applyEntryDataSources(req lensruntime.Request, entry *hostEntry) lensruntim
 	if entry == nil {
 		return req
 	}
-	if len(req.DataSources) == 0 && len(entry.dataSources) > 0 {
-		req.DataSources = maps.Clone(entry.dataSources)
+	if len(entry.dataSources) > 0 {
+		merged := maps.Clone(entry.dataSources)
+		for name, ds := range req.DataSources {
+			merged[name] = ds
+		}
+		req.DataSources = merged
 	}
-	if len(req.DataSourceIdentities) == 0 && len(entry.dataSourceIdentities) > 0 {
-		req.DataSourceIdentities = maps.Clone(entry.dataSourceIdentities)
+	if len(entry.dataSourceIdentities) > 0 {
+		merged := maps.Clone(entry.dataSourceIdentities)
+		for name, id := range req.DataSourceIdentities {
+			merged[name] = id
+		}
+		req.DataSourceIdentities = merged
 	}
 	return req
 }

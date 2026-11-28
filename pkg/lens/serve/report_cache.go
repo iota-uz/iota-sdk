@@ -118,6 +118,10 @@ type ReportCacheOptions[T any] struct {
 	MaxWaitersPerBuild  int
 	BuildTimeout        time.Duration
 	OnEvict             func(T)
+	// Reclaim, when non-nil, is called if ReportCache cannot satisfy a Budget
+	// reservation by evicting its own cold entries alone. It should release
+	// evictable bytes from sibling caches sharing Budget and return the bytes freed.
+	Reclaim func(needed int64) int64
 }
 
 type cachedDerived struct {
@@ -440,9 +444,19 @@ func (c *ReportCache[T]) materialize(ctx context.Context, key ReportKey, build f
 
 func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey, flight *reportFlight[T], build func(context.Context) (ReportDefinition[T], error)) {
 	defer flight.cancel()
+	completed := false
+	complete := func(entry *reportEntry[T], err error) {
+		completed = true
+		c.finish(key, flight, entry, err)
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil && !completed {
+			complete(nil, fmt.Errorf("report builder panicked: %v", recovered))
+		}
+	}()
 	workCtx, release, err := c.admit(ctx)
 	if err != nil {
-		c.finish(key, flight, nil, err)
+		complete(nil, err)
 		return
 	}
 	defer release()
@@ -453,7 +467,7 @@ func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey
 	existing := c.byKey[key]
 	c.mu.Unlock()
 	if ok, lookupErr := c.live(ctx, existing); lookupErr != nil {
-		c.finish(key, flight, nil, lookupErr)
+		complete(nil, lookupErr)
 		return
 	} else if ok {
 		c.mu.Lock()
@@ -463,14 +477,14 @@ func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey
 		}
 		c.mu.Unlock()
 		if pinned {
-			c.finish(key, flight, existing, nil)
+			complete(existing, nil)
 			return
 		}
 	}
 	definition, err := build(ctx)
 
 	if err != nil {
-		c.finish(key, flight, nil, err)
+		complete(nil, err)
 		return
 	}
 	stateTransferred := false
@@ -480,7 +494,7 @@ func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey
 		}
 	}()
 	if definition.Request.DataScope != identity.DataScope || (definition.Request.Namespace != "" && definition.Request.Namespace != identity.Namespace) || definition.Request.Locale != identity.Locale || definition.Request.Timezone != identity.Timezone {
-		c.finish(key, flight, nil, fmt.Errorf("report request data scope differs from cache key"))
+		complete(nil, fmt.Errorf("report request data scope differs from cache key"))
 		return
 	}
 	definition.Config.Sessions = c.sessions
@@ -489,17 +503,17 @@ func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey
 		definition.Config.Sessions = owner.sessions
 	}
 	if definition.Options.SnapshotID != "" {
-		c.finish(key, flight, nil, fmt.Errorf("report cache owns snapshot identities"))
+		complete(nil, fmt.Errorf("report cache owns snapshot identities"))
 		return
 	}
 	ownedSpec, specBytes, err := ownReportSpec(definition.Config.Spec, c.opts.MaxDocumentBytes)
 	if err != nil {
-		c.finish(key, flight, nil, err)
+		complete(nil, err)
 		return
 	}
 	specReservation, err := c.reserve(specBytes + int64(len(key)))
 	if err != nil {
-		c.finish(key, flight, nil, err)
+		complete(nil, err)
 		return
 	}
 	defer func() {
@@ -510,12 +524,12 @@ func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey
 	definition.Config.Spec = ownedSpec
 	handlers, err := New(definition.Config)
 	if err != nil {
-		c.finish(key, flight, nil, err)
+		complete(nil, err)
 		return
 	}
 	doc, err := handlers.BuildDocument(ctx, definition.Request, definition.Options)
 	if err != nil {
-		c.finish(key, flight, nil, err)
+		complete(nil, err)
 		return
 	}
 	snapshotID := doc.SnapshotID
@@ -540,7 +554,7 @@ func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey
 	}
 	if err != nil {
 		cleanup()
-		c.finish(key, flight, nil, err)
+		complete(nil, err)
 		return
 	}
 	entry := &reportEntry[T]{key: key, snapshotID: doc.SnapshotID, document: frozen, reservation: reservation, handlers: handlers, state: definition.State, derived: map[string]*cachedDerived{}, active: true, leases: 1}
@@ -555,7 +569,7 @@ func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey
 		c.mu.Unlock()
 		reservation.Release()
 		cleanup()
-		c.finish(key, flight, nil, ctx.Err())
+		complete(nil, ctx.Err())
 		return
 	}
 	entry.element = c.lru.PushFront(entry)
@@ -577,7 +591,7 @@ func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey
 		// Every waiter adopts independently before releasing the flight pin.
 		_ = c.retainForOwner(ctx, entry, owner)
 	}
-	c.finish(key, flight, entry, nil)
+	complete(entry, nil)
 }
 
 func (c *ReportCache[T]) finish(key string, flight *reportFlight[T], entry *reportEntry[T], err error) {
@@ -613,6 +627,22 @@ func (c *ReportCache[T]) reserve(size int64) (*resource.Reservation, error) {
 	if reservation, err := c.opts.Budget.Reserve(size); err == nil {
 		return reservation, nil
 	}
+	reservation, err := c.reserveEvictingReports(size)
+	if err == nil {
+		return reservation, nil
+	}
+	if c.opts.Reclaim != nil {
+		if reclaimed := c.opts.Reclaim(size); reclaimed > 0 {
+			if reservation, reserveErr := c.opts.Budget.Reserve(size); reserveErr == nil {
+				return reservation, nil
+			}
+			return c.reserveEvictingReports(size)
+		}
+	}
+	return nil, err
+}
+
+func (c *ReportCache[T]) reserveEvictingReports(size int64) (*resource.Reservation, error) {
 	c.mu.Lock()
 	var candidates []*reportEntry[T]
 	var credits []*resource.Reservation
