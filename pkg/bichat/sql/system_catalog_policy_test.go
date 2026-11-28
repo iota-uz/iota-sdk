@@ -53,6 +53,30 @@ func TestSystemCatalogPolicy_RefusesCatalogDiscovery(t *testing.T) {
 		`SELECT U&'\0070g_class'`,
 		`SELECT current_setting('search_path')`,
 		`SELECT current_setting('SEARCH_PATH')`,
+		`SELECT current_setting('search_path', true)`,
+		`SELECT "current_setting"('search_path')`,
+		`SELECT current_setting('search' || '_path')`,
+		`SELECT current_setting(concat('search', '_path'))`,
+		`SELECT current_setting(E'search\137path')`,
+		"SELECT current_setting('search_'\n'path')",
+		`SELECT current_setting(lower('SEARCH_PATH'))`,
+		`SELECT current_setting($1)`,
+		// Functions that resolve a name given as text to a relation or a
+		// sequence, or disclose the server's network position.
+		`SELECT row_security_active('sales.orders')`,
+		`SELECT "row_security_active"('sales.orders')`,
+		`SELECT currval('sales.orders_id_seq')`,
+		`SELECT nextval('sales.orders_id_seq')`,
+		`SELECT setval('sales.orders_id_seq', 1)`,
+		`SELECT inet_server_addr()`,
+		`SELECT inet_server_port()`,
+		`SELECT inet_client_addr()`,
+		`SELECT inet_client_port()`,
+		// An alias does not exempt a real reference.
+		`SELECT 1 AS pg_total FROM pg_class`,
+		`SELECT relname AS pg_x FROM pg_catalog.pg_class`,
+		`SELECT CAST('x' AS pg_catalog.text)`,
+		`SELECT x.as pg_class FROM t x`,
 		// With standard_conforming_strings off PostgreSQL reads '\'' as one
 		// literal, leaving pg_class outside any string.
 		`SELECT '\'' , relname FROM pg_class -- '`,
@@ -79,6 +103,8 @@ func TestSystemCatalogPolicy_RefusesHiddenStatements(t *testing.T) {
 		`SELECT * FROM finance/**/.journal`,
 		`SELECT * FROM "finance"/* /* */ */."journal"`,
 		`SELECT 1 /* pg_class */`,
+		// With standard_conforming_strings off the comment is real.
+		`SELECT 'a\'' /* x */, 1`,
 	}
 	policy := bichatsql.NewSystemCatalogPolicy()
 	for _, query := range queries {
@@ -114,6 +140,17 @@ func TestSystemCatalogPolicy_AllowsReportingSQL(t *testing.T) {
 		// A backslash literal does not turn a later '; ' into a statement.
 		`SELECT regexp_replace(x, '\s+', ' '), string_agg(y, '; ') FROM t`,
 		"SELECT * FROM t WHERE code ~ '^\\d+$' -- step 1; next\nAND x = 1",
+		// Aliases and literals that only look like catalog references.
+		`SELECT 1 AS pg_total`,
+		`SELECT count(*) AS pg_count, sum(amount) AS "pg_sum" FROM sales.orders`,
+		`SELECT o.id AS pg_ref FROM sales.orders AS o`,
+		`SELECT * FROM ops.settings WHERE name = 'search_path'`,
+		`SELECT 'search_path is a setting' AS note`,
+		`SELECT * FROM ops.jobs WHERE note LIKE '%/*%'`,
+		`SELECT $$ /* not a comment */ $$ AS s`,
+		`SELECT current_setting('app.tenant_id', true)`,
+		`SELECT current_setting('TimeZone')`,
+		`SELECT version(), current_database(), current_user, session_user`,
 	}
 	policy := bichatsql.NewSystemCatalogPolicy()
 	for _, query := range queries {

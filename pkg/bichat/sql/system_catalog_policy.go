@@ -36,13 +36,30 @@ var systemCatalogPatterns = []*regexp.Regexp{
 	// query assembled from string fragments would bypass every name check.
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?(query|table|schema|database|cursor)_to_xml[a-z_]*"?\s*\(`),
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?(ts_stat|ts_rewrite|dblink[a-z_]*|crosstab[0-9]*|connectby|xpath_table)"?\s*\(`),
+	// Functions that resolve a relation or sequence named in a string (an
+	// implicit regclass cast), and ones that disclose the server's network
+	// position. version(), current_database(), current_user and
+	// session_user stay available.
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?(row_security_active|currval|nextval|setval|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port)"?\s*\(`),
+	// search_path named outside a string; current_setting's argument is
+	// checked separately.
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?search_path`),
 }
 
+// currentSettingCall finds current_setting calls in masked text.
+var currentSettingCall = regexp.MustCompile(`(^|[^a-z0-9_$])"?current_setting"?\s*\(`)
+
+// currentSettingArgs is the only argument list current_setting may take: one
+// plain literal with no backslash, optionally followed by true or false.
+var currentSettingArgs = regexp.MustCompile(`^\s*'((?:[^'\\]|'')*)'\s*(?:,\s*(?:true|false)\s*)?\)`)
+
+// pgAlias finds a pg_-prefixed name right after the AS keyword: a column or
+// table alias, which reads nothing.
+var pgAlias = regexp.MustCompile(`(^|[^a-z0-9_$.])as\s+("?pg_[a-z0-9_$]*"?)`)
+
 // rawSystemCatalogPatterns run on the raw case-folded text, literals
-// included: current_setting('search_path') names the setting in a string,
-// and U&'...' / U&"..." spell text no other pattern can read.
+// included: U&'...' / U&"..." spell text no other pattern can read.
 var rawSystemCatalogPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`search_path`),
 	regexp.MustCompile(`(^|[^a-z0-9_$])u&["']`),
 }
 
@@ -70,13 +87,20 @@ func isTrustedCatalogQuery(ctx context.Context, query string) bool {
 //     has_*_privilege, current_schemas, ...);
 //   - functions that execute SQL from a string (query_to_xml family,
 //     ts_stat, ts_rewrite, dblink, crosstab, connectby, xpath_table);
-//   - any mention of search_path;
+//   - functions that resolve a relation or sequence named in a string
+//     (row_security_active, currval, nextval, setval) and the inet_server_* /
+//     inet_client_* functions;
+//   - search_path outside a string literal, and current_setting with any
+//     argument but a single plain literal that does not name search_path;
 //   - U& Unicode-escaped identifiers and strings;
-//   - block comments, anywhere (they nest, so no pattern can skip them);
+//   - block comments outside string literals (they nest, so no pattern can
+//     skip them);
 //   - a second statement after `;`.
 //
 // String literals and -- comments are blanked before the catalog-name
-// patterns run, so `LIKE '%pg_dump%'` passes. From the first plain literal
+// patterns run, so `LIKE '%pg_dump%'` and `LIKE '%/*%'` pass. A pg_* name
+// written as an alias (`AS pg_total`) is not a reference; any other pg_*
+// identifier is, columns included. From the first plain literal
 // that contains a backslash on, nothing is blanked: with
 // standard_conforming_strings off PostgreSQL would split it differently. Semicolons inside literals, quoted identifiers
 // and comments do not count as statement separators.
@@ -93,18 +117,26 @@ func NewSystemCatalogPolicy() QueryPolicy {
 		if isTrustedCatalogQuery(ctx, query) {
 			return nil
 		}
-		if strings.Contains(query, "/*") {
+		// ASCII folding, as PostgreSQL folds unquoted identifiers, keeps
+		// offsets in folded and masked aligned.
+		folded := asciiLower(query)
+		masked := asciiLower(maskSQL(query, false))
+		// maskSQL leaves everything after an ambiguous backslash literal
+		// visible, so a real comment cannot hide in what it blanked.
+		if strings.Contains(masked, "/*") {
 			return refuseCatalog(blockCommentMessage)
 		}
-		folded := strings.ToLower(query)
 		for _, pattern := range rawSystemCatalogPatterns {
 			if pattern.MatchString(folded) {
 				return refuseCatalog(systemCatalogMessage)
 			}
 		}
-		masked := strings.ToLower(maskSQL(query, false))
+		if !currentSettingArgumentsSafe(folded, masked) {
+			return refuseCatalog(systemCatalogMessage)
+		}
+		unaliased := blankPGAliases(masked)
 		for _, pattern := range systemCatalogPatterns {
-			if pattern.MatchString(masked) {
+			if pattern.MatchString(unaliased) {
 				return refuseCatalog(systemCatalogMessage)
 			}
 		}
@@ -113,6 +145,47 @@ func NewSystemCatalogPolicy() QueryPolicy {
 		}
 		return nil
 	})
+}
+
+// currentSettingArgumentsSafe admits current_setting only with a single
+// literal setting name that is not search_path: an expression could assemble
+// that name from fragments.
+func currentSettingArgumentsSafe(folded, masked string) bool {
+	for _, loc := range currentSettingCall.FindAllStringIndex(masked, -1) {
+		args := currentSettingArgs.FindStringSubmatch(folded[loc[1]:])
+		if args == nil || strings.Contains(args[1], "search_path") {
+			return false
+		}
+	}
+	return true
+}
+
+// blankPGAliases blanks pg_-prefixed names written as an alias (AS pg_total),
+// unless a "." or "(" follows: a qualified name after AS is a type, and the
+// pattern keeps refusing it.
+func blankPGAliases(masked string) string {
+	out := []byte(masked)
+	for _, m := range pgAlias.FindAllStringSubmatchIndex(masked, -1) {
+		start, end := m[4], m[5]
+		rest := strings.TrimLeft(masked[end:], " \t\n\r\f\v")
+		if rest != "" && (rest[0] == '.' || rest[0] == '(') {
+			continue
+		}
+		for k := start; k < end; k++ {
+			out[k] = ' '
+		}
+	}
+	return string(out)
+}
+
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 func refuseCatalog(message string) error {
