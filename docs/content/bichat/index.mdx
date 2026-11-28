@@ -106,8 +106,10 @@ All procedures require `BiChat.Access` unless noted. Session procedures enforce 
 | `sessionId` | UUID | Session to send the message in. |
 | `content` | string | User message text. |
 | `attachments` | array | Optional. Image uploads (see [Vision support setup](/bichat/vision-setup)); each with `id`, `fileName`, `mimeType`, `sizeBytes`, `data` (base64). |
-| `debugMode` | boolean | If true, requires `BiChat.Export`; stream includes token usage and cost in `usage` events. |
+| `debugMode` | boolean | Asks the agent to explain tool calls and SQL in its answer. Honoured only when a debug-mode authorizer is configured and allows the caller (see [Debug mode authorization](#debug-mode-authorization)); otherwise ignored without an error. |
 | `replaceFromMessageId` | UUID (optional) | Truncate history from this user message and send new content (edit/regenerate flow). |
+| `reasoningEffort` | string (optional) | Reasoning effort for this turn. Used only when the resolved model offers it (the `reasoningEffortOptions` the UI receives); any other value is dropped and the default applies. |
+| `model` | string (optional) | Model for this turn. Used only when the model registry holds it; otherwise the default model applies. |
 
 **Response:** Server-Sent Events stream. Each event is a JSON object with at least `type`. Common types:
 
@@ -118,7 +120,7 @@ All procedures require `BiChat.Access` unless noted. Session procedures enforce 
 | `tool_start` | Tool execution started | `tool` (callId, name, arguments) |
 | `tool_end` | Tool finished | `tool` (callId, result or error, durationMs) |
 | `interrupt` | HITL: agent asking questions | `questions[]`, `checkpointId` |
-| `usage` | Token/cost (when debugMode) | `usage` (promptTokens, completionTokens, cost) |
+| `usage` | Token/cost | `usage` (promptTokens, completionTokens, cost) |
 | `done` | Stream finished successfully | — |
 | `error` | Stream error | — |
 
@@ -130,7 +132,7 @@ Assistant turns (in `bichat.session.get` and in stream tool results) can include
 |------------|----------|-------------|
 | `BiChat.Access` | `bichat` | Access the BI Chat interface and their own sessions. Required for RPC and stream. |
 | `BiChat.ReadAll` | `bichat` | In addition to own sessions: open and stream to **other users' sessions** when you have the session ID (e.g. from a shared link or admin list). Session list still returns only the current user's sessions. |
-| `BiChat.Export` | `bichat` | Use data export tools in the chat; also required for stream requests with `debugMode: true`. |
+| `BiChat.Export` | `bichat` | Use data export tools in the chat. |
 
 ## Data Sources
 
@@ -191,6 +193,72 @@ cfg := bichat.NewModuleConfig(
 Alternatively, if you prefer full control, you can **skip the module’s StreamController** and register your own instance via
 `controllers.NewStreamController(..., controllers.WithRequireAccessPermission(...), controllers.WithReadAllPermission(...))`
 in setups where you wire BiChat controllers manually (instead of relying on module registration).
+
+### Debug mode authorization
+
+A stream request with `debugMode: true` adds a diagnostic block to the system prompt that tells the model to disclose
+tool calls and SQL. The StreamController enables it only when an authorizer is configured and returns `true` for the
+caller. Without an authorizer, or when it returns `false`, the flag is dropped and the request is served normally:
+clients remember the setting per chat, so a refusal would break those chats.
+
+```go
+debugAllowed := func(ctx context.Context) bool {
+    return composables.CanUserStrict(ctx, apppermissions.AIChatDebug) == nil
+}
+
+// Module-registered controller:
+bichat.NewComponent(bichat.WithExtraConfigOptions(bichat.WithDebugModeAuthorizer(debugAllowed)))
+
+// Controller you register yourself:
+controllers.NewStreamController(..., controllers.WithDebugModeAuthorizer(debugAllowed))
+```
+
+The controller writes the decision to both the request and the context, so the inline path, the async run queue and
+the agent see the same value.
+
+### SQL executor
+
+Build the executor that runs model-written SQL from `bichatsql.BIChatDefaults`. Besides timeouts and row and length
+caps, the preset installs the system-catalog guard (`bichatsql.NewSystemCatalogPolicy`). It refuses
+`information_schema`, every `pg_*` relation and function, `reg*` casts (except `regconfig` and `regdictionary`),
+`to_reg*`, catalog helpers such as `obj_description`, `format_type`, `has_*_privilege` and `current_schemas`,
+functions that run SQL from a string (`query_to_xml` family, `ts_stat`, `ts_rewrite`, `dblink`, `crosstab`,
+`connectby`, `xpath_table`), any mention of `search_path`, `U&` escapes, block comments and a second statement.
+Refusals wrap `bichatsql.ErrSystemCatalogAccess` and point the model to the schema list and describe tools.
+
+```go
+executor := bichatsql.NewSafeQueryExecutor(pool,
+    append(bichatsql.BIChatDefaults(composables.UseTenantID),
+        bichatsql.WithQueryPolicy(myPolicy), // runs after the guard, does not replace it
+    )...,
+)
+```
+
+The SDK schema lister and describer run their own catalog SQL through the same executor and keep working: they mark
+exactly their own query text with a context value that only the SDK can set. Use
+`bichatsql.WithSystemCatalogAccess()` (after the preset) only for an executor whose SQL is not written by a model.
+Executors built without the preset are unchanged. The guard is a text check, not a parser, so the database role's
+grants remain the real boundary.
+
+`bichatsql.NewSchemaGatedPolicy(schema, authz)` recognises the schema across whitespace (including vertical tab and
+form feed) and `--` comments before the dot. A block comment after the schema name counts as a reference.
+
+To show different schemas to different callers, resolve the allowlist per call:
+
+```go
+allowlist := func(ctx context.Context) ([]string, error) {
+    if composables.CanUserStrict(ctx, apppermissions.FinanceRead) == nil {
+        return []string{"sales", "finance"}, nil
+    }
+    return []string{"sales"}, nil
+}
+lister := bichatsql.NewQueryExecutorSchemaLister(executor, bichatsql.WithSchemaAllowlistFunc(allowlist))
+describer := bichatsql.NewQueryExecutorSchemaDescriber(executor, bichatsql.WithDescribeSchemaAllowlistFunc(allowlist))
+```
+
+The function runs before any query reaches PostgreSQL and takes precedence over the static allowlist and the
+all-schemas options. An error fails the call. Unqualified describe lookups use the same list, and cached view counts
+are keyed by the resolved allowlist.
 
 ### Serving attachments & artifacts (exports)
 

@@ -291,6 +291,9 @@ func (c *component) Build(builder *composition.Builder) error {
 			if basePathOverride != "" {
 				streamOpts = append(streamOpts, controllers.WithBasePath(basePathOverride))
 			}
+			if b.config.StreamDebugModeAuthorizer != nil {
+				streamOpts = append(streamOpts, controllers.WithDebugModeAuthorizer(b.config.StreamDebugModeAuthorizer))
+			}
 
 			if b.config.Logger != nil {
 				b.config.Logger.Info("Registered BiChat stream endpoint")

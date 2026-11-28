@@ -9,7 +9,7 @@
 // Basic usage with only SQL capabilities:
 //
 //	executor := bichatsql.NewSafeQueryExecutor(dbPool,
-//	    bichatsql.WithTenantResolver(composables.UseTenantID),
+//	    bichatsql.BIChatDefaults(composables.UseTenantID)...,
 //	)
 //	agent, err := NewDefaultBIAgent(executor)
 //	if err != nil {
