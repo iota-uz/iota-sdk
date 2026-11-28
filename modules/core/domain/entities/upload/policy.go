@@ -531,6 +531,10 @@ func mimeIn(detected *mimetype.MIME, types []string) bool {
 	return false
 }
 
+func isSlugByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_'
+}
+
 // SlugMaxLength bounds a caller-chosen slug.
 const SlugMaxLength = 128
 
@@ -544,8 +548,7 @@ func ValidateSlug(slug string) error {
 		return &RejectionError{FileName: "", Profile: ProfileDefault, Reason: RejectInvalidSlug, Rule: "slug longer than 128"}
 	}
 	for i := 0; i < len(slug); i++ {
-		c := slug[i]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+		if !isSlugByte(slug[i]) {
 			return &RejectionError{FileName: "", Profile: ProfileDefault, Reason: RejectInvalidSlug, Rule: "slug character"}
 		}
 	}

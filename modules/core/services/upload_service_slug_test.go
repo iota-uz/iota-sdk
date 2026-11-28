@@ -34,17 +34,17 @@ func TestUploadService_RefusesSlugsThatAreNotPlainNames(t *testing.T) {
 			}
 			ctx := context.Background()
 
-			assert.ErrorIs(t, service.Check(ctx, dto()), upload.ErrTypeRejected)
+			require.ErrorIs(t, service.Check(ctx, dto()), upload.ErrTypeRejected)
 			_, err := service.Create(ctx, dto())
 			rejection, ok := upload.AsRejection(err)
 			require.True(t, ok, "%v", err)
 			assert.Equal(t, upload.RejectInvalidSlug, rejection.Reason)
 			_, err = service.CreateKeeping(ctx, dto())
-			assert.ErrorIs(t, err, upload.ErrTypeRejected)
+			require.ErrorIs(t, err, upload.ErrTypeRejected)
 			_, err = service.CreatePrivate(ctx, dto(), filepath.Join(t.TempDir(), ".private"))
-			assert.ErrorIs(t, err, upload.ErrTypeRejected)
+			require.ErrorIs(t, err, upload.ErrTypeRejected)
 			_, err = service.CreateMany(ctx, []*upload.CreateDTO{dto()})
-			assert.ErrorIs(t, err, upload.ErrTypeRejected)
+			require.ErrorIs(t, err, upload.ErrTypeRejected)
 
 			storage.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
 			repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
@@ -55,9 +55,9 @@ func TestUploadService_RefusesSlugsThatAreNotPlainNames(t *testing.T) {
 func TestUploadService_AcceptsPlainSlugs(t *testing.T) {
 	t.Parallel()
 	for _, slug := range []string{"abc", "ABC123", "emailattachment0123abcdef", "brand-logo_v2", string(bytes.Repeat([]byte("a"), 128))} {
-		assert.NoError(t, upload.ValidateSlug(slug), slug)
+		require.NoError(t, upload.ValidateSlug(slug), slug)
 	}
-	assert.NoError(t, upload.ValidateSlug(""), "an empty slug becomes the content hash")
+	require.NoError(t, upload.ValidateSlug(""), "an empty slug becomes the content hash")
 }
 
 // An upload whose bytes match an earlier upload is checked against the name it
