@@ -251,8 +251,8 @@ func TestUploadController_ProfileImage(t *testing.T) {
 		t.Helper()
 		suite.POST(path).MultipartData(data.AddField("_name", field)).Expect(t).Status(status)
 	}
-	post("/uploads", itf.NewMultipart().AddFile("file", "photo.png", photo.Bytes()).AddFile("file", "note.png", note), "AvatarID", http.StatusUnsupportedMediaType)
-	post("/uploads/avatar", itf.NewMultipart().AddFile("file", "note.txt", note), "AttachmentID", http.StatusUnsupportedMediaType)
+	post("/uploads", itf.NewMultipart().AddFile("file", "photo.png", photo.Bytes()).AddFile("file", "note.png", note), "AvatarID", http.StatusUnprocessableEntity)
+	post("/uploads/avatar", itf.NewMultipart().AddFile("file", "note.txt", note), "AttachmentID", http.StatusUnprocessableEntity)
 	stored, err := uploads.GetAll(env.Ctx)
 	require.NoError(t, err)
 	require.Empty(t, stored)

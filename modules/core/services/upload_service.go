@@ -18,6 +18,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
+	"github.com/iota-uz/iota-sdk/pkg/constants"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
@@ -131,7 +132,11 @@ func logRejection(ctx context.Context, err error) {
 	if !ok {
 		return
 	}
-	composables.UseLogger(ctx).WithFields(logrus.Fields{
+	logger, ok := ctx.Value(constants.LoggerKey).(*logrus.Entry)
+	if !ok {
+		logger = logrus.NewEntry(logrus.StandardLogger())
+	}
+	logger.WithFields(logrus.Fields{
 		"reason":  rejection.Reason,
 		"profile": rejection.Profile,
 		"rule":    rejection.Rule,
