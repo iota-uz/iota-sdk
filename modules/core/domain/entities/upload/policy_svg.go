@@ -114,8 +114,6 @@ type svgViolation struct {
 	Detail string
 }
 
-func (v *svgViolation) Error() string { return string(v.Reason) + ": " + v.Detail }
-
 func svgUnsafe(format string, args ...any) *svgViolation {
 	return &svgViolation{Reason: RejectSVGUnsafe, Detail: fmt.Sprintf(format, args...)}
 }
@@ -131,13 +129,13 @@ func svgTooLarge(format string, args ...any) *svgViolation {
 // CheckSVG reads a whole SVG (at most SVGMaxBytes are read) and refuses it
 // unless it is a well-formed SVG document with nothing in it that could run
 // script, load another resource, or exhaust the parser.
-func CheckSVG(fileName string, content io.Reader) *Rejection {
+func CheckSVG(fileName string, content io.Reader) *RejectionError {
 	data, err := io.ReadAll(io.LimitReader(content, SVGMaxBytes+1))
 	if err != nil {
-		return &Rejection{FileName: fileName, Profile: ProfileImageOrSVG, Reason: RejectSVGMalformed, Rule: "unreadable"}
+		return &RejectionError{FileName: fileName, Profile: ProfileImageOrSVG, Reason: RejectSVGMalformed, Rule: "unreadable"}
 	}
 	if v := validateSVG(data); v != nil {
-		return &Rejection{FileName: fileName, Profile: ProfileImageOrSVG, Reason: v.Reason, Rule: v.Detail}
+		return &RejectionError{FileName: fileName, Profile: ProfileImageOrSVG, Reason: v.Reason, Rule: v.Detail}
 	}
 	return nil
 }
@@ -358,7 +356,7 @@ func checkSVGAttr(attr xml.Attr, isImage, isAnimation bool) *svgViolation {
 	case local == "base" && (space == xmlNamespace || space == "xml"):
 		return svgUnsafe("xml:base")
 	case local == "href":
-		if !isFragmentRef(value) && !(isImage && svgRasterDataURI.MatchString(strings.TrimSpace(value))) {
+		if !isFragmentRef(value) && (!isImage || !svgRasterDataURI.MatchString(strings.TrimSpace(value))) {
 			return svgUnsafe("link outside the document")
 		}
 	case local == "src" || local == "action" || local == "formaction" || local == "data" || local == "codebase":

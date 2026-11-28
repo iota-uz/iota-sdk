@@ -28,9 +28,9 @@ const (
 	// XHTML, SVG, XML, JavaScript) and files named as raster images whose
 	// content is not one.
 	ProfilePublic Profile = "public"
-	// ProfilePrivate refuses executables and scripts. Markup is accepted when
-	// Policy.PrivateMarkup is set (the default), since files in the private
-	// namespace are never served anonymously.
+	// ProfilePrivate refuses executables and scripts. Markup is accepted
+	// unless PolicyOptions.PrivateRefusesMarkup is set, since files in the
+	// private namespace are never served anonymously.
 	ProfilePrivate Profile = "private"
 	// ProfileRasterImage accepts only PNG, JPEG, GIF and WebP whose extension
 	// agrees with the content (avatars).
@@ -45,6 +45,7 @@ func ParseProfile(name string) (Profile, bool) {
 	switch p := Profile(strings.ToLower(strings.TrimSpace(name))); p {
 	case ProfilePublic, ProfilePrivate, ProfileRasterImage, ProfileImageOrSVG:
 		return p, true
+	case ProfileDefault:
 	}
 	return ProfileDefault, false
 }
@@ -95,19 +96,19 @@ const (
 // RejectionCode is the code JSON and GraphQL callers receive with a refusal.
 const RejectionCode = "UPLOAD_TYPE_REJECTED"
 
-// ErrTypeRejected matches every *Rejection with errors.Is.
+// ErrTypeRejected matches every *RejectionError with errors.Is.
 var ErrTypeRejected = errors.New("upload type rejected")
 
-// Rejection is the error a refused upload yields. It never carries file
+// RejectionError is the error a refused upload yields. It never carries file
 // content: Rule names the check that refused it, for logs.
-type Rejection struct {
+type RejectionError struct {
 	FileName string
 	Profile  Profile
 	Reason   RejectReason
 	Rule     string
 }
 
-func (r *Rejection) Error() string {
+func (r *RejectionError) Error() string {
 	msg := "upload rejected: " + string(r.Reason)
 	if r.Rule != "" {
 		msg += " (" + r.Rule + ")"
@@ -116,13 +117,13 @@ func (r *Rejection) Error() string {
 }
 
 // Is matches ErrTypeRejected, and ErrAvatarType for raster-image refusals.
-func (r *Rejection) Is(target error) bool {
+func (r *RejectionError) Is(target error) bool {
 	return target == ErrTypeRejected || (target == ErrAvatarType && r.Profile == ProfileRasterImage)
 }
 
-// AsRejection returns the *Rejection in err's chain.
-func AsRejection(err error) (*Rejection, bool) {
-	var r *Rejection
+// AsRejection returns the *RejectionError in err's chain.
+func AsRejection(err error) (*RejectionError, bool) {
+	var r *RejectionError
 	if errors.As(err, &r) {
 		return r, true
 	}
@@ -130,7 +131,7 @@ func AsRejection(err error) (*Rejection, bool) {
 }
 
 // LogFileName is the file name quoted and bounded for a log line.
-func (r *Rejection) LogFileName() string {
+func (r *RejectionError) LogFileName() string {
 	name := r.FileName
 	if len(name) > 128 {
 		name = name[:128]
@@ -148,7 +149,7 @@ var rejectionFallbacks = map[string]string{
 }
 
 // MessageKey is the translation key of the message shown for the refusal.
-func (r *Rejection) MessageKey() string {
+func (r *RejectionError) MessageKey() string {
 	switch r.Reason {
 	case RejectSVGUnsafe:
 		return "UploadPolicy.SVGUnsafe"
@@ -171,7 +172,7 @@ func (r *Rejection) MessageKey() string {
 
 // Message is the refusal translated for the request's locale, with an
 // English fallback when no localizer or translation is available.
-func (r *Rejection) Message(ctx context.Context) string {
+func (r *RejectionError) Message(ctx context.Context) string {
 	key := r.MessageKey()
 	if localizer, ok := intl.UseLocalizer(ctx); ok {
 		if msg, err := localizer.Localize(&i18n.LocalizeConfig{MessageID: key}); err == nil && msg != "" {
@@ -181,8 +182,8 @@ func (r *Rejection) Message(ctx context.Context) string {
 	return rejectionFallbacks[key]
 }
 
-// PolicyOptions adjust the built-in rules. The zero value is the default
-// denylist plus content checks, with markup refused in the private namespace.
+// PolicyOptions adjust the built-in rules. The zero value is the default:
+// denylist plus content checks, markup accepted in the private namespace.
 type PolicyOptions struct {
 	// AllowedExtensions, when non-empty, turns ProfilePublic and
 	// ProfilePrivate into a strict allowlist: a file's final extension must be
@@ -197,36 +198,37 @@ type PolicyOptions struct {
 	// refused as markup by its content. Executable content (PE, ELF, Mach-O,
 	// shebang scripts, ...) is refused regardless.
 	PermittedExtensions []string
-	// PrivateMarkup lets ProfilePrivate accept markup (HTML, SVG, XML, ...).
-	PrivateMarkup bool
+	// PrivateRefusesMarkup makes ProfilePrivate refuse markup (HTML, SVG,
+	// XML, ...) as ProfilePublic does.
+	PrivateRefusesMarkup bool
 }
 
 // Policy decides which uploaded files are stored. Build it with NewPolicy or
-// DefaultPolicy; the zero value behaves as DefaultPolicy without private markup.
+// DefaultPolicy; the zero value behaves as DefaultPolicy.
 type Policy struct {
-	allowed       map[string]bool
-	denied        map[string]bool
-	permitted     map[string]bool
-	privateMarkup bool
+	allowed              map[string]bool
+	denied               map[string]bool
+	permitted            map[string]bool
+	privateRefusesMarkup bool
 }
 
 // DefaultPolicy is the SDK default: denylist plus content checks, markup
 // accepted in the private namespace.
 func DefaultPolicy() Policy {
 	return NewPolicy(PolicyOptions{
-		AllowedExtensions:   nil,
-		DeniedExtensions:    nil,
-		PermittedExtensions: nil,
-		PrivateMarkup:       true,
+		AllowedExtensions:    nil,
+		DeniedExtensions:     nil,
+		PermittedExtensions:  nil,
+		PrivateRefusesMarkup: false,
 	})
 }
 
 func NewPolicy(opts PolicyOptions) Policy {
 	return Policy{
-		allowed:       normalizedExtensionSet(opts.AllowedExtensions),
-		denied:        normalizedExtensionSet(opts.DeniedExtensions),
-		permitted:     normalizedExtensionSet(opts.PermittedExtensions),
-		privateMarkup: opts.PrivateMarkup,
+		allowed:              normalizedExtensionSet(opts.AllowedExtensions),
+		denied:               normalizedExtensionSet(opts.DeniedExtensions),
+		permitted:            normalizedExtensionSet(opts.PermittedExtensions),
+		privateRefusesMarkup: opts.PrivateRefusesMarkup,
 	}
 }
 
@@ -270,7 +272,7 @@ func (p Policy) check(profile Profile, fileName string, detected *mimetype.MIME,
 		profile = ProfilePublic
 	}
 	reject := func(reason RejectReason, rule string) error {
-		return &Rejection{FileName: fileName, Profile: profile, Reason: reason, Rule: rule}
+		return &RejectionError{FileName: fileName, Profile: profile, Reason: reason, Rule: rule}
 	}
 	final, inner, ok := uploadExtensions(fileName)
 	if !ok {
@@ -313,7 +315,7 @@ func (p Policy) check(profile Profile, fileName string, detected *mimetype.MIME,
 	if len(p.allowed) > 0 && !p.allowed[final] {
 		return reject(RejectExtensionNotAllowed, "extension ."+final+" not in allowlist")
 	}
-	refusesMarkup := profile == ProfilePublic || (profile == ProfilePrivate && !p.privateMarkup)
+	refusesMarkup := profile == ProfilePublic || (profile == ProfilePrivate && p.privateRefusesMarkup)
 	if refusesMarkup && !p.permitted[final] {
 		if markupExtensions[final] {
 			return reject(RejectMarkup, "extension ."+final)
@@ -415,7 +417,7 @@ var imageExtensionTypes = map[string][]string{
 // uploadExtensions returns the final and inner extensions of a client file
 // name, lower-cased, without the trailing dots and spaces Windows ignores.
 // ok is false for names with control characters.
-func uploadExtensions(fileName string) (final string, inner []string, ok bool) {
+func uploadExtensions(fileName string) (string, []string, bool) {
 	for _, r := range fileName {
 		if unicode.IsControl(r) {
 			return "", nil, false

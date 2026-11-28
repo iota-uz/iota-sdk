@@ -9,7 +9,7 @@ import (
 // AvatarAccept is ProfileRasterImage.Accept(), the accept value of avatar pickers.
 var AvatarAccept = ProfileRasterImage.Accept()
 
-// ErrAvatarType matches every ProfileRasterImage *Rejection with errors.Is.
+// ErrAvatarType matches every ProfileRasterImage *RejectionError with errors.Is.
 var ErrAvatarType = errors.New("unsupported profile image type")
 
 // ValidateAvatarType applies the ProfileRasterImage rules to a name and the
@@ -20,7 +20,7 @@ func ValidateAvatarType(name string, detected *mimetype.MIME) error {
 	if detected == nil {
 		return ErrAvatarType
 	}
-	if err := (Policy{}).check(ProfileRasterImage, name, detected, nil, false); err != nil {
+	if err := DefaultPolicy().check(ProfileRasterImage, name, detected, nil, false); err != nil {
 		return ErrAvatarType
 	}
 	return nil

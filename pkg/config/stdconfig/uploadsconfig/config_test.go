@@ -94,7 +94,7 @@ func TestPolicyKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	if !cfg.PrivateMarkup || len(cfg.AllowedExtensions) != 0 || len(cfg.DeniedExtensions) != 0 || len(cfg.PermittedExtensions) != 0 {
+	if cfg.PrivateRefusesMarkup || len(cfg.AllowedExtensions) != 0 || len(cfg.DeniedExtensions) != 0 || len(cfg.PermittedExtensions) != 0 {
 		t.Fatalf("policy defaults: %+v", cfg)
 	}
 
@@ -102,14 +102,14 @@ func TestPolicyKeys(t *testing.T) {
 		"uploads.allowedextensions":   "pdf, docx",
 		"uploads.deniedextensions":    []string{"zip"},
 		"uploads.permittedextensions": "xml",
-		"uploads.privatemarkup":       false,
+		"uploads.privaterefusesmarkup": true,
 	}))
 	cfg, err = config.Register[uploadsconfig.Config](r)
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	if cfg.PrivateMarkup {
-		t.Error("PrivateMarkup should be switchable off")
+	if !cfg.PrivateRefusesMarkup {
+		t.Error("PrivateRefusesMarkup should be switchable on")
 	}
 	// An environment variable arrives as one comma-separated entry; the upload
 	// policy splits entries on commas.

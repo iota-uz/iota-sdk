@@ -61,10 +61,10 @@ func NewUploadService(
 // PolicyFromConfig builds the acceptance policy the uploads configuration describes.
 func PolicyFromConfig(cfg *uploadsconfig.Config) upload.Policy {
 	return upload.NewPolicy(upload.PolicyOptions{
-		AllowedExtensions:   cfg.AllowedExtensions,
-		DeniedExtensions:    cfg.DeniedExtensions,
-		PermittedExtensions: cfg.PermittedExtensions,
-		PrivateMarkup:       cfg.PrivateMarkup,
+		AllowedExtensions:    cfg.AllowedExtensions,
+		DeniedExtensions:     cfg.DeniedExtensions,
+		PermittedExtensions:  cfg.PermittedExtensions,
+		PrivateRefusesMarkup: cfg.PrivateRefusesMarkup,
 	})
 }
 
@@ -112,7 +112,7 @@ func (s *UploadService) VerifyAssignable(ctx context.Context, id uint, profile u
 		return nil, serrors.Wrap(op, err)
 	}
 	if entity.TenantID() != tenantID {
-		rejection := &upload.Rejection{FileName: "", Profile: profile, Reason: upload.RejectWrongTenant, Rule: "upload of another tenant"}
+		rejection := &upload.RejectionError{FileName: "", Profile: profile, Reason: upload.RejectWrongTenant, Rule: "upload of another tenant"}
 		logRejection(ctx, rejection)
 		return nil, rejection
 	}

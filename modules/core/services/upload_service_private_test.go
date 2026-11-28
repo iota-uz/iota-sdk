@@ -120,7 +120,7 @@ func TestUploadService_AvatarPolicyChecksStoredSuffixOnReuse(t *testing.T) {
 	require.NoError(t, png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	dto := &upload.CreateDTO{
 		File: bytes.NewReader(photo.Bytes()), Name: "portrait.png", Size: photo.Len(),
-		ValidateType: upload.ValidateAvatarType,
+		Profile: upload.ProfileRasterImage,
 	}
 	entity, _, err := dto.ToEntity()
 	require.NoError(t, err)

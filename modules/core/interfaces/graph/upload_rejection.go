@@ -10,7 +10,7 @@ import (
 
 // uploadRejectionError is a refused upload as a GraphQL error whose
 // extensions carry upload.RejectionCode and the reason.
-func uploadRejectionError(ctx context.Context, rejection *upload.Rejection) *gqlerror.Error {
+func uploadRejectionError(ctx context.Context, rejection *upload.RejectionError) *gqlerror.Error {
 	return &gqlerror.Error{
 		Message: rejection.Message(ctx),
 		Extensions: map[string]interface{}{

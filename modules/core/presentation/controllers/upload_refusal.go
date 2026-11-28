@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
 
 // UploadRefusalStatus is the status a refused upload or field assignment gets.
@@ -42,10 +43,12 @@ func writeUploadRefusalJSON(w http.ResponseWriter, r *http.Request, err error) b
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(UploadRefusalStatus)
-	_ = json.NewEncoder(w).Encode(UploadRefusalResponse{
+	if err := json.NewEncoder(w).Encode(UploadRefusalResponse{
 		Error:  rejection.Message(r.Context()),
 		Code:   upload.RejectionCode,
 		Reason: string(rejection.Reason),
-	})
+	}); err != nil {
+		composables.UseLogger(r.Context()).WithError(err).Warn("upload refusal not written")
+	}
 	return true
 }

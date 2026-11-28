@@ -30,7 +30,7 @@ func TestPolicyCheck_Matrix(t *testing.T) {
 	docx := ooxml(t, "word")
 	xlsx := ooxml(t, "xl")
 	policy := DefaultPolicy()
-	strictPrivate := NewPolicy(PolicyOptions{AllowedExtensions: nil, DeniedExtensions: nil, PermittedExtensions: nil, PrivateMarkup: false})
+	strictPrivate := NewPolicy(PolicyOptions{AllowedExtensions: nil, DeniedExtensions: nil, PermittedExtensions: nil, PrivateRefusesMarkup: true})
 	cases := []struct {
 		name     string
 		policy   Policy
@@ -140,7 +140,7 @@ func TestPolicyCheck_ImageOrSVGProfile(t *testing.T) {
 
 func TestPolicyOptions(t *testing.T) {
 	t.Parallel()
-	allowlist := NewPolicy(PolicyOptions{AllowedExtensions: []string{"pdf, .DOCX"}, DeniedExtensions: nil, PermittedExtensions: nil, PrivateMarkup: true})
+	allowlist := NewPolicy(PolicyOptions{AllowedExtensions: []string{"pdf, .DOCX"}, DeniedExtensions: nil, PermittedExtensions: nil, PrivateRefusesMarkup: false})
 	requireReason(t, allowlist.Check(ProfilePublic, "a.pdf", pdfBytes()), "")
 	requireReason(t, allowlist.Check(ProfilePublic, "a.docx", ooxml(t, "word")), "")
 	requireReason(t, allowlist.Check(ProfilePublic, "a.csv", []byte("a;b")), RejectExtensionNotAllowed)
@@ -148,11 +148,11 @@ func TestPolicyOptions(t *testing.T) {
 	requireReason(t, allowlist.Check(ProfilePublic, "a.pdf", peBytes()), RejectExecutableContent)
 	requireReason(t, allowlist.Check(ProfileRasterImage, "me.png", pngBytes()), "")
 
-	denied := NewPolicy(PolicyOptions{AllowedExtensions: nil, DeniedExtensions: []string{"zip"}, PermittedExtensions: nil, PrivateMarkup: true})
+	denied := NewPolicy(PolicyOptions{AllowedExtensions: nil, DeniedExtensions: []string{"zip"}, PermittedExtensions: nil, PrivateRefusesMarkup: false})
 	requireReason(t, denied.Check(ProfilePrivate, "a.zip", []byte("PK")), RejectExecutableExtension)
 	requireReason(t, denied.Check(ProfilePublic, "a.zip.pdf", pdfBytes()), RejectDoubleExtension)
 
-	permitted := NewPolicy(PolicyOptions{AllowedExtensions: nil, DeniedExtensions: nil, PermittedExtensions: []string{"xml", "py"}, PrivateMarkup: true})
+	permitted := NewPolicy(PolicyOptions{AllowedExtensions: nil, DeniedExtensions: nil, PermittedExtensions: []string{"xml", "py"}, PrivateRefusesMarkup: false})
 	requireReason(t, permitted.Check(ProfilePublic, "invoice.xml", []byte(`<?xml version="1.0"?><invoice/>`)), "")
 	requireReason(t, permitted.Check(ProfilePublic, "page.html", htmlBytes()), RejectMarkup)
 	requireReason(t, permitted.Check(ProfilePublic, "page.xml", htmlBytes()), "")
@@ -186,9 +186,9 @@ func TestPolicyCheckReaderRewinds(t *testing.T) {
 func TestRejectionMatchesAvatarError(t *testing.T) {
 	t.Parallel()
 	err := DefaultPolicy().Check(ProfileRasterImage, "me.pdf", pdfBytes())
-	assert.ErrorIs(t, err, ErrAvatarType)
-	assert.NotErrorIs(t, DefaultPolicy().Check(ProfilePublic, "a.exe", peBytes()), ErrAvatarType)
-	assert.False(t, errors.Is(errors.New("other"), ErrTypeRejected))
+	require.ErrorIs(t, err, ErrAvatarType)
+	require.NotErrorIs(t, DefaultPolicy().Check(ProfilePublic, "a.exe", peBytes()), ErrAvatarType)
+	require.NotErrorIs(t, errors.New("other"), ErrTypeRejected)
 }
 
 func TestProfiles(t *testing.T) {
