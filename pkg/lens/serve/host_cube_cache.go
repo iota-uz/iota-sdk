@@ -159,16 +159,21 @@ func (c *hostCubeCache) getOrLoad(
 	gen := c.nextGen
 	c.mu.Unlock()
 
+	ownerReleased := false
 	stopWatch := context.AfterFunc(ctx, func() {
 		var cancelWork context.CancelFunc
 		c.mu.Lock()
-		if flight.waiters <= 1 {
-			flight.abandoned = true
-			if c.flights[canonical] == flight {
-				delete(c.flights, canonical)
+		if !ownerReleased {
+			ownerReleased = true
+			flight.waiters--
+			if flight.waiters == 0 {
+				flight.abandoned = true
+				if c.flights[canonical] == flight {
+					delete(c.flights, canonical)
+				}
+				c.pruneGenLocked(canonical)
+				cancelWork = flight.cancel
 			}
-			c.pruneGenLocked(canonical)
-			cancelWork = flight.cancel
 		}
 		c.mu.Unlock()
 		if cancelWork != nil {
@@ -179,12 +184,15 @@ func (c *hostCubeCache) getOrLoad(
 	stopWatch()
 
 	c.mu.Lock()
-	flight.waiters--
-	if flight.waiters == 0 {
-		if c.flights[canonical] == flight {
-			delete(c.flights, canonical)
+	if !ownerReleased {
+		ownerReleased = true
+		flight.waiters--
+		if flight.waiters == 0 {
+			if c.flights[canonical] == flight {
+				delete(c.flights, canonical)
+			}
+			c.pruneGenLocked(canonical)
 		}
-		c.pruneGenLocked(canonical)
 	}
 	val, loadErr := flight.value, flight.err
 	c.mu.Unlock()

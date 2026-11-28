@@ -286,6 +286,86 @@ func TestHostCubeCache_AdmittedDocumentBuildHoldsPermitUntilCallbackExits(t *tes
 	require.True(t, callbackExited.Load())
 }
 
+// Falsely green if cancelling the synchronous owner (admit=false) does not
+// release its waiter reference, leaving workCtx uncancelled after the last
+// joined sibling also cancels.
+func TestHostCubeCache_AdmittedOwnerThenSiblingCancelCancelsWorkImmediately(t *testing.T) {
+	t.Parallel()
+
+	cache := newHostCubeCache(time.Minute, 8, 1<<20, 30*time.Second, resource.NewBudget(4<<20), NewReportBuildLimiter(4, 0))
+	defer cache.Close()
+
+	key := cubeTestKey("owner-then-sibling-cancel")
+	canonical, err := key.canonical()
+	require.NoError(t, err)
+
+	loadStarted := make(chan struct{})
+	workCanceled := make(chan struct{})
+
+	ownerCtx, cancelOwner := context.WithCancel(context.Background())
+	ownerErrCh := make(chan error, 1)
+	go func() {
+		_, loadErr := cache.getOrLoad(ownerCtx, key, false, func(loadCtx context.Context) (ResolvedCube, error) {
+			close(loadStarted)
+			<-loadCtx.Done()
+			close(workCanceled)
+			return ResolvedCube{}, loadCtx.Err()
+		})
+		ownerErrCh <- loadErr
+	}()
+	<-loadStarted
+
+	// Sibling joins the owner's in-flight load.
+	siblingCtx, cancelSibling := context.WithCancel(context.Background())
+	siblingErrCh := make(chan error, 1)
+	go func() {
+		_, waitErr := cache.getOrLoad(siblingCtx, key, true, func(context.Context) (ResolvedCube, error) {
+			return ResolvedCube{}, errors.New("sibling should join existing flight, not invoke loader")
+		})
+		siblingErrCh <- waitErr
+	}()
+
+	require.Eventually(t, func() bool {
+		cache.mu.Lock()
+		flight := cache.flights[canonical]
+		waiters := 0
+		if flight != nil {
+			waiters = flight.waiters
+		}
+		cache.mu.Unlock()
+		return waiters == 2
+	}, 3*time.Second, 2*time.Millisecond, "sibling must join owner's flight")
+
+	// Cancel the owner first: live sibling must keep work running.
+	cancelOwner()
+	require.Eventually(t, func() bool {
+		cache.mu.Lock()
+		flight := cache.flights[canonical]
+		waiters := 0
+		if flight != nil {
+			waiters = flight.waiters
+		}
+		cache.mu.Unlock()
+		return waiters == 1
+	}, 3*time.Second, 2*time.Millisecond, "owner cancellation must decrement flight.waiters to 1")
+
+	select {
+	case <-workCanceled:
+		t.Fatal("work must remain active while sibling is still waiting")
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	// Now cancel the sibling: work must cancel immediately (well before the 30s buildTimeout).
+	cancelSibling()
+	select {
+	case <-workCanceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("work was not cancelled after both owner and sibling cancelled")
+	}
+	require.ErrorIs(t, <-siblingErrCh, context.Canceled)
+	require.ErrorIs(t, <-ownerErrCh, context.Canceled)
+}
+
 // Falsely green if Close does not cancel a queued BuildLimiter.Acquire, or if
 // closing one host closes the shared limiter for another host.
 func TestHostCubeCache_CloseCancelsPendingAcquireWithoutClosingSharedLimiter(t *testing.T) {

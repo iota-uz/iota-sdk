@@ -1619,6 +1619,53 @@ func TestHost_ResolveCacheKey_DashboardPanicContainedAndRetryable(t *testing.T) 
 	require.Equal(t, http.StatusOK, recRetry.Code, recRetry.Body.String())
 }
 
+func TestHost_ResolveCacheKey_PreparePanicCleansUpSnapshotAndBudget(t *testing.T) {
+	t.Parallel()
+
+	// Would be falsely green if a panic inside ResolvedDashboard.Prepare leaked
+	// the built snapshot or its Budget reservation in the SnapshotStore.
+	rt := lensruntime.New(lensruntime.Options{})
+	budget := resource.NewBudget(4 << 20)
+	frames, err := frame.FromRows("root", frame.Row{"value": 9.0})
+	require.NoError(t, err)
+	dashSpec := lens.DashboardSpec{
+		ID:       "prepare_panic_dash",
+		Title:    "Prepare Panic Cleanup",
+		Datasets: []lens.DatasetSpec{{Name: "root_ds", Kind: lens.DatasetKindStatic, Static: frames}},
+		Rows: []lens.RowSpec{{
+			Panels: []panel.Spec{panel.Stat("kpi", "KPI", "root_ds").ValueField("value").Terminal().Build()},
+		}},
+	}
+	require.NoError(t, lensruntime.Validate(dashSpec))
+
+	host, err := serve.NewHost(serve.HostConfig{
+		BasePath: "/analytics/prepare-panic/lens",
+		Executor: engine.New(rt).Executor(),
+		Cache:    serve.CacheOptions{Budget: budget},
+		ResolveCacheKey: func(_ context.Context, _ *http.Request) (serve.RequestCacheKey, error) {
+			return serve.RequestCacheKey{
+				Request: lensruntime.Request{DataScope: "tenant-1", Locale: "en", Timezone: "UTC"},
+			}, nil
+		},
+		ResolveDashboard: func(_ context.Context, _ *http.Request) (serve.ResolvedDashboard, error) {
+			return serve.ResolvedDashboard{
+				Spec:    dashSpec,
+				Request: lensruntime.Request{DataScope: "tenant-1", Locale: "en", Timezone: "UTC"},
+				Prepare: func(*document.DashboardDocument) error {
+					panic("prepare exploded")
+				},
+			}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer host.Close()
+
+	rec := httptest.NewRecorder()
+	host.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/analytics/prepare-panic/lens/document", nil))
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.Zero(t, budget.Used(), "panicking Prepare must forget snapshot and release all budget reservations")
+}
+
 func TestHost_SharedBudget_ReportReclaimsCubeCacheEntries(t *testing.T) {
 	t.Parallel()
 

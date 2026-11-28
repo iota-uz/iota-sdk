@@ -533,7 +533,12 @@ func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey
 		return
 	}
 	snapshotID := doc.SnapshotID
-	cleanup := func() { handlers.ForgetSnapshot(context.Background(), snapshotID) }
+	snapshotTransferred := false
+	defer func() {
+		if !snapshotTransferred {
+			handlers.ForgetSnapshot(context.Background(), snapshotID)
+		}
+	}()
 	doc, err = ownPreparedDocument(doc, c.opts.MaxDocumentBytes)
 	if err == nil && definition.Prepare != nil {
 		err = definition.Prepare(doc)
@@ -553,7 +558,6 @@ func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey
 		reservation, err = c.reserve(frozen.Size())
 	}
 	if err != nil {
-		cleanup()
 		complete(nil, err)
 		return
 	}
@@ -568,12 +572,12 @@ func (c *ReportCache[T]) run(ctx context.Context, key string, identity ReportKey
 	if ctx.Err() != nil {
 		c.mu.Unlock()
 		reservation.Release()
-		cleanup()
 		complete(nil, ctx.Err())
 		return
 	}
 	entry.element = c.lru.PushFront(entry)
 	stateTransferred = true
+	snapshotTransferred = true
 	c.byKey[key] = entry
 	c.bySnapshot[entry.snapshotID] = entry
 	var evicted []*reportEntry[T]
