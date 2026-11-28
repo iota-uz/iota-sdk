@@ -86,7 +86,8 @@ type CSPOptions struct {
 // policy carries the directive instead). Headers are set before the handler
 // runs, so a handler that sets its own Content-Security-Policy replaces it.
 //
-// It panics if the counters cannot be registered on opts.Registerer.
+// If a conflicting metric already holds a counter's name on opts.Registerer,
+// the counter stays unregistered and a warning is logged.
 func CSP(opts CSPOptions) mux.MiddlewareFunc {
 	mode := normalizeCSPMode(opts.Mode)
 	logger := opts.Logger
@@ -97,7 +98,7 @@ func CSP(opts CSPOptions) mux.MiddlewareFunc {
 	if registerer == nil {
 		registerer = prometheus.DefaultRegisterer
 	}
-	metrics := newCSPMetrics(registerer)
+	metrics := newCSPMetrics(registerer, logger)
 	origins := cspOrigins(opts.ExtraOrigins)
 	skip := append([]string(nil), opts.SkipPrefixes...)
 	nonceFunc := opts.nonce
@@ -228,20 +229,25 @@ type cspMetrics struct {
 	dropped    *prometheus.CounterVec
 }
 
-func newCSPMetrics(reg prometheus.Registerer) cspMetrics {
+func newCSPMetrics(reg prometheus.Registerer, logger *logrus.Logger) cspMetrics {
 	return cspMetrics{
-		violations: registerCounterVec(reg, prometheus.NewCounterVec(prometheus.CounterOpts{
+		violations: registerCounterVec(reg, logger, prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "csp_violations_total",
 			Help: "Content-Security-Policy violations reported by browsers, by effective directive.",
 		}, []string{"directive"})),
-		dropped: registerCounterVec(reg, prometheus.NewCounterVec(prometheus.CounterOpts{
+		dropped: registerCounterVec(reg, logger, prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "csp_reports_dropped_total",
 			Help: "Content-Security-Policy violation reports dropped before logging, by reason.",
 		}, []string{"reason"})),
 	}
 }
 
-func registerCounterVec(reg prometheus.Registerer, c *prometheus.CounterVec) *prometheus.CounterVec {
+// registerCounterVec registers c, or reuses the identical counter already
+// registered. A conflicting metric of the same name (another type or other
+// labels, registered by the application) leaves c unregistered: the
+// middleware still works, its counts are not exported, and the conflict is
+// logged.
+func registerCounterVec(reg prometheus.Registerer, logger *logrus.Logger, c *prometheus.CounterVec) *prometheus.CounterVec {
 	err := reg.Register(c)
 	if err == nil {
 		return c
@@ -252,7 +258,8 @@ func registerCounterVec(reg prometheus.Registerer, c *prometheus.CounterVec) *pr
 			return existing
 		}
 	}
-	panic(err)
+	logger.WithError(err).Warn("csp metrics not exported: a conflicting metric is registered (csp_violations_total, csp_reports_dropped_total)")
+	return c
 }
 
 // cspViolation is the common subset of the legacy report-uri body

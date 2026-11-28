@@ -483,10 +483,33 @@ func TestCSP_RepeatedConstructionSharesCounters(t *testing.T) {
 	assert.InDelta(t, 0, counterValue(t, other, "csp_violations_total", "directive", "img-src"), 0)
 }
 
-func TestCSP_ConflictingRegistrationPanics(t *testing.T) {
+func TestCSP_ConflictingRegistrationFallsBackToUnregisteredCounters(t *testing.T) {
 	t.Parallel()
 
-	reg := prometheus.NewRegistry()
-	reg.MustRegister(prometheus.NewCounter(prometheus.CounterOpts{Name: "csp_violations_total", Help: "other"}))
-	assert.Panics(t, func() { CSP(CSPOptions{Registerer: reg}) })
+	conflicts := map[string]prometheus.Collector{
+		"counter":         prometheus.NewCounter(prometheus.CounterOpts{Name: "csp_violations_total", Help: "other"}),
+		"different label": prometheus.NewCounterVec(prometheus.CounterOpts{Name: "csp_violations_total", Help: "other"}, []string{"app"}),
+	}
+	for name, existing := range conflicts {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			reg := prometheus.NewRegistry()
+			reg.MustRegister(existing)
+			logger, hook := test.NewNullLogger()
+			var h http.Handler
+			require.NotPanics(t, func() {
+				h = CSP(CSPOptions{Registerer: reg, Logger: logger})(http.NotFoundHandler())
+			})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, CSPReportPath, strings.NewReader(`{"csp-report":{"effective-directive":"img-src"}}`)))
+			assert.Equal(t, http.StatusNoContent, rec.Code)
+			var warned bool
+			for _, entry := range hook.AllEntries() {
+				if entry.Level == logrus.WarnLevel && strings.Contains(entry.Message, "csp_violations_total") {
+					warned = true
+				}
+			}
+			assert.True(t, warned, "the conflict is logged")
+		})
+	}
 }
