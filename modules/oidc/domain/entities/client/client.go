@@ -51,6 +51,7 @@ func WithAuthMethod(authMethod string) Option {
 func WithAccessTokenLifetime(lifetime time.Duration) Option {
 	return func(c *client) {
 		c.accessTokenLifetime = lifetime
+		c.accessTokenLifetimeSet = true
 	}
 }
 
@@ -63,6 +64,7 @@ func WithIDTokenLifetime(lifetime time.Duration) Option {
 func WithRefreshTokenLifetime(lifetime time.Duration) Option {
 	return func(c *client) {
 		c.refreshTokenLifetime = lifetime
+		c.refreshTokenLifetimeSet = true
 	}
 }
 
@@ -136,23 +138,25 @@ func New(
 	opts ...Option,
 ) Client {
 	c := &client{
-		id:                   uuid.New(),
-		clientID:             clientID,
-		clientSecretHash:     nil,
-		name:                 name,
-		applicationType:      applicationType,
-		redirectURIs:         redirectURIs,
-		grantTypes:           []string{"authorization_code"},
-		responseTypes:        []string{"code"},
-		scopes:               []string{"openid", "profile", "email"},
-		authMethod:           "client_secret_basic",
-		accessTokenLifetime:  time.Hour,
-		idTokenLifetime:      time.Hour,
-		refreshTokenLifetime: 720 * time.Hour,
-		requirePKCE:          true,
-		isActive:             true,
-		createdAt:            time.Now(),
-		updatedAt:            time.Now(),
+		id:                      uuid.New(),
+		clientID:                clientID,
+		clientSecretHash:        nil,
+		name:                    name,
+		applicationType:         applicationType,
+		redirectURIs:            redirectURIs,
+		grantTypes:              []string{"authorization_code"},
+		responseTypes:           []string{"code"},
+		scopes:                  []string{"openid", "profile", "email"},
+		authMethod:              "client_secret_basic",
+		accessTokenLifetime:     time.Hour,
+		accessTokenLifetimeSet:  false,
+		idTokenLifetime:         time.Hour,
+		refreshTokenLifetime:    720 * time.Hour,
+		refreshTokenLifetimeSet: false,
+		requirePKCE:             true,
+		isActive:                true,
+		createdAt:               time.Now(),
+		updatedAt:               time.Now(),
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -161,23 +165,25 @@ func New(
 }
 
 type client struct {
-	id                   uuid.UUID
-	clientID             string
-	clientSecretHash     *string
-	name                 string
-	applicationType      string
-	redirectURIs         []string
-	grantTypes           []string
-	responseTypes        []string
-	scopes               []string
-	authMethod           string
-	accessTokenLifetime  time.Duration
-	idTokenLifetime      time.Duration
-	refreshTokenLifetime time.Duration
-	requirePKCE          bool
-	isActive             bool
-	createdAt            time.Time
-	updatedAt            time.Time
+	id                      uuid.UUID
+	clientID                string
+	clientSecretHash        *string
+	name                    string
+	applicationType         string
+	redirectURIs            []string
+	grantTypes              []string
+	responseTypes           []string
+	scopes                  []string
+	authMethod              string
+	accessTokenLifetime     time.Duration
+	accessTokenLifetimeSet  bool
+	idTokenLifetime         time.Duration
+	refreshTokenLifetime    time.Duration
+	refreshTokenLifetimeSet bool
+	requirePKCE             bool
+	isActive                bool
+	createdAt               time.Time
+	updatedAt               time.Time
 }
 
 // --- Getters ---
@@ -226,12 +232,22 @@ func (c *client) AccessTokenLifetime() time.Duration {
 	return c.accessTokenLifetime
 }
 
+// HasAccessTokenLifetime reports whether AccessTokenLifetime was explicitly configured.
+func (c *client) HasAccessTokenLifetime() bool {
+	return c.accessTokenLifetimeSet
+}
+
 func (c *client) IDTokenLifetime() time.Duration {
 	return c.idTokenLifetime
 }
 
 func (c *client) RefreshTokenLifetime() time.Duration {
 	return c.refreshTokenLifetime
+}
+
+// HasRefreshTokenLifetime reports whether RefreshTokenLifetime was explicitly configured.
+func (c *client) HasRefreshTokenLifetime() bool {
+	return c.refreshTokenLifetimeSet
 }
 
 func (c *client) RequirePKCE() bool {

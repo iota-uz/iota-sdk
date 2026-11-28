@@ -18,9 +18,9 @@ type Client struct {
 	ResponseTypes        []string // VARCHAR(50)[]
 	Scopes               []string // TEXT[]
 	AuthMethod           string
-	AccessTokenLifetime  time.Duration // INTERVAL
-	IDTokenLifetime      time.Duration // INTERVAL
-	RefreshTokenLifetime time.Duration // INTERVAL
+	AccessTokenLifetime  *time.Duration // INTERVAL (NULL inherits global default)
+	IDTokenLifetime      time.Duration  // INTERVAL
+	RefreshTokenLifetime *time.Duration // INTERVAL (NULL inherits global default)
 	RequirePKCE          bool
 	IsActive             bool
 	CreatedAt            time.Time
