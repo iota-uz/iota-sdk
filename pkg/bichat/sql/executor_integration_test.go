@@ -196,3 +196,57 @@ func TestSafeQueryExecutor_PolicyDeniesQuery(t *testing.T) {
 		t.Fatalf("policy denial not propagated: %v", err)
 	}
 }
+
+func TestSafeQueryExecutor_TenantScopeCannotBeReboundByModelSQL(t *testing.T) {
+	pool := requirePostgresPool(t)
+	ctx := context.Background()
+	tenantID, other := uuid.New(), uuid.New()
+
+	// The quoted form does rebind the scope when it reaches the server.
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var rebound string
+	if err := tx.QueryRow(ctx, `SELECT "set_config"('app.tenant_id', $1, true), current_setting('app.tenant_id')`, other.String()).Scan(new(string), &rebound); err != nil {
+		t.Fatalf("direct: %v", err)
+	}
+	if rebound != other.String() {
+		t.Fatalf("direct rebinding: got %q", rebound)
+	}
+
+	attempts := []string{
+		`SELECT "set_config"('app.tenant_id','` + other.String() + `',true), current_setting('app.tenant_id')`,
+		`SELECT pg_catalog.set_config ('app.tenant_id','` + other.String() + `',true), current_setting('app.tenant_id')`,
+		`SELECT "pg_catalog"."set_config"('app.tenant_id','` + other.String() + `',true), current_setting('app.tenant_id')`,
+		"SELECT 1 -- '\n, set_config('app.tenant_id','" + other.String() + "',true), current_setting('app.tenant_id') -- '",
+		`SELECT E'\'', set_config('app.tenant_id','` + other.String() + `',true), current_setting('app.tenant_id') -- '`,
+		`SELECT U&"\0073et_config"('app.tenant_id','` + other.String() + `',true), current_setting('app.tenant_id')`,
+		`SELECT query_to_xml('select set_config(''app.tenant_id'',''` + other.String() + `'',true)', true, false, ''), current_setting('app.tenant_id')`,
+		`SELECT 1; SET LOCAL app.tenant_id = '` + other.String() + `'`,
+	}
+	resolver := func(context.Context) (uuid.UUID, error) { return tenantID, nil }
+	executors := map[string]*bichatsql.SafeQueryExecutor{
+		"plain":  bichatsql.NewSafeQueryExecutor(pool, bichatsql.WithTenantResolver(resolver)),
+		"bichat": bichatsql.NewSafeQueryExecutor(pool, bichatsql.BIChatDefaults(resolver)...),
+	}
+	for name, e := range executors {
+		for _, query := range attempts {
+			res, err := e.ExecuteQuery(ctx, query, nil, 5*time.Second)
+			if err == nil {
+				t.Fatalf("%s: executed %q: %v", name, query, res.Rows)
+			}
+			if !errors.Is(err, bichatsql.ErrDangerousPattern) && !errors.Is(err, bichatsql.ErrMultipleStatements) {
+				t.Fatalf("%s: %q refused by the server, not the executor: %v", name, query, err)
+			}
+		}
+		res, err := e.ExecuteQuery(ctx, `SELECT current_setting('app.tenant_id') AS t, E'it\'s' AS s, 'C:\path' AS p`, nil, 5*time.Second)
+		if err != nil {
+			t.Fatalf("%s: ordinary query: %v", name, err)
+		}
+		if got := res.Rows[0][0]; got != tenantID.String() {
+			t.Fatalf("%s: tenant scope: got %v", name, got)
+		}
+	}
+}
