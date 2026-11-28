@@ -11,11 +11,14 @@ import (
 
 // Policies of files served from the public uploads root. The files are
 // user-supplied, so whatever a browser could execute (HTML, SVG, XML, JS) is
-// downloaded instead of rendered, and every response runs in a sandbox with
-// no origin of its own.
+// downloaded instead of rendered, every response but a PDF runs in a sandbox
+// with no origin of its own, and only pages of the same origin may frame one.
 const (
-	UploadsMediaCSP    = "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"
-	UploadsDownloadCSP = "sandbox; default-src 'none'"
+	UploadsMediaCSP    = "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'"
+	UploadsDownloadCSP = "sandbox; default-src 'none'; frame-ancestors 'self'"
+	// UploadsPDFCSP carries no sandbox: browsers refuse to render a sandboxed
+	// PDF.
+	UploadsPDFCSP = "frame-ancestors 'self'"
 )
 
 // uploadsInlineMedia are the image types a browser renders without running
@@ -39,12 +42,13 @@ var uploadsInlineMedia = map[string]bool{
 // chose:
 //
 //   - raster images, video, audio: inline with UploadsMediaCSP;
-//   - application/pdf: inline with nosniff only, since browsers refuse to
+//   - application/pdf: inline with UploadsPDFCSP, since browsers refuse to
 //     render a PDF under a CSP sandbox and their viewers run outside the
 //     document's origin;
 //   - everything else: Content-Disposition: attachment and UploadsDownloadCSP.
 //
-// The handler is the innermost writer, so its policy replaces a page policy an
+// Every response also carries nosniff and X-Frame-Options: SAMEORIGIN. The
+// handler is the innermost writer, so its policy replaces a page policy an
 // outer middleware set.
 func publicUploadHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -116,6 +120,7 @@ func (u *uploadsHeadersWriter) Unwrap() http.ResponseWriter { return u.ResponseW
 
 func applyUploadsHeaders(h http.Header, status int, name string) {
 	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "SAMEORIGIN")
 	// A page policy never belongs on a raw file.
 	h.Del("Content-Security-Policy")
 	h.Del("Content-Security-Policy-Report-Only")
@@ -133,6 +138,7 @@ func applyUploadsHeaders(h http.Header, status int, name string) {
 	case uploadsInlineMedia[mediaType] || strings.HasPrefix(mediaType, "video/") || strings.HasPrefix(mediaType, "audio/"):
 		h.Set("Content-Security-Policy", UploadsMediaCSP)
 	case mediaType == "application/pdf":
+		h.Set("Content-Security-Policy", UploadsPDFCSP)
 	default:
 		if success {
 			h.Set("Content-Disposition", attachmentDisposition(name))

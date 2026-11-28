@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	uploadsMediaCSP    = "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"
-	uploadsDownloadCSP = "sandbox; default-src 'none'"
+	uploadsMediaCSP    = "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'"
+	uploadsDownloadCSP = "sandbox; default-src 'none'; frame-ancestors 'self'"
+	uploadsPDFCSP      = "frame-ancestors 'self'"
 	pagePolicy         = "default-src 'self'; script-src 'nonce-abc'"
 )
 
@@ -97,7 +98,7 @@ func TestPublicUploads_MediaAndPDFStayInline(t *testing.T) {
 	pdf := fetch(t, h, http.MethodGet, prefix+"doc.pdf", nil)
 	require.Equal(t, http.StatusOK, pdf.Code)
 	assert.Empty(t, pdf.Header().Get("Content-Disposition"))
-	assert.Empty(t, pdf.Header().Get("Content-Security-Policy"), "browsers refuse to render a sandboxed PDF")
+	assert.Equal(t, uploadsPDFCSP, pdf.Header().Get("Content-Security-Policy"), "browsers refuse to render a sandboxed PDF")
 	assert.Equal(t, "nosniff", pdf.Header().Get("X-Content-Type-Options"))
 }
 
@@ -146,7 +147,7 @@ func TestPublicUploads_MultiRangeKeepsFilePolicy(t *testing.T) {
 	require.Equal(t, http.StatusPartialContent, pdf.Code)
 	require.Contains(t, pdf.Header().Get("Content-Type"), "multipart/byteranges")
 	assert.Empty(t, pdf.Header().Get("Content-Disposition"))
-	assert.Empty(t, pdf.Header().Get("Content-Security-Policy"))
+	assert.Equal(t, uploadsPDFCSP, pdf.Header().Get("Content-Security-Policy"))
 
 	page := fetch(t, h, http.MethodGet, prefix+"page.html", map[string]string{"Range": "bytes=0-0,3-3"})
 	require.Equal(t, http.StatusPartialContent, page.Code)
@@ -229,4 +230,29 @@ func TestPublicUploads_CORSPreflightStillAnswered(t *testing.T) {
 	})
 	assert.Equal(t, http.StatusNoContent, rec.Code)
 	assert.Equal(t, "https://app.example", rec.Header().Get("Access-Control-Allow-Origin"))
+}
+
+func TestPublicUploads_FramedOnlyBySameOrigin(t *testing.T) {
+	t.Parallel()
+	h, prefix := publicUploads(t)
+	cases := map[string]string{
+		"page.html": uploadsDownloadCSP,
+		"photo.png": uploadsMediaCSP,
+		"clip.mp4":  uploadsMediaCSP,
+		"doc.pdf":   uploadsPDFCSP,
+		"pdfnoext":  uploadsPDFCSP,
+	}
+	for name, csp := range cases {
+		t.Run(name, func(t *testing.T) {
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				rec := fetch(t, h, method, prefix+name, nil)
+				require.Equal(t, http.StatusOK, rec.Code)
+				assert.Equal(t, "SAMEORIGIN", rec.Header().Get("X-Frame-Options"), method)
+				assert.Equal(t, csp, rec.Header().Get("Content-Security-Policy"), method)
+			}
+		})
+	}
+	missing := fetch(t, h, http.MethodGet, prefix+"missing.pdf", nil)
+	assert.Equal(t, http.StatusNotFound, missing.Code)
+	assert.Equal(t, "SAMEORIGIN", missing.Header().Get("X-Frame-Options"))
 }
