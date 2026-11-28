@@ -99,9 +99,9 @@ func TestPolicyKeys(t *testing.T) {
 	}
 
 	r = config.NewRegistry(buildSource(t, map[string]any{
-		"uploads.allowedextensions":   "pdf, docx",
-		"uploads.deniedextensions":    []string{"zip"},
-		"uploads.permittedextensions": "xml",
+		"uploads.allowedextensions":    "pdf, docx",
+		"uploads.deniedextensions":     []string{"zip"},
+		"uploads.permittedextensions":  "xml",
 		"uploads.privaterefusesmarkup": true,
 	}))
 	cfg, err = config.Register[uploadsconfig.Config](r)

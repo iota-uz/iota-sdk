@@ -104,8 +104,9 @@ GraphQL resolver or REST handler of a consumer sets `CreateDTO.Profile`.
 The profile sent with the upload is a client hint. Where an upload id is
 assigned to a typed field, the server checks the stored upload again:
 
-- `UploadService.VerifyAssignable(ctx, id, profile)` loads the upload, refuses
-  one of another tenant (`wrong_tenant`), re-reads the stored bytes and checks
+- `UploadService.VerifyAssignable(ctx, tenantID, id, profile)` loads the
+  upload, refuses one of a tenant other than the one whose field is written
+  (`wrong_tenant`), re-reads the stored bytes and checks
   them, including the SVG check. The tenant logo page calls it for `LogoID` and
   `LogoCompactID` when the id changes.
 - Avatars are checked by the user repository on create and update by the type

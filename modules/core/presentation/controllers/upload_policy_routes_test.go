@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	gqlgen "github.com/99designs/gqlgen/graphql"
+	"github.com/iota-uz/go-i18n/v2/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/vektah/gqlparser/v2/gqlerror"
@@ -26,11 +27,13 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/interfaces/graph"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
 	"github.com/iota-uz/iota-sdk/pkg/defaults"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 )
 
@@ -227,10 +230,32 @@ func TestUploadPolicyRoutes_LogoAssignmentIsVerified(t *testing.T) {
 	assert.Nil(t, full)
 	assert.Nil(t, compact)
 
+	other, err := tenantService.Create(ctx, "Other Tenant", "other-tenant.example")
+	require.NoError(t, err)
+	foreign, err := uploadService.Create(composables.WithTenantID(ctx, other.ID()), &upload.CreateDTO{Name: "foreign.png", File: bytes.NewReader(pngImage(t)), Size: len(pngImage(t))})
+	require.NoError(t, err)
+	assert.Contains(t, save("LogoID", foreign.ID()), "This file type cannot be uploaded.")
+	full, _ = logoOf()
+	assert.Nil(t, full, "an upload of another tenant never becomes the logo")
+
 	save("LogoID", svg.ID())
 	full, _ = logoOf()
 	require.NotNil(t, full)
 	assert.Equal(t, int(svg.ID()), *full)
+}
+
+// Refusals are translated from the core locale files. Falsely green if the
+// English fallback were returned: the Russian text is asserted.
+func TestUploadPolicyRoutes_RefusalIsTranslated(t *testing.T) {
+	e := setupUploadPolicyRoutes(t)
+	env := e.suite.Environment()
+	err := e.uploads.Check(env.Ctx, &upload.CreateDTO{Name: "photo.jpg", File: bytes.NewReader(peExecutable()), Size: 512})
+	rejection, ok := upload.AsRejection(err)
+	require.True(t, ok)
+	ru := intl.WithLocalizer(env.Ctx, i18n.NewLocalizer(env.App.Bundle(), "ru"))
+	assert.Equal(t, "Файлы этого типа загружать нельзя.", rejection.Message(ru))
+	uz := intl.WithLocalizer(env.Ctx, i18n.NewLocalizer(env.App.Bundle(), "uz"))
+	assert.Equal(t, "Bu turdagi faylni yuklab bo'lmaydi.", rejection.Message(uz))
 }
 
 // An avatar is verified when it is saved: an upload that is not a raster

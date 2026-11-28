@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/sirupsen/logrus"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
-	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
@@ -96,22 +96,18 @@ func (s *UploadService) Check(ctx context.Context, data *upload.CreateDTO) error
 	return err
 }
 
-// VerifyAssignable loads the upload a typed field is about to reference and
-// checks it against the field's profile: it must belong to the tenant in ctx
-// and its stored content must pass the profile, including the SVG check.
+// VerifyAssignable loads the upload a typed field of tenantID is about to
+// reference and checks it against the field's profile: it must belong to that
+// tenant and its stored content must pass the profile, including the SVG check.
 // The client-sent field name of the upload request is only a hint; this is
 // the check that decides.
-func (s *UploadService) VerifyAssignable(ctx context.Context, id uint, profile upload.Profile) (upload.Upload, error) {
+func (s *UploadService) VerifyAssignable(ctx context.Context, tenantID uuid.UUID, id uint, profile upload.Profile) (upload.Upload, error) {
 	const op serrors.Op = "UploadService.VerifyAssignable"
 	entity, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	tenantID, err := composables.UseTenantID(ctx)
-	if err != nil {
-		return nil, serrors.Wrap(op, err)
-	}
-	if entity.TenantID() != tenantID {
+	if tenantID == uuid.Nil || entity.TenantID() != tenantID {
 		rejection := &upload.RejectionError{FileName: "", Profile: profile, Reason: upload.RejectWrongTenant, Rule: "upload of another tenant"}
 		logRejection(ctx, rejection)
 		return nil, rejection

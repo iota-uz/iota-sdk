@@ -1172,7 +1172,7 @@ func (g *PgUserRepository) validateUserRelations(ctx context.Context, entity use
 		return err
 	}
 	if id := entity.AvatarID(); id != 0 {
-		files, err := g.uploadRepo.GetByIDs(ctx, []uint{id})
+		files, err := g.uploadRepo.GetByIDs(composables.WithTenantID(ctx, tenantID), []uint{id})
 		if err != nil {
 			return err
 		}

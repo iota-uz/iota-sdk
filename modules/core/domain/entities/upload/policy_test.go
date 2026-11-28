@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
 	"testing"
@@ -206,4 +207,42 @@ func TestProfiles(t *testing.T) {
 	assert.Contains(t, ProfileImageOrSVG.Accept(), ".svg")
 	assert.NotContains(t, ProfileRasterImage.Accept(), "svg")
 	assert.Equal(t, AvatarAccept, ProfileRasterImage.Accept())
+}
+
+// Every sniffed type the rules name must be one the detector produces, or the
+// entry would never match.
+func TestPolicyDetectorNamesExist(t *testing.T) {
+	t.Parallel()
+	for _, set := range []map[string]bool{executableContent, markupContent} {
+		for name := range set {
+			assert.NotNil(t, mimetype.Lookup(name), name)
+		}
+	}
+	for ext, types := range imageExtensionTypes {
+		for _, name := range types {
+			assert.NotNil(t, mimetype.Lookup(name), "%s: %s", ext, name)
+		}
+	}
+}
+
+func TestPolicyCheck_ArchivesAndInstallers(t *testing.T) {
+	t.Parallel()
+	var jar bytes.Buffer
+	zw := zip.NewWriter(&jar)
+	w, err := zw.Create("META-INF/MANIFEST.MF")
+	require.NoError(t, err)
+	_, _ = w.Write([]byte("Manifest-Version: 1.0\nMain-Class: Main\n"))
+	require.NoError(t, zw.Close())
+	requireReason(t, DefaultPolicy().Check(ProfilePublic, "report.zip", jar.Bytes()), RejectExecutableContent)
+	requireReason(t, DefaultPolicy().Check(ProfilePublic, "report.pdf", jar.Bytes()), RejectExecutableContent)
+
+	// An MSI is an OLE compound file whose root entry names the installer class.
+	msi := make([]byte, 2048)
+	copy(msi, []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1})
+	copy(msi[592:], []byte{0x84, 0x10, 0x0C, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46})
+	if mimetype.Detect(msi).Is("application/x-ms-installer") {
+		requireReason(t, DefaultPolicy().Check(ProfilePublic, "setup.pdf", msi), RejectExecutableContent)
+	} else {
+		t.Logf("synthetic MSI sniffed as %s; MSI by content is covered by the detector name test only", mimetype.Detect(msi))
+	}
 }

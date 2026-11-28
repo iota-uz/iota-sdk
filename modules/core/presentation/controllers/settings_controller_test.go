@@ -25,6 +25,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/finance"
 	"github.com/iota-uz/iota-sdk/modules/logging"
 	loggingpermissions "github.com/iota-uz/iota-sdk/modules/logging/permissions"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	"github.com/iota-uz/iota-sdk/pkg/rbac"
@@ -160,14 +161,14 @@ func TestSettingsLogoController_GetLogo(t *testing.T) {
 	logoContent, err := base64.StdEncoding.DecodeString(PngBase64)
 	require.NoError(t, err)
 
-	logoUpload, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	logoUpload, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "logo.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
 	})
 	require.NoError(t, err)
 
-	logoCompactUpload, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	logoCompactUpload, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "logo_compact.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
@@ -208,14 +209,14 @@ func TestSettingsLogoController_PostLogo_Success(t *testing.T) {
 	logoContent, err := base64.StdEncoding.DecodeString(PngBase64)
 	require.NoError(t, err)
 
-	newLogoUpload, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	newLogoUpload, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "new_logo.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
 	})
 	require.NoError(t, err)
 
-	newLogoCompactUpload, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	newLogoCompactUpload, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "new_logo_compact.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
@@ -287,7 +288,7 @@ func TestSettingsLogoController_PostLogo_FileUpload(t *testing.T) {
 	fileName := "test_image.png"
 
 	// Upload the file first
-	uploadedLogo, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	uploadedLogo, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: fileName,
 		Size: len(fileContent),
 		File: bytes.NewReader(fileContent),
@@ -386,14 +387,14 @@ func TestSettingsLogoController_PostLogo_WithExistingLogos(t *testing.T) {
 	logoContent, err := base64.StdEncoding.DecodeString(PngBase64)
 	require.NoError(t, err)
 
-	existingLogo, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	existingLogo, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "existing_logo.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
 	})
 	require.NoError(t, err)
 
-	existingCompactLogo, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	existingCompactLogo, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "existing_compact_logo.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
@@ -409,7 +410,7 @@ func TestSettingsLogoController_PostLogo_WithExistingLogos(t *testing.T) {
 	require.NoError(t, err)
 
 	// Create new logos to replace the existing ones
-	newLogo, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	newLogo, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "new_logo.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
@@ -531,7 +532,7 @@ func TestSettingsLogoController_GetLogo_WithNonExistentUploads(t *testing.T) {
 	logoContent, err := base64.StdEncoding.DecodeString(PngBase64)
 	require.NoError(t, err)
 
-	tempUpload, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	tempUpload, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "temp_logo.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
@@ -576,7 +577,7 @@ func TestSettingsLogoController_PostLogo_WithPhoneAndEmail(t *testing.T) {
 	logoContent, err := base64.StdEncoding.DecodeString(PngBase64)
 	require.NoError(t, err)
 
-	logoUpload, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	logoUpload, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "test_logo.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
@@ -838,7 +839,7 @@ func TestSettingsLogoController_PostLogo_ClearPhoneAndEmail(t *testing.T) {
 	logoContent, err := base64.StdEncoding.DecodeString(PngBase64)
 	require.NoError(t, err)
 
-	logoUpload, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	logoUpload, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "clear_test_logo.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
@@ -876,14 +877,14 @@ func TestSettingsLogoController_GetLogo_WithPhoneAndEmail(t *testing.T) {
 	logoContent, err := base64.StdEncoding.DecodeString(PngBase64)
 	require.NoError(t, err)
 
-	logoUpload, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	logoUpload, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "get_test_logo.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
 	})
 	require.NoError(t, err)
 
-	logoCompactUpload, err := uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+	logoCompactUpload, err := uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 		Name: "get_test_compact_logo.png",
 		Size: len(logoContent),
 		File: bytes.NewReader(logoContent),
@@ -973,7 +974,7 @@ func TestSettingsLogoController_PostLogo_ComplexCombinations(t *testing.T) {
 
 			var logoUpload, compactUpload upload.Upload
 			if tc.logoID == "1" || tc.compactID == "1" {
-				logoUpload, err = uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+				logoUpload, err = uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 					Name: "combo_logo_" + tc.name + ".png",
 					Size: len(logoContent),
 					File: bytes.NewReader(logoContent),
@@ -981,7 +982,7 @@ func TestSettingsLogoController_PostLogo_ComplexCombinations(t *testing.T) {
 				require.NoError(t, err)
 			}
 			if tc.compactID == "2" {
-				compactUpload, err = uploadService.Create(suite.Environment().Ctx, &upload.CreateDTO{
+				compactUpload, err = uploadService.Create(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), &upload.CreateDTO{
 					Name: "combo_compact_" + tc.name + ".png",
 					Size: len(logoContent),
 					File: bytes.NewReader(logoContent),

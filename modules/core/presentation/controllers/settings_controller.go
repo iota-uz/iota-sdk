@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/sirupsen/logrus"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
@@ -167,7 +168,7 @@ func (c *SettingsLogoController) PostLogo(w http.ResponseWriter, r *http.Request
 	if dto.LogoID > 0 {
 		logoID := dto.LogoID
 		if current := tenant.LogoID(); current == nil || *current != logoID {
-			if !c.verifyLogo(w, r, logger, uint(logoID), "LogoID", logoErrors) {
+			if !c.verifyLogo(w, r, logger, tenant.ID(), uint(logoID), "LogoID", logoErrors) {
 				return
 			}
 		}
@@ -176,7 +177,7 @@ func (c *SettingsLogoController) PostLogo(w http.ResponseWriter, r *http.Request
 	if dto.LogoCompactID > 0 {
 		logoCompactID := dto.LogoCompactID
 		if current := tenant.LogoCompactID(); current == nil || *current != logoCompactID {
-			if !c.verifyLogo(w, r, logger, uint(logoCompactID), "LogoCompactID", logoErrors) {
+			if !c.verifyLogo(w, r, logger, tenant.ID(), uint(logoCompactID), "LogoCompactID", logoErrors) {
 				return
 			}
 		}
@@ -299,8 +300,8 @@ func (c *SettingsLogoController) logoProps(r *http.Request, errors map[string]st
 // verifyLogo checks the upload a logo field is set to against the field's
 // profile (a raster image or a safe SVG of the tenant). A refusal is recorded
 // in fieldErrors; any other failure is answered and reported as false.
-func (c *SettingsLogoController) verifyLogo(w http.ResponseWriter, r *http.Request, logger *logrus.Entry, id uint, field string, fieldErrors map[string]string) bool {
-	_, err := c.uploadService.VerifyAssignable(r.Context(), id, upload.ProfileImageOrSVG)
+func (c *SettingsLogoController) verifyLogo(w http.ResponseWriter, r *http.Request, logger *logrus.Entry, tenantID uuid.UUID, id uint, field string, fieldErrors map[string]string) bool {
+	_, err := c.uploadService.VerifyAssignable(r.Context(), tenantID, id, upload.ProfileImageOrSVG)
 	if rejection, ok := upload.AsRejection(err); ok {
 		fieldErrors[field] = rejection.Message(r.Context())
 		return true

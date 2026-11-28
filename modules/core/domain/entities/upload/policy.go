@@ -157,8 +157,10 @@ func (r *RejectionError) MessageKey() string {
 		return "UploadPolicy.SVGMalformed"
 	case RejectSVGTooLarge:
 		return "UploadPolicy.SVGTooLarge"
+	case RejectWrongTenant:
+		return "UploadPolicy.Refused"
 	case RejectInvalidName, RejectExecutableExtension, RejectDoubleExtension, RejectExecutableContent,
-		RejectMarkup, RejectImageMismatch, RejectExtensionNotAllowed, RejectNotRasterImage, RejectWrongTenant:
+		RejectMarkup, RejectImageMismatch, RejectExtensionNotAllowed, RejectNotRasterImage:
 	}
 	switch r.Profile {
 	case ProfileRasterImage:
@@ -364,7 +366,8 @@ var markupExtensions = extensionSet(
 )
 
 // executableContent are sniffed types that run as programs whatever the file
-// is called. Shebang scripts are caught by their "#!" prefix.
+// is called. Shell scripts, which the detector reports as text, are caught by
+// their "#!" prefix.
 var executableContent = map[string]bool{
 	"application/vnd.microsoft.portable-executable": true,
 	"application/x-elf":                             true,
@@ -381,7 +384,6 @@ var executableContent = map[string]bool{
 	"text/x-perl":                                   true,
 	"text/x-lua":                                    true,
 	"text/x-tcl":                                    true,
-	"text/x-shellscript":                            true,
 }
 
 // markupContent are sniffed types a browser would run. A detected type
@@ -411,7 +413,7 @@ var imageExtensionTypes = map[string][]string{
 	"heic": {"image/heic", "image/heic-sequence", "image/heif", "image/heif-sequence"},
 	"heif": {"image/heif", "image/heif-sequence", "image/heic", "image/heic-sequence"},
 	"avif": {"image/avif"},
-	"ico":  {"image/x-icon", "image/vnd.microsoft.icon"},
+	"ico":  {"image/x-icon"},
 }
 
 // uploadExtensions returns the final and inner extensions of a client file
