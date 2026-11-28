@@ -91,6 +91,7 @@ func (h *Host) Export(w http.ResponseWriter, r *http.Request) {
 		h.writeInternalError(r.Context(), w, "lens/serve.Host.Export", "request scope resolution failed", err)
 		return
 	}
+	current = applyEntryDataSources(current, entry.State)
 	if !sameSnapshotScope(current, snapshot.Params) {
 		lensexport.SetDownloadSignal(w, r, lensexport.DownloadSignalError)
 		h.writeSnapshotError(r.Context(), w, document.ErrSnapshotGone)

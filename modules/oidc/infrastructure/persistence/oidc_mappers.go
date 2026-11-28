@@ -3,6 +3,7 @@ package persistence
 
 import (
 	"database/sql"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -31,6 +32,21 @@ func ToDBClient(c client.Client) *models.Client {
 		clientSecretHash = mapping.ValueToSQLNullString(*c.ClientSecretHash())
 	}
 
+	type explicitLifetimes interface {
+		HasAccessTokenLifetime() bool
+		HasRefreshTokenLifetime() bool
+	}
+	var accessLifetime, refreshLifetime *time.Duration
+	explicit, hasExplicit := c.(explicitLifetimes)
+	if (!hasExplicit || explicit.HasAccessTokenLifetime()) && c.AccessTokenLifetime() > 0 {
+		d := c.AccessTokenLifetime()
+		accessLifetime = &d
+	}
+	if (!hasExplicit || explicit.HasRefreshTokenLifetime()) && c.RefreshTokenLifetime() > 0 {
+		d := c.RefreshTokenLifetime()
+		refreshLifetime = &d
+	}
+
 	return &models.Client{
 		ID:                   c.ID().String(),
 		ClientID:             c.ClientID(),
@@ -42,9 +58,9 @@ func ToDBClient(c client.Client) *models.Client {
 		ResponseTypes:        copySlice(c.ResponseTypes()),
 		Scopes:               copySlice(c.Scopes()),
 		AuthMethod:           c.AuthMethod(),
-		AccessTokenLifetime:  c.AccessTokenLifetime(),
+		AccessTokenLifetime:  accessLifetime,
 		IDTokenLifetime:      c.IDTokenLifetime(),
-		RefreshTokenLifetime: c.RefreshTokenLifetime(),
+		RefreshTokenLifetime: refreshLifetime,
 		RequirePKCE:          c.RequirePKCE(),
 		IsActive:             c.IsActive(),
 		CreatedAt:            c.CreatedAt(),
@@ -64,13 +80,18 @@ func ToDomainClient(dbClient *models.Client) (client.Client, error) {
 		client.WithResponseTypes(dbClient.ResponseTypes),
 		client.WithScopes(dbClient.Scopes),
 		client.WithAuthMethod(dbClient.AuthMethod),
-		client.WithAccessTokenLifetime(dbClient.AccessTokenLifetime),
 		client.WithIDTokenLifetime(dbClient.IDTokenLifetime),
-		client.WithRefreshTokenLifetime(dbClient.RefreshTokenLifetime),
 		client.WithRequirePKCE(dbClient.RequirePKCE),
 		client.WithIsActive(dbClient.IsActive),
 		client.WithCreatedAt(dbClient.CreatedAt),
 		client.WithUpdatedAt(dbClient.UpdatedAt),
+	}
+
+	if dbClient.AccessTokenLifetime != nil && *dbClient.AccessTokenLifetime > 0 {
+		opts = append(opts, client.WithAccessTokenLifetime(*dbClient.AccessTokenLifetime))
+	}
+	if dbClient.RefreshTokenLifetime != nil && *dbClient.RefreshTokenLifetime > 0 {
+		opts = append(opts, client.WithRefreshTokenLifetime(*dbClient.RefreshTokenLifetime))
 	}
 
 	if dbClient.ClientSecretHash.Valid {
