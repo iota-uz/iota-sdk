@@ -1192,20 +1192,25 @@ func TestHost_ResolveCacheKey_SkipsResolveCubeOnCacheHitFacetsDrillsAndAdmission
 	require.Equal(t, int32(2), resolveCalls.Load(), "rejected misses must never invoke ResolveCube")
 
 	// 7. Concurrent identical /facet-options cache misses coalesce via singleflight.
+	const concurrentFacets = 8
+	codes := make([]int, concurrentFacets)
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for range 8 {
+	for i := range concurrentFacets {
 		wg.Add(1)
-		go func() {
+		go func(idx int) {
 			defer wg.Done()
 			<-start
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/analytics/cached-cube/lens/facet-options?_facet=agent_type&range-start=2026-07-01&range-end=2026-09-30", nil))
-			require.Equal(t, http.StatusOK, rec.Code)
-		}()
+			codes[idx] = rec.Code
+		}(i)
 	}
 	close(start)
 	wg.Wait()
+	for _, code := range codes {
+		require.Equal(t, http.StatusOK, code)
+	}
 	require.Equal(t, int32(3), resolveCalls.Load(), "concurrent identical facet-options misses must coalesce into one ResolveCube call")
 }
 

@@ -137,6 +137,6 @@ func TestUploadAPIController_Create_RemovesSpilledMultipartTempFiles(t *testing.
 	ctrl.Create(rec, req)
 
 	require.Equal(t, http.StatusForbidden, rec.Code)
-	require.Greater(t, spilledDuringHandler, 0, "multipart upload must spill a temp file into TMPDIR during handler execution")
+	require.Positive(t, spilledDuringHandler, "multipart upload must spill a temp file into TMPDIR during handler execution")
 	require.Empty(t, multipartTempFiles(t, tempDir), "UploadAPIController.Create must remove spilled multipart temp files on return")
 }
