@@ -123,6 +123,10 @@ func (r *RejectionError) Is(target error) bool {
 	return target == ErrTypeRejected || (target == ErrAvatarType && r.Profile == ProfileRasterImage)
 }
 
+// RefusalReason is the reason code, for callers that recognise a refusal
+// without importing this package (the automation connectors' Refusal).
+func (r *RejectionError) RefusalReason() string { return string(r.Reason) }
+
 // AsRejection returns the *RejectionError in err's chain.
 func AsRejection(err error) (*RejectionError, bool) {
 	var r *RejectionError

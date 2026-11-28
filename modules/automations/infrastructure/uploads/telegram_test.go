@@ -217,3 +217,13 @@ func TestALegacyChatFileIsOpenedUnderItsName(t *testing.T) {
 func email2(body string) mailconn.UploadFile {
 	return mailconn.UploadFile{Name: "mail.pdf", Data: []byte(body)}
 }
+
+// A file the upload policy refuses comes back as a refusal the connector recognises, with the policy's reason.
+func TestInboundFileRefusedByThePolicyIsARefusal(t *testing.T) {
+	e := newUploadsEnv(t, "automations_uploads_refused")
+	ctx := context.Background()
+	_, err := e.up.Save(ctx, e.scope.Tenant.ID, tgconn.UploadFile{Name: "setup.exe", Mime: "application/octet-stream", Data: []byte("MZ\x90\x00")})
+	var refusal tgconn.Refusal
+	require.ErrorAs(t, err, &refusal)
+	assert.Equal(t, "executable_extension", refusal.RefusalReason())
+}

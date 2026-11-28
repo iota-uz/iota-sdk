@@ -299,6 +299,17 @@ func TestAttachmentLimitPerMessageAndStorageFailures(t *testing.T) {
 	evs, cur = f.pollOnce(t, conn, creds, cur)
 	require.Len(t, evs, 1, "the event is never lost for an attachment")
 	assert.Equal(t, AttachmentStorage, payloadOf(t, evs[0])["attachments"].([]any)[0].(map[string]any)["error"])
+	f.uploads.fail = false
+
+	f.uploads.refuse = "executable_extension"
+	f.srv.Deliver(mailbox, "INBOX", multipart("<refused@x>", "Refused", "x", "", att{typ: "application/octet-stream", name: "setup.exe", data: []byte("MZ")}))
+	evs, cur = f.pollOnce(t, conn, creds, cur)
+	require.Len(t, evs, 1, "the message is processed though its attachment is refused")
+	refused := payloadOf(t, evs[0])["attachments"].([]any)[0].(map[string]any)
+	assert.Equal(t, AttachmentRefused, refused["error"])
+	assert.Equal(t, "executable_extension", refused["refusal"])
+	assert.Nil(t, refused["upload_id"])
+	f.uploads.refuse = ""
 
 	f.imap.cfg.Uploads = nil
 	f.srv.Deliver(mailbox, "INBOX", multipart("<nostore@x>", "No", "x", "", att{typ: "text/csv", name: "t.csv", data: []byte("a,b")}))
