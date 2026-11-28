@@ -23,6 +23,36 @@ agent, err := bichatagents.NewDefaultBIAgent(executor,
 )
 ```
 
+### What the executor refuses
+
+Every `SafeQueryExecutor` reads model SQL with one PostgreSQL-order lexer
+(comments, nested block comments, `E''` and plain literals under both
+`standard_conforming_strings` settings, dollar quotes, quoted identifiers) and
+refuses, before anything reaches the database:
+
+- writes (`INSERT`, `UPDATE`, ...), `COPY`, `SET ROLE`, `SET SESSION
+  AUTHORIZATION`, and statements that do not start with `SELECT`, `WITH`,
+  `VALUES` or `EXPLAIN` (`SET`, `RESET`, `DO`, `SHOW`, ...);
+- a second statement after `;` (`ErrMultipleStatements`);
+- calls, however quoted, cased, schema-qualified or spaced, of `set_config`
+  (it would rebind `app.tenant_id`, the tenant scope the executor sets), the
+  large-object family (`lo_*`, `loread`, `lowrite`), functions that run SQL
+  text (`query_to_xml*`, `cursor_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`,
+  `crosstab*`, `connectby`, `xpath_table`) and the server file readers
+  (`pg_read_file`, `pg_ls_*`, ...);
+- `U&"..."` identifiers.
+
+`BIChatDefaults` adds the system catalog policy: `information_schema`, `pg_*`
+relations and functions (a `pg_*` alias written with `AS` is allowed), `reg*`
+casts, catalog helpers, `row_security_active`, `currval`/`nextval`/`setval`,
+`inet_server_*`/`inet_client_*`, `search_path` outside a string,
+`current_setting` with anything but one plain literal that is not
+`search_path`, `U&` strings, and block comments outside string literals.
+`version()`, `current_database()`, `current_user` and `session_user` stay
+available. A column whose name starts with `pg_` is still refused: without a
+parser it cannot be told from a catalog reference. Keep the database role's
+grants as the real boundary.
+
 ### With Optional Features
 
 ```go

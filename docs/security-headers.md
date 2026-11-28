@@ -70,7 +70,10 @@ strings and fragments removed and fields truncated, and counted in:
 Counters register on `CSPOptions.Registerer` (default
 `prometheus.DefaultRegisterer`). When `middleware.NewMetrics` serves a private
 registry, pass that registry so the counters are scraped. Building the
-middleware more than once on one registerer reuses the counters.
+middleware more than once on one registerer reuses the counters. If the
+application already registered a metric of the same name with another type or
+other labels, the middleware keeps its counters unregistered (they are not
+scraped) and logs a warning instead of failing at startup.
 
 A CSRF middleware mounted before CSP must exempt `CSPReportPath`, because
 browsers send reports without a token.
@@ -79,7 +82,10 @@ browsers send reports without a token.
 
 `server.New` mounts the middleware by default, right after the
 `WithBeforeMiddleware` entries, in the mode from `HTTP_CSP_MODE` and with the
-public uploads prefix (`/` + `UPLOADS_PATH` + `/`) in `SkipPrefixes`.
+public uploads prefix (`/` + `UPLOADS_PATH` + `/`) in `SkipPrefixes`. The
+upload controller sends its own headers there, `X-Frame-Options: SAMEORIGIN`
+and `frame-ancestors 'self'` included, and answers `405` to methods other than
+`GET` and `HEAD` (see [upload-policy.md](upload-policy.md#serving-headers)).
 
 - `server.WithSecurityHeaders(middleware.CSPOptions{...})` sets the options,
   e.g. to add `ExtraOrigins` for an analytics host. An empty `Mode` keeps

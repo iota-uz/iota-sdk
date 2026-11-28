@@ -29,6 +29,25 @@ Refused under every profile:
   PHP/Python/Perl/Lua/Tcl/shell sniffed as such, and any `#!` script;
 - names with control characters.
 
+The stored file's name is checked as well as the display name: it is
+`<slug><extension of the name>`, and with no slug the slug is the content hash.
+
+A caller-chosen slug (`CreateDTO.Slug`) must be ASCII letters, digits, `-` and
+`_`, at most 128 bytes (`upload.ValidateSlug`); anything else (a dot, a
+separator, `..`) is refused with `invalid_slug` before anything is stored, by
+every `Create*` call and by `Check`. The HTTP and GraphQL entry points already
+required an alphanumeric slug. The filesystem storage also refuses to write,
+rename or delete a path that resolves outside the uploads root
+(`persistence.ErrPathOutsideUploadsRoot`); reads are not confined, so records
+stored under an earlier uploads root stay readable.
+
+Content that byte-matches an upload the tenant already has resolves to that
+upload. It is checked by the name it arrives with and by the path the existing
+upload is served from (`Policy.CheckServed`), not by the existing upload's
+display name, which the record keeps: other references show that name. An
+existing upload whose stored extension the profile refuses (for example an
+extensionless file for a raster-image field) is still refused.
+
 Refused on public uploads: active markup, by extension and by content (HTML,
 XHTML, SVG, XML and every XML dialect, JavaScript).
 
@@ -58,7 +77,8 @@ raster-image refusals also match `upload.ErrAvatarType`). `Reason` is a stable
 code (`executable_extension`, `double_extension`, `executable_content`,
 `markup`, `image_content_mismatch`, `extension_not_allowed`,
 `not_raster_image`, `svg_unsafe`, `svg_malformed`, `svg_too_large`,
-`wrong_tenant`, `invalid_name`). `Message(ctx)` is the translated text
+`wrong_tenant`, `invalid_name`, `invalid_slug`). `RefusalReason()` returns it
+for callers that do not import the package. `Message(ctx)` is the translated text
 (`UploadPolicy.*` keys of the core locales). `Rule` names the check for logs;
 it never quotes file content. The service logs one `upload refused` warning
 with the reason, profile, rule and file name.
@@ -107,7 +127,8 @@ assigned to a typed field, the server checks the stored upload again:
 - `UploadService.VerifyAssignable(ctx, tenantID, id, profile)` loads the
   upload, refuses one of a tenant other than the one whose field is written
   (`wrong_tenant`), re-reads the stored bytes and checks
-  them, including the SVG check. The tenant logo page calls it for `LogoID` and
+  them and the stored path's name (not the display name), including the SVG
+  check. The tenant logo page calls it for `LogoID` and
   `LogoCompactID` when the id changes.
 - Avatars are checked by the user repository on create and update by the type
   sniffed when the upload was stored; an unchanged legacy avatar stays usable.
@@ -124,6 +145,10 @@ assigned to a typed field, the server checks the stored upload again:
   `audio`, `video`, XHTML, MathML, XInclude and every other element are refused;
 - free of `on*` attributes, `xml:base`, `src`, `action`, `formaction`, `data`,
   `codebase`;
+- free of backslashes in attribute values, animation `to`/`from`/`values`/`by`
+  included: presentation attributes are parsed as CSS, which decodes escapes
+  in a function name (`fill="u\72l(...)"` is `url(...)`). Attributes of the
+  inert editor namespaces are exempt, since editors write Windows paths there;
 - linking only to `#id` with `href`/`xlink:href`, except an `<image>` with a
   base64 PNG, JPEG, GIF or WebP `data:` URI;
 - free of `javascript:`, `vbscript:`, `livescript:`, `data:text/html`,
@@ -152,10 +177,20 @@ The upload controller serves the public uploads root with:
 
 | Content type | Headers |
 | --- | --- |
-| every response | `X-Content-Type-Options: nosniff`; any page `Content-Security-Policy(-Report-Only)` and `Reporting-Endpoints` removed |
-| raster images, video, audio | inline, `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'` |
-| `application/pdf` | inline, `nosniff` only (browsers refuse to render a sandboxed PDF) |
-| everything else (HTML, SVG, XML, text, archives, ...) | `Content-Disposition: attachment`, `Content-Security-Policy: sandbox; default-src 'none'` |
+| every response | `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`; any page `Content-Security-Policy(-Report-Only)` and `Reporting-Endpoints` removed |
+| raster images, video, audio | inline, `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'` |
+| `application/pdf` | inline, `Content-Security-Policy: frame-ancestors 'self'` only (browsers refuse to render a sandboxed PDF) |
+| everything else (HTML, SVG, XML, text, archives, ...) | `Content-Disposition: attachment`, `Content-Security-Policy: sandbox; default-src 'none'; frame-ancestors 'self'` |
+
+Only `GET` and `HEAD` reach the files; any other method answers `405` with
+`Allow: GET, HEAD` (`http.FileServer` ignores the method, so a cross-site form
+`POST` would otherwise receive the file without these headers). CORS preflights
+are answered by the CORS middleware before the handler.
+
+Only pages of the same origin may frame a file. The BiChat artifact preview
+frames PDFs from `<origin>/<uploads>/bichat/...`, built from the configured
+HTTP origin; if that origin differs from the one the page is served on, the
+preview frame is refused and the file opens through its download link.
 
 The type is the one `http.FileServer` chose. A `304` and a multi-range answer
 are classified by the extension; for a file without a known extension the
