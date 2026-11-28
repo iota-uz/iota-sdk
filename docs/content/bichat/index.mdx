@@ -207,7 +207,7 @@ debugAllowed := func(ctx context.Context) bool {
 }
 
 // Module-registered controller:
-bichat.WithDebugModeAuthorizer(debugAllowed)
+bichat.NewComponent(bichat.WithExtraConfigOptions(bichat.WithDebugModeAuthorizer(debugAllowed)))
 
 // Controller you register yourself:
 controllers.NewStreamController(..., controllers.WithDebugModeAuthorizer(debugAllowed))

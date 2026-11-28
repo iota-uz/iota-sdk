@@ -229,9 +229,9 @@ func (c *StreamController) StreamMessage(w http.ResponseWriter, r *http.Request)
 		}
 	}()
 	debugMode := c.debugModeAllowed(ctx, req.DebugMode)
-	ctx = bichatservices.WithDebugMode(ctx, debugMode)
+	streamCtx := bichatservices.WithDebugMode(ctx, debugMode)
 
-	err = c.streamService.SendMessageStream(ctx, bichatservices.SendMessageRequest{
+	err = c.streamService.SendMessageStream(streamCtx, bichatservices.SendMessageRequest{
 		SessionID:            req.SessionID,
 		UserID:               int64(user.ID()),
 		Content:              req.Content,

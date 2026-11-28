@@ -29,6 +29,9 @@ func TestSystemCatalogPolicy_RefusesCatalogDiscovery(t *testing.T) {
 		`SELECT CAST('finance' AS regnamespace)`,
 		`SELECT regclass 'finance.journal'`,
 		`SELECT 'int4'::regtype`,
+		`SELECT '{finance.journal}'::_regclass`,
+		`SELECT '{x}'::"_regnamespace"`,
+		`SELECT CAST('{a}' AS _regtype)`,
 		`SELECT to_regclass('finance.journal')`,
 		`SELECT "to_regclass"('finance.journal')`,
 		`SELECT obj_description(1259)`,
@@ -108,6 +111,9 @@ func TestSystemCatalogPolicy_AllowsReportingSQL(t *testing.T) {
 		"-- pg_class is not read here\nSELECT 1",
 		"SELECT 1 -- pg_class\n",
 		`SELECT $1::text, $2 FROM sales.orders`,
+		// A backslash literal does not turn a later '; ' into a statement.
+		`SELECT regexp_replace(x, '\s+', ' '), string_agg(y, '; ') FROM t`,
+		"SELECT * FROM t WHERE code ~ '^\\d+$' -- step 1; next\nAND x = 1",
 	}
 	policy := bichatsql.NewSystemCatalogPolicy()
 	for _, query := range queries {

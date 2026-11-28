@@ -25,9 +25,10 @@ var systemCatalogPatterns = []*regexp.Regexp{
 	// or not: pg_catalog is always on the search path.
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?information_schema`),
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?pg_`),
-	// Object-identifier types resolve a string to a catalog object. The
-	// text-search regconfig / regdictionary types disclose no relation.
-	regexp.MustCompile(`(^|[^a-z0-9_$])"?(regclass|regnamespace|regproc|regprocedure|regoper|regoperator|regtype|regrole|regcollation)([^a-z0-9_$]|$)`),
+	// Object-identifier types (and their _-prefixed array types) resolve a
+	// string to a catalog object. The text-search regconfig / regdictionary
+	// types disclose no relation.
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?_?(regclass|regnamespace|regproc|regprocedure|regoper|regoperator|regtype|regrole|regcollation)([^a-z0-9_$]|$)`),
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?to_reg[a-z]*"?\s*\(`),
 	// Catalog helpers that live in pg_catalog without the pg_ prefix.
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?(obj_description|col_description|shobj_description|format_type|current_schemas|has_[a-z_]+_privilege)"?\s*\(`),
@@ -136,12 +137,19 @@ func hasStatementAfterSemicolon(query string) bool {
 }
 
 // maskSQL replaces string literals ('...', E'...', $tag$...$tag$) and --
-// comments with spaces. Quoted identifiers are skipped as units and blanked
-// only when maskIdentifiers is set. Masking stops at a plain '...' literal
-// that contains a backslash, leaving it and everything after it visible.
+// comments with spaces. Quoted identifiers are skipped as units.
+//
+// For the catalog-name checks (statementSplit false) quoted identifiers stay
+// visible and masking stops at a plain '...' literal that contains a
+// backslash, leaving it and everything after it visible. For the statement
+// split (statementSplit true) identifiers are blanked too and such literals
+// are read with standard_conforming_strings on, the PostgreSQL default; the
+// split check is a belt, since the extended query protocol refuses multiple
+// statements anyway.
+//
 // Unterminated constructs blank the rest of the query. Block comments are not
 // handled: callers refuse them first.
-func maskSQL(query string, maskIdentifiers bool) string {
+func maskSQL(query string, statementSplit bool) string {
 	out := []byte(query)
 	blank := func(from, to int) {
 		for k := from; k < to && k < len(out); k++ {
@@ -172,7 +180,7 @@ func maskSQL(query string, maskIdentifiers bool) string {
 				}
 				j++
 			}
-			if !escapes && hasBackslash {
+			if !escapes && hasBackslash && !statementSplit {
 				// Where this literal ends depends on standard_conforming_strings:
 				// leave it and the rest of the query visible.
 				return string(out)
@@ -191,7 +199,7 @@ func maskSQL(query string, maskIdentifiers bool) string {
 				}
 				j++
 			}
-			if maskIdentifiers {
+			if statementSplit {
 				blank(i, j+1)
 			}
 			i = j + 1
