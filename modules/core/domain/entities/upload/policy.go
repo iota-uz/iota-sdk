@@ -91,6 +91,8 @@ const (
 	RejectSVGTooLarge RejectReason = "svg_too_large"
 	// RejectWrongTenant: the upload assigned to a field belongs to another tenant.
 	RejectWrongTenant RejectReason = "wrong_tenant"
+	// RejectInvalidSlug: the slug is not a plain name (see ValidateSlug).
+	RejectInvalidSlug RejectReason = "invalid_slug"
 )
 
 // RejectionCode is the code JSON and GraphQL callers receive with a refusal.
@@ -146,6 +148,7 @@ var rejectionFallbacks = map[string]string{
 	"UploadPolicy.SVGUnsafe":    "This SVG contains scripts, links or elements that are not allowed. Export it as a plain SVG.",
 	"UploadPolicy.SVGMalformed": "This file is not a valid SVG image.",
 	"UploadPolicy.SVGTooLarge":  "This SVG is too large or too complex.",
+	"UploadPolicy.InvalidSlug":  "The slug may contain only Latin letters, digits, '-' and '_' (at most 128).",
 }
 
 // MessageKey is the translation key of the message shown for the refusal.
@@ -159,6 +162,8 @@ func (r *RejectionError) MessageKey() string {
 		return "UploadPolicy.SVGTooLarge"
 	case RejectWrongTenant:
 		return "UploadPolicy.Refused"
+	case RejectInvalidSlug:
+		return "UploadPolicy.InvalidSlug"
 	case RejectInvalidName, RejectExecutableExtension, RejectDoubleExtension, RejectExecutableContent,
 		RejectMarkup, RejectImageMismatch, RejectExtensionNotAllowed, RejectNotRasterImage:
 	}
@@ -252,6 +257,19 @@ func (p Policy) CheckReader(profile Profile, fileName string, file io.ReadSeeker
 		return err
 	}
 	return p.Check(profile, fileName, content)
+}
+
+// CheckServed checks a stored upload against profile by the base name of its
+// stored path, the name it is served under, and its content. An upload reused
+// for new content of the same bytes is checked this way: the name the new
+// content arrives with is checked separately, and the earlier display name
+// does not decide.
+func (p Policy) CheckServed(profile Profile, file Upload, content []byte) error {
+	detected, haveContent := file.Mimetype(), content != nil
+	if haveContent {
+		detected = mimetype.Detect(content)
+	}
+	return p.check(profile, path.Base(LayoutPath(file.Path())), detected, content, haveContent)
 }
 
 // CheckStored checks a stored upload against profile, by its original name
@@ -507,4 +525,25 @@ func mimeIn(detected *mimetype.MIME, types []string) bool {
 		}
 	}
 	return false
+}
+
+// SlugMaxLength bounds a caller-chosen slug.
+const SlugMaxLength = 128
+
+// ValidateSlug refuses a caller-chosen slug that is not a plain name: only
+// ASCII letters, digits, '-' and '_', at most SlugMaxLength bytes. The slug
+// becomes the stored file's base name, so a separator, a dot or a traversal
+// would choose the stored extension or a path outside the uploads root. An
+// empty slug is valid: the content hash is used.
+func ValidateSlug(slug string) error {
+	if len(slug) > SlugMaxLength {
+		return &RejectionError{FileName: "", Profile: ProfileDefault, Reason: RejectInvalidSlug, Rule: "slug longer than 128"}
+	}
+	for i := 0; i < len(slug); i++ {
+		c := slug[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return &RejectionError{FileName: "", Profile: ProfileDefault, Reason: RejectInvalidSlug, Rule: "slug character"}
+		}
+	}
+	return nil
 }

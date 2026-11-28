@@ -2067,6 +2067,7 @@
 		"NotImageSVG": "O arquivo deve ser uma imagem PNG, JPEG, GIF, WebP ou um SVG.",
 		"SVGUnsafe": "Este SVG contém scripts, links ou elementos não permitidos. Exporte-o como um SVG simples.",
 		"SVGMalformed": "Este arquivo não é uma imagem SVG válida.",
-		"SVGTooLarge": "Este SVG é grande ou complexo demais."
+		"SVGTooLarge": "Este SVG é grande ou complexo demais.",
+		"InvalidSlug": "O slug pode conter apenas letras latinas, dígitos, '-' e '_' (no máximo 128)."
 	}
 }

@@ -1,6 +1,8 @@
 package persistence_test
 
 import (
+	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -27,4 +29,47 @@ func TestNewFSStorage_RestrictsExistingPrivateDirectory(t *testing.T) {
 	info, err := os.Stat(privatePath)
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(0700), info.Mode().Perm())
+}
+
+func TestFSStorage_RefusesWritesOutsideItsRoot(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	root := filepath.Join(base, "uploads")
+	storage, err := persistence.NewFSStorage(&uploadsconfig.Config{Path: root})
+	require.NoError(t, err)
+	ctx := context.Background()
+	inside := filepath.Join(root, "a.txt")
+	require.NoError(t, storage.Save(ctx, inside, []byte("a")))
+	require.NoError(t, storage.Save(ctx, filepath.Join(root, uploadsconfig.PrivateDirectory, "p.txt"), []byte("p")))
+
+	outside := []string{
+		filepath.Join(base, "evil.html"),
+		filepath.Join(root, "..", "evil.html"),
+		filepath.Join(root, "x", "..", "..", "evil.html"),
+		root,
+		filepath.Join(base, "uploads-sibling", "evil.html"),
+	}
+	for _, target := range outside {
+		require.ErrorIs(t, storage.Save(ctx, target, []byte("x")), persistence.ErrPathOutsideUploadsRoot, target)
+		require.ErrorIs(t, storage.Rename(ctx, inside, target), persistence.ErrPathOutsideUploadsRoot, target)
+		require.ErrorIs(t, storage.Delete(ctx, target), persistence.ErrPathOutsideUploadsRoot, target)
+	}
+	victim := filepath.Join(base, "victim.txt")
+	require.NoError(t, os.WriteFile(victim, []byte("keep"), 0o600))
+	require.ErrorIs(t, storage.Rename(ctx, victim, filepath.Join(root, "moved.txt")), persistence.ErrPathOutsideUploadsRoot)
+	require.ErrorIs(t, storage.Delete(ctx, victim), persistence.ErrPathOutsideUploadsRoot)
+	_, err = os.Stat(filepath.Join(base, "evil.html"))
+	require.ErrorIs(t, err, fs.ErrNotExist)
+	data, err := os.ReadFile(victim)
+	require.NoError(t, err)
+	require.Equal(t, "keep", string(data))
+}
+
+func TestFSStorage_RelativeRootFollowsTheWorkingDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	storage, err := persistence.NewFSStorage(&uploadsconfig.Config{Path: "static"})
+	require.NoError(t, err)
+	require.NoError(t, storage.Save(context.Background(), "static/ok.txt", []byte("x")))
+	require.ErrorIs(t, storage.Save(context.Background(), "../.env", []byte("x")), persistence.ErrPathOutsideUploadsRoot)
+	require.ErrorIs(t, storage.Save(context.Background(), "static/../../tmp/evil.html", []byte("x")), persistence.ErrPathOutsideUploadsRoot)
 }

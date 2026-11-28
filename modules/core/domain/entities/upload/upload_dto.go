@@ -30,6 +30,15 @@ func (policy TypePolicy) Check(file Upload) error {
 	return policy(file.Path(), file.Mimetype())
 }
 
+// CheckServed applies the policy to the stored path only (see
+// Policy.CheckServed).
+func (policy TypePolicy) CheckServed(file Upload) error {
+	if policy == nil {
+		return nil
+	}
+	return policy(file.Path(), file.Mimetype())
+}
+
 type GeoPoint struct {
 	Lat float64
 	Lng float64

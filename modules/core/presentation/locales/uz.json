@@ -2062,6 +2062,7 @@
 		"NotImageSVG": "Fayl PNG, JPEG, GIF, WebP rasm yoki SVG bo'lishi kerak.",
 		"SVGUnsafe": "Bu SVG ichida skriptlar, havolalar yoki ruxsat etilmagan elementlar bor. Uni oddiy SVG sifatida eksport qiling.",
 		"SVGMalformed": "Bu fayl yaroqli SVG rasm emas.",
-		"SVGTooLarge": "Bu SVG juda katta yoki juda murakkab."
+		"SVGTooLarge": "Bu SVG juda katta yoki juda murakkab.",
+		"InvalidSlug": "Slag faqat lotin harflari, raqamlar, «-» va «_» belgilaridan iborat bo'lishi mumkin (ko'pi bilan 128)."
 	}
 }

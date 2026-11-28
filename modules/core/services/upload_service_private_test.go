@@ -96,7 +96,7 @@ func TestUploadServiceCreatePrivate_RejectsInvalidRequests(t *testing.T) {
 				t.Helper()
 				return &upload.CreateDTO{File: bytes.NewReader([]byte("%PDF")), Name: "private.pdf", Size: 4, Slug: "../escaped"}, filepath.Join(t.TempDir(), ".private")
 			},
-			expected: services.ErrPrivateUploadPathInvalid,
+			expected: upload.ErrTypeRejected,
 		},
 	}
 	for _, tt := range tests {

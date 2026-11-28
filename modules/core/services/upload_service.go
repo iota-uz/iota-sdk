@@ -91,7 +91,10 @@ func publicProfile(profile upload.Profile) upload.Profile {
 // rewinds data.File. Entry points that store several files check them all
 // first, so a refused file leaves no stored sibling behind.
 func (s *UploadService) Check(ctx context.Context, data *upload.CreateDTO) error {
-	err := s.policy.CheckReader(publicProfile(data.Profile), data.Name, data.File)
+	err := validateSlug(data)
+	if err == nil {
+		err = s.policy.CheckReader(publicProfile(data.Profile), data.Name, data.File)
+	}
 	logRejection(ctx, err)
 	return err
 }
@@ -116,11 +119,22 @@ func (s *UploadService) VerifyAssignable(ctx context.Context, tenantID uuid.UUID
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	if err := s.policy.CheckStored(profile, entity, content); err != nil {
+	if err := s.policy.CheckServed(profile, entity, content); err != nil {
 		logRejection(ctx, err)
 		return nil, err
 	}
 	return entity, nil
+}
+
+// validateSlug refuses a caller-chosen slug that is not a plain name: it
+// becomes the stored file's base name.
+func validateSlug(data *upload.CreateDTO) error {
+	err := upload.ValidateSlug(data.Slug)
+	if rejection, ok := upload.AsRejection(err); ok {
+		rejection.FileName = data.Name
+		rejection.Profile = data.Profile
+	}
+	return err
 }
 
 func logRejection(ctx context.Context, err error) {
@@ -292,6 +306,10 @@ func pathWithin(root, candidate string) bool {
 
 func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, deduplicateByHash, replaceSlug, keepExisting bool, requiredPath ...string) (upload.Upload, error) {
 	const op serrors.Op = "UploadService.create"
+	if err := validateSlug(data); err != nil {
+		logRejection(ctx, err)
+		return nil, err
+	}
 	if location := s.storageLocation(); location != "" && data.StorageLocation == "" {
 		located := *data
 		located.StorageLocation = location
@@ -307,7 +325,7 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 	} else if profile == upload.ProfileDefault {
 		profile = upload.ProfilePrivate
 	}
-	if err := s.policy.Check(profile, entity.Name(), bytes); err != nil {
+	if err := s.policy.CheckStored(profile, entity, bytes); err != nil {
 		logRejection(ctx, err)
 		return nil, err
 	}
@@ -331,11 +349,13 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 	}
 	if up != nil {
 		if up.Hash() == entity.Hash() {
-			if err := s.policy.CheckStored(profile, up, bytes); err != nil {
+			// The incoming name passed above; the earlier upload is served
+			// from its own path, which is what has to pass too.
+			if err := s.policy.CheckServed(profile, up, bytes); err != nil {
 				logRejection(ctx, err)
 				return nil, err
 			}
-			if err := data.ValidateType.Check(up); err != nil {
+			if err := data.ValidateType.CheckServed(up); err != nil {
 				return nil, err
 			}
 		}
@@ -351,11 +371,11 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 				return nil, err
 			}
 			if existing != nil {
-				if err := s.policy.CheckStored(profile, existing, bytes); err != nil {
+				if err := s.policy.CheckServed(profile, existing, bytes); err != nil {
 					logRejection(ctx, err)
 					return nil, err
 				}
-				if err := data.ValidateType.Check(existing); err != nil {
+				if err := data.ValidateType.CheckServed(existing); err != nil {
 					return nil, err
 				}
 				if err := s.moveSlugToExisting(ctx, up, existing, entity.Slug()); err != nil {
