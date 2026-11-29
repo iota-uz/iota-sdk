@@ -26,7 +26,7 @@ const (
 	// "uploading", "finalizing", "completed", or "failed".
 	HeaderUploadStatus = "X-Upload-Status"
 	// HeaderUploadID reports the registered SDK upload ID once status is "completed".
-	HeaderUploadID = "X-Upload-ID"
+	HeaderUploadID = "X-Upload-Id"
 	// HeaderUploadFailureReason reports the stable failure reason when status is "failed".
 	HeaderUploadFailureReason = "X-Upload-Failure-Reason"
 
@@ -100,26 +100,26 @@ type CompleteResult struct {
 	Header http.Header
 }
 
-// PermanentFailure signals that completion failed permanently for this file
+// PermanentFailureError signals that completion failed permanently for this file
 // (for example corrupt container or target entity no longer accepts uploads).
 // The tus upload is marked failed, its raw bytes are removed, and clients stop retrying.
 // Any other error from OnComplete is treated as transient so the upload can be retried.
-type PermanentFailure struct {
+type PermanentFailureError struct {
 	StatusCode int
 	Reason     string
 	Message    string
 }
 
-func (e *PermanentFailure) Error() string {
+func (e *PermanentFailureError) Error() string {
 	if e.Message != "" {
 		return e.Message
 	}
 	return e.Reason
 }
 
-// AsPermanentFailure extracts *PermanentFailure from err if present.
-func AsPermanentFailure(err error) (*PermanentFailure, bool) {
-	var pf *PermanentFailure
+// AsPermanentFailure extracts *PermanentFailureError from err if present.
+func AsPermanentFailure(err error) (*PermanentFailureError, bool) {
+	var pf *PermanentFailureError
 	if errors.As(err, &pf) {
 		return pf, true
 	}

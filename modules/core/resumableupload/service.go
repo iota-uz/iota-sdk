@@ -265,7 +265,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Wrap HEAD responses before tusd.Middleware caches w in its httpContext so
 	// internal "_" metadata keys are always stripped before headers hit the wire.
-	if r.Method == http.MethodHead || (r.Method == http.MethodPost && strings.EqualFold(r.Header.Get("X-HTTP-Method-Override"), http.MethodHead)) {
+	if r.Method == http.MethodHead || (r.Method == http.MethodPost && strings.EqualFold(r.Header.Get("X-Http-Method-Override"), http.MethodHead)) {
 		w = &headSanitizingWriter{ResponseWriter: w}
 	}
 
@@ -738,10 +738,13 @@ func (s *Service) preFinishResponse(hook handler.HookEvent) (handler.HTTPRespons
 			}
 			delete(done.Headers, "_status_code")
 		}
-		payload, _ := json.Marshal(map[string]string{
+		payload, marshalErr := json.Marshal(map[string]string{
 			"error":  done.FailureReason,
 			"reason": done.FailureReason,
 		})
+		if marshalErr != nil {
+			payload = []byte(`{"error":"upload_failed","reason":"upload_failed"}`)
+		}
 		return handler.HTTPResponse{}, handler.Error{
 			ErrorCode: done.FailureReason,
 			Message:   done.FailureReason,
@@ -1226,8 +1229,9 @@ func filterMetadataHeader(header string) string {
 	if strings.TrimSpace(header) == "" {
 		return ""
 	}
-	var kept []string
-	for _, pair := range strings.Split(header, ",") {
+	pairs := strings.Split(header, ",")
+	kept := make([]string, 0, len(pairs))
+	for _, pair := range pairs {
 		trimmed := strings.TrimSpace(pair)
 		if trimmed == "" {
 			continue
@@ -1265,12 +1269,12 @@ func (s *Service) isUploadExpired(id string, meta map[string]string, now time.Ti
 	return false
 }
 
-func newUploadToken() (token, hash string, err error) {
+func newUploadToken() (string, string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", "", err
 	}
-	token = hex.EncodeToString(raw)
+	token := hex.EncodeToString(raw)
 	sum := sha256.Sum256([]byte(token))
 	return token, hex.EncodeToString(sum[:]), nil
 }
@@ -1326,12 +1330,16 @@ func writeError(w http.ResponseWriter, err error) {
 }
 
 func writeJSONFailure(w http.ResponseWriter, statusCode int, reason, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-	_ = json.NewEncoder(w).Encode(map[string]string{
+	payload, err := json.Marshal(map[string]string{
 		"error":  message,
 		"reason": reason,
 	})
+	if err != nil {
+		payload = []byte(`{"error":"upload_failed","reason":"upload_failed"}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+	_, _ = w.Write(payload)
 }
 
 // headSanitizingWriter strips internal "_" Upload-Metadata keys and stamps

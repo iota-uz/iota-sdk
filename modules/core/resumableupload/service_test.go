@@ -282,7 +282,7 @@ func TestResumableUpload_ChunkedResumeAndIdempotentCompletion(t *testing.T) {
 		// 7. PATCH chunk 2 via POST + X-HTTP-Method-Override: PATCH (Android HttpURLConnection path)
 		// completes the upload and triggers OnComplete synchronously.
 		p2Req := httptest.NewRequest(http.MethodPost, uploadPath, bytes.NewReader(chunk2))
-		p2Req.Header.Set("X-HTTP-Method-Override", http.MethodPatch)
+		p2Req.Header.Set("X-Http-Method-Override", http.MethodPatch)
 		p2Req.Header.Set("Tus-Resumable", "1.0.0")
 		p2Req.Header.Set("Upload-Offset", strconv.Itoa(len(chunk1)))
 		p2Req.Header.Set("Content-Type", "application/offset+octet-stream")
@@ -417,7 +417,7 @@ func TestResumableUpload_ChunkedResumeAndIdempotentCompletion(t *testing.T) {
 			purpose:  "kasko_inspection",
 			tenantID: uuid.New(),
 			onComplete: func(_ context.Context, _ resumableupload.CompletedUpload) (resumableupload.CompleteResult, error) {
-				return resumableupload.CompleteResult{}, &resumableupload.PermanentFailure{
+				return resumableupload.CompleteResult{}, &resumableupload.PermanentFailureError{
 					StatusCode: http.StatusUnprocessableEntity,
 					Reason:     "not_video",
 					Message:    "file is not an MP4 video",

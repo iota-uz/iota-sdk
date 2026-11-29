@@ -3,7 +3,6 @@ package services_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -182,7 +181,7 @@ func TestUploadService_AdoptLocalFile(t *testing.T) {
 
 		_, err = svc.AdoptLocalFile(ctx, src, &upload.CreateDTO{Name: "bad.sh"})
 		require.Error(t, err)
-		assert.True(t, errors.Is(err, upload.ErrTypeRejected))
+		require.ErrorIs(t, err, upload.ErrTypeRejected)
 		_, statErr := os.Stat(src)
 		assert.NoError(t, statErr, "rejected source file must remain untouched for caller cleanup")
 	})
