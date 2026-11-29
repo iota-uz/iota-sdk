@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sirupsen/logrus"
+	"github.com/tus/lockfile"
 	"github.com/tus/tusd/v2/pkg/filelocker"
 	"github.com/tus/tusd/v2/pkg/filestore"
 	"github.com/tus/tusd/v2/pkg/handler"
@@ -75,6 +76,7 @@ type doneRecord struct {
 	Size          int64             `json:"size"`
 	Status        string            `json:"status"`
 	UploadID      uint              `json:"upload_id,omitempty"`
+	FailureStatus int               `json:"failure_status,omitempty"`
 	FailureReason string            `json:"failure_reason,omitempty"`
 	TokenHash     string            `json:"token_hash"`
 	Metadata      map[string]string `json:"metadata,omitempty"`
@@ -111,7 +113,9 @@ type Service struct {
 	now           func() time.Time
 }
 
-// NewService constructs a resumable upload service rooted at <uploadsCfg.Path>/.tus.
+// NewService constructs a resumable upload service rooted at <uploadsCfg.PrivatePath()>/.tus
+// so staging files stay inside the uploads filesystem root (allowing O(1) atomic rename on fs)
+// while remaining blocked from public static file serving.
 func NewService(
 	registry *Registry,
 	uploads UploadStore,
@@ -135,11 +139,11 @@ func NewService(
 
 	dir := strings.TrimSpace(cfg.Directory)
 	if dir == "" {
-		root := "static"
-		if uploadsCfg != nil && strings.TrimSpace(uploadsCfg.Path) != "" {
-			root = uploadsCfg.Path
+		if uploadsCfg != nil {
+			dir = filepath.Join(uploadsCfg.PrivatePath(), tusSubdir)
+		} else {
+			dir = filepath.Join("static", uploadsconfig.PrivateDirectory, tusSubdir)
 		}
-		dir = filepath.Join(root, tusSubdir)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, serrors.Wrap(op, err)
@@ -169,7 +173,10 @@ func NewService(
 	store := filestore.New(dir)
 	locker := filelocker.New(dir)
 	composer := handler.NewStoreComposer()
-	store.UseIn(composer)
+	// Register only core + termination + locking so unsupported creation-defer-length
+	// and unauthenticated concatenation extensions are disabled and never advertised.
+	composer.UseCore(store)
+	composer.UseTerminater(store)
 	locker.UseIn(composer)
 
 	svc := &Service{
@@ -189,7 +196,7 @@ func NewService(
 	}
 
 	corsCfg := handler.DefaultCorsConfig
-	corsCfg.AllowHeaders = corsCfg.AllowHeaders + ", Upload-Checksum"
+	corsCfg.AllowHeaders = corsCfg.AllowHeaders + ", Upload-Checksum, " + HeaderUploadToken
 	corsCfg.ExposeHeaders = corsCfg.ExposeHeaders + ", " + strings.Join([]string{
 		HeaderUploadToken,
 		HeaderUploadStatus,
@@ -366,10 +373,6 @@ func (s *Service) handlePost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if decision.SupersedeMatch != nil {
-		s.supersedeActive(r.Context(), purpose, decision.ID, decision.SupersedeMatch)
-	}
-
 	extraMeta := buildPersistedMetadata(purpose, decision, clientMeta, tokenHash, expiresAt)
 	pending := &pendingCreate{
 		id:         decision.ID,
@@ -384,7 +387,22 @@ func (s *Service) handlePost(w http.ResponseWriter, r *http.Request) {
 
 	cloned := r.Clone(context.WithValue(r.Context(), pendingCreateContextKey{}, pending))
 	cloned.URL.Path = "/"
-	s.tus.PostFile(w, cloned)
+	cw := &statusCapturingWriter{ResponseWriter: w}
+	s.tus.PostFile(cw, cloned)
+
+	// Supersede older in-flight uploads only after the replacement exists so a
+	// failed POST never destroys an otherwise healthy transfer.
+	if decision.SupersedeMatch != nil && cw.statusCode == http.StatusCreated {
+		keepID := decision.ID
+		if keepID == "" {
+			if loc := cw.Header().Get("Location"); loc != "" {
+				if idx := strings.LastIndex(loc, "/"); idx >= 0 {
+					keepID = loc[idx+1:]
+				}
+			}
+		}
+		s.supersedeActive(r.Context(), purpose, keepID, decision.SupersedeMatch)
+	}
 }
 
 func (s *Service) tryResumeDeterministic(
@@ -412,6 +430,10 @@ func (s *Service) tryResumeDeterministic(
 		writeError(w, serrors.New(serrors.Internal, "failed to read completed upload"))
 		return true
 	} else if ok {
+		if done.Purpose != h.Purpose() || done.TenantID != decision.TenantID.String() {
+			writeError(w, serrors.New(serrors.Conflict, "upload id belongs to another scope").WithReason("upload_id_conflict"))
+			return true
+		}
 		if done.Status == StatusFailed {
 			// Failed transfers can be started fresh with the same recording ID.
 			_ = os.Remove(s.donePath(id))
@@ -432,9 +454,16 @@ func (s *Service) tryResumeDeterministic(
 				return true
 			}
 		}
+		if size != done.Size {
+			writeError(w, serrors.New(serrors.Conflict, "upload size does not match existing upload").WithReason("upload_size_mismatch"))
+			return true
+		}
 		done.TokenHash = tokenHash
 		done.ExpiresAt = s.now().Add(s.doneTTL)
-		_ = s.writeDone(done)
+		if err := s.writeDone(done); err != nil {
+			writeError(w, serrors.New(serrors.Internal, "failed to persist upload resume token"))
+			return true
+		}
 		s.writeResumePostResponse(w, r, id, done.Size, done.Size, token, done.Status, done.UploadID, done.FailureReason, done.Headers, decision.Header)
 		return true
 	}
@@ -446,6 +475,11 @@ func (s *Service) tryResumeDeterministic(
 	}
 	if !ok {
 		return false
+	}
+
+	if fileInfo.MetaData[metaKeyPurpose] != h.Purpose() || fileInfo.MetaData[metaKeyTenantID] != decision.TenantID.String() {
+		writeError(w, serrors.New(serrors.Conflict, "upload id belongs to another scope").WithReason("upload_id_conflict"))
+		return true
 	}
 
 	binStat, statErr := os.Stat(s.binPath(id))
@@ -466,6 +500,10 @@ func (s *Service) tryResumeDeterministic(
 			writeError(w, err)
 			return true
 		}
+	}
+	if size != fileInfo.Size {
+		writeError(w, serrors.New(serrors.Conflict, "upload size does not match existing upload").WithReason("upload_size_mismatch"))
+		return true
 	}
 
 	if decision.SupersedeMatch != nil {
@@ -499,7 +537,7 @@ func (s *Service) tryResumeDeterministic(
 		return true
 	}
 
-	s.writeResumePostResponse(w, r, id, size, offset, token, StatusUploading, 0, "", nil, decision.Header)
+	s.writeResumePostResponse(w, r, id, fileInfo.Size, offset, token, StatusUploading, 0, "", nil, decision.Header)
 	return true
 }
 
@@ -632,7 +670,9 @@ func (s *Service) serveDoneResource(w http.ResponseWriter, r *http.Request, done
 	w.Header().Set("Tus-Resumable", tusVersion)
 	w.Header().Set("Cache-Control", "no-store")
 	for k, v := range done.Headers {
-		w.Header().Set(k, v)
+		if !strings.HasPrefix(k, "_") {
+			w.Header().Set(k, v)
+		}
 	}
 	w.Header().Set(HeaderUploadStatus, done.Status)
 	if done.UploadID > 0 {
@@ -648,12 +688,24 @@ func (s *Service) serveDoneResource(w http.ResponseWriter, r *http.Request, done
 		w.Header().Set("Upload-Length", strconv.FormatInt(done.Size, 10))
 		w.WriteHeader(http.StatusOK)
 	case http.MethodPatch:
+		if rawOffset := strings.TrimSpace(r.Header.Get("Upload-Offset")); rawOffset != "" {
+			reqOffset, convErr := strconv.ParseInt(rawOffset, 10, 64)
+			if convErr != nil || reqOffset != done.Size {
+				w.Header().Set("Upload-Offset", strconv.FormatInt(done.Size, 10))
+				writeJSONFailure(w, http.StatusConflict, "upload_offset_mismatch", "upload offset does not match stored offset")
+				return
+			}
+		}
 		if done.Status == StatusCompleted {
 			w.Header().Set("Upload-Offset", strconv.FormatInt(done.Size, 10))
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		writeJSONFailure(w, http.StatusUnprocessableEntity, done.FailureReason, "upload failed")
+		statusCode := done.FailureStatus
+		if statusCode < 400 || statusCode >= 600 {
+			statusCode = http.StatusUnprocessableEntity
+		}
+		writeJSONFailure(w, statusCode, done.FailureReason, "upload failed")
 	case http.MethodDelete:
 		if done.Status == StatusCompleted {
 			writeJSONFailure(w, http.StatusPreconditionFailed, "upload_already_completed", "upload already completed")
@@ -695,6 +747,18 @@ func (s *Service) handlePendingFinalization(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if r.Method == http.MethodPatch {
+		if rawOffset := strings.TrimSpace(r.Header.Get("Upload-Offset")); rawOffset != "" {
+			reqOffset, convErr := strconv.ParseInt(rawOffset, 10, 64)
+			if convErr != nil || reqOffset != fileInfo.Size {
+				w.Header().Set("Tus-Resumable", tusVersion)
+				w.Header().Set("Upload-Offset", strconv.FormatInt(fileInfo.Size, 10))
+				writeJSONFailure(w, http.StatusConflict, "upload_offset_mismatch", "upload offset does not match stored offset")
+				return
+			}
+		}
+	}
+
 	done, finalizeErr := s.finalizeLocked(r.Context(), fileInfo)
 	if finalizeErr == nil && done != nil {
 		s.serveDoneResource(w, r, done)
@@ -702,6 +766,7 @@ func (s *Service) handlePendingFinalization(w http.ResponseWriter, r *http.Reque
 	}
 
 	w.Header().Set("Tus-Resumable", tusVersion)
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Upload-Offset", strconv.FormatInt(fileInfo.Size, 10))
 	w.Header().Set("Upload-Length", strconv.FormatInt(fileInfo.Size, 10))
 	w.Header().Set(HeaderUploadStatus, StatusFinalizing)
@@ -731,12 +796,9 @@ func (s *Service) preFinishResponse(hook handler.HookEvent) (handler.HTTPRespons
 	}
 
 	if done.Status == StatusFailed {
-		statusCode := http.StatusUnprocessableEntity
-		if rawCode := done.Headers["_status_code"]; rawCode != "" {
-			if parsed, convErr := strconv.Atoi(rawCode); convErr == nil && parsed >= 400 && parsed < 600 {
-				statusCode = parsed
-			}
-			delete(done.Headers, "_status_code")
+		statusCode := done.FailureStatus
+		if statusCode < 400 || statusCode >= 600 {
+			statusCode = http.StatusUnprocessableEntity
 		}
 		payload, marshalErr := json.Marshal(map[string]string{
 			"error":  done.FailureReason,
@@ -816,23 +878,18 @@ func (s *Service) finalizeLocked(parentCtx context.Context, info handler.FileInf
 		}
 		dto := buildAdoptDTO(info)
 		privatePath := info.MetaData[metaKeyPrivatePath]
-		adoptFn := func(txCtx context.Context) error {
-			var adoptErr error
-			if privatePath != "" {
-				sdkUpload, adoptErr = s.uploads.AdoptLocalFilePrivate(txCtx, binPath, dto, privatePath)
-			} else {
-				sdkUpload, adoptErr = s.uploads.AdoptLocalFile(txCtx, binPath, dto)
-			}
-			return adoptErr
-		}
-		if hasDBContext(ctx) {
-			err = composables.InTx(ctx, adoptFn)
+		// AdoptLocalFile performs a single repository insert; running it directly on
+		// the pool (without an outer transaction) lets fs rename stay O(1) while
+		// UploadService's Create-error rollback covers every DB failure cleanly.
+		adoptCtx := composables.WithoutTx(ctx)
+		if privatePath != "" {
+			sdkUpload, err = s.uploads.AdoptLocalFilePrivate(adoptCtx, binPath, dto, privatePath)
 		} else {
-			err = adoptFn(ctx)
+			sdkUpload, err = s.uploads.AdoptLocalFile(adoptCtx, binPath, dto)
 		}
 		if err != nil {
 			if rejection, isRej := upload.AsRejection(err); isRej {
-				return s.recordPermanentFailure(info, http.StatusUnprocessableEntity, string(rejection.Reason)), nil
+				return s.recordPermanentFailure(info, http.StatusUnprocessableEntity, string(rejection.Reason))
 			}
 			return nil, err
 		}
@@ -858,7 +915,7 @@ func (s *Service) finalizeLocked(parentCtx context.Context, info handler.FileInf
 			if statusCode < 400 || statusCode >= 600 {
 				statusCode = http.StatusUnprocessableEntity
 			}
-			return s.recordPermanentFailure(info, statusCode, pf.Reason), nil
+			return s.recordPermanentFailure(info, statusCode, pf.Reason)
 		}
 		return nil, err
 	}
@@ -889,7 +946,7 @@ func (s *Service) finalizeLocked(parentCtx context.Context, info handler.FileInf
 	return done, nil
 }
 
-func (s *Service) recordPermanentFailure(info handler.FileInfo, statusCode int, reason string) *doneRecord {
+func (s *Service) recordPermanentFailure(info handler.FileInfo, statusCode int, reason string) (*doneRecord, error) {
 	if reason == "" {
 		reason = "upload_failed"
 	}
@@ -899,16 +956,18 @@ func (s *Service) recordPermanentFailure(info handler.FileInfo, statusCode int, 
 		TenantID:      info.MetaData[metaKeyTenantID],
 		Size:          info.Size,
 		Status:        StatusFailed,
+		FailureStatus: statusCode,
 		FailureReason: reason,
 		TokenHash:     info.MetaData[metaKeyTokenHash],
 		Metadata:      stripInternalMetadata(info.MetaData),
-		Headers:       map[string]string{"_status_code": strconv.Itoa(statusCode)},
 		ExpiresAt:     s.now().Add(s.doneTTL),
 	}
-	_ = s.writeDone(done)
+	if err := s.writeDone(done); err != nil {
+		return nil, err
+	}
 	_ = os.Remove(s.binPath(info.ID))
 	_ = os.Remove(s.infoPath(info.ID))
-	return done
+	return done, nil
 }
 
 // Sweep retries any uploads whose bytes finished landing before a crash or transient error,
@@ -936,13 +995,7 @@ func (s *Service) Sweep(ctx context.Context) error {
 			if !validUploadID.MatchString(id) {
 				continue
 			}
-			done, ok, readErr := s.readDone(id)
-			if readErr != nil || !ok {
-				continue
-			}
-			if !done.ExpiresAt.IsZero() && now.After(done.ExpiresAt) {
-				_ = os.Remove(s.donePath(id))
-			}
+			s.sweepDone(id, now)
 		case strings.HasSuffix(name, ".info"):
 			id := strings.TrimSuffix(name, ".info")
 			if !validUploadID.MatchString(id) {
@@ -959,16 +1012,47 @@ func (s *Service) Sweep(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) sweepInfo(ctx context.Context, id string, now time.Time) error {
-	lock, err := s.locker.NewLock(id)
+// tryLockNonDisruptive acquires the same per-upload lockfile used by tusd's
+// filelocker without writing a .stop file, so background sweeps never interrupt
+// active PATCH writers.
+func (s *Service) tryLockNonDisruptive(id string) (func(), bool) {
+	lockPath, err := filepath.Abs(filepath.Join(s.dir, id+".lock"))
 	if err != nil {
-		return err
+		return nil, false
 	}
-	if err := lock.Lock(ctx, func() {}); err != nil {
-		// Actively being written by a live request; skip until next tick.
+	lf := lockfile.Lockfile(lockPath)
+	if err := lf.TryLock(); err != nil {
+		return nil, false
+	}
+	return func() { _ = lf.Unlock() }, true
+}
+
+func (s *Service) sweepDone(id string, now time.Time) {
+	done, ok, readErr := s.readDone(id)
+	if readErr != nil || !ok || done.ExpiresAt.IsZero() || !now.After(done.ExpiresAt) {
+		return
+	}
+	unlock, locked := s.tryLockNonDisruptive(id)
+	if !locked {
+		return
+	}
+	defer unlock()
+
+	// Recheck expiry under lock in case a concurrent resume extended ExpiresAt.
+	fresh, ok, readErr := s.readDone(id)
+	if readErr != nil || !ok || fresh.ExpiresAt.IsZero() || !now.After(fresh.ExpiresAt) {
+		return
+	}
+	_ = os.Remove(s.donePath(id))
+}
+
+func (s *Service) sweepInfo(ctx context.Context, id string, now time.Time) error {
+	unlock, locked := s.tryLockNonDisruptive(id)
+	if !locked {
+		// Actively being written by a live request; skip without interrupting it.
 		return nil
 	}
-	defer func() { _ = lock.Unlock() }()
+	defer unlock()
 
 	info, ok, err := s.readRawInfo(id)
 	if err != nil || !ok {
@@ -1013,15 +1097,51 @@ func (s *Service) supersedeActive(ctx context.Context, purpose, keepID string, m
 		if err != nil || !ok || info.MetaData[metaKeyPurpose] != purpose {
 			continue
 		}
+		if info.MetaData[metaKeySDKUploadID] != "" {
+			continue
+		}
 		var offset int64
 		if stat, err := os.Stat(s.binPath(id)); err == nil {
 			offset = stat.Size()
 		}
+		if offset >= info.Size {
+			continue
+		}
 		if !match(publicInfoFromFileInfo(info, offset)) {
 			continue
 		}
-		s.terminateLocked(ctx, id)
+		s.terminateIncompleteLocked(ctx, id, purpose, match)
 	}
+}
+
+func (s *Service) terminateIncompleteLocked(ctx context.Context, id, purpose string, match func(Info) bool) {
+	lock, err := s.locker.NewLock(id)
+	if err != nil {
+		return
+	}
+	if err := lock.Lock(ctx, func() {}); err != nil {
+		return
+	}
+	defer func() { _ = lock.Unlock() }()
+
+	// Recheck under lock so uploads that finished receiving bytes or already
+	// adopted an SDK upload are never discarded while awaiting finalization.
+	info, ok, err := s.readRawInfo(id)
+	if err != nil || !ok || info.MetaData[metaKeyPurpose] != purpose || info.MetaData[metaKeySDKUploadID] != "" {
+		return
+	}
+	var offset int64
+	if stat, statErr := os.Stat(s.binPath(id)); statErr == nil {
+		offset = stat.Size()
+		if offset >= info.Size {
+			return
+		}
+	}
+	if !match(publicInfoFromFileInfo(info, offset)) {
+		return
+	}
+	_ = os.Remove(s.binPath(id))
+	_ = os.Remove(s.infoPath(id))
 }
 
 func (s *Service) terminateLocked(ctx context.Context, id string) {
@@ -1038,8 +1158,12 @@ func (s *Service) terminateLocked(ctx context.Context, id string) {
 }
 
 func (s *Service) authorizeRequest(r *http.Request, purpose, tokenHash string, info Info) bool {
+	// Precedence: explicit "Authorization: Upload <token>" first, then X-Upload-Token.
 	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), authUploadTokenPrefix); ok {
 		return tokenMatches(strings.TrimSpace(token), tokenHash)
+	}
+	if token := strings.TrimSpace(r.Header.Get(HeaderUploadToken)); token != "" {
+		return tokenMatches(token, tokenHash)
 	}
 	h, ok := s.registry.Get(purpose)
 	if !ok {
@@ -1106,12 +1230,36 @@ func (s *Service) locationURL(r *http.Request, id string) string {
 	if r.TLS != nil {
 		proto = "https"
 	}
-	if fp := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); fp != "" {
-		proto = strings.Split(fp, ",")[0]
-	}
 	host := r.Host
-	if fh := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); fh != "" {
-		host = strings.Split(fh, ",")[0]
+
+	// Match tusd's RespectForwardedHeaders: honor RFC 7239 Forwarded first,
+	// falling back to X-Forwarded-Proto and X-Forwarded-Host.
+	if fwd := strings.TrimSpace(r.Header.Get("Forwarded")); fwd != "" {
+		first := strings.Split(fwd, ",")[0]
+		for _, part := range strings.Split(first, ";") {
+			k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+			if !ok {
+				continue
+			}
+			v = strings.Trim(strings.TrimSpace(v), `"`)
+			switch strings.ToLower(strings.TrimSpace(k)) {
+			case "proto":
+				if v != "" {
+					proto = v
+				}
+			case "host":
+				if v != "" {
+					host = v
+				}
+			}
+		}
+	} else {
+		if fp := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); fp != "" {
+			proto = strings.TrimSpace(strings.Split(fp, ",")[0])
+		}
+		if fh := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); fh != "" {
+			host = strings.TrimSpace(strings.Split(fh, ",")[0])
+		}
 	}
 	return proto + "://" + host + s.basePath + "/" + id
 }
@@ -1246,27 +1394,22 @@ func filterMetadataHeader(header string) string {
 }
 
 // isUploadExpired reports whether an incomplete upload has exceeded its idle TTL,
-// considering both the recorded deadline and the binary file's last write time so
-// active PATCH streams stay alive without rewriting .info on every chunk.
+// using the most recent activity between the binary file's mtime and the recorded
+// deadline so active PATCH streams stay alive without rewriting .info on every chunk.
 func (s *Service) isUploadExpired(id string, meta map[string]string, now time.Time) bool {
+	var deadline time.Time
 	if stat, err := os.Stat(s.binPath(id)); err == nil {
-		if now.Before(stat.ModTime().Add(s.idleTTL)) {
-			// If explicit metadata deadline was set earlier (e.g. via injected clock in tests),
-			// respect the explicit deadline when it disagrees with wall clock.
-			if raw := meta[metaKeyExpiresAt]; raw != "" {
-				if exp, err := time.Parse(time.RFC3339, raw); err == nil && now.After(exp) {
-					return true
-				}
-			}
-			return false
-		}
+		deadline = stat.ModTime().Add(s.idleTTL)
 	}
 	if raw := meta[metaKeyExpiresAt]; raw != "" {
-		if exp, err := time.Parse(time.RFC3339, raw); err == nil {
-			return now.After(exp)
+		if exp, err := time.Parse(time.RFC3339, raw); err == nil && exp.After(deadline) {
+			deadline = exp
 		}
 	}
-	return false
+	if deadline.IsZero() {
+		return false
+	}
+	return now.After(deadline)
 }
 
 func newUploadToken() (string, string, error) {
@@ -1290,6 +1433,7 @@ func tokenMatches(token, hash string) bool {
 func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	tmp := path + ".tmp-" + uuid.NewString()
 	if err := os.WriteFile(tmp, data, perm); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
@@ -1299,14 +1443,23 @@ func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
-func hasDBContext(ctx context.Context) bool {
-	if _, err := composables.UseTx(ctx); err == nil {
-		return true
+type statusCapturingWriter struct {
+	http.ResponseWriter
+	statusCode int
+}
+
+func (w *statusCapturingWriter) WriteHeader(code int) {
+	if w.statusCode == 0 {
+		w.statusCode = code
 	}
-	if _, err := composables.UsePool(ctx); err == nil {
-		return true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusCapturingWriter) Write(p []byte) (int, error) {
+	if w.statusCode == 0 {
+		w.statusCode = http.StatusOK
 	}
-	return false
+	return w.ResponseWriter.Write(p)
 }
 
 func cloneMap(src map[string]string) map[string]string {

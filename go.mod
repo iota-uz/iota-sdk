@@ -88,6 +88,7 @@ require (
 	github.com/stretchr/testify v1.11.1
 	github.com/stripe/stripe-go/v82 v82.1.0
 	github.com/tetratelabs/wazero v1.11.0
+	github.com/tus/lockfile v1.2.0
 	github.com/tus/tusd/v2 v2.8.0
 	github.com/twilio/twilio-go v1.23.11
 	github.com/ulule/limiter/v3 v3.11.2
@@ -223,7 +224,6 @@ require (
 	github.com/tidwall/pretty v1.2.1 // indirect
 	github.com/tidwall/sjson v1.2.5 // indirect
 	github.com/tiendc/go-deepcopy v1.7.1 // indirect
-	github.com/tus/lockfile v1.2.0 // indirect
 	github.com/urfave/cli/v2 v2.27.6 // indirect
 	github.com/xrash/smetrics v0.0.0-20240521201337-686a1a2994c1 // indirect
 	github.com/xuri/efp v0.0.1 // indirect

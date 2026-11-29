@@ -22,6 +22,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/geopoint"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
@@ -441,12 +442,20 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 			return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
 		}
 		closeFile()
-		_ = os.Remove(localPath)
+		if !sameLocalFile(localPath, up.Path()) {
+			deferRemoveLocalFile(ctx, localPath)
+		}
 		return up, nil
 	}
 
+	_, txErr := composables.UseTx(ctx)
+	inTx := txErr == nil
+
 	moved := false
-	if !upload.IsS3Path(entity.Path()) {
+	// Use O(1) atomic rename on fs only outside an uncommitted DB transaction;
+	// inside an explicit transaction stream-copy and defer source removal via
+	// AfterCommit so a commit failure leaves localPath intact for retry.
+	if !upload.IsS3Path(entity.Path()) && !inTx {
 		closeFile()
 		if err := s.storage.Rename(ctx, localPath, entity.Path()); err == nil {
 			moved = true
@@ -476,7 +485,7 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 		return nil, serrors.Wrap(op, err)
 	}
 	if !moved {
-		_ = os.Remove(localPath)
+		deferRemoveLocalFile(ctx, localPath)
 	}
 	createdEvent, err := upload.NewCreatedEvent(ctx, *data, createdEntity)
 	if err != nil {
@@ -484,6 +493,39 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 	}
 	s.publisher.Publish(createdEvent)
 	return createdEntity, nil
+}
+
+func sameLocalFile(a, b string) bool {
+	if upload.IsS3Path(b) {
+		return false
+	}
+	cleanA := filepath.Clean(a)
+	cleanB := filepath.Clean(upload.LayoutPath(b))
+	if cleanA == cleanB {
+		return true
+	}
+	infoA, errA := os.Stat(cleanA)
+	infoB, errB := os.Stat(cleanB)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return os.SameFile(infoA, infoB)
+}
+
+func deferRemoveLocalFile(ctx context.Context, localPath string) {
+	removeFn := func() {
+		if err := os.Remove(localPath); err != nil && !os.IsNotExist(err) {
+			if logger := composables.UseLogger(ctx); logger != nil {
+				logger.WithError(err).WithField("path", localPath).Warn("failed to remove adopted local staging file")
+			}
+		}
+	}
+	if err := composables.AfterCommit(ctx, removeFn); err != nil {
+		// Transaction has no declared commit owner; leave staging file for sweeper rather than risking premature deletion.
+		if logger := composables.UseLogger(ctx); logger != nil {
+			logger.WithError(err).WithField("path", localPath).Warn("deferred local staging file cleanup skipped")
+		}
+	}
 }
 
 // pathWithin compares filesystem layouts, so S3 keys match the same roots as local paths.

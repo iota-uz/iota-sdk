@@ -90,6 +90,7 @@ type fakeHandler struct {
 	tenantID      uuid.UUID
 	completeCalls atomic.Int32
 	onComplete    func(ctx context.Context, completed resumableupload.CompletedUpload) (resumableupload.CompleteResult, error)
+	lastUpload    atomic.Pointer[string]
 }
 
 func (h *fakeHandler) Purpose() string { return h.purpose }
@@ -135,6 +136,10 @@ func (h *fakeHandler) AuthorizeAccess(_ context.Context, r *http.Request, info r
 
 func (h *fakeHandler) OnComplete(ctx context.Context, completed resumableupload.CompletedUpload) (resumableupload.CompleteResult, error) {
 	h.completeCalls.Add(1)
+	if completed.Upload != nil {
+		p := completed.Upload.Path()
+		h.lastUpload.Store(&p)
+	}
 	if h.onComplete != nil {
 		return h.onComplete(ctx, completed)
 	}
@@ -186,6 +191,17 @@ func TestResumableUpload_ChunkedResumeAndIdempotentCompletion(t *testing.T) {
 		t.Parallel()
 		h := &fakeHandler{purpose: "kasko_inspection", tenantID: uuid.New()}
 		_, router, root := newTestTusServer(t, h)
+
+		// 0. OPTIONS advertises only supported extensions (no concatenation or creation-defer-length).
+		optReq := httptest.NewRequest(http.MethodOptions, "/api/uploads/tus", nil)
+		optRec := httptest.NewRecorder()
+		router.ServeHTTP(optRec, optReq)
+		require.Equal(t, http.StatusOK, optRec.Code)
+		tusExts := optRec.Header().Get("Tus-Extension")
+		assert.Contains(t, tusExts, "creation")
+		assert.Contains(t, tusExts, "termination")
+		assert.NotContains(t, tusExts, "concatenation")
+		assert.NotContains(t, tusExts, "creation-defer-length")
 
 		// 1. POST create with buyer session.
 		createReq := httptest.NewRequest(http.MethodPost, "/api/uploads/tus", nil)
@@ -295,23 +311,41 @@ func TestResumableUpload_ChunkedResumeAndIdempotentCompletion(t *testing.T) {
 		assert.Equal(t, "attached", p2Rec.Header().Get("X-Domain-State"))
 		assert.Equal(t, int32(1), h.completeCalls.Load())
 
-		// Staging binary file was moved out of .tus into root.
-		_, tusBinErr := os.Stat(filepath.Join(root, ".tus", "rec-buyer-1-r-1"))
+		// Staging binary file lives under .private/.tus (blocked from public serving)
+		// and was moved into root with exact original bytes intact.
+		_, tusBinErr := os.Stat(filepath.Join(root, ".private", ".tus", "rec-buyer-1-r-1"))
 		assert.True(t, os.IsNotExist(tusBinErr))
+		storedPath := h.lastUpload.Load()
+		require.NotNil(t, storedPath)
+		storedBytes, readErr := os.ReadFile(*storedPath)
+		require.NoError(t, readErr)
+		assert.Equal(t, video, storedBytes)
 
-		// 8. HEAD & retried PATCH after completion are idempotent and never double-invoke OnComplete.
+		// 8. HEAD (via both session and X-Upload-Token) & PATCH after completion are idempotent.
 		doneHead := httptest.NewRequest(http.MethodHead, uploadPath, nil)
 		doneHead.Header.Set("Tus-Resumable", "1.0.0")
-		doneHead.Header.Set("Authorization", "Session buyer-1")
+		doneHead.Header.Set(resumableupload.HeaderUploadToken, newToken)
 		doneHeadRec := httptest.NewRecorder()
 		router.ServeHTTP(doneHeadRec, doneHead)
 		require.Equal(t, http.StatusOK, doneHeadRec.Code)
 		assert.Equal(t, resumableupload.StatusCompleted, doneHeadRec.Header().Get(resumableupload.HeaderUploadStatus))
 		assert.Equal(t, "1", doneHeadRec.Header().Get(resumableupload.HeaderUploadID))
 
-		retryPatch := httptest.NewRequest(http.MethodPatch, uploadPath, bytes.NewReader(chunk2))
+		// Stale-offset PATCH after completion returns 409 Conflict with final offset and status.
+		stalePatch := httptest.NewRequest(http.MethodPatch, uploadPath, bytes.NewReader(chunk2))
+		stalePatch.Header.Set("Tus-Resumable", "1.0.0")
+		stalePatch.Header.Set("Upload-Offset", strconv.Itoa(len(chunk1)))
+		stalePatch.Header.Set("Authorization", "Upload "+newToken)
+		stalePatchRec := httptest.NewRecorder()
+		router.ServeHTTP(stalePatchRec, stalePatch)
+		assert.Equal(t, http.StatusConflict, stalePatchRec.Code)
+		assert.Equal(t, strconv.Itoa(len(video)), stalePatchRec.Header().Get("Upload-Offset"))
+		assert.Equal(t, resumableupload.StatusCompleted, stalePatchRec.Header().Get(resumableupload.HeaderUploadStatus))
+
+		// Current-offset PATCH after completion returns 204 without re-running OnComplete.
+		retryPatch := httptest.NewRequest(http.MethodPatch, uploadPath, nil)
 		retryPatch.Header.Set("Tus-Resumable", "1.0.0")
-		retryPatch.Header.Set("Upload-Offset", strconv.Itoa(len(chunk1)))
+		retryPatch.Header.Set("Upload-Offset", strconv.Itoa(len(video)))
 		retryPatch.Header.Set("Authorization", "Upload "+newToken)
 		retryPatchRec := httptest.NewRecorder()
 		router.ServeHTTP(retryPatchRec, retryPatch)
@@ -449,7 +483,7 @@ func TestResumableUpload_ChunkedResumeAndIdempotentCompletion(t *testing.T) {
 		assert.Equal(t, http.StatusUnprocessableEntity, patchRec.Code)
 		assert.Equal(t, "not_video", patchRec.Header().Get(resumableupload.HeaderUploadFailureReason))
 
-		_, binErr := os.Stat(filepath.Join(root, ".tus", "rec-buyer-1-r-bad"))
+		_, binErr := os.Stat(filepath.Join(root, ".private", ".tus", "rec-buyer-1-r-bad"))
 		assert.True(t, os.IsNotExist(binErr))
 
 		headReq := httptest.NewRequest(http.MethodHead, uploadPath, nil)
@@ -494,9 +528,9 @@ func TestResumableUpload_ChunkedResumeAndIdempotentCompletion(t *testing.T) {
 		time.Sleep(40 * time.Millisecond)
 		require.NoError(t, svc.Sweep(context.Background()))
 
-		_, infoErr := os.Stat(filepath.Join(root, ".tus", "rec-buyer-1-r-exp.info"))
+		_, infoErr := os.Stat(filepath.Join(root, ".private", ".tus", "rec-buyer-1-r-exp.info"))
 		assert.True(t, os.IsNotExist(infoErr))
-		_, binErr := os.Stat(filepath.Join(root, ".tus", "rec-buyer-1-r-exp"))
+		_, binErr := os.Stat(filepath.Join(root, ".private", ".tus", "rec-buyer-1-r-exp"))
 		assert.True(t, os.IsNotExist(binErr))
 	})
 }
