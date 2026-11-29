@@ -367,8 +367,13 @@ func (s *Service) handlePost(w http.ResponseWriter, r *http.Request) {
 	// Deterministic ID resume: if an upload with decision.ID already exists,
 	// validate and resume/report it idempotently instead of overwriting it.
 	if decision.ID != "" {
-		handled := s.tryResumeDeterministic(w, r, h, decision, size, token, tokenHash, expiresAt)
+		handled, shouldSupersede := s.tryResumeDeterministic(w, r, h, decision, size, token, tokenHash, expiresAt)
 		if handled {
+			// Supersede after tryResumeDeterministic has released decision.ID's lock
+			// so concurrent resumes never form a lock-acquisition cycle.
+			if shouldSupersede && decision.SupersedeMatch != nil {
+				s.supersedeActive(r.Context(), purpose, decision.ID, decision.SupersedeMatch)
+			}
 			return
 		}
 	}
@@ -413,31 +418,31 @@ func (s *Service) tryResumeDeterministic(
 	size int64,
 	token, tokenHash string,
 	expiresAt time.Time,
-) bool {
+) (bool, bool) {
 	id := decision.ID
 	lock, err := s.locker.NewLock(id)
 	if err != nil {
 		writeError(w, serrors.New(serrors.Internal, "failed to prepare upload lock"))
-		return true
+		return true, false
 	}
 	if err := lock.Lock(r.Context(), func() {}); err != nil {
 		writeError(w, serrors.New(serrors.Internal, "upload is currently busy"))
-		return true
+		return true, false
 	}
 	defer func() { _ = lock.Unlock() }()
 
 	if done, ok, err := s.readDone(id); err != nil {
 		writeError(w, serrors.New(serrors.Internal, "failed to read completed upload"))
-		return true
+		return true, false
 	} else if ok {
 		if done.Purpose != h.Purpose() || done.TenantID != decision.TenantID.String() {
 			writeError(w, serrors.New(serrors.Conflict, "upload id belongs to another scope").WithReason("upload_id_conflict"))
-			return true
+			return true, false
 		}
 		if done.Status == StatusFailed {
 			// Failed transfers can be started fresh with the same recording ID.
 			_ = os.Remove(s.donePath(id))
-			return false
+			return false, false
 		}
 		if decision.ValidateResume != nil {
 			info := Info{
@@ -451,35 +456,35 @@ func (s *Service) tryResumeDeterministic(
 			}
 			if err := decision.ValidateResume(info); err != nil {
 				writeError(w, err)
-				return true
+				return true, false
 			}
 		}
 		if size != done.Size {
 			writeError(w, serrors.New(serrors.Conflict, "upload size does not match existing upload").WithReason("upload_size_mismatch"))
-			return true
+			return true, false
 		}
 		done.TokenHash = tokenHash
 		done.ExpiresAt = s.now().Add(s.doneTTL)
 		if err := s.writeDone(done); err != nil {
 			writeError(w, serrors.New(serrors.Internal, "failed to persist upload resume token"))
-			return true
+			return true, false
 		}
 		s.writeResumePostResponse(w, r, id, done.Size, done.Size, token, done.Status, done.UploadID, done.FailureReason, done.Headers, decision.Header)
-		return true
+		return true, false
 	}
 
 	fileInfo, ok, err := s.readRawInfo(id)
 	if err != nil {
 		writeError(w, serrors.New(serrors.Internal, "failed to read upload info"))
-		return true
+		return true, false
 	}
 	if !ok {
-		return false
+		return false, false
 	}
 
 	if fileInfo.MetaData[metaKeyPurpose] != h.Purpose() || fileInfo.MetaData[metaKeyTenantID] != decision.TenantID.String() {
 		writeError(w, serrors.New(serrors.Conflict, "upload id belongs to another scope").WithReason("upload_id_conflict"))
-		return true
+		return true, false
 	}
 
 	binStat, statErr := os.Stat(s.binPath(id))
@@ -491,30 +496,26 @@ func (s *Service) tryResumeDeterministic(
 	} else {
 		// Orphaned .info without binary file or adopted SDK upload; clean up and create fresh.
 		_ = os.Remove(s.infoPath(id))
-		return false
+		return false, false
 	}
 
 	if decision.ValidateResume != nil {
 		info := publicInfoFromFileInfo(fileInfo, offset)
 		if err := decision.ValidateResume(info); err != nil {
 			writeError(w, err)
-			return true
+			return true, false
 		}
 	}
 	if size != fileInfo.Size {
 		writeError(w, serrors.New(serrors.Conflict, "upload size does not match existing upload").WithReason("upload_size_mismatch"))
-		return true
-	}
-
-	if decision.SupersedeMatch != nil {
-		s.supersedeActive(r.Context(), h.Purpose(), id, decision.SupersedeMatch)
+		return true, false
 	}
 
 	// If expired while incomplete, restart cleanly so stale partial bytes are discarded.
 	if s.isUploadExpired(id, fileInfo.MetaData, s.now()) && offset < fileInfo.Size && fileInfo.MetaData[metaKeySDKUploadID] == "" {
 		_ = os.Remove(s.binPath(id))
 		_ = os.Remove(s.infoPath(id))
-		return false
+		return false, false
 	}
 
 	fileInfo.Offset = offset
@@ -522,7 +523,7 @@ func (s *Service) tryResumeDeterministic(
 	fileInfo.MetaData[metaKeyExpiresAt] = expiresAt.UTC().Format(time.RFC3339)
 	if err := s.writeRawInfo(fileInfo); err != nil {
 		writeError(w, serrors.New(serrors.Internal, "failed to refresh upload info"))
-		return true
+		return true, false
 	}
 
 	// If every byte already landed (e.g. previous finish crashed), finalize now.
@@ -530,15 +531,15 @@ func (s *Service) tryResumeDeterministic(
 		done, finalizeErr := s.finalizeLocked(r.Context(), fileInfo)
 		if finalizeErr == nil && done != nil {
 			s.writeResumePostResponse(w, r, id, done.Size, done.Size, token, done.Status, done.UploadID, done.FailureReason, done.Headers, decision.Header)
-			return true
+			return true, true
 		}
 		// Transient failure: client can poll HEAD or retry later; bytes are safe.
 		s.writeResumePostResponse(w, r, id, fileInfo.Size, offset, token, StatusFinalizing, 0, "", nil, decision.Header)
-		return true
+		return true, true
 	}
 
 	s.writeResumePostResponse(w, r, id, fileInfo.Size, offset, token, StatusUploading, 0, "", nil, decision.Header)
-	return true
+	return true, true
 }
 
 func (s *Service) writeResumePostResponse(
@@ -1460,6 +1461,10 @@ func (w *statusCapturingWriter) Write(p []byte) (int, error) {
 		w.statusCode = http.StatusOK
 	}
 	return w.ResponseWriter.Write(p)
+}
+
+func (w *statusCapturingWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 func cloneMap(src map[string]string) map[string]string {

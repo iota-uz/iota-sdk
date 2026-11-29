@@ -451,17 +451,18 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 	_, txErr := composables.UseTx(ctx)
 	inTx := txErr == nil
 
+	sameTarget := sameLocalFile(localPath, entity.Path())
 	moved := false
 	// Use O(1) atomic rename on fs only outside an uncommitted DB transaction;
 	// inside an explicit transaction stream-copy and defer source removal via
 	// AfterCommit so a commit failure leaves localPath intact for retry.
-	if !upload.IsS3Path(entity.Path()) && !inTx {
+	if !sameTarget && !upload.IsS3Path(entity.Path()) && !inTx {
 		closeFile()
 		if err := s.storage.Rename(ctx, localPath, entity.Path()); err == nil {
 			moved = true
 		}
 	}
-	if !moved {
+	if !sameTarget && !moved {
 		if closed {
 			file, err = os.Open(localPath)
 			if err != nil {
@@ -475,6 +476,8 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 			return nil, serrors.Wrap(op, err)
 		}
 		closeFile()
+	} else {
+		closeFile()
 	}
 
 	createdEntity, err := s.repo.Create(ctx, entity)
@@ -484,7 +487,7 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 		}
 		return nil, serrors.Wrap(op, err)
 	}
-	if !moved {
+	if !moved && !sameTarget {
 		deferRemoveLocalFile(ctx, localPath)
 	}
 	createdEvent, err := upload.NewCreatedEvent(ctx, *data, createdEntity)
