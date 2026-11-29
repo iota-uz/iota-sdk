@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Correct stored account balances affected by signed withdrawals and reconcile cash flow summaries with all account movements, including transfers and exchanges."
+}

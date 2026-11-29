@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/accountmovement"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/money"
 	"github.com/pkg/errors"
@@ -335,13 +336,7 @@ const (
 				ma.balance_currency_id as currency,
 				-- Calculate net changes after the given date
 				COALESCE((
-					SELECT SUM(
-						CASE 
-							WHEN t.destination_account_id = $1 THEN t.amount  -- Inflow
-							WHEN t.origin_account_id = $1 THEN -t.amount      -- Outflow
-							ELSE 0
-						END
-					)
+					SELECT SUM(` + accountmovement.AmountSQL + `)
 					FROM transactions t
 					WHERE t.tenant_id = $2
 						AND (t.destination_account_id = $1 OR t.origin_account_id = $1)
@@ -355,6 +350,31 @@ const (
 			current_balance - changes_after_date as balance,
 			currency
 		FROM balance_calculation`
+
+	selectAccountCashflow = `
+		WITH movements AS (
+			SELECT t.accounting_period, ` + accountmovement.AmountSQL + ` AS amount
+			FROM transactions t
+			WHERE t.tenant_id = $2
+				AND (t.origin_account_id = $1 OR t.destination_account_id = $1)
+				AND t.accounting_period >= $3
+		)
+		SELECT
+			ma.balance - totals.since_start,
+			ma.balance - totals.after_end,
+			totals.inflows,
+			totals.outflows,
+			ma.balance_currency_id
+		FROM money_accounts ma
+		CROSS JOIN (
+			SELECT
+				COALESCE(SUM(amount), 0) AS since_start,
+				COALESCE(SUM(amount) FILTER (WHERE accounting_period > $4), 0) AS after_end,
+				COALESCE(SUM(amount) FILTER (WHERE accounting_period <= $4 AND amount > 0), 0) AS inflows,
+				COALESCE(SUM(amount) FILTER (WHERE accounting_period <= $4 AND amount < 0), 0) AS outflows
+			FROM movements
+		) totals
+		WHERE ma.id = $1 AND ma.tenant_id = $2`
 )
 
 // ReportLineItem represents a single line item in the income statement
@@ -956,52 +976,38 @@ func (r *pgFinancialReportsQueryRepository) GetMonthlyExpensesByCategory(ctx con
 
 // GetCashflowData retrieves all data needed for cashflow statement generation
 func (r *pgFinancialReportsQueryRepository) GetCashflowData(ctx context.Context, accountID uuid.UUID, startDate, endDate time.Time) (*CashflowData, error) {
-	// The opening balance closes the day before the inclusive reporting period.
-	startingBalance, err := r.GetAccountBalanceAtDate(ctx, accountID, startDate.AddDate(0, 0, -1))
+	tx, err := composables.UseTx(ctx)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to get starting balance")
+		return nil, errors.Wrap(err, "failed to get transaction")
+	}
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get tenant ID")
 	}
 
-	// Get balance at end date (not current balance)
-	endingBalance, err := r.GetAccountBalanceAtDate(ctx, accountID, endDate)
+	var opening, closing, totalInflows, totalOutflows int64
+	var currency string
+	err = tx.QueryRow(ctx, selectAccountCashflow, accountID, tenantID, startDate, endDate).
+		Scan(&opening, &closing, &totalInflows, &totalOutflows, &currency)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to get ending balance")
+		return nil, errors.Wrap(err, "failed to get account cashflow")
 	}
 
-	// Get cashflow by category
 	inflows, outflows, err := r.GetCashflowByCategory(ctx, accountID, startDate, endDate)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to get cashflow data")
-	}
-
-	accountInflows, accountOutflows := inflows, outflows
-	if ReportCategoryFiltersFromContext(ctx).Active() {
-		unfiltered := WithReportCategoryFilters(ctx, ReportCategoryFilters{})
-		accountInflows, accountOutflows, err = r.GetCashflowByCategory(unfiltered, accountID, startDate, endDate)
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to get account cashflow totals")
-		}
-	}
-
-	totalInflows := money.New(0, startingBalance.Currency().Code)
-	for _, item := range accountInflows {
-		totalInflows, _ = totalInflows.Add(item.Amount)
-	}
-	totalOutflows := money.New(0, startingBalance.Currency().Code)
-	for _, item := range accountOutflows {
-		totalOutflows, _ = totalOutflows.Add(item.Amount)
+		return nil, errors.Wrap(err, "failed to get category cashflow")
 	}
 
 	return &CashflowData{
 		AccountID:       accountID,
 		StartDate:       startDate,
 		EndDate:         endDate,
-		StartingBalance: startingBalance,
-		EndingBalance:   endingBalance,
+		StartingBalance: money.New(opening, currency),
+		EndingBalance:   money.New(closing, currency),
 		Inflows:         inflows,
 		Outflows:        outflows,
-		TotalInflows:    totalInflows,
-		TotalOutflows:   totalOutflows,
+		TotalInflows:    money.New(totalInflows, currency),
+		TotalOutflows:   money.New(totalOutflows, currency),
 	}, nil
 }
 

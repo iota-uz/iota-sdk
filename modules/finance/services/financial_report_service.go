@@ -226,13 +226,11 @@ func (s *FinancialReportService) GenerateCashflowStatement(ctx context.Context, 
 	cashflowStatement.CalculateTotals()
 	cashflowStatement.CalculatePercentages()
 
-	if query.ReportCategoryFiltersFromContext(ctx).Active() {
-		cashflowStatement.TotalInflows = data.TotalInflows
-		cashflowStatement.TotalOutflows = data.TotalOutflows
-		cashflowStatement.NetCashFlow, err = data.TotalInflows.Add(data.TotalOutflows)
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to sum account cashflow totals")
-		}
+	cashflowStatement.TotalInflows = data.TotalInflows
+	cashflowStatement.TotalOutflows = data.TotalOutflows
+	cashflowStatement.NetCashFlow, err = data.TotalInflows.Add(data.TotalOutflows)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to sum account cashflow totals")
 	}
 
 	// Publish event
