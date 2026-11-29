@@ -14,6 +14,9 @@ import (
 
 func reportCategoryContext(r *http.Request) (context.Context, error) {
 	ctx := r.Context()
+	if err := r.ParseForm(); err != nil {
+		return ctx, err
+	}
 	var filters query.ReportCategoryFilters
 	for _, field := range []struct {
 		key    string

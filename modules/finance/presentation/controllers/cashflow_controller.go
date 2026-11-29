@@ -215,12 +215,6 @@ func (c *CashflowController) GenerateCashflowStatement(w http.ResponseWriter, r 
 		return
 	}
 
-	// Parse form data
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form data", http.StatusBadRequest)
-		return
-	}
-
 	// Get dates
 	startDate, err := time.Parse("2006-01-02", r.FormValue("start_date"))
 	if err != nil {

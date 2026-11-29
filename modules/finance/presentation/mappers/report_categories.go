@@ -26,9 +26,6 @@ func sumMonthlyAmounts(total map[string]*money.Money, amounts map[string]*money.
 }
 
 func incomeLineItems(items []valueobjects.IncomeStatementLineItem, monthly map[string]map[string]*money.Money, start, end time.Time) []viewmodels.IncomeStatementLineItem {
-	if len(items) == 0 {
-		return nil
-	}
 	lines := make([]viewmodels.IncomeStatementLineItem, 0, len(items))
 	for _, item := range items {
 		line := viewmodels.IncomeStatementLineItem{
@@ -52,9 +49,6 @@ func incomeLineItems(items []valueobjects.IncomeStatementLineItem, monthly map[s
 }
 
 func incomeLineItemsDTO(items []viewmodels.IncomeStatementLineItem) []dtos.IncomeStatementLineItemDTO {
-	if len(items) == 0 {
-		return nil
-	}
 	lines := make([]dtos.IncomeStatementLineItemDTO, 0, len(items))
 	for _, item := range items {
 		lines = append(lines, dtos.IncomeStatementLineItemDTO{
@@ -66,9 +60,6 @@ func incomeLineItemsDTO(items []viewmodels.IncomeStatementLineItem) []dtos.Incom
 }
 
 func cashflowLineItems(items []valueobjects.CashflowLineItem, monthly map[string]map[string]*money.Money, counts map[string]map[string]int, start, end time.Time) []viewmodels.CashflowLineItem {
-	if len(items) == 0 {
-		return nil
-	}
 	lines := make([]viewmodels.CashflowLineItem, 0, len(items))
 	for _, item := range items {
 		line := viewmodels.CashflowLineItem{
@@ -98,9 +89,6 @@ func cashflowLineItems(items []valueobjects.CashflowLineItem, monthly map[string
 }
 
 func cashflowLineItemsDTO(items []valueobjects.CashflowLineItem) []dtos.CashflowLineItemDTO {
-	if len(items) == 0 {
-		return nil
-	}
 	lines := make([]dtos.CashflowLineItemDTO, 0, len(items))
 	for _, item := range items {
 		lines = append(lines, dtos.CashflowLineItemDTO{

@@ -136,12 +136,6 @@ func (c *FinancialReportController) GenerateIncomeStatement(w http.ResponseWrite
 		return
 	}
 
-	// Parse form data
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form data", http.StatusBadRequest)
-		return
-	}
-
 	// Parse start date
 	startDateStr := r.FormValue("start_date")
 	startDate, err := time.Parse("2006-01-02", startDateStr)

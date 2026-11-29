@@ -93,9 +93,6 @@ func incomeBreakdown(items []query.ReportLineItem) []valueobjects.IncomeStatemen
 }
 
 func toIncomeBreakdown(groups []categoryBreakdown) []valueobjects.IncomeStatementLineItem {
-	if len(groups) == 0 {
-		return nil
-	}
 	items := make([]valueobjects.IncomeStatementLineItem, 0, len(groups))
 	for _, group := range groups {
 		items = append(items, valueobjects.IncomeStatementLineItem{
@@ -118,9 +115,6 @@ func cashflowBreakdown(items []query.CashflowLineItem) []valueobjects.CashflowLi
 }
 
 func toCashflowBreakdown(groups []categoryBreakdown) []valueobjects.CashflowLineItem {
-	if len(groups) == 0 {
-		return nil
-	}
 	items := make([]valueobjects.CashflowLineItem, 0, len(groups))
 	for _, group := range groups {
 		items = append(items, valueobjects.CashflowLineItem{
