@@ -149,6 +149,10 @@ CREATE INDEX payments_payment_category_id_idx ON payments (payment_category_id);
 
 CREATE INDEX payment_categories_tenant_id_idx ON payment_categories (tenant_id);
 
+CREATE INDEX payment_categories_parent_idx ON payment_categories (tenant_id, parent_id)
+WHERE
+    parent_id IS NOT NULL;
+
 CREATE INDEX transactions_tenant_id_idx ON transactions (tenant_id);
 
 CREATE INDEX transactions_destination_account_id_idx ON transactions (destination_account_id);
@@ -166,6 +170,10 @@ CREATE INDEX inventory_tenant_id_idx ON inventory (tenant_id);
 CREATE INDEX inventory_currency_id_idx ON inventory (currency_id);
 
 CREATE INDEX expense_categories_tenant_id_idx ON expense_categories (tenant_id);
+
+CREATE INDEX expense_categories_parent_idx ON expense_categories (tenant_id, parent_id)
+WHERE
+    parent_id IS NOT NULL;
 
 CREATE INDEX money_accounts_tenant_id_idx ON money_accounts (tenant_id);
 
@@ -190,12 +198,4 @@ CREATE INDEX debts_outstanding_currency_id_idx ON debts (outstanding_currency_id
 CREATE INDEX debts_money_account_id_idx ON debts (money_account_id);
 
 CREATE INDEX debts_project_id_idx ON debts (project_id);
-
-CREATE INDEX expense_categories_parent_idx ON expense_categories (tenant_id, parent_id)
-WHERE
-    parent_id IS NOT NULL;
-
-CREATE INDEX payment_categories_parent_idx ON payment_categories (tenant_id, parent_id)
-WHERE
-    parent_id IS NOT NULL;
 
