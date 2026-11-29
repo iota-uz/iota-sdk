@@ -48,6 +48,43 @@ Expected output:
  public | oidc_signing_keys    | table | postgres
 ```
 
+### Upgrade to inherited client token lifetimes
+
+The corrected `changes-1796000001.sql` removes the database column defaults for
+access and refresh token lifetimes. New clients that omit either lifetime inherit
+that lifetime from OIDC Storage. Existing values, including explicit 1-hour and
+720-hour intervals and existing `NULL` values, are preserved. An interval in a
+stored row is insufficient to tell whether an administrator set it or the
+database supplied it.
+
+Check whether the migration has run in each target database using your project's
+migration status command, or query the migration ledger if it exists.
+
+```sql
+SELECT id, applied_at
+FROM gorp_migrations
+WHERE id = 'changes-1796000001.sql';
+```
+
+- **Pending or fresh database.** Upgrade directly to an SDK release containing
+  the corrected migration. If your application copies SDK migrations into its
+  own directory, replace the v0.57.0 copy with the corrected file under the
+  same name before running migrations, including in deployment artifacts.
+- **Already applied from v0.57.0.** Update the migration file as above and keep
+  the existing ledger entry. The migrator skips the corrected Up for this
+  database. The old Up converted stored intervals equal to 1 hour or 720 hours
+  to `NULL`. If you need to recover those overrides, use a pre-migration backup
+  or authoritative change history. Reconcile values per client and per column
+  with any edits made since the migration before restoring verified overrides.
+  Without that evidence, leave the values as they are and have administrators
+  explicitly configure any required overrides.
+
+Use the corrected file for any rollback of this migration. Its Down restores
+column defaults for future inserts and preserves every stored value. The
+v0.57.0 Down overwrites all `NULL` lifetimes, including clients that already
+inherited their settings. If it already ran, reconcile against a backup or
+authoritative history before attempting to restore inherited settings.
+
 ## Step 2: Configure Environment Variables
 
 Add OIDC configuration to your `.env` file:
