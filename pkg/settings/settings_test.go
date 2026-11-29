@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/a-h/templ"
 	"github.com/iota-uz/go-i18n/v2/i18n"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
@@ -114,4 +115,23 @@ func TestResolve_TranslatesKeysAndKeepsLiterals(t *testing.T) {
 func TestResolveFromContext_RequiresContainer(t *testing.T) {
 	_, err := settings.ResolveFromContext(context.Background())
 	require.Error(t, err)
+}
+
+func TestResolve_CarriesIllustration(t *testing.T) {
+	const artwork = "<svg></svg>"
+	ctx := composables.WithUser(context.Background(), itf.User())
+	source := settings.SourceFunc(func() []types.SettingsSection {
+		return []types.SettingsSection{settings.GeneralSection(types.SettingsPage{
+			Key: "open", Href: "/open", Illustration: templ.Raw(artwork),
+		})}
+	})
+
+	sections := settings.Resolve(ctx, source)
+	require.Len(t, sections, 1)
+	require.Len(t, sections[0].Pages, 1)
+	illustration := sections[0].Pages[0].Illustration
+	require.NotNil(t, illustration)
+	html, err := templ.ToGoHTML(ctx, illustration)
+	require.NoError(t, err)
+	require.Equal(t, artwork, string(html))
 }

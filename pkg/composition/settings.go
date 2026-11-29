@@ -2,9 +2,11 @@ package composition
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
+	"github.com/a-h/templ"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 )
 
@@ -47,7 +49,23 @@ func RemoveSettingsPagesByKey(builder *Builder, keys ...string) {
 	}
 }
 
-func mergeSettingsSections(contributions []types.SettingsSection, removals []string) ([]types.SettingsSection, error) {
+// SetSettingsPageIllustrations sets hub card artwork by page key after all
+// components have contributed. Unknown and removed keys are ignored. Later
+// calls win for the same key. A nil component restores the icon fallback.
+func SetSettingsPageIllustrations(builder *Builder, illustrations map[string]templ.Component) {
+	if builder == nil {
+		panic("composition: builder is nil")
+	}
+	if len(illustrations) == 0 {
+		return
+	}
+	if builder.settingsPageIllustrations == nil {
+		builder.settingsPageIllustrations = make(map[string]templ.Component, len(illustrations))
+	}
+	maps.Copy(builder.settingsPageIllustrations, illustrations)
+}
+
+func mergeSettingsSections(contributions []types.SettingsSection, removals []string, illustrations map[string]templ.Component) ([]types.SettingsSection, error) {
 	if len(contributions) == 0 {
 		return nil, nil
 	}
@@ -88,6 +106,9 @@ func mergeSettingsSections(contributions []types.SettingsSection, removals []str
 				continue
 			}
 			page.Key = pageKey
+			if illustration, exists := illustrations[pageKey]; exists {
+				page.Illustration = illustration
+			}
 			merged[idx].Pages = append(merged[idx].Pages, clonePage(page))
 		}
 	}

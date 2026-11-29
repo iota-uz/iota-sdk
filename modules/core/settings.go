@@ -11,7 +11,8 @@ import (
 )
 
 // Settings page keys contributed by the core module. Pass them to
-// composition.RemoveSettingsPagesByKey to hide or relocate an entry.
+// composition.RemoveSettingsPagesByKey to hide or relocate an entry, or
+// composition.SetSettingsPageIllustrations to customize its hub artwork.
 const (
 	SettingsPageGeneral       = "core.general"
 	SettingsPageNotifications = "core.notifications"

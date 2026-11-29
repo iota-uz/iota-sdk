@@ -5,11 +5,13 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/a-h/templ"
 	"github.com/benbjohnson/hashfs"
 	"github.com/gorilla/mux"
 	"github.com/iota-uz/applets"
@@ -293,10 +295,11 @@ type Container struct {
 	// applied as post-collect filters inside materialize.
 	// Provider removals are processed inline at the top of addBuilder
 	// (per-builder ordering) and are not cached on the container.
-	pendingHookRemovals     []string
-	pendingNavItemRemovals  []string
-	pendingNavItemOverrides []types.NavigationItem
-	pendingSettingsRemovals []string
+	pendingHookRemovals          []string
+	pendingNavItemRemovals       []string
+	pendingNavItemOverrides      []types.NavigationItem
+	pendingSettingsRemovals      []string
+	pendingSettingsIllustrations map[string]templ.Component
 
 	controllers        []application.Controller
 	navCatalogNodes    []navNodeContribution
@@ -673,6 +676,12 @@ func (c *Container) addBuilder(builder *Builder) error {
 	c.pendingNavItemRemovals = append(c.pendingNavItemRemovals, builder.navItemRemovals...)
 	c.pendingNavItemOverrides = append(c.pendingNavItemOverrides, builder.navItemOverrides...)
 	c.pendingSettingsRemovals = append(c.pendingSettingsRemovals, builder.settingsPageRemovals...)
+	if len(builder.settingsPageIllustrations) > 0 {
+		if c.pendingSettingsIllustrations == nil {
+			c.pendingSettingsIllustrations = make(map[string]templ.Component, len(builder.settingsPageIllustrations))
+		}
+		maps.Copy(c.pendingSettingsIllustrations, builder.settingsPageIllustrations)
+	}
 	return nil
 }
 
@@ -765,7 +774,7 @@ func (c *Container) materialize() error {
 	if err := collectInto(c, c.settingsFactories, &settingsContributions); err != nil {
 		return err
 	}
-	sections, err := mergeSettingsSections(settingsContributions, c.pendingSettingsRemovals)
+	sections, err := mergeSettingsSections(settingsContributions, c.pendingSettingsRemovals, c.pendingSettingsIllustrations)
 	if err != nil {
 		return err
 	}
