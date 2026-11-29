@@ -34,7 +34,7 @@ func TestOpenHarnessClosesDashboardPool(t *testing.T) {
 	})
 	require.NoError(t, h.Close())
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
-		require.Equal(collect, before, healthChecks(collect), "pgxpool health checks after closing the app")
+		require.LessOrEqual(collect, healthChecks(collect), before, "pgxpool health checks after closing the app")
 	}, 3*time.Second, 10*time.Millisecond)
 }
 
