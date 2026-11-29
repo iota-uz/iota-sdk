@@ -158,8 +158,10 @@ test.describe('automations: my tasks screen states', () => {
 						`${shot.name} ${viewport.width}: no horizontal scroll`).toBe(true);
 					await expect(s.page).toHaveScreenshot(`${shot.name}-${viewport.width}-${scheme}.png`, {
 						fullPage: true,
-						// The bell's unread dot differs between runs.
+						// The bell's unread count differs between runs. The badge sits on the bell's corner and
+						// overflows the mask, so it is hidden as well.
 						mask: [s.page.getByTestId('notification-bell')],
+						style: '[data-testid="notification-unread-count"] { visibility: hidden; }',
 					});
 					await expectNoA11yViolations(s.page, { include: ['#automations-tasks'] });
 				}
