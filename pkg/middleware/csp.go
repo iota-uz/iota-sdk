@@ -83,8 +83,14 @@ type CSPOptions struct {
 // Framing is restricted to the page's own origin in every mode, independent
 // of the script policy rollout: X-Frame-Options: SAMEORIGIN plus an enforcing
 // Content-Security-Policy: frame-ancestors 'self' (in enforce mode the full
-// policy carries the directive instead). Headers are set before the handler
-// runs, so a handler that sets its own Content-Security-Policy replaces it.
+// policy carries the directive instead). Headers an outer middleware already
+// set are kept: X-Frame-Options stays as it is, and the middleware's policies
+// are added beside an existing Content-Security-Policy, the framing-only one
+// only when no existing policy declares frame-ancestors. A request that
+// already carries a nonce passed through another CSP instance and is left as
+// it is. Headers are set
+// before the handler runs, so a handler that sets its own
+// Content-Security-Policy replaces them.
 //
 // If a conflicting metric already holds a counter's name on opts.Registerer,
 // the counter stays unregistered and a warning is logged.
@@ -119,13 +125,24 @@ func CSP(opts CSPOptions) mux.MiddlewareFunc {
 			if h.Get("Referrer-Policy") == "" {
 				h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			}
-			if cspHasAnyPrefix(r.URL.Path, skip) {
+			// A CSP mounted further out already sent its policy and nonce;
+			// a second policy with another nonce would block every script.
+			if cspHasAnyPrefix(r.URL.Path, skip) || templ.GetNonce(r.Context()) != "" {
 				next.ServeHTTP(w, r)
 				return
 			}
-			h.Set("X-Frame-Options", "SAMEORIGIN")
-			h.Set("Content-Security-Policy", CSPFramingPolicy)
+			if h.Get("X-Frame-Options") == "" {
+				h.Set("X-Frame-Options", "SAMEORIGIN")
+			}
+			// An enforcing policy an outer middleware already set is kept:
+			// every enforcing policy applies, so adding one only restricts.
+			addFraming := func() {
+				if !cspDeclares(h.Values("Content-Security-Policy"), "frame-ancestors") {
+					h.Add("Content-Security-Policy", CSPFramingPolicy)
+				}
+			}
 			if mode == CSPModeOff {
+				addFraming()
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -134,15 +151,17 @@ func CSP(opts CSPOptions) mux.MiddlewareFunc {
 				// A script policy without a nonce would block every inline
 				// script in enforce mode; framing protection stays.
 				logger.WithError(err).Error("csp nonce generation failed")
+				addFraming()
 				next.ServeHTTP(w, r)
 				return
 			}
-			header := "Content-Security-Policy-Report-Only"
 			if mode == CSPModeEnforce {
-				header = "Content-Security-Policy"
+				h.Add("Content-Security-Policy", CSPPolicy(nonce, origins))
+			} else {
+				addFraming()
+				h.Add("Content-Security-Policy-Report-Only", CSPPolicy(nonce, origins))
 			}
-			h.Set(header, CSPPolicy(nonce, origins))
-			h.Set("Reporting-Endpoints", `csp="`+CSPReportPath+`"`)
+			h.Add("Reporting-Endpoints", `csp="`+CSPReportPath+`"`)
 			next.ServeHTTP(w, r.WithContext(templ.WithNonce(r.Context(), nonce)))
 		})
 	}
@@ -172,6 +191,22 @@ func CSPPolicy(nonce string, extraOrigins []string) string {
 		"report-uri " + CSPReportPath,
 		"report-to csp",
 	}, "; ")
+}
+
+// cspDeclares reports whether any of policies, each one header value that may
+// hold several comma-separated policies, declares directive.
+func cspDeclares(policies []string, directive string) bool {
+	for _, value := range policies {
+		for _, policy := range strings.Split(value, ",") {
+			for _, d := range strings.Split(policy, ";") {
+				fields := strings.Fields(d)
+				if len(fields) > 0 && strings.EqualFold(fields[0], directive) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func normalizeCSPMode(mode string) string {

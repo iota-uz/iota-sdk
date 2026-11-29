@@ -216,6 +216,77 @@ func TestCSP_HandlerPolicyIsKept(t *testing.T) {
 	}
 }
 
+// An enforcing policy an outer middleware set before CSP runs is kept, and
+// the middleware's policies are added beside it: browsers enforce every
+// Content-Security-Policy, so the response is at least as restrictive as
+// either. The framing-only policy is not added when one already declares
+// frame-ancestors.
+func TestCSP_KeepsPolicyAnOuterMiddlewareSet(t *testing.T) {
+	t.Parallel()
+
+	const outer = "default-src 'none'"
+	const outerFraming = "default-src 'none'; frame-ancestors 'none'"
+	serve := func(mode string, preset ...string) http.Header {
+		var nonce string
+		h := CSP(CSPOptions{Mode: mode, Registerer: prometheus.NewRegistry()})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			nonce = templ.GetNonce(r.Context())
+		}))
+		rec := httptest.NewRecorder()
+		for _, value := range preset {
+			rec.Header().Add("Content-Security-Policy", value)
+		}
+		rec.Header().Set("X-Frame-Options", "DENY")
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
+		if nonce != "" {
+			rec.Header().Set("X-Test-Nonce", nonce)
+		}
+		return rec.Header()
+	}
+	for _, mode := range []string{CSPModeReportOnly, CSPModeOff} {
+		h := serve(mode, outer)
+		assert.Equal(t, []string{outer, framingOnlyPolicy}, h.Values("Content-Security-Policy"), "mode %q", mode)
+		assert.Equal(t, "DENY", h.Get("X-Frame-Options"), "mode %q", mode)
+
+		h = serve(mode, outerFraming)
+		assert.Equal(t, []string{outerFraming}, h.Values("Content-Security-Policy"), "mode %q", mode)
+
+		h = serve(mode, "script-src 'self', FRAME-ANCESTORS https://a.test")
+		assert.Equal(t, []string{"script-src 'self', FRAME-ANCESTORS https://a.test"}, h.Values("Content-Security-Policy"), "mode %q", mode)
+	}
+	for _, preset := range []string{outer, outerFraming} {
+		h := serve(CSPModeEnforce, preset)
+		assert.Equal(t, []string{preset, CSPPolicy(h.Get("X-Test-Nonce"), nil)}, h.Values("Content-Security-Policy"))
+		assert.Equal(t, "DENY", h.Get("X-Frame-Options"))
+	}
+}
+
+// Two stacked instances send one page policy, whose nonce is the one
+// templates read.
+func TestCSP_StackedInstancesSendOnePolicy(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []string{CSPModeReportOnly, CSPModeEnforce, CSPModeOff} {
+		var nonce string
+		inner := CSP(CSPOptions{Mode: mode, Registerer: prometheus.NewRegistry()})(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			nonce = templ.GetNonce(r.Context())
+		}))
+		outer := CSP(CSPOptions{Mode: mode, Registerer: prometheus.NewRegistry()})(inner)
+		rec := httptest.NewRecorder()
+		outer.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
+		h := rec.Header()
+		switch mode {
+		case CSPModeEnforce:
+			assert.Equal(t, []string{CSPPolicy(nonce, nil)}, h.Values("Content-Security-Policy"))
+		case CSPModeReportOnly:
+			assert.Equal(t, []string{framingOnlyPolicy}, h.Values("Content-Security-Policy"))
+			assert.Equal(t, []string{CSPPolicy(nonce, nil)}, h.Values("Content-Security-Policy-Report-Only"))
+		default:
+			assert.Equal(t, []string{framingOnlyPolicy}, h.Values("Content-Security-Policy"))
+		}
+		assert.Len(t, h.Values("Reporting-Endpoints"), map[bool]int{true: 0, false: 1}[mode == CSPModeOff], mode)
+	}
+}
+
 // Skipped prefixes leave the response to an inner middleware that sets its
 // own policy only when none is present. A framing policy leaking in from CSP
 // would be kept by that set-if-absent rule and replace the sandbox.
