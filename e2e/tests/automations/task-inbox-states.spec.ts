@@ -154,14 +154,20 @@ test.describe('automations: my tasks screen states', () => {
 					// the screen at rest.
 					await s.page.mouse.move(0, viewport.height - 1);
 					await s.page.evaluate(() => document.fonts.ready);
+					// The bell's unread count differs between runs. Its badge sits on the bell's corner and
+					// overflows the bell mask, so it is hidden here. The page's CSP blocks the stylesheet that
+					// toHaveScreenshot's style option would inject; an inline style set from a script is allowed.
+					await s.page.evaluate(() => {
+						for (const badge of document.querySelectorAll<HTMLElement>('[data-testid="notification-unread-count"]')) {
+							badge.style.visibility = 'hidden';
+						}
+					});
 					expect(await s.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
 						`${shot.name} ${viewport.width}: no horizontal scroll`).toBe(true);
 					await expect(s.page).toHaveScreenshot(`${shot.name}-${viewport.width}-${scheme}.png`, {
 						fullPage: true,
-						// The bell's unread count differs between runs. The badge sits on the bell's corner and
-						// overflows the mask, so it is hidden as well.
+						// The bell's unread dot differs between runs.
 						mask: [s.page.getByTestId('notification-bell')],
-						style: '[data-testid="notification-unread-count"] { visibility: hidden; }',
 					});
 					await expectNoA11yViolations(s.page, { include: ['#automations-tasks'] });
 				}
