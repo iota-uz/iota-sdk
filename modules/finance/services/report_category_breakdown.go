@@ -108,7 +108,7 @@ func cashflowBreakdown(items []query.CashflowLineItem) []valueobjects.CashflowLi
 	for _, item := range items {
 		amounts = append(amounts, categoryAmount{
 			id: item.CategoryID, name: item.CategoryName, parentID: item.ParentID,
-			parentName: item.ParentName, hasChildren: item.HasChildren, amount: item.Amount, count: item.Count,
+			parentName: item.ParentName, hasChildren: item.HasChildren, amount: item.Amount, count: item.Count, percentage: item.Percentage,
 		})
 	}
 	return toCashflowBreakdown(summarizeCategoryAmounts(amounts))
@@ -118,7 +118,7 @@ func toCashflowBreakdown(groups []categoryBreakdown) []valueobjects.CashflowLine
 	items := make([]valueobjects.CashflowLineItem, 0, len(groups))
 	for _, group := range groups {
 		items = append(items, valueobjects.CashflowLineItem{
-			CategoryID: group.id, CategoryName: group.name, Amount: group.amount, Count: group.count,
+			CategoryID: group.id, CategoryName: group.name, Amount: group.amount, Count: group.count, Percentage: group.percentage,
 			Direct: group.direct, Children: toCashflowBreakdown(group.children),
 		})
 	}

@@ -152,7 +152,7 @@ func (cs *CashflowStatement) calculateSectionPercentages(section *CashflowSectio
 	}
 
 	// Calculate outflow percentages
-	if totalOutflows.Amount() > 0 {
+	if totalOutflows.Amount() != 0 {
 		calculateLinePercentages(section.Outflows, totalOutflows.Amount())
 	}
 }
