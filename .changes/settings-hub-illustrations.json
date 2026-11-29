@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Settings hub cards accept full-colour artwork via SettingsPage.Illustration and ResolvedPage.Illustration. Applications can call composition.SetSettingsPageIllustrations to set artwork by key for SDK and application pages. Cards without artwork retain their icon."
+}

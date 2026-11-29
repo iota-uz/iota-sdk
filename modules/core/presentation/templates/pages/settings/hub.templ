@@ -95,13 +95,19 @@ templ hubCard(page settingsreg.ResolvedPage) {
 		data-search={ hubCardSearchText(page) }
 		x-show="matches($el)"
 	>
-		<div class="flex items-center justify-center w-10 h-10 shrink-0 rounded-full bg-primary-500/10 text-primary-600">
-			if page.Icon != nil {
-				@page.Icon
-			} else {
-				@icons.Gear(icons.Props{Size: "20"})
-			}
-		</div>
+		if page.Illustration != nil {
+			<div class="flex items-center justify-center w-10 h-10 shrink-0">
+				@page.Illustration
+			</div>
+		} else {
+			<div class="flex items-center justify-center w-10 h-10 shrink-0 rounded-full bg-primary-500/10 text-primary-600">
+				if page.Icon != nil {
+					@page.Icon
+				} else {
+					@icons.Gear(icons.Props{Size: "20"})
+				}
+			</div>
+		}
 		<div class="min-w-0">
 			<div class="text-sm font-medium text-gray-900 group-hover:text-primary-600 truncate">
 				{ page.Name }
