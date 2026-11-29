@@ -46,12 +46,13 @@ type ResolvedSection struct {
 // ResolvedPage is a settings page visible to the current user, with its name
 // and description translated.
 type ResolvedPage struct {
-	Key         string
-	Name        string
-	Description string
-	Href        string
-	Icon        templ.Component
-	Order       int
+	Key          string
+	Name         string
+	Description  string
+	Href         string
+	Icon         templ.Component
+	Illustration templ.Component
+	Order        int
 }
 
 // Resolve returns the sections from source that the user in ctx may see.
@@ -76,12 +77,13 @@ func Resolve(ctx context.Context, source Source) []ResolvedSection {
 				continue
 			}
 			pages = append(pages, ResolvedPage{
-				Key:         page.Key,
-				Name:        translate(ctx, page.Name),
-				Description: translate(ctx, page.Description),
-				Href:        page.Href,
-				Icon:        page.Icon,
-				Order:       page.Order,
+				Key:          page.Key,
+				Name:         translate(ctx, page.Name),
+				Description:  translate(ctx, page.Description),
+				Href:         page.Href,
+				Icon:         page.Icon,
+				Illustration: page.Illustration,
+				Order:        page.Order,
 			})
 		}
 		if len(pages) == 0 {
