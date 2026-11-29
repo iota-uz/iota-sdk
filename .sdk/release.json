@@ -1,0 +1,14 @@
+{
+  "changes": [
+    {
+      "bump": "patch",
+      "summary": "Define the --red-600 and --red-700 theme tokens so text-red-600 and text-red-700 render red in light and dark themes."
+    },
+    {
+      "bump": "patch",
+      "summary": "Settings hub text uses theme text tokens, so the title, card names and empty state stay readable in dark mode."
+    }
+  ],
+  "source": "e6df1e7d547779f49a1265eaa2e3dc4c9362d8c2",
+  "version": "0.58.1"
+}
