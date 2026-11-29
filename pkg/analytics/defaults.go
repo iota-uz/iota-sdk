@@ -2,7 +2,8 @@
 package analytics
 
 // DefaultTenantViews returns the default set of tenant-isolated analytics views
-// that match the tables created by the iota-sdk migration (changes-1769853356.sql).
+// that match the tables created by the iota-sdk baseline migration
+// (migrations/changes-0001-baseline.sql).
 //
 // Each view is defined as:
 //
