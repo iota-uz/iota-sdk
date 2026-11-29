@@ -7,7 +7,15 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
 
+// UseTemplateEvent is the window event a template button dispatches when
+// InstantMessagesDialogProps.OnClick is empty; its detail is the template
+// text. ChatInput fills its message with it.
+const UseTemplateEvent = "use-message-template"
+
 type InstantMessagesDialogProps struct {
+	// OnClick names a global function a template button calls with the
+	// template text. Empty dispatches UseTemplateEvent instead, which needs
+	// no inline script.
 	OnClick   string
 	Templates []*viewmodels.MessageTemplate
 }
@@ -44,14 +52,26 @@ templ InstantMessagesDialog(props InstantMessagesDialogProps) {
 				>
 					if len(props.Templates) > 0 {
 						for _, template := range props.Templates {
-							<button
-								class="bg-surface-300 rounded-lg border border-primary p-4 cursor-pointer"
-								@click={ templ.SafeScriptInline(props.OnClick, template.Template) }
-							>
-								<p class="overflow-hidden text-ellipsis max-h-52">
-									{ template.Template }
-								</p>
-							</button>
+							if props.OnClick != "" {
+								<button
+									class="bg-surface-300 rounded-lg border border-primary p-4 cursor-pointer"
+									@click={ templ.SafeScriptInline(props.OnClick, template.Template) }
+								>
+									<p class="overflow-hidden text-ellipsis max-h-52">
+										{ template.Template }
+									</p>
+								</button>
+							} else {
+								<button
+									class="bg-surface-300 rounded-lg border border-primary p-4 cursor-pointer"
+									data-template={ template.Template }
+									@click={ "$dispatch('" + UseTemplateEvent + "', $el.dataset.template)" }
+								>
+									<p class="overflow-hidden text-ellipsis max-h-52">
+										{ template.Template }
+									</p>
+								</button>
+							}
 						}
 					} else {
 						<p class="text-base-600">
