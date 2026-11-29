@@ -1089,7 +1089,7 @@ func (r *pgFinancialReportsQueryRepository) GetCashflowByCategory(ctx context.Co
 		totalOutflows += item.Amount.Amount()
 	}
 	for i := range outflows {
-		if totalOutflows > 0 {
+		if totalOutflows != 0 {
 			outflows[i].Percentage = float64(outflows[i].Amount.Amount()) / float64(totalOutflows) * 100
 		}
 	}
