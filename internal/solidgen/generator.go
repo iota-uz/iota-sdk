@@ -233,7 +233,7 @@ func scanFile(file string) ([]candidate, error) {
 func resolvePackage(directory string, candidates []candidate) ([]candidate, error) {
 	loaded, err := packages.Load(&packages.Config{
 		Dir:  directory,
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedDeps,
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 	}, ".")
 	if err != nil {
 		return nil, err
