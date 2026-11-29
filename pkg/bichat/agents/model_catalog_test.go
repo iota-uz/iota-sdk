@@ -128,3 +128,25 @@ func TestReasoningEffortsForModelInfo(t *testing.T) {
 	got[0] = ReasoningMax
 	assert.Equal(t, ReasoningLow, declared.ReasoningEfforts[0], "the result is a copy")
 }
+
+// A provider is found whatever casing it was registered or is looked up with.
+func TestRegisterModelSpec_ProviderKeyIgnoresCase(t *testing.T) {
+	t.Parallel()
+	spec := ModelSpec{
+		Name:                   "acme-1",
+		Provider:               " Acme-Casing ",
+		ReasoningEffortOptions: []ReasoningEffort{ReasoningLow},
+	}
+	RegisterModelSpec(" Acme-Casing ", []string{"Acme-1"}, spec, true)
+
+	for _, provider := range []string{"Acme-Casing", "acme-casing", "ACME-CASING", " acme-casing"} {
+		got, ok := LookupModelSpec(provider, "acme-1")
+		require.True(t, ok, provider)
+		require.Equal(t, spec.Name, got.Name, provider)
+		name, ok := DefaultModelForProvider(provider)
+		require.True(t, ok, provider)
+		require.Equal(t, "acme-1", name, provider)
+		require.Equal(t, []ReasoningEffort{ReasoningLow},
+			ReasoningEffortsForModelInfo(ModelInfo{Name: "Acme-1", Provider: provider}), provider)
+	}
+}

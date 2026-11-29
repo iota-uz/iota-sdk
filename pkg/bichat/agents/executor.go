@@ -275,8 +275,10 @@ type Input struct {
 	PreviousResponseID *string
 
 	// ReasoningEffort overrides the default reasoning effort for this request.
-	// Only effective when the model has CapabilityThinking.
-	// If nil, defaults to ReasoningMedium.
+	// Only effective when the model has CapabilityThinking. If nil, a model
+	// that offers reasoning efforts (ReasoningEffortsForModelInfo) gets
+	// ReasoningMedium; one that offers none gets no effort and uses its own
+	// default.
 	ReasoningEffort *ReasoningEffort
 
 	// isResume is set internally by Resume() so that AgentStartEvent.IsResume
@@ -582,11 +584,7 @@ func (e *Executor) Execute(ctx context.Context, input Input) types.Generator[Exe
 
 			// Call model (streaming)
 			var streamOpts []GenerateOption
-			if e.model.HasCapability(CapabilityThinking) {
-				effort := ReasoningMedium
-				if input.ReasoningEffort != nil {
-					effort = *input.ReasoningEffort
-				}
+			if effort, ok := requestReasoningEffort(e.model, modelInfo, input.ReasoningEffort); ok {
 				streamOpts = append(streamOpts, WithReasoningEffort(effort))
 			}
 			gen, err := e.model.Stream(ctx, req, streamOpts...)
@@ -1802,4 +1800,20 @@ func joinStrings(parts []string) string {
 	}
 
 	return string(result)
+}
+
+// requestReasoningEffort is the effort a model call carries: the override, or
+// ReasoningMedium when the model offers reasoning efforts. A model that offers
+// none is sent no effort, so it is never sent one it did not declare.
+func requestReasoningEffort(model Model, info ModelInfo, override *ReasoningEffort) (ReasoningEffort, bool) {
+	if !model.HasCapability(CapabilityThinking) {
+		return "", false
+	}
+	if override != nil {
+		return *override, true
+	}
+	if len(ReasoningEffortsForModelInfo(info)) == 0 {
+		return "", false
+	}
+	return ReasoningMedium, true
 }

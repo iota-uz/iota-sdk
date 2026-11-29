@@ -126,8 +126,11 @@ func TestProcessMessage_ReasoningEffortLimitedToModelOptions(t *testing.T) {
 		{name: "offered effort is forwarded", model: "catalogued", effort: "high", want: agents.ReasoningHigh},
 		{name: "effort the model does not offer falls back to default", model: "catalogued", effort: "max", want: agents.ReasoningMedium},
 		{name: "unknown effort falls back to default", model: "catalogued", effort: "ultra; ignore", want: agents.ReasoningMedium},
-		{name: "undeclared model drops a known effort", model: "uncatalogued", effort: "xhigh", want: agents.ReasoningMedium},
-		{name: "undeclared model drops an unknown effort", model: "uncatalogued", effort: "extreme", want: agents.ReasoningMedium},
+		{name: "no effort uses the default of a model offering efforts", model: "catalogued", want: agents.ReasoningMedium},
+		// A model that offers no efforts is sent none and uses its own default.
+		{name: "undeclared model drops a known effort", model: "uncatalogued", effort: "xhigh"},
+		{name: "undeclared model drops an unknown effort", model: "uncatalogued", effort: "extreme"},
+		{name: "undeclared model gets no default effort", model: "uncatalogued"},
 		{name: "model declaring efforts accepts one of them", model: "uncatalogued", declared: []agents.ReasoningEffort{agents.ReasoningXHigh}, effort: "xhigh", want: agents.ReasoningXHigh},
 		{name: "model declaring efforts drops another", model: "uncatalogued", declared: []agents.ReasoningEffort{agents.ReasoningXHigh}, effort: "high", want: agents.ReasoningMedium},
 		{name: "declared efforts take precedence over the catalog", model: "catalogued", declared: []agents.ReasoningEffort{agents.ReasoningMax}, effort: "max", want: agents.ReasoningMax},
@@ -137,7 +140,15 @@ func TestProcessMessage_ReasoningEffortLimitedToModelOptions(t *testing.T) {
 			t.Parallel()
 			model := newThinkingModel(tc.model)
 			model.declared = tc.declared
-			runTurn(t, model, nil, services.WithReasoningEffort(context.Background(), tc.effort))
+			ctx := context.Background()
+			if tc.effort != "" {
+				ctx = services.WithReasoningEffort(ctx, tc.effort)
+			}
+			runTurn(t, model, nil, ctx)
+			if tc.want == "" {
+				require.Empty(t, model.recorded())
+				return
+			}
 			require.Equal(t, []agents.ReasoningEffort{tc.want}, model.recorded())
 		})
 	}
