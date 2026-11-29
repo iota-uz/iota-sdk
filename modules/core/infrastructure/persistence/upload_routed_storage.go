@@ -22,11 +22,12 @@ type RoutedStorage struct {
 }
 
 var (
-	_ upload.Storage           = (*RoutedStorage)(nil)
-	_ upload.StreamingStorage  = (*RoutedStorage)(nil)
-	_ upload.DeletingStorage   = (*RoutedStorage)(nil)
-	_ upload.PresigningStorage = (*RoutedStorage)(nil)
-	_ upload.LocatingStorage   = (*RoutedStorage)(nil)
+	_ upload.Storage               = (*RoutedStorage)(nil)
+	_ upload.StreamingStorage      = (*RoutedStorage)(nil)
+	_ upload.StreamingWriteStorage = (*RoutedStorage)(nil)
+	_ upload.DeletingStorage       = (*RoutedStorage)(nil)
+	_ upload.PresigningStorage     = (*RoutedStorage)(nil)
+	_ upload.LocatingStorage       = (*RoutedStorage)(nil)
 )
 
 const defaultPresignTTL = 5 * time.Minute
@@ -122,6 +123,15 @@ func (s *RoutedStorage) Save(ctx context.Context, fileName string, data []byte) 
 	return backend.Save(ctx, fileName, data)
 }
 
+func (s *RoutedStorage) SaveReader(ctx context.Context, fileName string, r io.Reader, size int64, contentType string) error {
+	const op serrors.Op = "persistence.RoutedStorage.SaveReader"
+	backend, err := s.backend(fileName)
+	if err != nil {
+		return serrors.Wrap(op, err)
+	}
+	return SaveUploadReader(ctx, backend, fileName, r, size, contentType)
+}
+
 func (s *RoutedStorage) Rename(ctx context.Context, oldPath, newPath string) error {
 	const op serrors.Op = "persistence.RoutedStorage.Rename"
 	if upload.IsS3Path(oldPath) != upload.IsS3Path(newPath) {
@@ -175,4 +185,17 @@ func OpenUploadReader(ctx context.Context, storage upload.Storage, fileName stri
 		return nil, upload.ObjectInfo{}, err
 	}
 	return io.NopCloser(bytes.NewReader(data)), upload.ObjectInfo{Size: int64(len(data))}, nil
+}
+
+// SaveUploadReader streams into storage when it supports it and otherwise
+// falls back to the buffered Save.
+func SaveUploadReader(ctx context.Context, storage upload.Storage, fileName string, r io.Reader, size int64, contentType string) error {
+	if streaming, ok := storage.(upload.StreamingWriteStorage); ok {
+		return streaming.SaveReader(ctx, fileName, r, size, contentType)
+	}
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	return storage.Save(ctx, fileName, data)
 }

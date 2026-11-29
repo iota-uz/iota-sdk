@@ -25,6 +25,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
+	"github.com/iota-uz/iota-sdk/modules/core/resumableupload"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	coreservices2fa "github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
 	"github.com/iota-uz/iota-sdk/modules/core/validators"
@@ -370,6 +371,36 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, services.NewPrivilegeGrantPolicy)
 	composition.ProvideFunc(builder, services.NewTenantService)
 	composition.ProvideFunc(builder, services.NewConfiguredUploadService)
+	composition.ProvideFunc(builder, resumableupload.NewRegistry)
+	composition.ProvideFunc(builder, func(
+		registry *resumableupload.Registry,
+		uploadService *services.UploadService,
+		uploadsCfg *uploadsconfig.Config,
+		app application.Application,
+		logger *logrus.Logger,
+	) (*resumableupload.Service, error) {
+		var pool *pgxpool.Pool
+		if app != nil {
+			pool = app.DB()
+		}
+		return resumableupload.NewService(registry, uploadService, uploadsCfg, pool, resumableupload.Options{
+			Logger: logger,
+		})
+	})
+	if builder.Context().HasCapability(composition.CapabilityAPI) {
+		composition.ContributeHooks(builder, func(container *composition.Container) ([]composition.Hook, error) {
+			tusSvc, err := composition.Resolve[*resumableupload.Service](container)
+			if err != nil {
+				return nil, err
+			}
+			return []composition.Hook{{
+				Name: "resumable-upload-cleaner",
+				Start: func(ctx context.Context) (composition.StopFn, error) {
+					return tusSvc.StartCleaner(ctx), nil
+				},
+			}}, nil
+		})
+	}
 	composition.ProvideFunc(builder, services.NewSessionService)
 	composition.ProvideFunc(builder, newCoreUserService)
 	composition.ProvideFunc(builder, services.NewBrowserSessionService)
@@ -500,6 +531,7 @@ func (c *component) Build(builder *composition.Builder) error {
 			app application.Application,
 			bus eventbus.EventBus,
 			uploadService *services.UploadService,
+			tusService *resumableupload.Service,
 			sessionService *services.SessionService,
 			userService *services.UserService,
 			authService *services.AuthService,
@@ -538,6 +570,7 @@ func (c *component) Build(builder *composition.Builder) error {
 				controllers.NewLogoutController(httpCfg, browserSessions),
 				controllers.NewOnboardingController(app, userService, uploadService, browserSessions),
 				controllers.NewUploadController(uploadService, uploadsCfg),
+				controllers.NewUploadTusController(tusService),
 			}
 			if webPush != nil {
 				ctrls = append(ctrls, controllers.NewNotificationPushController(webPush))

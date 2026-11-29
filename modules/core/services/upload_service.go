@@ -3,19 +3,24 @@ package services
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/gabriel-vasile/mimetype"
 	"github.com/google/uuid"
 	"github.com/sirupsen/logrus"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/geopoint"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
@@ -292,6 +297,193 @@ func (s *UploadService) CreatePrivate(ctx context.Context, data *upload.CreateDT
 	privateData := *data
 	privateData.UploadsPath = privatePath
 	return s.create(ctx, &privateData, false, false, false, privatePath)
+}
+
+// AdoptLocalFile registers a file already on local disk as an upload without
+// buffering the whole file in memory. On the filesystem backend it moves the
+// file with Storage.Rename when localPath is already under the uploads root,
+// falling back to streaming SaveReader otherwise. On success localPath has been
+// moved or removed; on error localPath is left untouched.
+func (s *UploadService) AdoptLocalFile(ctx context.Context, localPath string, data *upload.CreateDTO) (upload.Upload, error) {
+	prepared := *data
+	if prepared.UploadsPath == "" && s.uploadsPath != "" {
+		prepared.UploadsPath = s.uploadsPath
+	}
+	return s.adoptLocalFile(ctx, localPath, &prepared, true)
+}
+
+// AdoptLocalFilePrivate is AdoptLocalFile scoped to a caller-provided non-public namespace.
+func (s *UploadService) AdoptLocalFilePrivate(ctx context.Context, localPath string, data *upload.CreateDTO, privatePath string) (upload.Upload, error) {
+	const op serrors.Op = "UploadService.AdoptLocalFilePrivate"
+	if privatePath == "" {
+		return nil, serrors.Wrap(op, ErrPrivateUploadPathRequired)
+	}
+	prepared := *data
+	prepared.UploadsPath = privatePath
+	return s.adoptLocalFile(ctx, localPath, &prepared, false, privatePath)
+}
+
+func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, data *upload.CreateDTO, deduplicateByHash bool, requiredPath ...string) (upload.Upload, error) {
+	const op serrors.Op = "UploadService.adoptLocalFile"
+	if err := validateSlug(data); err != nil {
+		logRejection(ctx, err)
+		return nil, err
+	}
+	if location := s.storageLocation(); location != "" && data.StorageLocation == "" {
+		located := *data
+		located.StorageLocation = location
+		data = &located
+	}
+	uploadsPath := data.UploadsPath
+	if uploadsPath == "" {
+		uploadsPath = "static"
+	}
+
+	profile := data.Profile
+	if len(requiredPath) == 0 {
+		profile = publicProfile(profile)
+	} else if profile == upload.ProfileDefault {
+		profile = upload.ProfilePrivate
+	}
+
+	file, err := os.Open(localPath)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	closed := false
+	closeFile := func() {
+		if !closed {
+			closed = true
+			_ = file.Close()
+		}
+	}
+	defer closeFile()
+
+	if err := s.policy.CheckReader(profile, data.Name, file); err != nil {
+		logRejection(ctx, err)
+		return nil, err
+	}
+
+	// Stream the file once to compute its MD5 hash, size and sniff prefix.
+	const sniffLimit = 3072
+	prefixLimit := sniffLimit
+	if strings.EqualFold(filepath.Ext(data.Name), ".svg") && profile == upload.ProfileImageOrSVG {
+		prefixLimit = upload.SVGMaxBytes + 1
+	}
+	var prefix []byte
+	hasher := md5.New()
+	buf := make([]byte, 32*1024)
+	var totalSize int64
+	for {
+		n, readErr := file.Read(buf)
+		if n > 0 {
+			chunk := buf[:n]
+			totalSize += int64(n)
+			_, _ = hasher.Write(chunk)
+			if len(prefix) < prefixLimit {
+				rem := prefixLimit - len(prefix)
+				if rem > len(chunk) {
+					rem = len(chunk)
+				}
+				prefix = append(prefix, chunk[:rem]...)
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return nil, serrors.Wrap(op, readErr)
+		}
+	}
+
+	hash := hex.EncodeToString(hasher.Sum(nil))
+	slug := data.Slug
+	if slug == "" {
+		slug = hash
+	}
+	ext := filepath.Ext(data.Name)
+	detected := mimetype.Detect(prefix)
+	entity := upload.New(
+		hash,
+		upload.LocatePath(data.StorageLocation, filepath.Join(uploadsPath, slug+ext)),
+		data.Name,
+		slug,
+		int(totalSize),
+		detected,
+		upload.WithUploadsPath(uploadsPath),
+		upload.WithDomain(data.Domain),
+		upload.WithScheme(data.Scheme),
+	)
+	if data.GeoPoint != nil {
+		entity.SetGeoPoint(geopoint.New(data.GeoPoint.Lat, data.GeoPoint.Lng))
+	}
+
+	if err := s.policy.CheckStored(profile, entity, prefix); err != nil {
+		logRejection(ctx, err)
+		return nil, err
+	}
+	if err := data.ValidateType.Check(entity); err != nil {
+		return nil, err
+	}
+	if len(requiredPath) > 0 && !pathWithin(requiredPath[0], entity.Path()) {
+		return nil, serrors.Wrap(op, ErrPrivateUploadPathInvalid)
+	}
+
+	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, prefix, deduplicateByHash, false)
+	if err != nil {
+		return nil, err
+	}
+	if up := targets.up; up != nil {
+		if len(requiredPath) > 0 && !pathWithin(requiredPath[0], up.Path()) {
+			return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
+		}
+		if up.Hash() != entity.Hash() {
+			return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
+		}
+		closeFile()
+		_ = os.Remove(localPath)
+		return up, nil
+	}
+
+	moved := false
+	if !upload.IsS3Path(entity.Path()) {
+		closeFile()
+		if err := s.storage.Rename(ctx, localPath, entity.Path()); err == nil {
+			moved = true
+		}
+	}
+	if !moved {
+		if closed {
+			file, err = os.Open(localPath)
+			if err != nil {
+				return nil, serrors.Wrap(op, err)
+			}
+			closed = false
+		} else if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
+		if err := persistence.SaveUploadReader(ctx, s.storage, entity.Path(), file, totalSize, detected.String()); err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
+		closeFile()
+	}
+
+	createdEntity, err := s.repo.Create(ctx, entity)
+	if err != nil {
+		if moved {
+			_ = s.storage.Rename(context.WithoutCancel(ctx), entity.Path(), localPath)
+		}
+		return nil, serrors.Wrap(op, err)
+	}
+	if !moved {
+		_ = os.Remove(localPath)
+	}
+	createdEvent, err := upload.NewCreatedEvent(ctx, *data, createdEntity)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	s.publisher.Publish(createdEvent)
+	return createdEntity, nil
 }
 
 // pathWithin compares filesystem layouts, so S3 keys match the same roots as local paths.

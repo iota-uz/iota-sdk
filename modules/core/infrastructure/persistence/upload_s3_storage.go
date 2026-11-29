@@ -137,6 +137,29 @@ func (s *S3Storage) Save(ctx context.Context, fileName string, data []byte) erro
 	return nil
 }
 
+func (s *S3Storage) SaveReader(ctx context.Context, fileName string, r io.Reader, size int64, contentType string) error {
+	const op serrors.Op = "persistence.S3Storage.SaveReader"
+	key, err := s.key(fileName)
+	if err != nil {
+		return serrors.Wrap(op, err)
+	}
+	input := &s3.PutObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+		Body:   r,
+	}
+	if size >= 0 {
+		input.ContentLength = aws.Int64(size)
+	}
+	if contentType != "" {
+		input.ContentType = aws.String(contentType)
+	}
+	if _, err := s.client.PutObject(ctx, input); err != nil {
+		return serrors.Wrap(op, err)
+	}
+	return nil
+}
+
 func (s *S3Storage) Rename(ctx context.Context, oldPath, newPath string) error {
 	const op serrors.Op = "persistence.S3Storage.Rename"
 	sourceKey, err := s.key(oldPath)
