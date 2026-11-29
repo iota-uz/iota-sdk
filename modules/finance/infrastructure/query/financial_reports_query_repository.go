@@ -956,8 +956,8 @@ func (r *pgFinancialReportsQueryRepository) GetMonthlyExpensesByCategory(ctx con
 
 // GetCashflowData retrieves all data needed for cashflow statement generation
 func (r *pgFinancialReportsQueryRepository) GetCashflowData(ctx context.Context, accountID uuid.UUID, startDate, endDate time.Time) (*CashflowData, error) {
-	// Get historical balance at start date
-	startingBalance, err := r.GetAccountBalanceAtDate(ctx, accountID, startDate)
+	// The opening balance closes the day before the inclusive reporting period.
+	startingBalance, err := r.GetAccountBalanceAtDate(ctx, accountID, startDate.AddDate(0, 0, -1))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get starting balance")
 	}

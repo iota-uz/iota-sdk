@@ -225,6 +225,14 @@ func TestFinancialReportService_CashflowStatement_Integration(t *testing.T) {
 			assert.Equal(t, int64(-300000), stmt.OperatingActivities.Outflows[0].Amount.Amount())
 		}
 
+		monthlyInflows, monthlyOutflows, err := queryRepo.GetMonthlyCashflowByCategory(ctx, account.ID(), startDate, endDate)
+		require.NoError(t, err)
+		require.Len(t, monthlyOutflows, 1)
+		require.EqualValues(t, -300000, monthlyOutflows[0].MonthlyAmounts["2024-07"].Amount())
+		monthly := mappers.ToCashflowStatementViewModelWithMonthlyData(stmt, account.Name(), monthlyInflows, monthlyOutflows)
+		require.Equal(t, "5000.00", monthly.MonthlyNetCashFlow[0].Amount)
+		require.Equal(t, "-3000.00", monthly.MonthlyNetCashFlow[1].Amount)
+
 		filteredAccount, err := moneyAccountService.Create(ctx, moneyaccount.New("Filtered cash account", money.New(0, "USD"), moneyaccount.WithAccountNumber("filtered-cash")))
 		require.NoError(t, err)
 		child, err := paymentCategoryService.Create(ctx, paymentcategory.New("Support",
@@ -245,13 +253,15 @@ func TestFinancialReportService_CashflowStatement_Integration(t *testing.T) {
 		for _, deposit := range []struct {
 			category paymentcategory.PaymentCategory
 			amount   int64
+			date     time.Time
 		}{
-			{child, 20000},
-			{excluded, 30000},
+			{child, 10000, startDate},
+			{child, 20000, date},
+			{excluded, 30000, date},
 		} {
 			_, err = paymentService.Create(ctx, payment.New(money.New(deposit.amount, "USD"), deposit.category,
 				payment.WithTenantID(tenantID), payment.WithAccount(filteredAccount), payment.WithCounterpartyID(testCounterparty.ID()),
-				payment.WithTransactionDate(date), payment.WithAccountingPeriod(date),
+				payment.WithTransactionDate(deposit.date), payment.WithAccountingPeriod(deposit.date),
 			))
 			require.NoError(t, err)
 		}
@@ -262,11 +272,11 @@ func TestFinancialReportService_CashflowStatement_Integration(t *testing.T) {
 		stmt, err = reportService.GenerateCashflowStatement(filtered, filteredAccount.ID(), startDate, endDate)
 		require.NoError(t, err)
 		require.EqualValues(t, 100000, stmt.StartingBalance.Amount())
-		require.EqualValues(t, 150000, stmt.EndingBalance.Amount())
-		require.EqualValues(t, 50000, stmt.TotalInflows.Amount())
-		require.EqualValues(t, 50000, stmt.NetCashFlow.Amount())
+		require.EqualValues(t, 160000, stmt.EndingBalance.Amount())
+		require.EqualValues(t, 60000, stmt.TotalInflows.Amount())
+		require.EqualValues(t, 60000, stmt.NetCashFlow.Amount())
 		require.Equal(t, stmt.EndingBalance.Amount(), stmt.StartingBalance.Amount()+stmt.NetCashFlow.Amount())
-		require.EqualValues(t, 20000, stmt.OperatingActivities.NetCashFlow.Amount())
+		require.EqualValues(t, 30000, stmt.OperatingActivities.NetCashFlow.Amount())
 		require.Len(t, stmt.OperatingActivities.Inflows, 1)
 		require.Len(t, stmt.OperatingActivities.Inflows[0].Children, 1)
 		require.Equal(t, child.ID(), stmt.OperatingActivities.Inflows[0].Children[0].CategoryID)
@@ -274,7 +284,7 @@ func TestFinancialReportService_CashflowStatement_Integration(t *testing.T) {
 		inflows, outflows, err := queryRepo.GetMonthlyCashflowByCategory(filtered, filteredAccount.ID(), startDate, endDate)
 		require.NoError(t, err)
 		vm := mappers.ToCashflowStatementViewModelWithMonthlyData(stmt, filteredAccount.Name(), inflows, outflows)
-		require.Equal(t, "200.00", vm.MonthlyNetCashFlow[0].Amount)
+		require.Equal(t, "300.00", vm.MonthlyNetCashFlow[0].Amount)
 
 	})
 
