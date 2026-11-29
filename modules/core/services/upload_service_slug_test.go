@@ -136,6 +136,7 @@ func TestUploadService_CreateManyChecksReuseTargetsFirst(t *testing.T) {
 	repo.On("GetBySlug", mock.Anything, fresh.Hash()).Return(nil, persistence.ErrUploadNotFound).Maybe()
 	repo.On("GetByHash", mock.Anything, fresh.Hash()).Return(nil, persistence.ErrUploadNotFound).Maybe()
 	repo.On("GetBySlug", mock.Anything, reused.Hash()).Return(legacy, nil).Maybe()
+	repo.On("GetPaginated", mock.Anything, mock.Anything).Return([]upload.Upload{}, nil).Maybe()
 	storage := new(MockUploadStorage)
 	service := services.NewUploadService(repo, storage, nil)
 
@@ -168,6 +169,7 @@ func TestUploadService_CreateManyChecksReuseOfAnEarlierSibling(t *testing.T) {
 	repo := new(MockUploadRepository)
 	repo.On("GetBySlug", mock.Anything, entity.Hash()).Return(nil, persistence.ErrUploadNotFound).Maybe()
 	repo.On("GetByHash", mock.Anything, entity.Hash()).Return(nil, persistence.ErrUploadNotFound).Maybe()
+	repo.On("GetPaginated", mock.Anything, mock.Anything).Return([]upload.Upload{}, nil).Maybe()
 	storage := new(MockUploadStorage)
 	service := services.NewUploadService(repo, storage, nil)
 
@@ -199,6 +201,7 @@ func TestUploadService_CreateManyForgetsAReplacedSibling(t *testing.T) {
 	repo := new(MockUploadRepository)
 	repo.On("GetBySlug", mock.Anything, mock.Anything).Return(nil, persistence.ErrUploadNotFound)
 	repo.On("GetByHash", mock.Anything, mock.Anything).Return(nil, persistence.ErrUploadNotFound)
+	repo.On("GetPaginated", mock.Anything, mock.Anything).Return([]upload.Upload{}, nil)
 	storage := new(MockUploadStorage)
 	storage.On("Save", mock.Anything, mock.Anything, mock.Anything).Return(errors.New("stop after the preflight"))
 	service := services.NewUploadService(repo, storage, nil)
@@ -231,6 +234,7 @@ func TestUploadService_CreateManyChecksADisplacedHolder(t *testing.T) {
 	repo := new(MockUploadRepository)
 	repo.On("GetBySlug", mock.Anything, mock.Anything).Return(nil, persistence.ErrUploadNotFound)
 	repo.On("GetByHash", mock.Anything, mock.Anything).Return(nil, persistence.ErrUploadNotFound)
+	repo.On("GetPaginated", mock.Anything, mock.Anything).Return([]upload.Upload{}, nil)
 	storage := new(MockUploadStorage)
 	service := services.NewUploadService(repo, storage, nil)
 
@@ -238,4 +242,38 @@ func TestUploadService_CreateManyChecksADisplacedHolder(t *testing.T) {
 	require.ErrorIs(t, err, upload.ErrTypeRejected)
 	storage.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
 	repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+}
+
+// Several uploads may hold the same content. A content lookup skips the ones
+// the batch has changed and checks the next one, as Create will find it.
+func TestUploadService_CreateManyChecksTheNextUploadOfTheSameContent(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pngOf := func(size int) []byte {
+		var b bytes.Buffer
+		require.NoError(t, png.Encode(&b, image.NewRGBA(image.Rect(0, 0, size, size))))
+		return b.Bytes()
+	}
+	contentA, contentB := pngOf(2), pngOf(3)
+	a, _, err := (&upload.CreateDTO{File: bytes.NewReader(contentA), Name: "a.png", Size: len(contentA)}).ToEntity()
+	require.NoError(t, err)
+	now := a.CreatedAt()
+	brand := upload.NewWithID(1, uuid.Nil, a.Hash(), "static/brand.txt", "brand.txt", "brand", len(contentA), a.Mimetype(), a.Type(), now, now)
+	other := upload.NewWithID(2, uuid.Nil, a.Hash(), "static/other.txt", "other.txt", "other", len(contentA), a.Mimetype(), a.Type(), now, now)
+
+	repo := new(MockUploadRepository)
+	repo.On("GetBySlug", mock.Anything, "brand").Return(brand, nil)
+	repo.On("GetBySlug", mock.Anything, mock.Anything).Return(nil, persistence.ErrUploadNotFound)
+	repo.On("GetPaginated", mock.Anything, mock.MatchedBy(func(p *upload.FindParams) bool { return p.Hash == a.Hash() })).Return([]upload.Upload{brand, other}, nil)
+	repo.On("GetPaginated", mock.Anything, mock.Anything).Return([]upload.Upload{}, nil)
+	storage := new(MockUploadStorage)
+	service := services.NewUploadService(repo, storage, nil)
+
+	_, err = service.CreateMany(ctx, []*upload.CreateDTO{
+		{File: bytes.NewReader(contentB), Name: "brand.png", Size: len(contentB), Slug: "brand", Profile: upload.ProfilePublic},
+		{File: bytes.NewReader(contentA), Name: "logo.png", Size: len(contentA), Profile: upload.ProfileRasterImage},
+	})
+	require.ErrorIs(t, err, upload.ErrTypeRejected)
+	storage.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
 }

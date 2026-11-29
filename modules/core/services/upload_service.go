@@ -455,14 +455,16 @@ type uploadLookup interface {
 // batchPlan replays, without storing anything, what Create does to the
 // uploads later files of a batch resolve against: it adds new uploads, gives
 // a slug to an existing upload of the same content, or overwrites the holder
-// of a slug. Lookups see the planned state first, then the repository.
+// of a slug. Lookups see the planned state first, then the repository without
+// the uploads the batch has changed: a content lookup takes the first
+// unchanged match in the order GetByHash takes the first match.
 type batchPlan struct {
-	repo     uploadLookup
+	repo     upload.Repository
 	planned  []upload.Upload
 	replaced map[uint]bool // repository uploads the batch has changed
 }
 
-func newBatchPlan(repo uploadLookup) *batchPlan {
+func newBatchPlan(repo upload.Repository) *batchPlan {
 	return &batchPlan{repo: repo, replaced: map[uint]bool{}}
 }
 
@@ -486,7 +488,18 @@ func (p *batchPlan) GetBySlug(ctx context.Context, slug string) (upload.Upload, 
 
 func (p *batchPlan) GetByHash(ctx context.Context, hash string) (upload.Upload, error) {
 	return p.find(ctx, func(u upload.Upload) bool { return u.Hash() == hash },
-		func(ctx context.Context) (upload.Upload, error) { return p.repo.GetByHash(ctx, hash) })
+		func(ctx context.Context) (upload.Upload, error) {
+			matches, err := p.repo.GetPaginated(ctx, &upload.FindParams{Hash: hash})
+			if err != nil {
+				return nil, err
+			}
+			for _, u := range matches {
+				if u.ID() == 0 || !p.replaced[u.ID()] {
+					return u, nil
+				}
+			}
+			return nil, persistence.ErrUploadNotFound
+		})
 }
 
 // replace puts next in the place of old.
