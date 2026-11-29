@@ -186,6 +186,8 @@ func ToDBExpenseCategory(entity category.ExpenseCategory) *models.ExpenseCategor
 	parentID, _ := entity.ParentID()
 	return &models.ExpenseCategory{
 		ParentID:    mapping.UUIDToSQLNullString(parentID),
+		ParentName:  entity.ParentName(),
+		HasChildren: entity.HasChildren(),
 		ID:          entity.ID().String(),
 		TenantID:    entity.TenantID().String(),
 		Name:        entity.Name(),
@@ -226,6 +228,8 @@ func ToDBPaymentCategory(entity paymentcategory.PaymentCategory) *models.Payment
 	parentID, _ := entity.ParentID()
 	return &models.PaymentCategory{
 		ParentID:    mapping.UUIDToSQLNullString(parentID),
+		ParentName:  entity.ParentName(),
+		HasChildren: entity.HasChildren(),
 		ID:          entity.ID().String(),
 		TenantID:    entity.TenantID().String(),
 		Name:        entity.Name(),

@@ -1,3 +1,4 @@
+// Package categorytree defines the hierarchy rules for finance categories.
 package categorytree
 
 import (

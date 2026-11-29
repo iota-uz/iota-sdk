@@ -87,6 +87,9 @@ func New(
 	e := &expenseCategory{
 		id:          uuid.New(),
 		tenantID:    uuid.Nil,
+		parentID:    uuid.Nil,
+		parentName:  "",
+		hasChildren: false,
 		name:        name,
 		description: "", // description is optional
 		isCogs:      false,

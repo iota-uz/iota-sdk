@@ -285,7 +285,6 @@ func TestFinancialReportService_CashflowStatement_Integration(t *testing.T) {
 		require.NoError(t, err)
 		vm := mappers.ToCashflowStatementViewModelWithMonthlyData(stmt, filteredAccount.Name(), inflows, outflows)
 		require.Equal(t, "300.00", vm.MonthlyNetCashFlow[0].Amount)
-
 	})
 
 	t.Run("Historical balance calculation", func(t *testing.T) {
@@ -797,7 +796,6 @@ func TestFinancialReportService_IncomeStatement_COGS_Separation(t *testing.T) {
 	require.Equal(t, "-23000.00", view.ExpenseSection.LineItems[0].MonthlyAmounts[0].Amount)
 	require.Equal(t, "-20000.00", view.ExpenseSection.LineItems[0].Children[0].MonthlyAmounts[0].Amount)
 	require.Equal(t, "-3000.00", view.ExpenseSection.LineItems[0].Children[1].MonthlyAmounts[0].Amount)
-
 }
 
 // TestFinancialReportService_IncomeStatement_GrossProfit tests gross profit calculation

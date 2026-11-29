@@ -312,7 +312,6 @@ func (c *PaymentCategoriesController) Create(w http.ResponseWriter, r *http.Requ
 
 	errorsMap, valid := dto.Ok(r.Context())
 	if valid {
-
 		entity, err := dto.ToEntity()
 		if err != nil {
 			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusBadRequest, nil)

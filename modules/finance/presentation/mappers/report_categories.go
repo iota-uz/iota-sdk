@@ -31,7 +31,8 @@ func incomeLineItems(items []valueobjects.IncomeStatementLineItem, monthly map[s
 		line := viewmodels.IncomeStatementLineItem{
 			ID: item.ID.String(), Name: item.Name, Amount: fmt.Sprintf("%.2f", item.Amount.AsMajorUnits()),
 			AmountWithCurrency: item.Amount.Display(), Percentage: item.Percentage, Direct: item.Direct,
-			Children: incomeLineItems(item.Children, monthly, start, end),
+			Children:       incomeLineItems(item.Children, monthly, start, end),
+			MonthlyAmounts: nil,
 		}
 		if monthly != nil {
 			amounts := monthly[monthlyCategoryKey(item.ID, item.Amount)]
@@ -66,6 +67,7 @@ func cashflowLineItems(items []valueobjects.CashflowLineItem, monthly map[string
 			ID: item.CategoryID.String(), Name: item.CategoryName, Amount: fmt.Sprintf("%.2f", item.Amount.AsMajorUnits()),
 			AmountWithCurrency: item.Amount.Display(), Percentage: item.Percentage, Count: item.Count,
 			Direct: item.Direct, Children: cashflowLineItems(item.Children, monthly, counts, start, end),
+			MonthlyAmounts: nil, MonthlyCounts: nil,
 		}
 		if monthly != nil {
 			key := monthlyCategoryKey(item.CategoryID, item.Amount)

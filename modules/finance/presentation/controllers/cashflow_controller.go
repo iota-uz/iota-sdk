@@ -165,34 +165,20 @@ func (c *CashflowController) generateAndRenderReport(w http.ResponseWriter, r *h
 		return err
 	}
 
-	// Get monthly data for breakdown
-	monthlyInflows, monthlyOutflows, err := c.queryRepo.GetMonthlyCashflowByCategory(ctx, accountID, startDate, endDate)
-	if err != nil {
-		// Fall back to basic view
-		viewModel := mappers.ToCashflowStatementViewModel(cashflowStatement, nil)
-		renderCashflowReport(w, r, formData, viewModel)
-		return nil
+	monthlyInflows, monthlyOutflows, monthlyErr := c.queryRepo.GetMonthlyCashflowByCategory(ctx, accountID, startDate, endDate)
+	var viewModel *viewmodels.CashflowStatement
+	if monthlyErr == nil {
+		accountName := "All Accounts"
+		if formData["accountId"] != "all" {
+			account, err := c.moneyAccountService.GetByID(ctx, accountID)
+			if err == nil && account != nil {
+				accountName = account.Name()
+			}
+		}
+		viewModel = mappers.ToCashflowStatementViewModelWithMonthlyData(cashflowStatement, accountName, monthlyInflows, monthlyOutflows)
+	} else {
+		viewModel = mappers.ToCashflowStatementViewModel(cashflowStatement, nil)
 	}
-
-	// Get account name
-	account, err := c.moneyAccountService.GetByID(ctx, accountID)
-	accountName := "All Accounts"
-	if err == nil && account != nil {
-		accountName = account.Name()
-	}
-
-	// Override name if showing all accounts
-	if formData["accountId"] == "all" {
-		accountName = "All Accounts"
-	}
-
-	// Convert to view model with monthly breakdown
-	viewModel := mappers.ToCashflowStatementViewModelWithMonthlyData(
-		cashflowStatement,
-		accountName,
-		monthlyInflows,
-		monthlyOutflows,
-	)
 	renderCashflowReport(w, r, formData, viewModel)
 	return nil
 }

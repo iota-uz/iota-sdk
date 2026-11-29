@@ -81,6 +81,9 @@ func New(
 	p := &paymentCategory{
 		id:          uuid.New(),
 		tenantID:    uuid.Nil,
+		parentID:    uuid.Nil,
+		parentName:  "",
+		hasChildren: false,
 		name:        name,
 		description: "", // description is optional
 		createdAt:   time.Now(),
