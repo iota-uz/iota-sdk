@@ -1,0 +1,26 @@
+{
+  "changes": [
+    {
+      "bump": "patch",
+      "summary": "Reuse the application PostgreSQL pool for the core dashboard and dev showcase so they follow application shutdown and ITF database isolation."
+    },
+    {
+      "bump": "patch",
+      "summary": "Release ITF applications when their harnesses close so finished parallel tests do not retain them until package completion."
+    },
+    {
+      "bump": "patch",
+      "summary": "Preserve stored OIDC client token lifetimes when migrating or rolling back database defaults and document recovery for the v0.57.0 migration."
+    },
+    {
+      "bump": "minor",
+      "summary": "Settings hub cards accept full-colour artwork via SettingsPage.Illustration and ResolvedPage.Illustration. Applications can call composition.SetSettingsPageIllustrations to set artwork by key for SDK and application pages. Cards without artwork retain their icon."
+    },
+    {
+      "bump": "patch",
+      "summary": "Reduce iota-solid memory use and runtime by loading dependency types from Go export data."
+    }
+  ],
+  "source": "08193caa43c0bf9c55c5c75fe82e91f6334b069f",
+  "version": "0.58.0"
+}
