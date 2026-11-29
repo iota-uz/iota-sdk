@@ -24,10 +24,10 @@ const (
 			t.origin_account_id,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN payments p ON t.id = p.transaction_id
+		INNER JOIN payments p ON t.id = p.transaction_id AND p.tenant_id = t.tenant_id
 		LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id AND pc.tenant_id = t.tenant_id
 		LEFT JOIN payment_categories parent ON parent.id = pc.parent_id AND parent.tenant_id = pc.tenant_id
-		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id
+		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'DEPOSIT'
 			AND t.accounting_period >= $2
@@ -50,10 +50,10 @@ const (
 			t.destination_account_id,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN expenses e ON t.id = e.transaction_id
+		INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
 		INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
 		LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
-		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'WITHDRAWAL'
 			AND t.accounting_period >= $2
@@ -73,10 +73,10 @@ const (
 			t.destination_account_id,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN expenses e ON t.id = e.transaction_id
+		INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
 		INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
 		LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
-		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'WITHDRAWAL'
 			AND t.accounting_period >= $2
@@ -97,10 +97,10 @@ const (
 			t.destination_account_id,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN expenses e ON t.id = e.transaction_id
+		INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
 		INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
 		LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
-		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'WITHDRAWAL'
 			AND t.accounting_period >= $2
@@ -116,9 +116,9 @@ const (
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN payments p ON t.id = p.transaction_id
+		INNER JOIN payments p ON t.id = p.transaction_id AND p.tenant_id = t.tenant_id
 		LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id AND pc.tenant_id = t.tenant_id
-		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id
+		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'DEPOSIT'
 			AND t.accounting_period >= $2
@@ -132,9 +132,9 @@ const (
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN expenses e ON t.id = e.transaction_id
+		INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
 		LEFT JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
-		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'WITHDRAWAL'
 			AND t.accounting_period >= $2
@@ -154,10 +154,10 @@ const (
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN payments p ON t.id = p.transaction_id
+		INNER JOIN payments p ON t.id = p.transaction_id AND p.tenant_id = t.tenant_id
 		LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id AND pc.tenant_id = t.tenant_id
 		LEFT JOIN payment_categories parent ON parent.id = pc.parent_id AND parent.tenant_id = pc.tenant_id
-		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id
+		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'DEPOSIT'
 			AND t.accounting_period >= $2
@@ -182,10 +182,10 @@ const (
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN expenses e ON t.id = e.transaction_id
+		INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
 		INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
 		LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
-		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'WITHDRAWAL'
 			AND t.accounting_period >= $2
@@ -211,10 +211,10 @@ const (
 				COUNT(t.id) as transaction_count,
 				ma.balance_currency_id as currency
 			FROM transactions t
-			INNER JOIN payments p ON t.id = p.transaction_id
+			INNER JOIN payments p ON t.id = p.transaction_id AND p.tenant_id = t.tenant_id
 			LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id AND pc.tenant_id = t.tenant_id
 			LEFT JOIN payment_categories parent ON parent.id = pc.parent_id AND parent.tenant_id = pc.tenant_id
-			LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+			LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 			WHERE t.tenant_id = $1
 				AND t.transaction_type = 'DEPOSIT'
 				AND t.accounting_period >= $2
@@ -238,10 +238,10 @@ const (
 				COUNT(t.id) as transaction_count,
 				ma.balance_currency_id as currency
 			FROM transactions t
-			INNER JOIN expenses e ON t.id = e.transaction_id
+			INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
 			INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
 			LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
-			LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id
+			LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id AND ma.tenant_id = t.tenant_id
 			WHERE t.tenant_id = $1
 				AND t.transaction_type = 'WITHDRAWAL'
 				AND t.accounting_period >= $2
@@ -269,10 +269,10 @@ const (
 				COUNT(t.id) as transaction_count,
 				ma.balance_currency_id as currency
 			FROM transactions t
-			INNER JOIN payments p ON t.id = p.transaction_id
+			INNER JOIN payments p ON t.id = p.transaction_id AND p.tenant_id = t.tenant_id
 			LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id AND pc.tenant_id = t.tenant_id
 			LEFT JOIN payment_categories parent ON parent.id = pc.parent_id AND parent.tenant_id = pc.tenant_id
-			LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+			LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 			WHERE t.tenant_id = $1
 				AND t.transaction_type = 'DEPOSIT'
 				AND t.accounting_period >= $2
@@ -300,10 +300,10 @@ const (
 				COUNT(t.id) as transaction_count,
 				ma.balance_currency_id as currency
 			FROM transactions t
-			INNER JOIN expenses e ON t.id = e.transaction_id
+			INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
 			INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
 			LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
-			LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id
+			LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id AND ma.tenant_id = t.tenant_id
 			WHERE t.tenant_id = $1
 				AND t.transaction_type = 'WITHDRAWAL'
 				AND t.accounting_period >= $2
