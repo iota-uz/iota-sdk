@@ -30,6 +30,9 @@ var (
 	// ErrMultipleStatements: something other than whitespace or comments
 	// follows the first semicolon.
 	ErrMultipleStatements = errors.New("only one SQL statement is allowed per query")
+	// ErrTenantScopeChanged: app.tenant_id differed after the statement from
+	// the value the executor bound; the result is discarded.
+	ErrTenantScopeChanged = errors.New("the query changed the tenant scope")
 )
 
 // SafeQueryExecutor is the canonical pgx-backed QueryExecutor. It enforces
@@ -175,13 +178,11 @@ func (e *SafeQueryExecutor) ValidateQuery(ctx context.Context, query string) err
 		return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: %w (limit %d, got %d)", ErrQueryTooLong, e.maxQueryLength, len(query))
 	}
 
-	// A plain literal that contains a backslash ends at a different quote
-	// when standard_conforming_strings is off: read the query both ways and
-	// refuse what either reading refuses.
-	for _, standard := range []bool{true, false} {
-		if err := checkStructure(scanSQL(query, standard)); err != nil {
-			return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: %w", err)
-		}
+	// The executor runs every statement with standard_conforming_strings on
+	// (see withTenantTx), so a plain literal's backslash is an ordinary
+	// character, as the scan reads it.
+	if err := checkStructure(scanSQL(query, true)); err != nil {
+		return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: %w", err)
 	}
 	if e.catalogPolicy != nil {
 		if err := e.catalogPolicy.Check(ctx, query); err != nil {
@@ -323,6 +324,11 @@ func (e *SafeQueryExecutor) resolveTimeout(perCall time.Duration) time.Duration 
 // withTenantTx opens a read-only transaction, applies SetTenantContext,
 // optionally sets a SQL-level statement_timeout, runs fn, and rolls back.
 // Read-only tx never commits, even on success — there's nothing to persist.
+//
+// After fn, app.tenant_id must still hold the value bound before it; if the
+// statement changed it, fn's result is discarded with ErrTenantScopeChanged.
+// This catches a scope change the structural checks missed, not one the
+// statement reverts before it ends: the checks remain the first line.
 func (e *SafeQueryExecutor) withTenantTx(ctx context.Context, timeout time.Duration, fn func(tx pgx.Tx) error) error {
 	if e.pool == nil {
 		return fmt.Errorf("sql.SafeQueryExecutor: pool is nil (executor misconfigured)")
@@ -343,6 +349,15 @@ func (e *SafeQueryExecutor) withTenantTx(ctx context.Context, timeout time.Durat
 	if err := SetTenantContext(ctx, tx, tenantID); err != nil {
 		return err
 	}
+	// ValidateQuery reads literals the standard way; the server must too,
+	// whatever the role or database default.
+	var standardStrings string
+	if err := tx.QueryRow(ctx, `SELECT set_config('standard_conforming_strings', 'on', true)`).Scan(&standardStrings); err != nil {
+		return fmt.Errorf("set standard_conforming_strings: %w", err)
+	}
+	if standardStrings != "on" {
+		return fmt.Errorf("set standard_conforming_strings: server reports %q", standardStrings)
+	}
 
 	if e.statementCapMS > 0 {
 		// Cap to the smaller of the configured statement cap and the
@@ -357,7 +372,31 @@ func (e *SafeQueryExecutor) withTenantTx(ctx context.Context, timeout time.Durat
 		}
 	}
 
-	return fn(tx)
+	bound, err := readTenantSetting(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	after, err := readTenantSetting(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if after != bound {
+		return ErrTenantScopeChanged
+	}
+	return nil
+}
+
+const readTenantSettingSQL = `SELECT coalesce(current_setting('app.tenant_id', true), '')`
+
+func readTenantSetting(ctx context.Context, tx pgx.Tx) (string, error) {
+	var value string
+	if err := tx.QueryRow(ctx, readTenantSettingSQL).Scan(&value); err != nil {
+		return "", fmt.Errorf("read tenant scope: %w", err)
+	}
+	return value, nil
 }
 
 // checkStructure applies the structural checks to one reading of a query.
@@ -369,7 +408,7 @@ func checkStructure(scan sqlScan) error {
 	if isWriteOperation(normalized) {
 		return ErrWriteOperation
 	}
-	if containsDangerousPatterns(normalized) || callsDangerousFunction(scan.calls) || scan.unicodeIdentifier {
+	if containsDangerousPatterns(normalized) || callsDangerousFunction(scan) || scan.unicodeIdentifier {
 		return ErrDangerousPattern
 	}
 	if scan.statementAfterSemicolon {
@@ -488,43 +527,70 @@ var serverFileFunctionRE = regexp.MustCompile(
 		`ls_dir|ls_logdir|ls_waldir|ls_tmpdir|ls_archive_statusdir|ls_logicalsnapdir|ls_logicalmapdir|ls_replslotdir|ls_summariesdir|current_logfile)$`,
 )
 
-// dangerousFunctions are refused in call position, whatever the quoting,
-// case, schema qualification or spacing before the parenthesis:
+// dangerousFunctions are refused by exact name in call position and in
+// attribute position, whatever the quoting, case, schema qualification or
+// spacing:
 //
 //   - set_config rewrites app.tenant_id, the setting the executor binds the
 //     tenant scope to and the RLS policies read, mid-transaction;
-//   - functions that run SQL given as text could call it, or anything
-//     else, out of sight of every name check;
+//   - functions that run SQL given as text, or dump a table, schema or
+//     database given by name, could call it, or anything else, out of sight
+//     of every name check;
 //   - large-object functions read and write server files and data.
-var dangerousFunctions = map[string]bool{
-	"set_config":                 true,
-	"query_to_xml":               true,
-	"query_to_xmlschema":         true,
-	"query_to_xml_and_xmlschema": true,
-	"cursor_to_xml":              true,
-	"cursor_to_xmlschema":        true,
-	"ts_stat":                    true,
-	"ts_rewrite":                 true,
-	"connectby":                  true,
-	"xpath_table":                true,
-	"loread":                     true,
-	"lowrite":                    true,
-}
+//
+// The names are the members of these families in PostgreSQL 18 and its
+// dblink, tablefunc and xml2 extensions.
+var dangerousFunctions = setOf(
+	"set_config",
+	"query_to_xml", "query_to_xmlschema", "query_to_xml_and_xmlschema",
+	"cursor_to_xml", "cursor_to_xmlschema",
+	"table_to_xml", "table_to_xmlschema", "table_to_xml_and_xmlschema",
+	"schema_to_xml", "schema_to_xmlschema", "schema_to_xml_and_xmlschema",
+	"database_to_xml", "database_to_xmlschema", "database_to_xml_and_xmlschema",
+	"ts_stat", "ts_rewrite",
+	"connectby", "xpath_table",
+	"crosstab", "crosstab2", "crosstab3", "crosstab4",
+	"dblink", "dblink_build_sql_delete", "dblink_build_sql_insert", "dblink_build_sql_update",
+	"dblink_cancel_query", "dblink_close", "dblink_connect", "dblink_connect_u",
+	"dblink_current_query", "dblink_disconnect", "dblink_error_message", "dblink_exec",
+	"dblink_fdw_validator", "dblink_fetch", "dblink_get_connections", "dblink_get_notify",
+	"dblink_get_pkey", "dblink_get_result", "dblink_is_busy", "dblink_open", "dblink_send_query",
+	"lo_close", "lo_creat", "lo_create", "lo_export", "lo_from_bytea", "lo_get", "lo_import",
+	"lo_lseek", "lo_lseek64", "lo_open", "lo_put", "lo_tell", "lo_tell64",
+	"lo_truncate", "lo_truncate64", "lo_unlink", "loread", "lowrite",
+)
 
-// dangerousFunctionPrefixes cover function families: every large-object
-// function (lo_import, lo_export, lo_get, lo_put, lo_open, lo_from_bytea,
-// lo_unlink, lo_create, lo_creat, lo_truncate, ...), dblink and crosstab.
+// dangerousFunctionPrefixes refuse, in call position only, family members a
+// later release or extension may add. In attribute position a name is matched
+// exactly, so columns such as t.lo_amount stay available.
 var dangerousFunctionPrefixes = []string{"lo_", "dblink", "crosstab"}
 
-func callsDangerousFunction(calls []string) bool {
-	for _, name := range calls {
-		if dangerousFunctions[name] || serverFileFunctionRE.MatchString(name) {
+func setOf(names ...string) map[string]bool {
+	set := make(map[string]bool, len(names))
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
+}
+
+func isDangerousFunction(name string) bool {
+	return dangerousFunctions[name] || serverFileFunctionRE.MatchString(name)
+}
+
+func callsDangerousFunction(scan sqlScan) bool {
+	for _, name := range scan.calls {
+		if isDangerousFunction(name) {
 			return true
 		}
 		for _, prefix := range dangerousFunctionPrefixes {
 			if strings.HasPrefix(name, prefix) {
 				return true
 			}
+		}
+	}
+	for _, name := range scan.attributes {
+		if isDangerousFunction(name) {
+			return true
 		}
 	}
 	return false

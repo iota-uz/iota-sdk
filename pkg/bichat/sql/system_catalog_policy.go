@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -44,6 +45,44 @@ var systemCatalogPatterns = []*regexp.Regexp{
 	// search_path named outside a string; current_setting's argument is
 	// checked separately.
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?search_path`),
+	// Field-selection notation: (arg).fn calls fn(arg). In attribute position
+	// the functions above are matched by exact name, so columns that merely
+	// start with one (t.currval_col) stay available.
+	attributeCallPattern(catalogAttributeFunctions()),
+}
+
+// catalogAttributeFunctions are the functions the patterns above refuse in
+// call position, as PostgreSQL 18 names them, plus current_setting, whose
+// argument cannot be checked when it is written before the name.
+func catalogAttributeFunctions() []string {
+	names := []string{
+		"to_regclass", "to_regcollation", "to_regnamespace", "to_regoper", "to_regoperator",
+		"to_regproc", "to_regprocedure", "to_regrole", "to_regtype", "to_regtypemod",
+		"obj_description", "col_description", "shobj_description", "format_type", "current_schemas",
+		"has_any_column_privilege", "has_column_privilege", "has_database_privilege",
+		"has_foreign_data_wrapper_privilege", "has_function_privilege", "has_language_privilege",
+		"has_largeobject_privilege", "has_parameter_privilege", "has_schema_privilege",
+		"has_sequence_privilege", "has_server_privilege", "has_table_privilege",
+		"has_tablespace_privilege", "has_type_privilege",
+		"row_security_active", "currval", "nextval", "setval",
+		"inet_server_addr", "inet_server_port", "inet_client_addr", "inet_client_port",
+		"current_setting",
+	}
+	for name := range dangerousFunctions {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// attributeCallPattern matches one of names right after a ".", quoted or
+// not, across whitespace (comments are blanked before the patterns run).
+func attributeCallPattern(names []string) *regexp.Regexp {
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = regexp.QuoteMeta(name)
+	}
+	return regexp.MustCompile(`\.[ \t\n\r\f\v]*"?(?:` + strings.Join(quoted, "|") + `)"?([^a-z0-9_$]|$)`)
 }
 
 // currentSettingCall finds current_setting calls in masked text.
@@ -92,6 +131,8 @@ func isTrustedCatalogQuery(ctx context.Context, query string) bool {
 //     inet_client_* functions;
 //   - search_path outside a string literal, and current_setting with any
 //     argument but a single plain literal that does not name search_path;
+//   - the functions above in field-selection notation, (arg).fn, matched by
+//     exact name after a ".";
 //   - U& Unicode-escaped identifiers and strings;
 //   - block comments outside string literals (they nest, so no pattern can
 //     skip them);

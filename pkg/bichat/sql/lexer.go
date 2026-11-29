@@ -14,6 +14,11 @@ type sqlScan struct {
 	// (followed by "(", across whitespace and comments). A quoted
 	// identifier is unquoted; a qualified name contributes its last part.
 	calls []string
+	// attributes are the lower-cased names in attribute position (after a
+	// ".", across whitespace and comments), quoted ones unquoted. PostgreSQL
+	// reads (arg).fn as fn(arg) when fn takes one argument, so each of them
+	// may be a call.
+	attributes []string
 	// unicodeIdentifier reports a U&"..." identifier, which can spell any
 	// name in escapes.
 	unicodeIdentifier bool
@@ -34,12 +39,19 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 		lastIdent string // the identifier the next "(" would call
 		haveIdent bool
 		semicolon bool
+		afterDot  bool // the last token was "."
 	)
 	masked.Grow(len(query))
 	token := func() {
 		if semicolon {
 			scan.statementAfterSemicolon = true
 		}
+	}
+	identifier := func(name string) {
+		if afterDot {
+			scan.attributes = append(scan.attributes, name)
+		}
+		lastIdent, haveIdent, afterDot = name, true, false
 	}
 	for i := 0; i < len(query); {
 		c := query[i]
@@ -92,7 +104,7 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 				j++
 			}
 			masked.WriteByte(' ')
-			haveIdent = false
+			haveIdent, afterDot = false, false
 			i = j
 		case c == '"':
 			token()
@@ -115,7 +127,7 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 				scan.unicodeIdentifier = true
 			}
 			masked.WriteByte(' ')
-			lastIdent, haveIdent = strings.ToLower(name.String()), true
+			identifier(strings.ToLower(name.String()))
 			i = j
 		case c == '$' && i+1 < len(query) && query[i+1] >= '0' && query[i+1] <= '9':
 			// A positional parameter: $1, $2, ...
@@ -125,7 +137,7 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 				j++
 			}
 			masked.WriteString(query[i:j])
-			haveIdent = false
+			haveIdent, afterDot = false, false
 			i = j
 		case c == '$':
 			token()
@@ -141,12 +153,12 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 					next = j + 1 + end + len(tag)
 				}
 				masked.WriteByte(' ')
-				haveIdent = false
+				haveIdent, afterDot = false, false
 				i = next
 				continue
 			}
 			masked.WriteByte(c)
-			haveIdent = false
+			haveIdent, afterDot = false, false
 			i++
 		case isSQLIdentStart(c):
 			token()
@@ -155,7 +167,7 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 				j++
 			}
 			masked.WriteString(query[i:j])
-			lastIdent, haveIdent = strings.ToLower(query[i:j]), true
+			identifier(strings.ToLower(query[i:j]))
 			i = j
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v':
 			masked.WriteByte(c)
@@ -166,23 +178,24 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 				scan.calls = append(scan.calls, lastIdent)
 			}
 			masked.WriteByte(c)
-			haveIdent = false
+			haveIdent, afterDot = false, false
 			i++
 		case c == '.':
-			// A qualified name: the part after the dot is the one called.
+			// The name after the dot is a qualified name's last part, a
+			// column, or a function in field-selection notation.
 			token()
 			masked.WriteByte(c)
-			haveIdent = false
+			haveIdent, afterDot = false, true
 			i++
 		case c == ';':
 			semicolon = true
 			masked.WriteByte(c)
-			haveIdent = false
+			haveIdent, afterDot = false, false
 			i++
 		default:
 			token()
 			masked.WriteByte(c)
-			haveIdent = false
+			haveIdent, afterDot = false, false
 			i++
 		}
 	}

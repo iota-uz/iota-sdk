@@ -39,8 +39,6 @@ func TestValidateQuery_TenantScopeCannotBeRebound(t *testing.T) {
 		// An escape string's \' does not end it.
 		`SELECT E'\'', set_config('app.tenant_id','` + other + `',true) -- '`,
 		`SELECT e'\\', set_config('app.tenant_id','` + other + `',true)`,
-		// With standard_conforming_strings off a plain literal's \' does not end it either.
-		`SELECT 'a\' , $$' , set_config('app.tenant_id','` + other + `',true) -- $$`,
 		// A digit cannot start a dollar-quote tag.
 		`SELECT $1$, set_config('app.tenant_id','` + other + `',true), $1$`,
 		// Unicode-escaped identifiers spell any name.
@@ -115,6 +113,10 @@ func TestValidateQuery_ScopeChecksKeepOrdinaryQueries(t *testing.T) {
 		`SELECT 1 AS lo_count`,
 		`SELECT lo FROM t WHERE lo > 1`,
 		`SELECT E'it\'s', 'C:\path' AS p`,
+		// The executor pins standard_conforming_strings on: a plain
+		// literal's backslash does not escape its closing quote.
+		`SELECT * FROM t WHERE path LIKE '%\' AND note LIKE '%;%'`,
+		`SELECT * FROM t WHERE path = 'C:\' OR x = 'update this'`,
 		`SELECT 1;`,
 		"SELECT 1; \n -- done\n",
 		`SELECT $1::int, $2::text`,

@@ -218,13 +218,25 @@ the agent see the same value.
 
 ### SQL executor
 
+Every `bichatsql.SafeQueryExecutor` runs a query in a read-only transaction, binds `app.tenant_id` with
+`set_config(..., true)`, pins `standard_conforming_strings` on, and refuses writes, a second statement, `U&"..."`
+identifiers and the functions that could rebind the tenant scope or reach past it: `set_config`, the large-object
+functions, functions that run SQL text or dump a table, schema or database (`query_to_xml*`, `cursor_to_xml*`,
+`table_to_xml*`, `schema_to_xml*`, `database_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`, `crosstab*`,
+`connectby`, `xpath_table`) and the server file readers. A function is refused in call position and in attribute
+position: PostgreSQL reads `(arg).fn` as `fn(arg)`, so an identifier after a `.` (across whitespace and comments,
+quoted or not) is refused when it is exactly one of those names; a column such as `t.lo_amount` is not. After the
+statement the executor reads `app.tenant_id` again and discards the result with `bichatsql.ErrTenantScopeChanged`
+if the statement changed it.
+
 Build the executor that runs model-written SQL from `bichatsql.BIChatDefaults`. Besides timeouts and row and length
 caps, the preset installs the system-catalog guard (`bichatsql.NewSystemCatalogPolicy`). It refuses
 `information_schema`, every `pg_*` relation and function, `reg*` casts (except `regconfig` and `regdictionary`),
 `to_reg*`, catalog helpers such as `obj_description`, `format_type`, `has_*_privilege` and `current_schemas`,
-functions that run SQL from a string (`query_to_xml` family, `ts_stat`, `ts_rewrite`, `dblink`, `crosstab`,
-`connectby`, `xpath_table`), any mention of `search_path`, `U&` escapes, block comments and a second statement.
-Refusals wrap `bichatsql.ErrSystemCatalogAccess` and point the model to the schema list and describe tools.
+`row_security_active`, `currval`, `nextval`, `setval`, functions that run SQL from a string, any mention of
+`search_path`, `current_setting` with anything but one literal, `U&` escapes, block comments and a second
+statement, with function names matched in attribute position too. Refusals wrap `bichatsql.ErrSystemCatalogAccess`
+and point the model to the schema list and describe tools.
 
 ```go
 executor := bichatsql.NewSafeQueryExecutor(pool,
@@ -237,8 +249,25 @@ executor := bichatsql.NewSafeQueryExecutor(pool,
 The SDK schema lister and describer run their own catalog SQL through the same executor and keep working: they mark
 exactly their own query text with a context value that only the SDK can set. Use
 `bichatsql.WithSystemCatalogAccess()` (after the preset) only for an executor whose SQL is not written by a model.
-Executors built without the preset are unchanged. The guard is a text check, not a parser, so the database role's
-grants remain the real boundary.
+
+#### What the checks do not guarantee
+
+The checks scan text; they do not parse SQL. PostgreSQL resolves names during analysis (field selection, function
+overloading, search path), so a scan can refuse only the spellings it knows. The post-statement check catches a
+tenant-scope change that the scan missed, but not one the statement reverts before it ends. Treat the database role
+as the boundary: grant the executor's role read access only to what model SQL may see, protect tenant data with
+row-level security on `app.tenant_id`, and do not give it superuser, `BYPASSRLS`, `pg_read_server_files`,
+large-object or `dblink` rights. `NewSystemCatalogPolicy` used on its own (outside the executor) does not know the
+session's `standard_conforming_strings`, so after a plain literal that contains a backslash it reads the rest of
+the query unmasked and may refuse more.
+
+The planned next step is to check function calls and relations on a real PostgreSQL parse tree, with the text scan
+kept as a second layer. It is not in place yet because the parsers available to the SDK do not fit its build:
+`pg_query_go` needs cgo, and the release images build with `CGO_ENABLED=0`; the WebAssembly build of libpg_query
+(`github.com/wasilibs/go-pgquery`) needs Go 1.25 or later except for one untagged 2025 commit with the PostgreSQL 17
+grammar, and each parser instance keeps about 280 MB resident (16 concurrent parses held 4.3 GB), which every
+consumer importing the executor would pay. A parse tree also shows `(arg).fn` as field selection, not a call, so
+attribute names would still be matched by name.
 
 `bichatsql.NewSchemaGatedPolicy(schema, authz)` recognises the schema across whitespace (including vertical tab and
 form feed) and `--` comments before the dot. A block comment after the schema name counts as a reference.

@@ -25,33 +25,52 @@ agent, err := bichatagents.NewDefaultBIAgent(executor,
 
 ### What the executor refuses
 
-Every `SafeQueryExecutor` reads model SQL with one PostgreSQL-order lexer
-(comments, nested block comments, `E''` and plain literals under both
-`standard_conforming_strings` settings, dollar quotes, quoted identifiers) and
-refuses, before anything reaches the database:
+Every `SafeQueryExecutor` runs model SQL in a read-only transaction with
+`app.tenant_id` bound by `set_config(..., true)` and
+`standard_conforming_strings` pinned on, and reads it first with one
+PostgreSQL-order lexer (comments, nested block comments, `E''` and plain
+literals, dollar quotes, quoted identifiers). Before anything reaches the
+database it refuses:
 
 - writes (`INSERT`, `UPDATE`, ...), `COPY`, `SET ROLE`, `SET SESSION
   AUTHORIZATION`, and statements that do not start with `SELECT`, `WITH`,
   `VALUES` or `EXPLAIN` (`SET`, `RESET`, `DO`, `SHOW`, ...);
 - a second statement after `;` (`ErrMultipleStatements`);
-- calls, however quoted, cased, schema-qualified or spaced, of `set_config`
-  (it would rebind `app.tenant_id`, the tenant scope the executor sets), the
-  large-object family (`lo_*`, `loread`, `lowrite`), functions that run SQL
-  text (`query_to_xml*`, `cursor_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`,
+- `set_config` (it would rebind `app.tenant_id`), the large-object functions
+  (`lo_*`, `loread`, `lowrite`), functions that run SQL text or dump a table,
+  schema or database (`query_to_xml*`, `cursor_to_xml*`, `table_to_xml*`,
+  `schema_to_xml*`, `database_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`,
   `crosstab*`, `connectby`, `xpath_table`) and the server file readers
-  (`pg_read_file`, `pg_ls_*`, ...);
+  (`pg_read_file`, `pg_ls_*`, `pg_stat_file`, ...). They are refused in call
+  position (`fn(`, however quoted, cased, schema-qualified or spaced, with
+  comments before the parenthesis) and in attribute position, because
+  PostgreSQL reads `(arg).fn` as `fn(arg)`: an identifier after a `.`, across
+  whitespace and comments, quoted or not, is refused when it is exactly one of
+  these names (`t.lo_amount` stays available);
 - `U&"..."` identifiers.
+
+After the statement the executor reads `app.tenant_id` again and discards the
+result with `ErrTenantScopeChanged` if it changed. This catches a change the
+checks missed (for example through a function the application defines), not
+one the statement reverts before it ends.
 
 `BIChatDefaults` adds the system catalog policy: `information_schema`, `pg_*`
 relations and functions (a `pg_*` alias written with `AS` is allowed), `reg*`
-casts, catalog helpers, `row_security_active`, `currval`/`nextval`/`setval`,
-`inet_server_*`/`inet_client_*`, `search_path` outside a string,
-`current_setting` with anything but one plain literal that is not
-`search_path`, `U&` strings, and block comments outside string literals.
-`version()`, `current_database()`, `current_user` and `session_user` stay
-available. A column whose name starts with `pg_` is still refused: without a
-parser it cannot be told from a catalog reference. Keep the database role's
-grants as the real boundary.
+casts, `to_reg*`, catalog helpers, `row_security_active`,
+`currval`/`nextval`/`setval`, `inet_server_*`/`inet_client_*`, `search_path`
+outside a string, `current_setting` with anything but one plain literal that
+is not `search_path` (and in attribute position at all), `U&` strings, and
+block comments outside string literals; the function names are matched in
+attribute position too. `version()`, `current_database()`, `current_user` and
+`session_user` stay available. A column whose name starts with `pg_` is still
+refused: without a parser it cannot be told from a catalog reference.
+
+These checks scan text; they do not parse SQL, and PostgreSQL's grammar has
+more ways to reach a function than a scan can enumerate. Grant the executor's
+database role only what model SQL may read, protect tenant data with
+row-level security on `app.tenant_id`, and do not give the role
+`pg_read_server_files`, large-object, `dblink` or superuser rights: the role's
+grants are the boundary, the checks a second layer.
 
 ### With Optional Features
 
