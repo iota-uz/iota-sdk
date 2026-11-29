@@ -1,0 +1,18 @@
+{
+  "changes": [
+    {
+      "bump": "patch",
+      "summary": "Define the --red-600 and --red-700 theme tokens so text-red-600 and text-red-700 render red in light and dark themes."
+    },
+    {
+      "bump": "patch",
+      "summary": "Settings hub text uses theme text tokens, so the title, card names and empty state stay readable in dark mode."
+    },
+    {
+      "bump": "none",
+      "summary": "Hide the run-dependent unread badge in the task inbox e2e screenshots; test-only change, no runtime or public API change."
+    }
+  ],
+  "source": "e472aae3959ee44e37a5264ae8de71b5008143e3",
+  "version": "0.58.1"
+}
