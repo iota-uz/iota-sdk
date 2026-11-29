@@ -522,6 +522,13 @@
   "requests": [
     1512
   ],
+  "candidate": {
+    "version": "0.58.1",
+    "source": "e6df1e7d547779f49a1265eaa2e3dc4c9362d8c2",
+    "sha": "8df50fc5ee436558edd30c102798ade56107516a",
+    "phase": "testing",
+    "run_id": "46286737527"
+  },
   "ready": {
     "version": "0.58.0",
     "source": "08193caa43c0bf9c55c5c75fe82e91f6334b069f",
