@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/gabriel-vasile/mimetype"
@@ -184,6 +185,56 @@ func TestPolicyCheckReaderRewinds(t *testing.T) {
 	assert.Equal(t, len(pngBytes()), file.Len(), "the file is rewound for the caller")
 }
 
+type countingReadSeeker struct {
+	*bytes.Reader
+	read int
+}
+
+func (c *countingReadSeeker) Read(p []byte) (int, error) {
+	n, err := c.Reader.Read(p)
+	c.read += n
+	return n, err
+}
+
+// CheckReader decides as Check does on the whole file, but reads only the
+// detector's prefix, or a bounded SVG.
+func TestPolicyCheckReaderReadsABoundedPrefix(t *testing.T) {
+	t.Parallel()
+	large := append(pngBytes(), make([]byte, 8<<20)...)
+	oversizedSVG := append([]byte(cleanIconSVG), bytes.Repeat([]byte(" "), SVGMaxBytes)...)
+	cases := []struct {
+		profile Profile
+		name    string
+		content []byte
+		limit   int
+	}{
+		{ProfilePublic, "photo.png", large, 3072},
+		{ProfileRasterImage, "photo.png", large, 3072},
+		{ProfilePublic, "a.exe.txt", peBytes(), 3072},
+		{ProfilePublic, "page.txt", []byte("<!DOCTYPE html><html><body>x</body></html>"), 3072},
+		{ProfilePublic, "run.txt", []byte("#!/bin/sh\necho hi\n"), 3072},
+		{ProfileImageOrSVG, "logo.svg", []byte(cleanIconSVG), SVGMaxBytes + 1},
+		{ProfileImageOrSVG, "logo.svg", scriptSVGBytes(), SVGMaxBytes + 1},
+		{ProfileImageOrSVG, "logo.svg", oversizedSVG, 3072 + SVGMaxBytes + 1},
+		{ProfileImageOrSVG, "photo.png", large, 3072},
+	}
+	for _, tc := range cases {
+		file := &countingReadSeeker{Reader: bytes.NewReader(tc.content)}
+		got := DefaultPolicy().CheckReader(tc.profile, tc.name, file)
+		want := DefaultPolicy().Check(tc.profile, tc.name, tc.content)
+		gotRejection, _ := AsRejection(got)
+		wantRejection, _ := AsRejection(want)
+		if want == nil {
+			require.NoError(t, got, tc.name)
+		} else {
+			require.NotNil(t, gotRejection, "%s: %v", tc.name, got)
+			assert.Equal(t, wantRejection.Reason, gotRejection.Reason, tc.name)
+		}
+		assert.LessOrEqual(t, file.read, tc.limit, tc.name)
+		assert.Equal(t, len(tc.content), file.Len(), "%s: rewound", tc.name)
+	}
+}
+
 func TestRejectionMatchesAvatarError(t *testing.T) {
 	t.Parallel()
 	err := DefaultPolicy().Check(ProfileRasterImage, "me.pdf", pdfBytes())
@@ -207,6 +258,11 @@ func TestProfiles(t *testing.T) {
 	assert.Contains(t, ProfileImageOrSVG.Accept(), ".svg")
 	assert.NotContains(t, ProfileRasterImage.Accept(), "svg")
 	assert.Equal(t, AvatarAccept, ProfileRasterImage.Accept())
+	for _, accept := range []string{ProfileRasterImage.Accept(), ProfileImageOrSVG.Accept()} {
+		values := strings.Split(accept, ",")
+		assert.Contains(t, values, ".apng")
+		assert.Contains(t, values, "image/apng")
+	}
 }
 
 // Every sniffed type the rules name must be one the detector produces, or the

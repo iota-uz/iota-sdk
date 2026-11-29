@@ -18,6 +18,18 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/intl"
 )
 
+// slugTag validates CreateDTO.Slug with ValidateSlug, so struct validation
+// and the upload service accept the same slugs.
+const slugTag = "upload_slug"
+
+func init() {
+	if err := constants.Validate.RegisterValidation(slugTag, func(fl validator.FieldLevel) bool {
+		return ValidateSlug(fl.Field().String()) == nil
+	}); err != nil {
+		panic(err)
+	}
+}
+
 type TypePolicy func(name string, detected *mimetype.MIME) error
 
 func (policy TypePolicy) Check(file Upload) error {
@@ -57,7 +69,7 @@ type CreateDTO struct {
 	File         io.ReadSeeker `validate:"required"`
 	Name         string        `validate:"required"`
 	Size         int           `validate:"required"`
-	Slug         string        `validate:"omitempty,alphanum"`
+	Slug         string        `validate:"omitempty,upload_slug"`
 	GeoPoint     *GeoPoint
 	UploadsPath  string // populated by service from uploadsconfig.Config.Path
 	Domain       string // populated by service from httpconfig.Config.Domain
@@ -78,6 +90,16 @@ func (d *CreateDTO) Ok(ctx context.Context) (map[string]string, bool) {
 		return errorMessages, true
 	}
 	for _, err := range errs.(validator.ValidationErrors) {
+		if err.Tag() == slugTag {
+			errorMessages[err.Field()] = l.MustLocalize(&i18n.LocalizeConfig{
+				MessageID: "ValidationErrors.custom",
+				TemplateData: map[string]string{
+					"Field": err.Field(),
+					"Error": "only letters, digits, '-' and '_', at most 128 characters",
+				},
+			})
+			continue
+		}
 		errorMessages[err.Field()] = l.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: fmt.Sprintf("ValidationErrors.%s", err.Tag()),
 			TemplateData: map[string]string{

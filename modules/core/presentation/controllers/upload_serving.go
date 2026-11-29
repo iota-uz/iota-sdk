@@ -47,7 +47,8 @@ var uploadsInlineMedia = map[string]bool{
 //     document's origin;
 //   - everything else: Content-Disposition: attachment and UploadsDownloadCSP.
 //
-// Every response also carries nosniff and X-Frame-Options: SAMEORIGIN. The
+// Every GET or HEAD response also carries nosniff and X-Frame-Options:
+// SAMEORIGIN; other methods get a plain-text 405 with Allow and nosniff. The
 // handler is the innermost writer, so its policy replaces a page policy an
 // outer middleware set.
 func publicUploadHeaders(next http.Handler) http.Handler {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"image"
 	"image/png"
+	"io"
 	"path/filepath"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
+	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 )
 
@@ -112,4 +114,39 @@ func TestUploadService_DeduplicatedUploadIsCheckedByIncomingNameAndServedPath(t 
 		_, err := service.Create(ctx, dto("logo.png"))
 		require.ErrorIs(t, err, upload.ErrTypeRejected)
 	})
+}
+
+// A batch is checked whole before anything is stored, including the earlier
+// uploads it would reuse: a later file matching an upload served as HTML must
+// not leave an earlier sibling stored.
+func TestUploadService_CreateManyChecksReuseTargetsFirst(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dto := func(name, content string) *upload.CreateDTO {
+		return &upload.CreateDTO{File: bytes.NewReader([]byte(content)), Name: name, Size: len(content)}
+	}
+	fresh, _, err := dto("new.txt", "fresh notes").ToEntity()
+	require.NoError(t, err)
+	reused, _, err := dto("reused.txt", "legacy notes").ToEntity()
+	require.NoError(t, err)
+	legacy := upload.New(reused.Hash(), "static/"+reused.Hash()+".html", "legacy.html", reused.Hash(), 12, reused.Mimetype())
+
+	repo := new(MockUploadRepository)
+	repo.On("GetBySlug", mock.Anything, fresh.Hash()).Return(nil, persistence.ErrUploadNotFound).Maybe()
+	repo.On("GetByHash", mock.Anything, fresh.Hash()).Return(nil, persistence.ErrUploadNotFound).Maybe()
+	repo.On("GetBySlug", mock.Anything, reused.Hash()).Return(legacy, nil).Maybe()
+	storage := new(MockUploadStorage)
+	service := services.NewUploadService(repo, storage, nil)
+
+	first, second := dto("new.txt", "fresh notes"), dto("reused.txt", "legacy notes")
+	_, err = service.CreateMany(ctx, []*upload.CreateDTO{first, second})
+	require.ErrorIs(t, err, upload.ErrTypeRejected)
+	storage.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+	for _, d := range []*upload.CreateDTO{first, second} {
+		offset, err := d.File.Seek(0, io.SeekCurrent)
+		require.NoError(t, err)
+		assert.Zero(t, offset, "%s is rewound", d.Name)
+		assert.Empty(t, d.Slug, "%s keeps its slug", d.Name)
+	}
 }

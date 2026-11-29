@@ -251,16 +251,29 @@ func (p Policy) Check(profile Profile, fileName string, content []byte) error {
 	return p.check(profile, fileName, mimetype.Detect(content), content, true)
 }
 
-// CheckReader checks a seekable file and rewinds it.
+// CheckReader checks a seekable file and rewinds it, as Check would. It reads
+// only what the checks read: the content-type detector's prefix, or at most
+// SVGMaxBytes+1 bytes of an SVG that ProfileImageOrSVG verifies.
 func (p Policy) CheckReader(profile Profile, fileName string, file io.ReadSeeker) error {
-	content, err := io.ReadAll(file)
+	var prefix bytes.Buffer
+	detected, err := mimetype.DetectReader(io.TeeReader(file, &prefix))
 	if err != nil {
 		return err
+	}
+	content := prefix.Bytes()
+	if final, _, ok := uploadExtensions(fileName); ok && profile == ProfileImageOrSVG && final == "svg" {
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if content, err = io.ReadAll(io.LimitReader(file, SVGMaxBytes+1)); err != nil {
+			return err
+		}
+		detected = mimetype.Detect(content)
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	return p.Check(profile, fileName, content)
+	return p.check(profile, fileName, detected, content, true)
 }
 
 // CheckServed checks a stored upload against profile by the base name of its
@@ -357,7 +370,7 @@ func (p Policy) check(profile Profile, fileName string, detected *mimetype.MIME,
 }
 
 // rasterAccept is the accept value of ProfileRasterImage.
-const rasterAccept = ".png,.jpg,.jpeg,.gif,.webp,image/png,image/jpeg,image/gif,image/webp"
+const rasterAccept = ".png,.apng,.jpg,.jpeg,.gif,.webp,image/png,image/apng,image/jpeg,image/gif,image/webp"
 
 // rasterTypes are the final extensions ProfileRasterImage accepts.
 var rasterTypes = extensionSet("png", "apng", "jpg", "jpeg", "jpe", "jfif", "gif", "webp")
