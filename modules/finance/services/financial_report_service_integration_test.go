@@ -280,7 +280,7 @@ func TestFinancialReportService_CashflowStatement_Integration(t *testing.T) {
 			_, periodOutflows, err := queryRepo.GetCashflowByCategory(filtered, filteredAccount.ID(), startDate, endDate)
 			require.NoError(t, err)
 			require.Len(t, periodOutflows, 1)
-			require.Equal(t, float64(100), periodOutflows[0].Percentage)
+			require.InDelta(t, 100.0, periodOutflows[0].Percentage, 1e-9)
 			require.Len(t, outflows, 1)
 			require.EqualValues(t, -5000, outflows[0].MonthlyAmounts["2024-06"].Amount())
 			vm := mappers.ToCashflowStatementViewModelWithMonthlyData(stmt, filteredAccount.Name(), inflows, outflows)
