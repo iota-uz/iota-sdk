@@ -206,3 +206,36 @@ func TestUploadService_CreateManyForgetsAReplacedSibling(t *testing.T) {
 	_, err := service.CreateMany(ctx, batch)
 	require.EqualError(t, err, "stop after the preflight", "the preflight passes and storing starts")
 }
+
+// A holder that gives its slug to an upload of other content keeps its stored
+// extension under its hash slug, and a later file of the batch that reuses it
+// is checked under that path before anything is stored.
+func TestUploadService_CreateManyChecksADisplacedHolder(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pngOf := func(size int) []byte {
+		var b bytes.Buffer
+		require.NoError(t, png.Encode(&b, image.NewRGBA(image.Rect(0, 0, size, size))))
+		return b.Bytes()
+	}
+	contentA, contentB := pngOf(2), pngOf(3)
+	dto := func(name, slug string, content []byte, profile upload.Profile) *upload.CreateDTO {
+		return &upload.CreateDTO{File: bytes.NewReader(content), Name: name, Size: len(content), Slug: slug, Profile: profile}
+	}
+	batch := []*upload.CreateDTO{
+		dto("brand.txt", "brand", contentA, upload.ProfilePublic),
+		dto("spare.png", "spare", contentB, upload.ProfilePublic),
+		dto("replacement.png", "brand", contentB, upload.ProfilePublic),
+		dto("final.png", "final", contentA, upload.ProfileRasterImage),
+	}
+	repo := new(MockUploadRepository)
+	repo.On("GetBySlug", mock.Anything, mock.Anything).Return(nil, persistence.ErrUploadNotFound)
+	repo.On("GetByHash", mock.Anything, mock.Anything).Return(nil, persistence.ErrUploadNotFound)
+	storage := new(MockUploadStorage)
+	service := services.NewUploadService(repo, storage, nil)
+
+	_, err := service.CreateMany(ctx, batch)
+	require.ErrorIs(t, err, upload.ErrTypeRejected)
+	storage.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+}

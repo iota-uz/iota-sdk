@@ -336,7 +336,7 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 		return nil, serrors.Wrap(op, ErrPrivateUploadPathInvalid)
 	}
 
-	targets, err := s.findReuseTargets(ctx, profile, data, entity, bytes, deduplicateByHash, replaceSlug)
+	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, bytes, deduplicateByHash, replaceSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +404,7 @@ type reuseTargets struct {
 // findReuseTargets finds the reuse targets of entity. Each one create would
 // serve for entity must pass profile under its own stored path; the incoming
 // name is checked separately.
-func (s *UploadService) findReuseTargets(ctx context.Context, profile upload.Profile, data *upload.CreateDTO, entity upload.Upload, content []byte, deduplicateByHash, replaceSlug bool) (reuseTargets, error) {
+func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLookup, profile upload.Profile, data *upload.CreateDTO, entity upload.Upload, content []byte, deduplicateByHash, replaceSlug bool) (reuseTargets, error) {
 	found := func(u upload.Upload, err error) (upload.Upload, error) {
 		if errors.Is(err, persistence.ErrUploadNotFound) {
 			return nil, nil //nolint:nilnil // not found is no target
@@ -414,11 +414,11 @@ func (s *UploadService) findReuseTargets(ctx context.Context, profile upload.Pro
 	served := func(u upload.Upload) error { return s.checkServedTarget(ctx, profile, data, u, content) }
 	var targets reuseTargets
 	var err error
-	if targets.up, err = found(s.repo.GetBySlug(ctx, entity.Slug())); err != nil {
+	if targets.up, err = found(uploads.GetBySlug(ctx, entity.Slug())); err != nil {
 		return reuseTargets{}, err
 	}
 	if targets.up == nil && deduplicateByHash {
-		if targets.up, err = found(s.repo.GetByHash(ctx, entity.Hash())); err != nil {
+		if targets.up, err = found(uploads.GetByHash(ctx, entity.Hash())); err != nil {
 			return reuseTargets{}, err
 		}
 	}
@@ -430,7 +430,7 @@ func (s *UploadService) findReuseTargets(ctx context.Context, profile upload.Pro
 	case !replaceSlug:
 		return targets, nil
 	}
-	if targets.existing, err = found(s.repo.GetByHash(ctx, entity.Hash())); err != nil || targets.existing == nil {
+	if targets.existing, err = found(uploads.GetByHash(ctx, entity.Hash())); err != nil || targets.existing == nil {
 		return targets, err
 	}
 	return targets, served(targets.existing)
@@ -446,13 +446,80 @@ func (s *UploadService) checkServedTarget(ctx context.Context, profile upload.Pr
 	return data.ValidateType.CheckServed(target)
 }
 
+// uploadLookup is what findReuseTargets resolves uploads through.
+type uploadLookup interface {
+	GetBySlug(ctx context.Context, slug string) (upload.Upload, error)
+	GetByHash(ctx context.Context, hash string) (upload.Upload, error)
+}
+
+// batchPlan replays, without storing anything, what Create does to the
+// uploads later files of a batch resolve against: it adds new uploads, gives
+// a slug to an existing upload of the same content, or overwrites the holder
+// of a slug. Lookups see the planned state first, then the repository.
+type batchPlan struct {
+	repo     uploadLookup
+	planned  []upload.Upload
+	replaced map[uint]bool // repository uploads the batch has changed
+}
+
+func newBatchPlan(repo uploadLookup) *batchPlan {
+	return &batchPlan{repo: repo, replaced: map[uint]bool{}}
+}
+
+func (p *batchPlan) find(ctx context.Context, match func(upload.Upload) bool, fromRepo func(context.Context) (upload.Upload, error)) (upload.Upload, error) {
+	for k := len(p.planned) - 1; k >= 0; k-- {
+		if match(p.planned[k]) {
+			return p.planned[k], nil
+		}
+	}
+	u, err := fromRepo(ctx)
+	if err == nil && u != nil && u.ID() != 0 && p.replaced[u.ID()] {
+		return nil, persistence.ErrUploadNotFound
+	}
+	return u, err
+}
+
+func (p *batchPlan) GetBySlug(ctx context.Context, slug string) (upload.Upload, error) {
+	return p.find(ctx, func(u upload.Upload) bool { return u.Slug() == slug },
+		func(ctx context.Context) (upload.Upload, error) { return p.repo.GetBySlug(ctx, slug) })
+}
+
+func (p *batchPlan) GetByHash(ctx context.Context, hash string) (upload.Upload, error) {
+	return p.find(ctx, func(u upload.Upload) bool { return u.Hash() == hash },
+		func(ctx context.Context) (upload.Upload, error) { return p.repo.GetByHash(ctx, hash) })
+}
+
+// replace puts next in the place of old.
+func (p *batchPlan) replace(old, next upload.Upload) {
+	if old.ID() != 0 {
+		p.replaced[old.ID()] = true
+	}
+	kept := p.planned[:0]
+	for _, u := range p.planned {
+		if u != old {
+			kept = append(kept, u)
+		}
+	}
+	p.planned = append(kept, next)
+}
+
+// withSlug is a copy of u under slug, stored where Upload.SetSlug would move it.
+func withSlug(u upload.Upload, slug string) upload.Upload {
+	ext := filepath.Ext(u.Name())
+	moved := filepath.Join(filepath.Dir(u.Path()), slug+ext)
+	if bucket, key, err := upload.ParseS3Path(u.Path()); err == nil {
+		moved = upload.S3Path(bucket, path.Join(path.Dir(key), slug+ext))
+	}
+	return upload.NewWithID(u.ID(), u.TenantID(), u.Hash(), moved, u.Name(), slug, u.Size().Bytes(), u.Mimetype(), u.Type(), u.CreatedAt(), u.UpdatedAt())
+}
+
 // checkCreate refuses a file Create would refuse for its policy, including an
-// upload it would reuse: an existing one, or one an earlier file of the same
-// batch (earlier, as checkCreate returned them) would store. It returns the
-// upload the file resolves to and rewinds data.File.
-func (s *UploadService) checkCreate(ctx context.Context, data *upload.CreateDTO, earlier []upload.Upload) (upload.Upload, error) {
+// upload it would reuse, as the uploads stand once the earlier files of the
+// batch are created (plan), then records what Create would do. It rewinds
+// data.File.
+func (s *UploadService) checkCreate(ctx context.Context, data *upload.CreateDTO, plan *batchPlan) error {
 	if err := s.Check(ctx, data); err != nil {
-		return nil, err
+		return err
 	}
 	prepared := *data
 	if prepared.UploadsPath == "" {
@@ -463,45 +530,27 @@ func (s *UploadService) checkCreate(ctx context.Context, data *upload.CreateDTO,
 	}
 	entity, content, err := prepared.ToEntity()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if _, err := data.File.Seek(0, io.SeekStart); err != nil {
-		return nil, err
+		return err
 	}
-	profile := publicProfile(data.Profile)
-	targets, err := s.findReuseTargets(ctx, profile, data, entity, content, true, true)
+	targets, err := s.findReuseTargets(ctx, plan, publicProfile(data.Profile), data, entity, content, true, true)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if targets.up != nil {
-		if targets.up.Hash() == entity.Hash() {
-			return targets.up, nil
-		}
-		return entity, nil
+	switch up, existing := targets.up, targets.existing; {
+	case up == nil:
+		plan.planned = append(plan.planned, entity)
+	case up.Hash() == entity.Hash():
+	case existing != nil:
+		plan.replace(up, withSlug(up, up.Hash()))
+		plan.replace(existing, withSlug(existing, entity.Slug()))
+	default:
+		entity.SetID(up.ID())
+		plan.replace(up, entity)
 	}
-	// As create resolves it: the slug first, then the content.
-	var sibling upload.Upload
-	for _, match := range []func(upload.Upload) bool{
-		func(u upload.Upload) bool { return u.Slug() == entity.Slug() },
-		func(u upload.Upload) bool { return u.Hash() == entity.Hash() },
-	} {
-		for _, u := range earlier {
-			if match(u) {
-				sibling = u
-				break
-			}
-		}
-		if sibling != nil {
-			break
-		}
-	}
-	if sibling != nil && sibling.Hash() == entity.Hash() {
-		if err := s.checkServedTarget(ctx, profile, data, sibling, content); err != nil {
-			return nil, err
-		}
-		return sibling, nil
-	}
-	return entity, nil
+	return nil
 }
 
 // moveSlugToExisting gives slug to existing and parks holder under its own hash.
@@ -564,21 +613,11 @@ func (s *UploadService) moveSlugToExisting(ctx context.Context, holder, existing
 // one or one an earlier file of the batch stores), before it stores the first
 // one, so a policy refusal leaves no stored sibling behind. Each file is read twice: once for the checks and once to store it.
 func (s *UploadService) CreateMany(ctx context.Context, data []*upload.CreateDTO) ([]upload.Upload, error) {
-	resolved := make([]upload.Upload, 0, len(data))
+	plan := newBatchPlan(s.repo)
 	for _, d := range data {
-		target, err := s.checkCreate(ctx, d, resolved)
-		if err != nil {
+		if err := s.checkCreate(ctx, d, plan); err != nil {
 			return nil, err
 		}
-		// A file that takes over a slug replaces the earlier file of the
-		// batch holding it, as Create would.
-		kept := resolved[:0]
-		for _, u := range resolved {
-			if u.Slug() != target.Slug() || u.Hash() == target.Hash() {
-				kept = append(kept, u)
-			}
-		}
-		resolved = append(kept, target)
 	}
 	entities := make([]upload.Upload, 0, len(data))
 	for _, d := range data {

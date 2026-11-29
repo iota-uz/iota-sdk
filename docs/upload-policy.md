@@ -59,8 +59,10 @@ upload, for `Create`, `CreateKeeping` and `CreateMany`. `CreatePrivate` does
 not deduplicate by content, only by its deterministic slug: two private
 uploads of the same bytes under different slugs are two records and two
 stored files. `CreateMany` checks every file, and every upload it would
-resolve to (an existing one, or one an earlier file of the same batch stores),
-before it stores the first one. It is checked by the name it arrives with and by the path the existing
+resolve to, before it stores the first one: it replays what `Create` does to
+the earlier files of the batch (new uploads, a slug moved to an upload of the
+same content, a holder overwritten) without storing anything, so each file is
+checked against the uploads as they will stand when it is created. It is checked by the name it arrives with and by the path the existing
 upload is served from (`Policy.CheckServed`), not by the existing upload's
 display name, which the record keeps: other references show that name. An
 existing upload whose stored extension the profile refuses (for example an
