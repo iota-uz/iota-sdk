@@ -27,12 +27,15 @@ var systemCatalogPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?information_schema`),
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?pg_`),
 	// Object-identifier types (and their _-prefixed array types) resolve a
-	// string to a catalog object. The text-search regconfig / regdictionary
-	// types disclose no relation.
-	regexp.MustCompile(`(^|[^a-z0-9_$])"?_?(regclass|regnamespace|regproc|regprocedure|regoper|regoperator|regtype|regrole|regcollation)([^a-z0-9_$]|$)`),
+	// string to a catalog object, and their input/output functions
+	// (regclassout(1259), regrolein('x')) do the same without a cast. aclitem
+	// reads role names the same way. The text-search regconfig /
+	// regdictionary types disclose no relation.
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?_?(regclass|regnamespace|regproc|regprocedure|regoper|regoperator|regtype|regrole|regcollation)(in|out|recv|send)?([^a-z0-9_$]|$)`),
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?_?aclitem([^a-z0-9_$]|$)`),
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?to_reg[a-z]*"?\s*\(`),
 	// Catalog helpers that live in pg_catalog without the pg_ prefix.
-	regexp.MustCompile(`(^|[^a-z0-9_$])"?(obj_description|col_description|shobj_description|format_type|current_schemas|has_[a-z_]+_privilege)"?\s*\(`),
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?(obj_description|col_description|shobj_description|format_type|current_schemas|has_[a-z_]+_privilege|oidvectortypes|acldefault|aclexplode|aclinsert|aclremove|aclcontains|aclitemin|aclitemout|makeaclitem)"?\s*\(`),
 	// Functions that run SQL text or dump a schema/table given by name; a
 	// query assembled from string fragments would bypass every name check.
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?(query|table|schema|database|cursor)_to_xml[a-z_]*"?\s*\(`),
@@ -41,7 +44,7 @@ var systemCatalogPatterns = []*regexp.Regexp{
 	// implicit regclass cast), and ones that disclose the server's network
 	// position. version(), current_database(), current_user and
 	// session_user stay available.
-	regexp.MustCompile(`(^|[^a-z0-9_$])"?(row_security_active|currval|nextval|setval|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port)"?\s*\(`),
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?(row_security_active|currval|nextval|setval|brin_summarize_range|brin_summarize_new_values|brin_desummarize_range|gin_clean_pending_list|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port)"?\s*\(`),
 	// search_path named outside a string; current_setting's argument is
 	// checked separately.
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?search_path`),
@@ -64,7 +67,10 @@ func catalogAttributeFunctions() []string {
 		"has_largeobject_privilege", "has_parameter_privilege", "has_schema_privilege",
 		"has_sequence_privilege", "has_server_privilege", "has_table_privilege",
 		"has_tablespace_privilege", "has_type_privilege",
+		"oidvectortypes", "acldefault", "aclexplode", "aclinsert", "aclremove", "aclcontains",
+		"aclitemin", "aclitemout", "makeaclitem",
 		"row_security_active", "currval", "nextval", "setval",
+		"brin_summarize_range", "brin_summarize_new_values", "brin_desummarize_range", "gin_clean_pending_list",
 		"inet_server_addr", "inet_server_port", "inet_client_addr", "inet_client_port",
 		"current_setting",
 	}
@@ -75,14 +81,16 @@ func catalogAttributeFunctions() []string {
 	return names
 }
 
-// attributeCallPattern matches one of names right after a ".", quoted or
-// not, across whitespace (comments are blanked before the patterns run).
+// attributeCallPattern matches one of names as the whole identifier right
+// after a ".", quoted or not, across whitespace (comments are blanked before
+// the patterns run): t."currval total" and t.currvalé are other names.
 func attributeCallPattern(names []string) *regexp.Regexp {
 	quoted := make([]string, len(names))
 	for i, name := range names {
 		quoted[i] = regexp.QuoteMeta(name)
 	}
-	return regexp.MustCompile(`\.[ \t\n\r\f\v]*"?(?:` + strings.Join(quoted, "|") + `)"?([^a-z0-9_$]|$)`)
+	alternatives := `(?:` + strings.Join(quoted, "|") + `)`
+	return regexp.MustCompile(`\.[ \t\n\r\f\v]*(?:"` + alternatives + `"|` + alternatives + `(?:[^a-z0-9_$\x{80}-\x{10FFFF}]|$))`)
 }
 
 // currentSettingCall finds current_setting calls in masked text.
@@ -120,17 +128,21 @@ func isTrustedCatalogQuery(ctx context.Context, query string) bool {
 //
 //   - information_schema and any pg_* relation or function (qualified,
 //     unqualified, quoted, any case);
-//   - reg* object-identifier casts except regconfig / regdictionary, and
+//   - reg* object-identifier casts except regconfig / regdictionary, their
+//     input/output functions (regclassout, regrolein, ...), aclitem, and
 //     to_reg* calls;
 //   - catalog helpers (obj_description, col_description, format_type,
-//     has_*_privilege, current_schemas, ...);
+//     has_*_privilege, current_schemas, oidvectortypes, the acl* functions,
+//     ...);
 //   - functions that execute SQL from a string (query_to_xml family,
 //     ts_stat, ts_rewrite, dblink, crosstab, connectby, xpath_table);
 //   - functions that resolve a relation or sequence named in a string
-//     (row_security_active, currval, nextval, setval) and the inet_server_* /
+//     (row_security_active, currval, nextval, setval, brin_summarize_*,
+//     brin_desummarize_range, gin_clean_pending_list) and the inet_server_* /
 //     inet_client_* functions;
 //   - search_path outside a string literal, and current_setting with any
-//     argument but a single plain literal that does not name search_path;
+//     argument but a single plain literal that does not name search_path,
+//     optionally followed by true or false;
 //   - the functions above in field-selection notation, (arg).fn, matched by
 //     exact name after a ".";
 //   - U& Unicode-escaped identifiers and strings;
@@ -141,10 +153,12 @@ func isTrustedCatalogQuery(ctx context.Context, query string) bool {
 // String literals and -- comments are blanked before the catalog-name
 // patterns run, so `LIKE '%pg_dump%'` and `LIKE '%/*%'` pass. A pg_* name
 // written as an alias (`AS pg_total`) is not a reference; any other pg_*
-// identifier is, columns included. From the first plain literal
-// that contains a backslash on, nothing is blanked: with
-// standard_conforming_strings off PostgreSQL would split it differently. Semicolons inside literals, quoted identifiers
-// and comments do not count as statement separators.
+// identifier is, columns included. From the first plain literal whose end
+// depends on backslash escapes ('x\'y') on, nothing is blanked: with
+// standard_conforming_strings off PostgreSQL would split it differently; a
+// backslash literal that ends at the same quote either way ('C:\path') is
+// blanked like any other. Semicolons inside literals, quoted identifiers and
+// comments do not count as statement separators, nor does a leading ";".
 //
 // The SDK schema lister and describer run their own catalog SQL through the
 // same executor; they mark it with a context value only this package can set,
@@ -161,10 +175,11 @@ func NewSystemCatalogPolicy() QueryPolicy {
 		// ASCII folding, as PostgreSQL folds unquoted identifiers, keeps
 		// offsets in folded and masked aligned.
 		folded := asciiLower(query)
-		masked := asciiLower(maskSQL(query, false))
+		masked := asciiLower(maskSQL(query, maskOptions{literals: true}))
 		// maskSQL leaves everything after an ambiguous backslash literal
-		// visible, so a real comment cannot hide in what it blanked.
-		if strings.Contains(masked, "/*") {
+		// visible, so a real comment cannot hide in what it blanked; quoted
+		// identifiers are blanked here, as "a/*b" is a name.
+		if strings.Contains(maskSQL(query, maskOptions{literals: true, identifiers: true}), "/*") {
 			return refuseCatalog(blockCommentMessage)
 		}
 		for _, pattern := range rawSystemCatalogPatterns {
@@ -172,7 +187,7 @@ func NewSystemCatalogPolicy() QueryPolicy {
 				return refuseCatalog(systemCatalogMessage)
 			}
 		}
-		if !currentSettingArgumentsSafe(folded, masked) {
+		if !currentSettingArgumentsSafe(asciiLower(maskSQL(query, maskOptions{})), masked) {
 			return refuseCatalog(systemCatalogMessage)
 		}
 		unaliased := blankPGAliases(masked)
@@ -181,7 +196,7 @@ func NewSystemCatalogPolicy() QueryPolicy {
 				return refuseCatalog(systemCatalogMessage)
 			}
 		}
-		if hasStatementAfterSemicolon(maskSQL(query, true)) {
+		if hasStatementAfterSemicolon(maskSQL(query, maskOptions{literals: true, identifiers: true, standardStrings: true})) {
 			return refuseCatalog(multiStatementMessage)
 		}
 		return nil
@@ -190,10 +205,11 @@ func NewSystemCatalogPolicy() QueryPolicy {
 
 // currentSettingArgumentsSafe admits current_setting only with a single
 // literal setting name that is not search_path: an expression could assemble
-// that name from fragments.
-func currentSettingArgumentsSafe(folded, masked string) bool {
+// that name from fragments. uncommented is the query with -- comments
+// blanked, aligned with masked.
+func currentSettingArgumentsSafe(uncommented, masked string) bool {
 	for _, loc := range currentSettingCall.FindAllStringIndex(masked, -1) {
-		args := currentSettingArgs.FindStringSubmatch(folded[loc[1]:])
+		args := currentSettingArgs.FindStringSubmatch(uncommented[loc[1]:])
 		if args == nil || strings.Contains(args[1], "search_path") {
 			return false
 		}
@@ -201,15 +217,20 @@ func currentSettingArgumentsSafe(folded, masked string) bool {
 	return true
 }
 
-// blankPGAliases blanks pg_-prefixed names written as an alias (AS pg_total),
-// unless a "." or "(" follows: a qualified name after AS is a type, and the
-// pattern keeps refusing it.
+// aliasColumnList matches a table alias's column list: plain or quoted
+// names only, which a type modifier or a call argument list is not.
+var aliasColumnList = regexp.MustCompile(`^\((?:[ \t\n\r\f\v]*(?:[a-z_][a-z0-9_$]*|"(?:[^"]|"")*")[ \t\n\r\f\v]*,)*[ \t\n\r\f\v]*(?:[a-z_][a-z0-9_$]*|"(?:[^"]|"")*")[ \t\n\r\f\v]*\)`)
+
+// blankPGAliases blanks pg_-prefixed names written as an alias (AS pg_total,
+// AS pg_totals(n)), unless a "." or another "(" follows: a qualified name after
+// AS is a type, and the pattern keeps refusing it. Only the alias is blanked;
+// names in its column list stay visible.
 func blankPGAliases(masked string) string {
 	out := []byte(masked)
 	for _, m := range pgAlias.FindAllStringSubmatchIndex(masked, -1) {
 		start, end := m[4], m[5]
 		rest := strings.TrimLeft(masked[end:], " \t\n\r\f\v")
-		if rest != "" && (rest[0] == '.' || rest[0] == '(') {
+		if rest != "" && (rest[0] == '.' || (rest[0] == '(' && !aliasColumnList.MatchString(rest))) {
 			continue
 		}
 		for k := start; k < end; k++ {
@@ -240,9 +261,11 @@ func (e *systemCatalogError) Error() string { return e.message }
 func (e *systemCatalogError) Unwrap() error { return ErrSystemCatalogAccess }
 
 // hasStatementAfterSemicolon reports whether anything other than whitespace
-// or further semicolons follows the first semicolon. query must already have
-// literals, identifiers and comments blanked.
+// or further semicolons follows the first semicolon that ends a statement:
+// PostgreSQL drops empty statements. query must already have literals,
+// identifiers and comments blanked.
 func hasStatementAfterSemicolon(query string) bool {
+	query = strings.TrimLeft(query, "; \t\n\r\f\v")
 	idx := strings.IndexByte(query, ';')
 	if idx < 0 {
 		return false
@@ -250,20 +273,33 @@ func hasStatementAfterSemicolon(query string) bool {
 	return strings.TrimLeft(query[idx+1:], "; \t\n\r\f\v") != ""
 }
 
-// maskSQL replaces string literals ('...', E'...', $tag$...$tag$) and --
-// comments with spaces. Quoted identifiers are skipped as units.
+// maskOptions selects what maskSQL blanks besides -- comments.
+type maskOptions struct {
+	// literals blanks '...', E'...' and $tag$...$tag$ literals.
+	literals bool
+	// identifiers blanks quoted identifiers; otherwise they stay visible.
+	identifiers bool
+	// standardStrings reads plain literals with standard_conforming_strings
+	// on, the PostgreSQL default. Otherwise a plain literal whose end depends
+	// on that setting stops the masking, leaving it and everything after it
+	// visible.
+	standardStrings bool
+}
+
+// maskSQL replaces -- comments, and the literals and quoted identifiers opts
+// selects, with spaces of the same length, so offsets stay aligned with
+// query. Constructs are recognised in PostgreSQL's order of precedence, so a
+// quote inside a comment or a "--" inside a literal is not a token.
 //
-// For the catalog-name checks (statementSplit false) quoted identifiers stay
-// visible and masking stops at a plain '...' literal that contains a
-// backslash, leaving it and everything after it visible. For the statement
-// split (statementSplit true) identifiers are blanked too and such literals
-// are read with standard_conforming_strings on, the PostgreSQL default; the
-// split check is a belt, since the extended query protocol refuses multiple
-// statements anyway.
+// Without standardStrings, a plain literal that ends at the same quote with
+// and without backslash escapes (such as 'C:\path') is masked and the scan
+// goes on; one that does not ('x\'y') stops the masking. The statement split
+// uses standardStrings: it is a belt, since the extended query protocol
+// refuses multiple statements anyway.
 //
 // Unterminated constructs blank the rest of the query. Block comments are not
 // handled: callers refuse them first.
-func maskSQL(query string, statementSplit bool) string {
+func maskSQL(query string, opts maskOptions) string {
 	out := []byte(query)
 	blank := func(from, to int) {
 		for k := from; k < to && k < len(out); k++ {
@@ -275,32 +311,16 @@ func maskSQL(query string, statementSplit bool) string {
 		switch {
 		case c == '\'':
 			escapes := i > 0 && (query[i-1] == 'e' || query[i-1] == 'E') && (i == 1 || !isSQLIdentByte(query[i-2]))
-			j := i + 1
-			hasBackslash := false
-			for j < len(query) {
-				if query[j] == '\\' {
-					hasBackslash = true
-					if escapes {
-						j += 2
-						continue
-					}
-				}
-				if query[j] == '\'' {
-					if j+1 < len(query) && query[j+1] == '\'' {
-						j += 2
-						continue
-					}
-					break
-				}
-				j++
-			}
-			if !escapes && hasBackslash && !statementSplit {
+			end := literalEnd(query, i, escapes)
+			if !escapes && !opts.standardStrings && literalEnd(query, i, true) != end {
 				// Where this literal ends depends on standard_conforming_strings:
 				// leave it and the rest of the query visible.
 				return string(out)
 			}
-			blank(i, j+1)
-			i = j + 1
+			if opts.literals {
+				blank(i, end)
+			}
+			i = end
 		case c == '"':
 			j := i + 1
 			for j < len(query) {
@@ -313,17 +333,14 @@ func maskSQL(query string, statementSplit bool) string {
 				}
 				j++
 			}
-			if statementSplit {
+			if opts.identifiers {
 				blank(i, j+1)
 			}
 			i = j + 1
 		case c == '-' && i+1 < len(query) && query[i+1] == '-':
-			end := strings.IndexAny(query[i:], "\n\r")
-			if end < 0 {
-				end = len(query) - i
-			}
-			blank(i, i+end)
-			i += end
+			end := lineCommentEnd(query, i)
+			blank(i, end)
+			i = end
 		case c == '$' && (i == 0 || !isSQLIdentByte(query[i-1])):
 			j := i + 1
 			if j < len(query) && query[j] >= '0' && query[j] <= '9' {
@@ -339,13 +356,14 @@ func maskSQL(query string, statementSplit bool) string {
 			}
 			tag := query[i : j+1]
 			end := strings.Index(query[j+1:], tag)
-			if end < 0 {
-				blank(i, len(query))
-				i = len(query)
-				continue
+			next := len(query)
+			if end >= 0 {
+				next = j + 1 + end + len(tag)
 			}
-			blank(i, j+1+end+len(tag))
-			i = j + 1 + end + len(tag)
+			if opts.literals {
+				blank(i, next)
+			}
+			i = next
 		default:
 			i++
 		}

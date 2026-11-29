@@ -13,6 +13,29 @@ import (
 // validIdentifier validates SQL identifiers for safe dynamic query construction.
 var validIdentifier = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
+// quoteIdentifier returns name as a PostgreSQL quoted identifier, every
+// embedded double quote doubled, so the name cannot end the identifier early.
+// Catalog SQL the policies trust is built from names only through it.
+func quoteIdentifier(name string) (string, error) {
+	if name == "" || strings.IndexByte(name, 0) >= 0 {
+		return "", fmt.Errorf("invalid SQL identifier %q", name)
+	}
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`, nil
+}
+
+// qualifiedName quotes schema and name as schema.name.
+func qualifiedName(schema, name string) (string, error) {
+	quotedSchema, err := quoteIdentifier(schema)
+	if err != nil {
+		return "", err
+	}
+	quotedName, err := quoteIdentifier(name)
+	if err != nil {
+		return "", err
+	}
+	return quotedSchema + "." + quotedName, nil
+}
+
 // maxCacheEntries limits the cache map size; stale entries are evicted when exceeded.
 const maxCacheEntries = 256
 
@@ -266,13 +289,15 @@ func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema 
 		if !validIdentifier.MatchString(name) {
 			continue
 		}
-		// Identifiers are double-quoted so mixed-case names like
-		// `"SalesByDay"` are preserved (unquoted SQL folds them to
-		// lowercase and the view lookup silently 404s). name matched
-		// validIdentifier above, so no quote-escaping is needed.
+		// Quoting preserves mixed-case names like "SalesByDay"; the
+		// literal is safe because name matched validIdentifier.
+		relation, err := qualifiedName(schema, name)
+		if err != nil {
+			continue
+		}
 		parts = append(parts, fmt.Sprintf(
-			`SELECT '%s'::text AS name, count(*)::bigint AS cnt FROM (SELECT 1 FROM "%s"."%s" LIMIT %d) t`,
-			name, schema, name, limit,
+			`SELECT '%s'::text AS name, count(*)::bigint AS cnt FROM (SELECT 1 FROM %s LIMIT %d) t`,
+			name, relation, limit,
 		))
 	}
 	if len(parts) == 0 {
@@ -577,17 +602,15 @@ func (d *QueryExecutorSchemaDescriber) SchemaDescribe(ctx context.Context, table
 	}
 
 	if d.sampleRows > 0 {
-		// Identifiers are validated by pg_attribute lookup above, so
-		// double-quoting preserves case without opening injection.
-		sampleSQL := fmt.Sprintf(
-			`SELECT * FROM "%s"."%s" LIMIT %d`,
-			resolvedSchema, bareName, d.sampleRows,
-		)
-		if sampleRes, sampleErr := d.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, sampleSQL), sampleSQL, nil, 10*time.Second); sampleErr == nil && sampleRes != nil {
-			ts.SampleRows = sampleRes.AllMaps()
+		// A selectable table's name can hold any character but NUL, so it
+		// is quoted, never pasted. Sample failure is non-fatal: column
+		// metadata is the primary payload, preview is a nicety.
+		if relation, quoteErr := qualifiedName(resolvedSchema, bareName); quoteErr == nil {
+			sampleSQL := fmt.Sprintf(`SELECT * FROM %s LIMIT %d`, relation, d.sampleRows)
+			if sampleRes, sampleErr := d.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, sampleSQL), sampleSQL, nil, 10*time.Second); sampleErr == nil && sampleRes != nil {
+				ts.SampleRows = sampleRes.AllMaps()
+			}
 		}
-		// Sample failure is non-fatal — column metadata is the
-		// primary payload, preview is a nicety.
 	}
 
 	return ts, nil

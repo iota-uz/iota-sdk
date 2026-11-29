@@ -1,6 +1,7 @@
 package sql
 
 import (
+	"regexp"
 	"strings"
 )
 
@@ -40,12 +41,17 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 		haveIdent bool
 		semicolon bool
 		afterDot  bool // the last token was "."
+		pending   []pendingCall
 	)
 	masked.Grow(len(query))
+	// inStatement reports a token since the last ";": PostgreSQL drops
+	// empty statements, so a leading or repeated ";" separates nothing.
+	inStatement := false
 	token := func() {
 		if semicolon {
 			scan.statementAfterSemicolon = true
 		}
+		inStatement = true
 	}
 	identifier := func(name string) {
 		if afterDot {
@@ -87,25 +93,9 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 		case c == '\'':
 			token()
 			escapes := !standardConformingStrings || (haveIdent && isEscapeStringPrefix(query, i, lastIdent))
-			j := i + 1
-			for j < len(query) {
-				if escapes && query[j] == '\\' {
-					j += 2
-					continue
-				}
-				if query[j] == '\'' {
-					if j+1 < len(query) && query[j+1] == '\'' {
-						j += 2
-						continue
-					}
-					j++
-					break
-				}
-				j++
-			}
 			masked.WriteByte(' ')
 			haveIdent, afterDot = false, false
-			i = j
+			i = literalEnd(query, i, escapes)
 		case c == '"':
 			token()
 			var name strings.Builder
@@ -175,7 +165,7 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 		case c == '(':
 			token()
 			if haveIdent {
-				scan.calls = append(scan.calls, lastIdent)
+				pending = append(pending, pendingCall{name: lastIdent, paren: masked.Len()})
 			}
 			masked.WriteByte(c)
 			haveIdent, afterDot = false, false
@@ -188,7 +178,9 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 			haveIdent, afterDot = false, true
 			i++
 		case c == ';':
-			semicolon = true
+			if inStatement {
+				semicolon = true
+			}
 			masked.WriteByte(c)
 			haveIdent, afterDot = false, false
 			i++
@@ -200,7 +192,121 @@ func scanSQL(query string, standardConformingStrings bool) sqlScan {
 		}
 	}
 	scan.masked = masked.String()
+	for _, call := range pending {
+		if !declaresCTEColumns(scan.masked, call.paren) {
+			scan.calls = append(scan.calls, call.name)
+		}
+	}
 	return scan
+}
+
+type pendingCall struct {
+	name  string
+	paren int // offset of the "(" in the masked text
+}
+
+// cteBody matches what follows a CTE's column list: AS, optionally
+// [NOT] MATERIALIZED, and a parenthesised query. A function call cannot be
+// followed by this: an alias cannot start with "(", and a column definition
+// list cannot start with a reserved word, a "(" or "VALUES (".
+var cteBody = regexp.MustCompile(`(?i)^\s*as\s+(?:not\s+)?(?:materialized\s*)?\(\s*(?:(?:select|with|table)(?:[^a-z0-9_$\x{80}-\x{10FFFF}]|$)|values\s*\(|\()`)
+
+// declaresCTEColumns reports that the "(" at paren in masked opens a CTE
+// column list, as in WITH name(a, b) AS (SELECT ...), rather than a call.
+func declaresCTEColumns(masked string, paren int) bool {
+	depth := 0
+	for k := paren; k < len(masked); k++ {
+		switch masked[k] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return cteBody.MatchString(masked[k+1:])
+			}
+		}
+	}
+	return false
+}
+
+// literalEnd returns the offset just past the '...' literal that opens at
+// open, or len(query) when it is not closed. escapes reads backslash escapes,
+// as in E'...'. A literal continued on a later line ('a'<newline>'b') is one
+// literal and keeps the escape mode of its first part, as in PostgreSQL.
+func literalEnd(query string, open int, escapes bool) int {
+	j := open + 1
+	for j < len(query) {
+		switch {
+		case escapes && query[j] == '\\':
+			j += 2
+		case query[j] == '\'' && j+1 < len(query) && query[j+1] == '\'':
+			j += 2
+		case query[j] == '\'':
+			next := quoteContinuation(query, j+1)
+			if next < 0 {
+				return j + 1
+			}
+			j = next + 1
+		default:
+			j++
+		}
+	}
+	return len(query)
+}
+
+// quoteContinuation returns the offset of the quote that continues a literal
+// ending just before from, or -1. It follows PostgreSQL's quotecontinue rule:
+// horizontal whitespace or -- comments, a newline, then whitespace or --
+// comments each ended by a newline, then the quote.
+func quoteContinuation(query string, from int) int {
+	k := from
+	for k < len(query) {
+		switch {
+		case query[k] == ' ' || query[k] == '\t' || query[k] == '\f':
+			k++
+			continue
+		case query[k] == '-' && k+1 < len(query) && query[k+1] == '-':
+			k = lineCommentEnd(query, k)
+			continue
+		}
+		break
+	}
+	if k >= len(query) || (query[k] != '\n' && query[k] != '\r') {
+		return -1
+	}
+	for k < len(query) {
+		switch {
+		case isSQLSpace(query[k]):
+			k++
+			continue
+		case query[k] == '-' && k+1 < len(query) && query[k+1] == '-':
+			k = lineCommentEnd(query, k)
+			if k >= len(query) {
+				return -1
+			}
+			k++
+			continue
+		}
+		break
+	}
+	if k < len(query) && query[k] == '\'' {
+		return k
+	}
+	return -1
+}
+
+// lineCommentEnd returns the offset of the newline that ends the -- comment
+// at k, or len(query).
+func lineCommentEnd(query string, k int) int {
+	end := strings.IndexAny(query[k:], "\n\r")
+	if end < 0 {
+		return len(query)
+	}
+	return k + end
+}
+
+func isSQLSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
 }
 
 // isEscapeStringPrefix reports an E'...' literal: the quote directly follows
