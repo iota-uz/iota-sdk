@@ -7,6 +7,7 @@ import (
 
 	bichatsql "github.com/iota-uz/iota-sdk/pkg/bichat/sql"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func boundaryExecutors() map[string]*bichatsql.SafeQueryExecutor {
@@ -122,7 +123,9 @@ func TestSystemCatalogPolicy_RefusesRegistryFunctions(t *testing.T) {
 				`SELECT ('1259'::oid)."` + name + `"`,
 				`SELECT (x) . ` + name + ` FROM t`,
 			} {
-				assert.ErrorIs(t, policy.Check(context.Background(), query), bichatsql.ErrSystemCatalogAccess, query)
+				t.Run(query, func(t *testing.T) {
+					require.ErrorIs(t, policy.Check(context.Background(), query), bichatsql.ErrSystemCatalogAccess)
+				})
 			}
 		}
 	}
@@ -136,7 +139,9 @@ func TestSystemCatalogPolicy_RefusesRegistryFunctions(t *testing.T) {
 		`SELECT brin_summarize_new_values('sales.orders_brin')`,
 		`SELECT gin_clean_pending_list('sales.orders_gin')`,
 	} {
-		assert.ErrorIs(t, policy.Check(context.Background(), query), bichatsql.ErrSystemCatalogAccess, query)
+		t.Run(query, func(t *testing.T) {
+			require.ErrorIs(t, policy.Check(context.Background(), query), bichatsql.ErrSystemCatalogAccess)
+		})
 	}
 	for _, query := range []string{
 		`SELECT regtype_name, regclass_out, t.regclassout_note FROM t`,
