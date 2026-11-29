@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Release ITF applications when their harnesses close so finished parallel tests do not retain them until package completion."
+}
