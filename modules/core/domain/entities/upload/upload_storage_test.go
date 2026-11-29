@@ -74,6 +74,17 @@ func TestCreateDTO_StorageLocationMirrorsFilesystemLayout(t *testing.T) {
 	require.Equal(t, "s3://uploads/static/renamed.pdf", located.Path())
 }
 
+func TestUpload_PreviewURLUnderAbsoluteUploadsRootStaysOnTheApplication(t *testing.T) {
+	t.Parallel()
+	content := []byte("%PDF-1.7\nabsolute")
+
+	entity, _, err := (&upload.CreateDTO{File: bytes.NewReader(content), Name: "a.pdf", Size: len(content), Slug: "slug", UploadsPath: "/srv/app/uploads"}).ToEntity()
+	require.NoError(t, err)
+	require.Equal(t, "/srv/app/uploads/slug.pdf", entity.Path())
+	require.Equal(t, "/srv/app/uploads/slug.pdf", entity.PreviewURL())
+	require.Equal(t, entity.URL().String(), entity.PreviewURL())
+}
+
 func TestUpload_URLUsesHostOnlyWhenConfigured(t *testing.T) {
 	t.Parallel()
 	// Falsely green if both cases accidentally shared one constructor default.
