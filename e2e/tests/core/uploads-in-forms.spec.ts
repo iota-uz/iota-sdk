@@ -137,6 +137,51 @@ test.describe('upload inputs nested in htmx forms', () => {
 		expect(pageErrors).toEqual([]);
 	});
 
+	test('an upload keeps its own sync and fields inside a form with hx-sync, hx-vals and hx-headers', async ({ page }) => {
+		const pageErrors: string[] = [];
+		page.on('pageerror', (e) => pageErrors.push(e.message));
+		await page.goto('/account');
+		const form = page.getByTestId('account-profile-form');
+		// The form gets the request settings a consumer's form may carry. htmx
+		// reads them when a request is issued.
+		await form.evaluate((el) => {
+			el.setAttribute('hx-sync', 'this:drop');
+			el.setAttribute('hx-vals', JSON.stringify({ formKey: 'form', _id: 'not-the-input', _name: 'NotAvatarID' }));
+			el.setAttribute('hx-headers', JSON.stringify({ 'X-Consumer-Token': 'kept' }));
+		});
+
+		// Hold the form's own request in flight.
+		let releaseSave: () => void = () => {};
+		const saveHeld = new Promise<void>((resolve) => (releaseSave = resolve));
+		await page.route('**/account', async (route) => {
+			if (route.request().method() !== 'POST') return route.continue();
+			await saveHeld;
+			await route.abort();
+		});
+		const saveSent = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/account');
+		await form.getByTestId('account-profile-save').click();
+		await saveSent;
+
+		// The input's own hx-sync governs it: the form's in-flight request does
+		// not drop the upload.
+		const uploaded = waitForUpload(page, '/uploads/avatar');
+		await form.locator('input[type=file]').setInputFiles({ name: 'synced.png', mimeType: 'image/png', buffer: solidPNG(16, [0, 0, 200]) });
+		const response = await uploaded;
+		releaseSave();
+		expect(response.status()).toBe(200);
+		const request = response.request();
+		// Consumer headers are inherited on purpose (a CSRF or tenant header set
+		// on the page must reach the upload route).
+		expect(request.headers()['x-consumer-token']).toBe('kept');
+		// Inherited hx-vals cannot replace the input's own fields.
+		const body = request.postDataBuffer()!.toString('latin1');
+		expect(body).toMatch(/name="_name"\r\n\r\nAvatarID\r\n/);
+		expect(body).not.toContain('not-the-input');
+		expect(body).not.toContain('NotAvatarID');
+		await expect(form.locator('img[alt="synced.png"]')).toBeVisible();
+		expect(pageErrors).toEqual([]);
+	});
+
 	test('tenant logo accepts a clean SVG that renders in the sidebar and refuses a scripted one', async ({ page }) => {
 		await page.goto('/settings/logo');
 		const fullLogo = page.locator('#logo-form-fields input[type=file]').first();

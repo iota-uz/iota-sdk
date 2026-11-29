@@ -112,6 +112,12 @@ func uploadInputDropAttrs(id string) templ.Attributes {
 // hx-disabled-elt="find button" resolves against the input, matches nothing
 // and makes htmx throw before the upload is sent; an inherited hx-swap or
 // hx-include would reshape the upload's own request and response.
+//
+// hx-sync and hx-vals are set on the input itself, so its own sync applies and
+// an inherited value cannot replace its fields (an ancestor's other keys are
+// still sent, as the enclosing form's inputs are). hx-headers stays inherited
+// on purpose: a header the page sets for every request, such as a CSRF or
+// tenant header, must reach the upload route.
 var uploadInputIsolationAttrs = templ.Attributes{
 	"hx-disabled-elt": "unset",
 	"hx-include":      "unset",
