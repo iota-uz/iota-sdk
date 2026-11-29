@@ -2,8 +2,10 @@ package core_test
 
 import (
 	"context"
+	"embed"
 	"testing"
 
+	"github.com/a-h/templ"
 	"github.com/iota-uz/go-i18n/v2/i18n"
 	"github.com/iota-uz/iota-sdk/modules/core"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
@@ -21,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func compileSettings(t *testing.T, opts *core.ModuleOptions, loggingOpts ...logging.ComponentOption) (*composition.Container, application.Application) {
+func compileSettings(t *testing.T, opts *core.ModuleOptions, extra ...composition.Component) (*composition.Container, application.Application) {
 	t.Helper()
 	if opts == nil {
 		opts = &core.ModuleOptions{}
@@ -48,7 +50,7 @@ func compileSettings(t *testing.T, opts *core.ModuleOptions, loggingOpts ...logg
 	require.NoError(t, err)
 
 	engine := composition.NewEngine()
-	require.NoError(t, engine.Register(logging.NewComponent(loggingOpts...), core.NewComponent(opts)))
+	require.NoError(t, engine.Register(append([]composition.Component{core.NewComponent(opts)}, extra...)...))
 	container, err := engine.Compile(
 		composition.NewBuildContext(app, src, composition.WithLogger(logger)),
 		composition.CapabilityAPI,
@@ -84,7 +86,7 @@ func TestComponentSettingsContributions(t *testing.T) {
 
 	t.Run("defaults", func(t *testing.T) {
 		t.Parallel()
-		container, _ := compileSettings(t, nil)
+		container, _ := compileSettings(t, nil, logging.NewComponent())
 		pages := settingsPagesByKey(container.SettingsSections())
 		for _, key := range corePages {
 			assert.Contains(t, pages, key)
@@ -97,7 +99,7 @@ func TestComponentSettingsContributions(t *testing.T) {
 		t.Parallel()
 		container, _ := compileSettings(t, &core.ModuleOptions{
 			UserControllerOptions: []controllers.UserControllerOption{controllers.WithUserControllerBasePath("/people")},
-		}, logging.WithHistoryBasePath("/audit"))
+		}, logging.NewComponent(logging.WithHistoryBasePath("/audit")))
 		pages := settingsPagesByKey(container.SettingsSections())
 		assert.Equal(t, "/people", pages[core.SettingsPageUsers].Href)
 		assert.Equal(t, "/audit", pages[logging.SettingsPageHistory].Href)
@@ -105,7 +107,7 @@ func TestComponentSettingsContributions(t *testing.T) {
 
 	t.Run("SkipAdminControllers drops core pages", func(t *testing.T) {
 		t.Parallel()
-		container, _ := compileSettings(t, &core.ModuleOptions{SkipAdminControllers: true})
+		container, _ := compileSettings(t, &core.ModuleOptions{SkipAdminControllers: true}, logging.NewComponent())
 		pages := settingsPagesByKey(container.SettingsSections())
 		for _, key := range corePages {
 			assert.NotContains(t, pages, key)
@@ -119,7 +121,7 @@ func TestComponentSettingsContributions(t *testing.T) {
 // remaining languages.
 func TestComponentSettingsKeysAreTranslated(t *testing.T) {
 	t.Parallel()
-	container, app := compileSettings(t, nil)
+	container, app := compileSettings(t, nil, logging.NewComponent())
 	localizer := i18n.NewLocalizer(app.Bundle(), "en")
 
 	sections := container.SettingsSections()
@@ -135,4 +137,37 @@ func TestComponentSettingsKeysAreTranslated(t *testing.T) {
 			assert.NoError(t, err, "missing translation for %q", key)
 		}
 	}
+}
+
+type settingsArtworkComponent struct {
+	illustration templ.Component
+}
+
+func (settingsArtworkComponent) Descriptor() composition.Descriptor {
+	return composition.Descriptor{Name: "app", Requires: []string{"core"}}
+}
+
+func (settingsArtworkComponent) LocaleFS() []*embed.FS { return nil }
+
+func (a settingsArtworkComponent) Build(builder *composition.Builder) error {
+	composition.SetSettingsPageIllustrations(builder, map[string]templ.Component{
+		core.SettingsPageUsers: a.illustration,
+	})
+	return nil
+}
+
+func TestComponentSettingsArtwork(t *testing.T) {
+	t.Parallel()
+
+	const artwork = "<svg></svg>"
+	container, _ := compileSettings(t, &core.ModuleOptions{
+		UserControllerOptions: []controllers.UserControllerOption{controllers.WithUserControllerBasePath("/people")},
+	}, settingsArtworkComponent{illustration: templ.Raw(artwork)})
+	users := settingsPagesByKey(container.SettingsSections())[core.SettingsPageUsers]
+	require.Equal(t, "/people", users.Href)
+	require.NotNil(t, users.Icon)
+	require.NotNil(t, users.Illustration)
+	html, err := templ.ToGoHTML(context.Background(), users.Illustration)
+	require.NoError(t, err)
+	require.Equal(t, artwork, string(html))
 }

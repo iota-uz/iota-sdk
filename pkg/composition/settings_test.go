@@ -1,8 +1,10 @@
 package composition
 
 import (
+	"context"
 	"testing"
 
+	"github.com/a-h/templ"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 	"github.com/stretchr/testify/require"
 )
@@ -29,6 +31,9 @@ func settingsSectionKeys(sections []types.SettingsSection) []string {
 // container returned the contributions verbatim and the assertions only
 // checked counts; it checks exact keys and order instead.
 func TestEngineCompileSettingsMergesSortsAndRemoves(t *testing.T) {
+	userArt := templ.Raw("users")
+	billingArt := templ.Raw("billing")
+	logoArt := templ.Raw("logo")
 	engine := NewEngine()
 	err := engine.Register(
 		testComponent{
@@ -40,7 +45,7 @@ func TestEngineCompileSettingsMergesSortsAndRemoves(t *testing.T) {
 						{Key: "core.roles", Name: "Roles", Href: "/roles", Order: 20},
 					}},
 					types.SettingsSection{Key: "general", Name: "General", Priority: 10, Pages: []types.SettingsPage{
-						{Key: "core.logo", Name: "Logo", Href: "/settings/logo", Order: 10},
+						{Key: "core.logo", Name: "Logo", Href: "/settings/logo", Illustration: logoArt, Order: 10},
 					}},
 					types.SettingsSection{Key: "legacy", Name: "Legacy", Priority: 5, Pages: []types.SettingsPage{
 						{Key: "core.legacy", Name: "Legacy", Href: "/legacy"},
@@ -65,6 +70,13 @@ func TestEngineCompileSettingsMergesSortsAndRemoves(t *testing.T) {
 			descriptor: Descriptor{Name: "host", Requires: []string{"audit"}},
 			build: func(builder *Builder) error {
 				RemoveSettingsPagesByKey(builder, "core.roles", "core.legacy", "")
+				SetSettingsPageIllustrations(builder, map[string]templ.Component{
+					"core.users":    templ.Raw("superseded"),
+					"core.roles":    templ.Raw("removed"),
+					"core.disabled": templ.Raw("unknown"),
+					"host.billing":  billingArt,
+				})
+				SetSettingsPageIllustrations(builder, map[string]templ.Component{"core.users": userArt})
 				AddSettings(builder, types.SettingsSection{Key: "general", Name: "Host general", Priority: 1, Pages: []types.SettingsPage{
 					{Key: "host.billing", Name: "Billing", Href: "/billing", Order: 5},
 				}})
@@ -85,6 +97,18 @@ func TestEngineCompileSettingsMergesSortsAndRemoves(t *testing.T) {
 		"general": {"host.billing", "core.logo"},
 		"access":  {"core.users", "audit.archive", "audit.history"},
 	}, settingsPageKeys(sections), "pages merge by section key and sort by order then key")
+
+	for page, expected := range map[*types.SettingsPage]string{
+		&sections[0].Pages[0]: "billing",
+		&sections[0].Pages[1]: "logo",
+		&sections[1].Pages[0]: "users",
+	} {
+		require.NotNil(t, page.Illustration, page.Key)
+		html, err := templ.ToGoHTML(context.Background(), page.Illustration)
+		require.NoError(t, err)
+		require.Equal(t, expected, string(html), page.Key)
+	}
+	require.Nil(t, sections[1].Pages[1].Illustration)
 
 	sections[0].Pages[0].Name = "mutated"
 	require.Equal(t, "Billing", container.SettingsSections()[0].Pages[0].Name, "accessor returns a copy")

@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Preserve stored OIDC client token lifetimes when migrating or rolling back database defaults and document recovery for the v0.57.0 migration."
+}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/a-h/templ"
 	"github.com/benbjohnson/hashfs"
 	"github.com/gorilla/mux"
 	"github.com/iota-uz/applets"
@@ -201,7 +202,8 @@ type Builder struct {
 	navItemOverrides []types.NavigationItem
 	hookRemovals     []string // matched against Hook.Name
 
-	settingsPageRemovals []string // matched against SettingsPage.Key
+	settingsPageRemovals      []string // matched against SettingsPage.Key
+	settingsPageIllustrations map[string]templ.Component
 
 	eventHandlerSeq int // monotonic counter for unique event-handler hook names
 }
