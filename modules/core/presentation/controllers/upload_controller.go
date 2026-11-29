@@ -70,11 +70,10 @@ func (c *UploadController) Register(r *mux.Router) {
 		fullPath = filepath.Join(workDir, fullPath)
 	}
 	prefix := path.Join("/", c.cfg.Path) + "/"
-	privatePrefix := path.Join(prefix, uploadsconfig.PrivateDirectory)
-	neuteredFS := multifs.NewNeuteredFileSystem(http.Dir(fullPath))
+	neuteredFS := multifs.NewNeuteredFileSystem(newPublicUploadsFS(fullPath))
 	publicFiles := publicUploadHeaders(http.StripPrefix(prefix, http.FileServer(neuteredFS)))
 	r.PathPrefix(prefix).Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == privatePrefix || strings.HasPrefix(r.URL.Path, privatePrefix+"/") {
+		if namesPrivateDirectory(strings.TrimPrefix(r.URL.Path, prefix)) {
 			http.NotFound(w, r)
 			return
 		}

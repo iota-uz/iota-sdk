@@ -36,7 +36,11 @@ A caller-chosen slug (`CreateDTO.Slug`) must be ASCII letters, digits, `-` and
 `_`, at most 128 bytes (`upload.ValidateSlug`); anything else (a dot, a
 separator, `..`) is refused with `invalid_slug` before anything is stored, by
 every `Create*` call and by `Check`. The HTTP and GraphQL entry points already
-required an alphanumeric slug. The filesystem storage also refuses to write,
+required an alphanumeric slug. Code that builds slugs must keep to the same
+rule: `automations/services.NewPrivateAttachments` appends 40 hex digits to its
+`slugPrefix`, so a prefix of more than 88 bytes or with a `.`, `:` or a
+separator makes every `Save` fail with `invalid_slug` (the SDK's own prefix,
+`emailattachment`, passes). The filesystem storage also refuses to write,
 rename or delete a path that resolves outside the uploads root
 (`persistence.ErrPathOutsideUploadsRoot`); reads are not confined, so records
 stored under an earlier uploads root stay readable.
@@ -199,7 +203,14 @@ sniffed. A single range keeps its `206`.
 
 The handler is the innermost writer, so its headers replace a page policy that
 an outer middleware set before it. `pkg/middleware.CSP` skips the uploads
-prefix and sends nothing there. The private namespace answers `404`. The
+prefix and sends nothing there. The private namespace answers `404` on every
+filesystem: the handler refuses a path with a segment that names the private
+directory compared case-insensitively, with trailing dots and spaces and an
+NTFS stream suffix (`:...`) removed, and refuses an opened file that is, or
+lies in, the private directory by file identity once symlinks are resolved
+(covering case folding, Windows short names and symlinked directories). A hard
+link to a private file placed in the public root is served: only code that can
+already write to the uploads root can make one. The
 signed-in download route `GET /uploads/{id}` keeps its own headers
 (`nosniff`, `sandbox`, `private, no-store`, inline disposition).
 

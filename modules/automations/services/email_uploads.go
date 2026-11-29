@@ -87,7 +87,9 @@ type PrivateAttachments struct {
 }
 
 // NewPrivateAttachments is the store of one namespace (EmailAttachmentsNamespace, TelegramAttachmentsNamespace)
-// below privateRoot (uploadsconfig.Config.PrivatePath()); slugPrefix names the feature in the uploads' slugs.
+// below privateRoot (uploadsconfig.Config.PrivatePath()); slugPrefix names the feature in the uploads' slugs. A slug
+// is slugPrefix and 40 hex digits and must pass upload.ValidateSlug, so slugPrefix is at most 88 ASCII letters,
+// digits, '-' and '_': with a '.', ':' or a separator every Save is refused with invalid_slug.
 func NewPrivateAttachments(svc AttachmentUploadService, pool *pgxpool.Pool, privateRoot, namespace, slugPrefix string) PrivateAttachments {
 	return PrivateAttachments{svc: svc, pool: pool, root: filepath.Join(privateRoot, namespace), slug: slugPrefix}
 }
