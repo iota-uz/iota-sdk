@@ -96,7 +96,8 @@ templ CashflowStatementPage(formData map[string]interface{}) {
 								})
 							</div>
 						</div>
-						<!-- Generate Button -->
+						@reportCategoryFilters(formData)
+      <!-- Generate Button -->
 						<div class="mt-4">
 							@button.Primary(button.Props{
 								Class: "w-full md:w-auto",
@@ -222,7 +223,8 @@ templ CashflowStatementPageWithReport(formData map[string]interface{}, report *v
 								})
 							</div>
 						</div>
-						<!-- Generate Button -->
+						@reportCategoryFilters(formData)
+      <!-- Generate Button -->
 						<div class="mt-4">
 							@button.Primary(button.Props{
 								Class: "w-full md:w-auto",
@@ -300,7 +302,7 @@ templ CashflowStatementReport(report *viewmodels.CashflowStatement) {
 
 templ CashflowStatementTable(report *viewmodels.CashflowStatement) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
-	<table class="min-w-full divide-y divide-subtle">
+	<table class="min-w-full divide-y divide-subtle" x-data="{ expanded: {} }">
 		<thead>
 			<tr class="bg-gray-50 dark:bg-gray-700">
 				<th class="px-6 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
@@ -376,9 +378,13 @@ templ cashflowSection(section viewmodels.CashflowSection, months []string, secti
 			</td>
 			<td colspan={ fmt.Sprintf("%d", len(months)+3) }></td>
 		</tr>
-		for _, item := range section.Inflows {
-			@cashflowLineItem(item, months, "inflow")
-		}
+		for i, item := range section.Inflows {
+    {{ key := fmt.Sprintf("%s-inflow-%d", sectionType, i) }}
+    @cashflowLineItem(item, months, "inflow", key, false)
+    for _, child := range item.Children {
+     @cashflowLineItem(child, months, "inflow", key, true)
+    }
+  }
 	}
 	<!-- Outflows -->
 	if len(section.Outflows) > 0 {
@@ -388,9 +394,13 @@ templ cashflowSection(section viewmodels.CashflowSection, months []string, secti
 			</td>
 			<td colspan={ fmt.Sprintf("%d", len(months)+3) }></td>
 		</tr>
-		for _, item := range section.Outflows {
-			@cashflowLineItem(item, months, "outflow")
-		}
+		for i, item := range section.Outflows {
+    {{ key := fmt.Sprintf("%s-outflow-%d", sectionType, i) }}
+    @cashflowLineItem(item, months, "outflow", key, false)
+    for _, child := range item.Children {
+     @cashflowLineItem(child, months, "outflow", key, true)
+    }
+  }
 	}
 	<!-- Section Net Cashflow -->
 	<tr class="bg-gray-50 dark:bg-gray-700 font-medium">
@@ -415,10 +425,11 @@ templ cashflowSection(section viewmodels.CashflowSection, months []string, secti
 	</tr>
 }
 
-templ cashflowLineItem(item viewmodels.CashflowLineItem, months []string, flowType string) {
-	<tr class="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-		<td class="px-6 py-3 text-sm text-gray-900 dark:text-white pl-10">
-			{ item.Name }
+templ cashflowLineItem(item viewmodels.CashflowLineItem, months []string, flowType, key string, nested bool) {
+ {{ visible := fmt.Sprintf("expanded[%q]", key) }}
+	<tr class="hover:bg-gray-50 dark:hover:bg-gray-700/50" if nested { x-cloak x-show={ visible } }>
+		<td class={ "px-6 py-3 text-sm text-gray-900 dark:text-white pl-10", templ.KV("pl-16", nested) }>
+			@reportCategoryLabel(item.Name, item.Direct, len(item.Children) > 0, visible)
 		</td>
 		if len(item.MonthlyAmounts) > 0 {
 			for _, monthlyAmount := range item.MonthlyAmounts {

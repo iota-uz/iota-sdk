@@ -3,6 +3,8 @@ package viewmodels
 
 // CashflowLineItem represents a single line item in the cashflow statement
 type CashflowLineItem struct {
+	Direct             bool
+	Children           []CashflowLineItem
 	ID                 string
 	Name               string
 	Amount             string

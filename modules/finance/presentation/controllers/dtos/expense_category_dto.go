@@ -16,12 +16,14 @@ import (
 )
 
 type ExpenseCategoryCreateDTO struct {
+	ParentID    string `validate:"omitempty,uuid"`
 	Name        string `validate:"required"`
 	Description string
 	IsCOGS      bool
 }
 
 type ExpenseCategoryUpdateDTO struct {
+	ParentID    string `validate:"omitempty,uuid"`
 	Name        string `validate:"required"`
 	Description string
 	IsCOGS      bool
@@ -39,7 +41,7 @@ func (e *ExpenseCategoryCreateDTO) Ok(ctx context.Context) (map[string]string, b
 	}
 	for _, err := range errs.(validator.ValidationErrors) {
 		translatedFieldName := l.MustLocalize(&i18n.LocalizeConfig{
-			MessageID: fmt.Sprintf("ExpenseCategories.Single.%s", err.Field()),
+			MessageID: categoryFieldLabel("ExpenseCategories", err.Field()),
 		})
 		errorMessages[err.Field()] = l.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: fmt.Sprintf("ValidationErrors.%s", err.Tag()),
@@ -63,7 +65,7 @@ func (e *ExpenseCategoryUpdateDTO) Ok(ctx context.Context) (map[string]string, b
 	}
 	for _, err := range errs.(validator.ValidationErrors) {
 		translatedFieldName := l.MustLocalize(&i18n.LocalizeConfig{
-			MessageID: fmt.Sprintf("ExpenseCategories.Single.%s", err.Field()),
+			MessageID: categoryFieldLabel("ExpenseCategories", err.Field()),
 		})
 		errorMessages[err.Field()] = l.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: fmt.Sprintf("ValidationErrors.%s", err.Tag()),
@@ -76,25 +78,39 @@ func (e *ExpenseCategoryUpdateDTO) Ok(ctx context.Context) (map[string]string, b
 }
 
 func (e *ExpenseCategoryCreateDTO) ToEntity(tenantID uuid.UUID) (category.ExpenseCategory, error) {
+	parentID, err := parseCategoryParent(e.ParentID)
+	if err != nil {
+		return nil, err
+	}
 	return category.New(
 		e.Name,
 		category.WithTenantID(tenantID),
+		category.WithParentID(parentID),
 		category.WithDescription(e.Description),
 		category.WithIsCOGS(e.IsCOGS),
 	), nil
 }
 
 func (e *ExpenseCategoryUpdateDTO) ToEntity(id uuid.UUID, tenantID uuid.UUID) (category.ExpenseCategory, error) {
+	parentID, err := parseCategoryParent(e.ParentID)
+	if err != nil {
+		return nil, err
+	}
 	return category.New(
 		e.Name,
 		category.WithID(id),
 		category.WithTenantID(tenantID),
+		category.WithParentID(parentID),
 		category.WithDescription(e.Description),
 		category.WithIsCOGS(e.IsCOGS),
 	), nil
 }
 
 func (e *ExpenseCategoryUpdateDTO) Apply(existing category.ExpenseCategory) (category.ExpenseCategory, error) {
+	parentID, err := parseCategoryParent(e.ParentID)
+	if err != nil {
+		return nil, err
+	}
 	if existing.ID() == uuid.Nil {
 		return nil, errors.New("id cannot be nil")
 	}
@@ -104,6 +120,7 @@ func (e *ExpenseCategoryUpdateDTO) Apply(existing category.ExpenseCategory) (cat
 		e.Name,
 		category.WithID(existing.ID()),
 		category.WithTenantID(existing.TenantID()),
+		category.WithParentID(parentID),
 		category.WithDescription(e.Description),
 		category.WithIsCOGS(e.IsCOGS),
 		category.WithCreatedAt(existing.CreatedAt()),

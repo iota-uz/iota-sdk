@@ -15,11 +15,13 @@ import (
 )
 
 type PaymentCategoryCreateDTO struct {
+	ParentID    string `validate:"omitempty,uuid"`
 	Name        string `validate:"required"`
 	Description string
 }
 
 type PaymentCategoryUpdateDTO struct {
+	ParentID    string `validate:"omitempty,uuid"`
 	Name        string `validate:"required"`
 	Description string
 }
@@ -36,7 +38,7 @@ func (p *PaymentCategoryCreateDTO) Ok(ctx context.Context) (map[string]string, b
 	}
 	for _, err := range errs.(validator.ValidationErrors) {
 		translatedFieldName := l.MustLocalize(&i18n.LocalizeConfig{
-			MessageID: fmt.Sprintf("PaymentCategories.Single.%s", err.Field()),
+			MessageID: categoryFieldLabel("PaymentCategories", err.Field()),
 		})
 		errorMessages[err.Field()] = l.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: fmt.Sprintf("ValidationErrors.%s", err.Tag()),
@@ -60,7 +62,7 @@ func (p *PaymentCategoryUpdateDTO) Ok(ctx context.Context) (map[string]string, b
 	}
 	for _, err := range errs.(validator.ValidationErrors) {
 		translatedFieldName := l.MustLocalize(&i18n.LocalizeConfig{
-			MessageID: fmt.Sprintf("PaymentCategories.Single.%s", err.Field()),
+			MessageID: categoryFieldLabel("PaymentCategories", err.Field()),
 		})
 		errorMessages[err.Field()] = l.MustLocalize(&i18n.LocalizeConfig{
 			MessageID: fmt.Sprintf("ValidationErrors.%s", err.Tag()),
@@ -73,28 +75,46 @@ func (p *PaymentCategoryUpdateDTO) Ok(ctx context.Context) (map[string]string, b
 }
 
 func (p *PaymentCategoryCreateDTO) ToEntity() (paymentcategory.PaymentCategory, error) {
+	parentID, err := parseCategoryParent(p.ParentID)
+	if err != nil {
+		return nil, err
+	}
 	return paymentcategory.New(
 		p.Name,
+		paymentcategory.WithParentID(parentID),
 		paymentcategory.WithDescription(p.Description),
 	), nil
 }
 
 func (p *PaymentCategoryUpdateDTO) ToEntity(id uuid.UUID) (paymentcategory.PaymentCategory, error) {
+	parentID, err := parseCategoryParent(p.ParentID)
+	if err != nil {
+		return nil, err
+	}
 	return paymentcategory.New(
 		p.Name,
 		paymentcategory.WithID(id),
+		paymentcategory.WithParentID(parentID),
 		paymentcategory.WithDescription(p.Description),
 	), nil
 }
 
 func (p *PaymentCategoryUpdateDTO) Apply(existing paymentcategory.PaymentCategory) (paymentcategory.PaymentCategory, error) {
+	parentID, err := parseCategoryParent(p.ParentID)
+	if err != nil {
+		return nil, err
+	}
 	if existing.ID() == uuid.Nil {
 		return nil, errors.New("id cannot be nil")
 	}
 
-	existing = existing.
-		UpdateName(p.Name).
-		UpdateDescription(p.Description)
+	existing = paymentcategory.New(p.Name,
+		paymentcategory.WithID(existing.ID()),
+		paymentcategory.WithTenantID(existing.TenantID()),
+		paymentcategory.WithCreatedAt(existing.CreatedAt()),
+		paymentcategory.WithDescription(p.Description),
+		paymentcategory.WithParentID(parentID),
+	)
 
 	return existing, nil
 }

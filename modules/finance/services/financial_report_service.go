@@ -106,16 +106,7 @@ func (s *FinancialReportService) GenerateIncomeStatement(ctx context.Context, st
 
 // createRevenueSection creates the revenue section from query data
 func (s *FinancialReportService) createRevenueSection(data *query.IncomeStatementData) valueobjects.IncomeStatementSection {
-	lineItems := make([]valueobjects.IncomeStatementLineItem, 0, len(data.IncomeItems))
-
-	for _, item := range data.IncomeItems {
-		lineItems = append(lineItems, valueobjects.IncomeStatementLineItem{
-			ID:         item.CategoryID,
-			Name:       item.CategoryName,
-			Amount:     item.Amount,
-			Percentage: item.Percentage,
-		})
-	}
+	lineItems := incomeBreakdown(data.IncomeItems)
 
 	return valueobjects.IncomeStatementSection{
 		Title:      "Revenue",
@@ -127,16 +118,7 @@ func (s *FinancialReportService) createRevenueSection(data *query.IncomeStatemen
 
 // createCOGSSection creates the COGS (Cost of Goods Sold) section from query data
 func (s *FinancialReportService) createCOGSSection(data *query.IncomeStatementData) valueobjects.IncomeStatementSection {
-	lineItems := make([]valueobjects.IncomeStatementLineItem, 0, len(data.COGSItems))
-
-	for _, item := range data.COGSItems {
-		lineItems = append(lineItems, valueobjects.IncomeStatementLineItem{
-			ID:         item.CategoryID,
-			Name:       item.CategoryName,
-			Amount:     item.Amount,
-			Percentage: item.Percentage,
-		})
-	}
+	lineItems := incomeBreakdown(data.COGSItems)
 
 	// Calculate COGS percentage of revenue (use absolute value since COGS is stored as negative)
 	percentage := 0.0
@@ -154,16 +136,7 @@ func (s *FinancialReportService) createCOGSSection(data *query.IncomeStatementDa
 
 // createOperatingExpenseSection creates the operating expense section from query data
 func (s *FinancialReportService) createOperatingExpenseSection(data *query.IncomeStatementData) valueobjects.IncomeStatementSection {
-	lineItems := make([]valueobjects.IncomeStatementLineItem, 0, len(data.OperatingExpenseItems))
-
-	for _, item := range data.OperatingExpenseItems {
-		lineItems = append(lineItems, valueobjects.IncomeStatementLineItem{
-			ID:         item.CategoryID,
-			Name:       item.CategoryName,
-			Amount:     item.Amount,
-			Percentage: item.Percentage,
-		})
-	}
+	lineItems := incomeBreakdown(data.OperatingExpenseItems)
 
 	// Calculate operating expense percentage of revenue (use absolute value since expenses are stored as negative)
 	var expensePercentage float64
@@ -181,16 +154,7 @@ func (s *FinancialReportService) createOperatingExpenseSection(data *query.Incom
 
 // createExpenseSection creates the expense section from query data
 func (s *FinancialReportService) createExpenseSection(data *query.IncomeStatementData) valueobjects.IncomeStatementSection {
-	lineItems := make([]valueobjects.IncomeStatementLineItem, 0, len(data.ExpenseItems))
-
-	for _, item := range data.ExpenseItems {
-		lineItems = append(lineItems, valueobjects.IncomeStatementLineItem{
-			ID:         item.CategoryID,
-			Name:       item.CategoryName,
-			Amount:     item.Amount,
-			Percentage: item.Percentage,
-		})
-	}
+	lineItems := incomeBreakdown(data.ExpenseItems)
 
 	// Calculate expense percentage of revenue (use absolute value since expenses are stored as negative)
 	var expensePercentage float64
@@ -283,31 +247,9 @@ func (s *FinancialReportService) GenerateCashflowStatement(ctx context.Context, 
 
 // createCashflowSection creates a cashflow section from query data
 func (s *FinancialReportService) createCashflowSection(name string, inflows, outflows []query.CashflowLineItem) valueobjects.CashflowSection {
-	inflowItems := make([]valueobjects.CashflowLineItem, 0, len(inflows))
-	for _, item := range inflows {
-		inflowItems = append(inflowItems, valueobjects.CashflowLineItem{
-			CategoryID:   item.CategoryID,
-			CategoryName: item.CategoryName,
-			Amount:       item.Amount,
-			Percentage:   item.Percentage,
-			Count:        item.Count,
-		})
-	}
-
-	outflowItems := make([]valueobjects.CashflowLineItem, 0, len(outflows))
-	for _, item := range outflows {
-		outflowItems = append(outflowItems, valueobjects.CashflowLineItem{
-			CategoryID:   item.CategoryID,
-			CategoryName: item.CategoryName,
-			Amount:       item.Amount,
-			Percentage:   item.Percentage,
-			Count:        item.Count,
-		})
-	}
-
 	return valueobjects.CashflowSection{
 		Name:     name,
-		Inflows:  inflowItems,
-		Outflows: outflowItems,
+		Inflows:  cashflowBreakdown(inflows),
+		Outflows: cashflowBreakdown(outflows),
 	}
 }

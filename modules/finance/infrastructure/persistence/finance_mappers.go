@@ -183,7 +183,9 @@ func ToDomainPayment(dbPayment *models.Payment, dbTransaction *models.Transactio
 }
 
 func ToDBExpenseCategory(entity category.ExpenseCategory) *models.ExpenseCategory {
+	parentID, _ := entity.ParentID()
 	return &models.ExpenseCategory{
+		ParentID:    mapping.UUIDToSQLNullString(parentID),
 		ID:          entity.ID().String(),
 		TenantID:    entity.TenantID().String(),
 		Name:        entity.Name(),
@@ -202,6 +204,8 @@ func ToDomainExpenseCategory(dbCategory *models.ExpenseCategory) (category.Expen
 
 	opts := []category.Option{
 		category.WithID(uuid.MustParse(dbCategory.ID)),
+		category.WithParentID(mapping.SQLNullStringToUUID(dbCategory.ParentID)),
+		category.WithHierarchyDetails(dbCategory.ParentName, dbCategory.HasChildren),
 		category.WithTenantID(tenantID),
 		category.WithIsCOGS(dbCategory.IsCOGS),
 		category.WithCreatedAt(dbCategory.CreatedAt),
@@ -219,7 +223,9 @@ func ToDomainExpenseCategory(dbCategory *models.ExpenseCategory) (category.Expen
 }
 
 func ToDBPaymentCategory(entity paymentcategory.PaymentCategory) *models.PaymentCategory {
+	parentID, _ := entity.ParentID()
 	return &models.PaymentCategory{
+		ParentID:    mapping.UUIDToSQLNullString(parentID),
 		ID:          entity.ID().String(),
 		TenantID:    entity.TenantID().String(),
 		Name:        entity.Name(),
@@ -237,6 +243,8 @@ func ToDomainPaymentCategory(dbCategory *models.PaymentCategory) (paymentcategor
 
 	opts := []paymentcategory.Option{
 		paymentcategory.WithID(uuid.MustParse(dbCategory.ID)),
+		paymentcategory.WithParentID(mapping.SQLNullStringToUUID(dbCategory.ParentID)),
+		paymentcategory.WithHierarchyDetails(dbCategory.ParentName, dbCategory.HasChildren),
 		paymentcategory.WithTenantID(tenantID),
 		paymentcategory.WithCreatedAt(dbCategory.CreatedAt),
 		paymentcategory.WithUpdatedAt(dbCategory.UpdatedAt),

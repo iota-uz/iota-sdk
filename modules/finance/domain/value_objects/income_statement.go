@@ -10,10 +10,12 @@ import (
 
 // IncomeStatementLineItem represents a single line item in the income statement
 type IncomeStatementLineItem struct {
-	ID         uuid.UUID    `json:"id"`
-	Name       string       `json:"name"`
-	Amount     *money.Money `json:"amount"`
-	Percentage float64      `json:"percentage"`
+	Direct     bool                      `json:"direct,omitempty"`
+	Children   []IncomeStatementLineItem `json:"children,omitempty"`
+	ID         uuid.UUID                 `json:"id"`
+	Name       string                    `json:"name"`
+	Amount     *money.Money              `json:"amount"`
+	Percentage float64                   `json:"percentage"`
 }
 
 // IncomeStatementSection represents a section of the income statement (e.g., Revenue, Expenses)

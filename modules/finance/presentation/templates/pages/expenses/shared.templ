@@ -1,6 +1,7 @@
 package expenses
 
 import (
+ financecomponents "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/components"
 	"fmt"
 	icons "github.com/iota-uz/icons/phosphor"
 	"github.com/iota-uz/iota-sdk/components/base"
@@ -52,17 +53,7 @@ templ CategorySelect(props *CategorySelectProps) {
 		Placeholder: pageCtx.T("Expenses.Single.SelectCategory"),
 		Attrs:       props.Attrs,
 	}) {
-		for _, category := range props.Categories {
-			if category.ID == props.Value {
-				<option value={ category.ID } selected>
-					{ category.Name }
-				</option>
-			} else {
-				<option value={ category.ID }>
-					{ category.Name }
-				</option>
-			}
-		}
+		@financecomponents.GroupedCategoryOptions(viewmodels.CategoryOptions(props.Categories), props.Value)
 	}
 }
 

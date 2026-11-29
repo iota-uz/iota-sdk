@@ -3,6 +3,8 @@ package viewmodels
 
 // IncomeStatementLineItem represents a single line item in the income statement
 type IncomeStatementLineItem struct {
+	Direct             bool
+	Children           []IncomeStatementLineItem
 	ID                 string
 	Name               string
 	Amount             string

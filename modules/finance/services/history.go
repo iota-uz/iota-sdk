@@ -146,11 +146,13 @@ func HistoryDefinitions() []history.Definition {
 		{Name: "description", LabelKey: "Inventory.Single._Description", Type: history.ValueString},
 	}})...)
 	defs = append(defs, history.Lifecycle("finance.expense_category", "ExpenseCategories.History", history.Resource{Name: ExpenseCategoryResource, Fields: []history.Field{
+		{Name: "parent_id", LabelKey: "CategoryHierarchy.Parent", Type: history.ValueString},
 		{Name: "name", LabelKey: "ExpenseCategories.Single.Name", Type: history.ValueString},
 		{Name: "is_cogs", LabelKey: "ExpenseCategories.Single.IsCOGS", Type: history.ValueBoolean},
 		{Name: "description", LabelKey: "ExpenseCategories.Single._Description", Type: history.ValueString},
 	}})...)
 	defs = append(defs, history.Lifecycle("finance.payment_category", "PaymentCategories.History", history.Resource{Name: PaymentCategoryResource, Fields: []history.Field{
+		{Name: "parent_id", LabelKey: "CategoryHierarchy.Parent", Type: history.ValueString},
 		{Name: "name", LabelKey: "PaymentCategories.Single.Name", Type: history.ValueString},
 		{Name: "description", LabelKey: "PaymentCategories.Single._Description", Type: history.ValueString},
 	}})...)
@@ -289,18 +291,28 @@ func inventorySnapshot(i inventory.Inventory) history.Snapshot {
 }
 
 func expenseCategorySnapshot(c expensecategory.ExpenseCategory) history.Snapshot {
-	return history.Snapshot{
+	parentID, hasParent := c.ParentID()
+	snapshot := history.Snapshot{
 		"name":        c.Name(),
 		"is_cogs":     c.IsCOGS(),
 		"description": c.Description(),
 	}
+	if hasParent {
+		snapshot["parent_id"] = history.UUID(parentID)
+	}
+	return snapshot
 }
 
 func paymentCategorySnapshot(c paymentcategory.PaymentCategory) history.Snapshot {
-	return history.Snapshot{
+	parentID, hasParent := c.ParentID()
+	snapshot := history.Snapshot{
 		"name":        c.Name(),
 		"description": c.Description(),
 	}
+	if hasParent {
+		snapshot["parent_id"] = history.UUID(parentID)
+	}
+	return snapshot
 }
 
 func optionalUUID(id *uuid.UUID) any {

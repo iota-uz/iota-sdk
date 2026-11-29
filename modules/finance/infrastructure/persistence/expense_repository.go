@@ -78,6 +78,10 @@ func (g *GormExpenseRepository) buildExpenseFilters(ctx context.Context, params 
 
 	where := []string{"ex.tenant_id = $1"}
 	args := []interface{}{tenantID}
+	if params.CategoryID != uuid.Nil {
+		where = append(where, categoryCondition("ex.category_id", "expense_categories", len(args)+1, params.IncludeDescendants))
+		args = append(args, params.CategoryID)
+	}
 
 	for _, filter := range params.Filters {
 		column, ok := g.fieldMap[filter.Column]

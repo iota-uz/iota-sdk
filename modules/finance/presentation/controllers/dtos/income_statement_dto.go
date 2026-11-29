@@ -106,11 +106,13 @@ func (dto *IncomeStatementRequestDTO) Ok(ctx context.Context) (map[string]string
 
 // IncomeStatementLineItemDTO represents a line item in the income statement response
 type IncomeStatementLineItemDTO struct {
-	ID                 string  `json:"id"`
-	Name               string  `json:"name"`
-	Amount             string  `json:"amount"`
-	AmountWithCurrency string  `json:"amountWithCurrency"`
-	Percentage         float64 `json:"percentage"`
+	Direct             bool                         `json:"direct,omitempty"`
+	Children           []IncomeStatementLineItemDTO `json:"children,omitempty"`
+	ID                 string                       `json:"id"`
+	Name               string                       `json:"name"`
+	Amount             string                       `json:"amount"`
+	AmountWithCurrency string                       `json:"amountWithCurrency"`
+	Percentage         float64                      `json:"percentage"`
 }
 
 // IncomeStatementSectionDTO represents a section of the income statement

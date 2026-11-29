@@ -1,4 +1,14 @@
 {
+  "CategoryHierarchy": {
+    "ExpenseCategory": "Xarajat toifasi",
+    "PaymentCategory": "To‘lov toifasi",
+    "Parent": "Yuqori turuvchi toifa",
+    "TopLevel": "Yuqori daraja",
+    "AllCategories": "Barcha toifalar",
+    "NoSubcategory": "Quyi toifasiz",
+    "InvalidParent": "Shu kompaniyaning yuqori darajadagi toifasini tanlang.",
+    "HasSubcategories": "Bu toifaning quyi toifalari bor. Avval ularni ko‘chiring yoki o‘chiring."
+  },
   "Resources": {
     "payment": "To'lovlar",
     "expense": "Xarajatlar",

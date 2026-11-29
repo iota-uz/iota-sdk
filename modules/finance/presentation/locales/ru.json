@@ -1,4 +1,14 @@
 {
+  "CategoryHierarchy": {
+    "ExpenseCategory": "Категория расхода",
+    "PaymentCategory": "Категория платежа",
+    "Parent": "Родительская категория",
+    "TopLevel": "Верхний уровень",
+    "AllCategories": "Все категории",
+    "NoSubcategory": "Без подкатегории",
+    "InvalidParent": "Выберите категорию верхнего уровня этой компании.",
+    "HasSubcategories": "У этой категории есть подкатегории. Сначала перенесите или удалите их."
+  },
   "Resources": {
     "payment": "Платежи",
     "expense": "Расходы",

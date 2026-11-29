@@ -84,12 +84,14 @@ func (dto *CashflowStatementRequestDTO) Ok(ctx context.Context) (map[string]stri
 
 // CashflowLineItemDTO represents a line item in the cashflow statement
 type CashflowLineItemDTO struct {
-	ID                 string  `json:"id"`
-	Name               string  `json:"name"`
-	Amount             string  `json:"amount"`
-	AmountWithCurrency string  `json:"amountWithCurrency"`
-	Percentage         float64 `json:"percentage"`
-	Count              int     `json:"count"`
+	Direct             bool                  `json:"direct,omitempty"`
+	Children           []CashflowLineItemDTO `json:"children,omitempty"`
+	ID                 string                `json:"id"`
+	Name               string                `json:"name"`
+	Amount             string                `json:"amount"`
+	AmountWithCurrency string                `json:"amountWithCurrency"`
+	Percentage         float64               `json:"percentage"`
+	Count              int                   `json:"count"`
 }
 
 // CashflowSectionDTO represents a section of the cashflow statement

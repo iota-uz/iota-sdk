@@ -15,6 +15,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/finance/domain/entities/counterparty"
 	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/query"
 	"github.com/iota-uz/iota-sdk/modules/finance/permissions"
+	"github.com/iota-uz/iota-sdk/modules/finance/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/finance/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
@@ -703,6 +704,38 @@ func TestFinancialReportService_IncomeStatement_COGS_Separation(t *testing.T) {
 
 	// Assert operating expense totals (negative as expenses)
 	assert.Equal(t, int64(-2000000), stmt.OperatingExpenseSection.Subtotal.Amount(), "Operating expense subtotal should be -$20,000")
+
+	child, err := expenseCategoryService.Create(ctx, expensecategory.New("Internet",
+		expensecategory.WithTenantID(tenantID), expensecategory.WithParentID(operatingCategory.ID()),
+	))
+	require.NoError(t, err)
+	_, err = expenseService.Create(ctx, expense.New(money.New(300000, "USD"), account, child, period,
+		expense.WithTenantID(tenantID), expense.WithAccountingPeriod(period),
+	))
+	require.NoError(t, err)
+
+	filtered := query.WithReportCategoryFilters(ctx, query.ReportCategoryFilters{
+		Expense: query.ReportCategoryFilter{CategoryID: operatingCategory.ID(), IncludeDescendants: true},
+	})
+	rolledUp, err := reportService.GenerateIncomeStatement(filtered, startDate, endDate)
+	require.NoError(t, err)
+	require.Empty(t, rolledUp.COGSSection.LineItems)
+	require.Len(t, rolledUp.ExpenseSection.LineItems, 1)
+	row := rolledUp.ExpenseSection.LineItems[0]
+	require.Equal(t, operatingCategory.ID(), row.ID)
+	require.EqualValues(t, -2300000, row.Amount.Amount())
+	require.Len(t, row.Children, 2)
+	require.True(t, row.Children[0].Direct)
+	require.EqualValues(t, -2000000, row.Children[0].Amount.Amount())
+	require.Equal(t, child.ID(), row.Children[1].ID)
+
+	monthly, err := query.NewPgFinancialReportsQueryRepository().GetMonthlyExpensesByCategory(filtered, startDate, endDate)
+	require.NoError(t, err)
+	view := mappers.ToIncomeStatementViewModelWithMonthlyData(rolledUp, nil, monthly)
+	require.Equal(t, "-23000.00", view.ExpenseSection.LineItems[0].MonthlyAmounts[0].Amount)
+	require.Equal(t, "-20000.00", view.ExpenseSection.LineItems[0].Children[0].MonthlyAmounts[0].Amount)
+	require.Equal(t, "-3000.00", view.ExpenseSection.LineItems[0].Children[1].MonthlyAmounts[0].Amount)
+
 }
 
 // TestFinancialReportService_IncomeStatement_GrossProfit tests gross profit calculation

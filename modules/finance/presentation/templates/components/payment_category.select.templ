@@ -21,16 +21,6 @@ templ PaymentCategorySelect(props *PaymentCategorySelectProps) {
 		Attrs:       props.Attrs,
 		Error:       props.Error,
 	}) {
-		for _, category := range props.Categories {
-			if category.ID == props.Value {
-				<option value={ category.ID } selected>
-					{ category.Name }
-				</option>
-			} else {
-				<option value={ category.ID }>
-					{ category.Name }
-				</option>
-			}
-		}
+		@GroupedCategoryOptions(viewmodels.CategoryOptions(props.Categories), props.Value)
 	}
 }

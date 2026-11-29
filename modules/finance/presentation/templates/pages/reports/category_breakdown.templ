@@ -1,0 +1,37 @@
+package reports
+
+import (
+ financecomponents "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/components"
+ "github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
+	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+)
+
+templ reportCategoryLabel(name string, direct, expandable bool, expanded string) {
+	if expandable {
+		<button type="button" class="inline-flex items-center gap-2 text-left font-semibold" aria-expanded="false" x-bind:aria-expanded={ expanded + " ? 'true' : 'false'" } x-on:click={ expanded + " = !" + expanded }>
+			<span aria-hidden="true" x-bind:class={ "{'rotate-90': " + expanded + "}" }>
+				@icons.CaretRight(icons.Props{Size: "16"})
+			</span>
+			{ name }
+		</button>
+	} else if direct {
+		{ composables.UsePageCtx(ctx).T("CategoryHierarchy.NoSubcategory") }
+	} else {
+		{ name }
+	}
+}
+
+templ reportCategoryFilters(formData map[string]interface{}) {
+	{{
+		pageCtx := composables.UsePageCtx(ctx)
+		expenses, _ := formData["expenseCategories"].([]viewmodels.CategoryOption)
+		payments, _ := formData["paymentCategories"].([]viewmodels.CategoryOption)
+		expenseID, _ := formData["expenseCategory"].(string)
+		paymentID, _ := formData["paymentCategory"].(string)
+	}}
+	<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+		@financecomponents.CategoryFilter("expense_category_id", pageCtx.T("CategoryHierarchy.ExpenseCategory"), expenses, expenseID)
+		@financecomponents.CategoryFilter("payment_category_id", pageCtx.T("CategoryHierarchy.PaymentCategory"), payments, paymentID)
+	</div>
+}

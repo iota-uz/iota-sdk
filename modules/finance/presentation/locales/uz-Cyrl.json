@@ -1,4 +1,14 @@
 {
+  "CategoryHierarchy": {
+    "ExpenseCategory": "Харажат тоифаси",
+    "PaymentCategory": "Тўлов тоифаси",
+    "Parent": "Юқори турувчи тоифа",
+    "TopLevel": "Юқори даража",
+    "AllCategories": "Барча тоифалар",
+    "NoSubcategory": "Қуйи тоифасиз",
+    "InvalidParent": "Шу компаниянинг юқори даражадаги тоифасини танланг.",
+    "HasSubcategories": "Бу тоифанинг қуйи тоифалари бор. Аввал уларни кўчиринг ёки ўчиринг."
+  },
   "Resources": {
     "payment": "Тўловлар",
     "expense": "Харажатлар",

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	category "github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/expense_category"
+	"github.com/iota-uz/iota-sdk/modules/finance/domain/categorytree"
 	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/persistence/models"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
@@ -26,8 +27,12 @@ const (
 			ec.description,
 			ec.is_cogs,
 			ec.created_at,
-			ec.updated_at
-		FROM expense_categories ec
+			ec.updated_at,
+            ec.parent_id,
+            COALESCE(parent.name, ''),
+            EXISTS (SELECT 1 FROM expense_categories child WHERE child.tenant_id = ec.tenant_id AND child.parent_id = ec.id)
+        FROM expense_categories ec
+        LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
 	`
 	countExpenseCategoryQuery  = `SELECT COUNT(*) as count FROM expense_categories ec`
 	insertExpenseCategoryQuery = `
@@ -35,10 +40,11 @@ const (
 		tenant_id,
 		name,
 		description,
-		is_cogs
+		is_cogs,
+ parent_id
 	)
-	VALUES ($1, $2, $3, $4) RETURNING id`
-	updateExpenseCategoryQuery = `UPDATE expense_categories SET name = $1, description = $2, is_cogs = $3 WHERE id = $4 AND tenant_id = $5`
+	VALUES ($1, $2, $3, $4, $5) RETURNING id`
+	updateExpenseCategoryQuery = `UPDATE expense_categories SET name = $1, description = $2, is_cogs = $3, parent_id = $4 WHERE id = $5 AND tenant_id = $6`
 	deleteExpenseCategoryQuery = `DELETE FROM expense_categories WHERE id = $1 AND tenant_id = $2`
 )
 
@@ -115,6 +121,9 @@ func (g *PgExpenseCategoryRepository) queryCategories(ctx context.Context, query
 			&ec.IsCOGS,
 			&ec.CreatedAt,
 			&ec.UpdatedAt,
+			&ec.ParentID,
+			&ec.ParentName,
+			&ec.HasChildren,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan expense category row: %w", err)
 		}
@@ -139,10 +148,15 @@ func (g *PgExpenseCategoryRepository) GetPaginated(
 		return nil, fmt.Errorf("failed to build filters: %w", err)
 	}
 
+	order := params.SortBy.ToSQL(g.fieldMap)
+	if params.GroupByParent {
+		order = "ORDER BY COALESCE(parent.created_at, ec.created_at) DESC, COALESCE(ec.parent_id, ec.id), (ec.parent_id IS NOT NULL), ec.name, ec.id"
+	}
+
 	query := repo.Join(
 		selectExpenseCategoryQuery,
 		repo.JoinWhere(where...),
-		params.SortBy.ToSQL(g.fieldMap),
+		order,
 		repo.FormatLimitOffset(params.Limit, params.Offset),
 	)
 
@@ -203,7 +217,7 @@ func (g *PgExpenseCategoryRepository) GetByID(ctx context.Context, id uuid.UUID)
 		return nil, fmt.Errorf("failed to get expense category with ID: %d: %w", id, err)
 	}
 	if len(categories) == 0 {
-		return nil, fmt.Errorf("%s: id: %d", ErrExpenseCategoryNotFound.Error(), id)
+		return nil, fmt.Errorf("%w: id: %s", ErrExpenseCategoryNotFound, id)
 	}
 	return categories[0], nil
 }
@@ -219,6 +233,18 @@ func (g *PgExpenseCategoryRepository) Create(ctx context.Context, data category.
 		return nil, fmt.Errorf("failed to get tenant from context: %w", err)
 	}
 
+	if parentID, hasParent := data.ParentID(); hasParent {
+		parent, err := g.GetByID(ctx, parentID)
+		if errors.Is(err, ErrExpenseCategoryNotFound) {
+			return nil, categorytree.ErrInvalidParent
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := categorytree.ValidateParent(data.ID(), tenantID, false, parent); err != nil {
+			return nil, err
+		}
+	}
 	dbRow := ToDBExpenseCategory(data)
 	dbRow.TenantID = tenantID.String()
 
@@ -230,8 +256,9 @@ func (g *PgExpenseCategoryRepository) Create(ctx context.Context, data category.
 		dbRow.Name,
 		dbRow.Description,
 		dbRow.IsCOGS,
+		dbRow.ParentID,
 	).Scan(&id); err != nil {
-		return nil, fmt.Errorf("failed to create expense category: %w", err)
+		return nil, fmt.Errorf("failed to create expense category: %w", categoryParentConstraint(err, "expense_categories", categorytree.ErrInvalidParent))
 	}
 	return g.GetByID(ctx, id)
 }
@@ -247,6 +274,22 @@ func (g *PgExpenseCategoryRepository) Update(ctx context.Context, data category.
 		return nil, fmt.Errorf("failed to get tenant from context: %w", err)
 	}
 
+	if parentID, hasParent := data.ParentID(); hasParent {
+		current, err := g.GetByID(ctx, data.ID())
+		if err != nil {
+			return nil, err
+		}
+		parent, err := g.GetByID(ctx, parentID)
+		if errors.Is(err, ErrExpenseCategoryNotFound) {
+			return nil, categorytree.ErrInvalidParent
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := categorytree.ValidateParent(data.ID(), tenantID, current.HasChildren(), parent); err != nil {
+			return nil, err
+		}
+	}
 	dbRow := ToDBExpenseCategory(data)
 	dbRow.TenantID = tenantID.String()
 
@@ -256,10 +299,11 @@ func (g *PgExpenseCategoryRepository) Update(ctx context.Context, data category.
 		dbRow.Name,
 		dbRow.Description,
 		dbRow.IsCOGS,
+		dbRow.ParentID,
 		data.ID(),
 		dbRow.TenantID,
 	); err != nil {
-		return nil, fmt.Errorf("failed to update expense category with ID: %d: %w", data.ID(), err)
+		return nil, fmt.Errorf("failed to update expense category with ID: %d: %w", data.ID(), categoryParentConstraint(err, "expense_categories", categorytree.ErrInvalidParent))
 	}
 	return g.GetByID(ctx, data.ID())
 }
@@ -276,7 +320,7 @@ func (g *PgExpenseCategoryRepository) Delete(ctx context.Context, id uuid.UUID) 
 	}
 
 	if _, err := tx.Exec(ctx, deleteExpenseCategoryQuery, id, tenantID.String()); err != nil {
-		return fmt.Errorf("failed to delete expense category with ID: %d: %w", id, err)
+		return fmt.Errorf("failed to delete expense category with ID: %d: %w", id, categoryParentConstraint(err, "expense_categories", categorytree.ErrHasChildren))
 	}
 	return nil
 }

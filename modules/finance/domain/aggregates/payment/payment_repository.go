@@ -13,8 +13,8 @@ type DateRange struct {
 }
 
 type FindParams struct {
-	CategoryID         uuid.UUID
-	IncludeDescendants bool
+	CategoryID         uuid.UUID `form:"-"`
+	IncludeDescendants bool      `form:"-"`
 
 	Limit  int
 	Offset int

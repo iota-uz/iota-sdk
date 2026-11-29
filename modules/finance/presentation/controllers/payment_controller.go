@@ -11,6 +11,7 @@ import (
 	paymentcategory "github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/payment_category"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/mappers"
+	financecomponents "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/components"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/pages/payments"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
@@ -122,6 +123,12 @@ func (c *PaymentsController) Payments(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Error parsing query", http.StatusBadRequest)
 		return
 	}
+	params.CategoryID, err = categoryFilterID(r)
+	if err != nil {
+		http.Error(w, "Invalid category", http.StatusBadRequest)
+		return
+	}
+	params.IncludeDescendants = true
 	paymentEntities, err := c.paymentService.GetPaginated(r.Context(), params)
 	if err != nil {
 		http.Error(w, "Error retrieving payments", http.StatusInternalServerError)
@@ -133,7 +140,12 @@ func (c *PaymentsController) Payments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cfg := c.tableConfig(r, paginationParams, int(total))
+	categories, err := c.viewModelPaymentCategories(r)
+	if err != nil {
+		http.Error(w, "Error retrieving payment categories", http.StatusInternalServerError)
+		return
+	}
+	cfg := c.tableConfig(r, paginationParams, int(total), viewmodels.CategoryOptions(categories))
 	showHistory := historylink.Visible(r.Context())
 	for _, p := range paymentEntities {
 		rowActions := []actions.ActionProps{actions.EditAction(fmt.Sprintf("%s/%s", c.basePath, p.ID()))}
@@ -156,7 +168,7 @@ func (c *PaymentsController) Payments(w http.ResponseWriter, r *http.Request) {
 	templ.Handler(table.ContentHTMX(cfg), templ.WithStreaming()).ServeHTTP(w, r)
 }
 
-func (c *PaymentsController) tableConfig(r *http.Request, params composables.PaginationParams, total int) *table.TableConfig {
+func (c *PaymentsController) tableConfig(r *http.Request, params composables.PaginationParams, total int, categories []viewmodels.CategoryOption) *table.TableConfig {
 	pageCtx := composables.UsePageCtx(r.Context())
 	cfg := table.NewTableConfig(
 		pageCtx.T("NavigationLinks.Payments"),
@@ -172,7 +184,9 @@ func (c *PaymentsController) tableConfig(r *http.Request, params composables.Pag
 		table.Column("updated_at", pageCtx.T("UpdatedAt")),
 		table.Column("actions", pageCtx.T("Actions"), table.WithClass("w-16")),
 	)
-	cfg.AddFilters(filters.CreatedAt())
+	cfg.AddFilters(filters.CreatedAt(), financecomponents.CategoryFilter(
+		"CategoryID", pageCtx.T("Payments.Single.CategoryID"), categories, composables.GetLastQueryParam(r, "CategoryID"),
+	))
 	if historylink.Visible(r.Context()) {
 		cfg.AddActions(actions.RenderAction(historylink.Action(r.Context(), services.PaymentResource)))
 	}

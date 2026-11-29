@@ -23,12 +23,13 @@ type SortBy = repo.SortBy[Field]
 type Filter = repo.FieldFilter[Field]
 
 type FindParams struct {
-	ID      uuid.UUID
-	Limit   int
-	Offset  int
-	SortBy  SortBy
-	Filters []Filter
-	Search  string
+	GroupByParent bool
+	ID            uuid.UUID
+	Limit         int
+	Offset        int
+	SortBy        SortBy
+	Filters       []Filter
+	Search        string
 }
 
 type Repository interface {
