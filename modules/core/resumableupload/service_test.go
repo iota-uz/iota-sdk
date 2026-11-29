@@ -42,13 +42,18 @@ func newStubRepo() *stubRepo {
 	return &stubRepo{byID: map[uint]upload.Upload{}, byHash: map[string]upload.Upload{}, bySlug: map[string]upload.Upload{}, nextID: 1}
 }
 
-func (r *stubRepo) GetAll(context.Context) ([]upload.Upload, error)                              { return nil, nil }
-func (r *stubRepo) Count(context.Context) (int64, error)                                         { return int64(len(r.byID)), nil }
-func (r *stubRepo) GetPaginated(context.Context, *upload.FindParams) ([]upload.Upload, error)    { return nil, nil }
-func (r *stubRepo) GetByIDs(context.Context, []uint) ([]upload.Upload, error)                    { return nil, nil }
-func (r *stubRepo) Exists(_ context.Context, id uint) (bool, error)                              { _, ok := r.byID[id]; return ok, nil }
-func (r *stubRepo) Update(_ context.Context, u upload.Upload) error                              { r.byID[u.ID()] = u; return nil }
-func (r *stubRepo) Delete(_ context.Context, id uint) error                                      { delete(r.byID, id); return nil }
+func (r *stubRepo) GetAll(context.Context) ([]upload.Upload, error) { return nil, nil }
+func (r *stubRepo) Count(context.Context) (int64, error)            { return int64(len(r.byID)), nil }
+func (r *stubRepo) GetPaginated(context.Context, *upload.FindParams) ([]upload.Upload, error) {
+	return nil, nil
+}
+func (r *stubRepo) GetByIDs(context.Context, []uint) ([]upload.Upload, error) { return nil, nil }
+func (r *stubRepo) Exists(_ context.Context, id uint) (bool, error) {
+	_, ok := r.byID[id]
+	return ok, nil
+}
+func (r *stubRepo) Update(_ context.Context, u upload.Upload) error { r.byID[u.ID()] = u; return nil }
+func (r *stubRepo) Delete(_ context.Context, id uint) error         { delete(r.byID, id); return nil }
 func (r *stubRepo) GetByID(_ context.Context, id uint) (upload.Upload, error) {
 	u, ok := r.byID[id]
 	if !ok {

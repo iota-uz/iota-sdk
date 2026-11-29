@@ -87,11 +87,11 @@ func (r *memUploadRepo) Delete(_ context.Context, id uint) error {
 }
 
 type streamingStubStorage struct {
-	location       string
-	savedByReader  map[string][]byte
-	savedByBytes   int
-	renamedFromTo  [2]string
-	renameErr      error
+	location      string
+	savedByReader map[string][]byte
+	savedByBytes  int
+	renamedFromTo [2]string
+	renameErr     error
 }
 
 func (s *streamingStubStorage) StorageLocation() string { return s.location }
