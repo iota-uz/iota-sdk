@@ -32,7 +32,6 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
-	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/dbconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/googleoauthconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
@@ -517,7 +516,6 @@ func (c *component) Build(builder *composition.Builder) error {
 			appCfg *appconfig.Config,
 			googleCfg *googleoauthconfig.Config,
 			uploadsCfg *uploadsconfig.Config,
-			dbCfg *dbconfig.Config,
 			logger *logrus.Logger,
 		) ([]application.Controller, error) {
 			// AI search holder is optional — downstream components (e.g. bichat)
@@ -563,7 +561,7 @@ func (c *component) Build(builder *composition.Builder) error {
 				// The dashboard renders through the Lens Solid bundle, which a
 				// consumer that serves its own home page may never build.
 				if !opts.SkipDashboardController {
-					ctrls = append(ctrls, controllers.NewDashboardController(dbCfg, opts.DashboardLinkPermissions))
+					ctrls = append(ctrls, controllers.NewDashboardControllerFromPool(app.DB(), opts.DashboardLinkPermissions))
 				}
 				ctrls = append(ctrls,
 					// aiHolder may be nil when no downstream component registered
