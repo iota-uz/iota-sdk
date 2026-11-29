@@ -40,6 +40,12 @@ type StreamingStorage interface {
 	OpenReader(ctx context.Context, fileName string) (io.ReadCloser, ObjectInfo, error)
 }
 
+// StreamingWriteStorage writes an object from a reader without buffering the
+// whole file in memory.
+type StreamingWriteStorage interface {
+	SaveReader(ctx context.Context, fileName string, r io.Reader, size int64, contentType string) error
+}
+
 // DeletingStorage removes a stored object. Deleting a missing object is not an error.
 type DeletingStorage interface {
 	Delete(ctx context.Context, fileName string) error

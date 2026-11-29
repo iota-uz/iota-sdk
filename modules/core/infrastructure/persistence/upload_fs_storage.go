@@ -138,6 +138,25 @@ func (s *FSStorage) Save(ctx context.Context, fileName string, bytes []byte) err
 	return file.Close()
 }
 
+func (s *FSStorage) SaveReader(ctx context.Context, fileName string, r io.Reader, _ int64, _ string) error {
+	if err := s.within(fileName); err != nil {
+		return err
+	}
+	if info, err := os.Lstat(fileName); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		return &fs.PathError{Op: "write", Path: fileName, Err: ErrPathOutsideUploadsRoot}
+	}
+	file, err := os.OpenFile(fileName, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|openNoFollow, 0644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(file, r); err != nil {
+		_ = file.Close()
+		_ = os.Remove(fileName)
+		return err
+	}
+	return file.Close()
+}
+
 func (s *FSStorage) Rename(ctx context.Context, oldPath, newPath string) error {
 	if err := s.within(oldPath); err != nil {
 		return err
