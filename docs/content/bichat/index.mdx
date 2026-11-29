@@ -219,7 +219,7 @@ the agent see the same value.
 ### SQL executor
 
 Every `bichatsql.SafeQueryExecutor` runs a query in a read-only transaction, binds `app.tenant_id` with
-`set_config(..., true)`, pins `standard_conforming_strings` on, and refuses writes, a second statement, `U&"..."`
+`set_config(..., true)` when its tenant resolver returns a non-zero tenant ID, pins `standard_conforming_strings` on, and refuses writes, a second statement, `U&"..."`
 identifiers and the functions that could rebind the tenant scope or reach past it: `set_config`, the large-object
 functions, functions that run SQL text or dump a table, schema or database (`query_to_xml*`, `cursor_to_xml*`,
 `table_to_xml*`, `schema_to_xml*`, `database_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`, `crosstab*`,
@@ -229,12 +229,19 @@ quoted or not) is refused when it is exactly one of those names; a column such a
 statement the executor reads `app.tenant_id` again and discards the result with `bichatsql.ErrTenantScopeChanged`
 if the statement changed it.
 
+Tenant binding needs a resolver. `bichatsql.NewSafeQueryExecutor(pool)` defaults to `bichatsql.NoTenantResolver`,
+which returns `uuid.Nil`: the executor then binds no `app.tenant_id`, and `current_setting('app.tenant_id', true)`
+is empty in its queries. Pass one, as `bichatsql.BIChatDefaults(composables.UseTenantID)` in the example below
+does, or `bichatsql.WithTenantResolver`.
+
 Build the executor that runs model-written SQL from `bichatsql.BIChatDefaults`. Besides timeouts and row and length
 caps, the preset installs the system-catalog guard (`bichatsql.NewSystemCatalogPolicy`). It refuses
 `information_schema`, every `pg_*` relation and function, `reg*` casts (except `regconfig` and `regdictionary`),
 `to_reg*`, catalog helpers such as `obj_description`, `format_type`, `has_*_privilege` and `current_schemas`,
-`row_security_active`, `currval`, `nextval`, `setval`, functions that run SQL from a string, any mention of
-`search_path`, `current_setting` with anything but one literal, `U&` escapes, block comments and a second
+`row_security_active`, `currval`, `nextval`, `setval`, the registry input/output functions (`regclassout`,
+`regrolein`, ...), `oidvectortypes`, `aclitem` and the `acl*` functions, functions that run SQL from a string, any
+mention of `search_path`, `current_setting` with anything but one literal (optionally followed by `true` or `false`),
+`U&` escapes, block comments and a second
 statement, with function names matched in attribute position too. Refusals wrap `bichatsql.ErrSystemCatalogAccess`
 and point the model to the schema list and describe tools.
 

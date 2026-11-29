@@ -59,7 +59,10 @@ relations and functions (a `pg_*` alias written with `AS` is allowed), `reg*`
 casts, `to_reg*`, catalog helpers, `row_security_active`,
 `currval`/`nextval`/`setval`, `inet_server_*`/`inet_client_*`, `search_path`
 outside a string, `current_setting` with anything but one plain literal that
-is not `search_path` (and in attribute position at all), `U&` strings, and
+is not `search_path`, optionally followed by `true` or `false` (so
+`current_setting('app.tenant_id', true)` passes; in attribute position it is
+refused at all), registry functions such as `regclassout`, `oidvectortypes`
+and the `acl*` functions, `U&` strings, and
 block comments outside string literals; the function names are matched in
 attribute position too. `version()`, `current_database()`, `current_user` and
 `session_user` stay available. A column whose name starts with `pg_` is still

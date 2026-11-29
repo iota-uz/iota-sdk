@@ -36,17 +36,30 @@ A caller-chosen slug (`CreateDTO.Slug`) must be ASCII letters, digits, `-` and
 `_`, at most 128 bytes (`upload.ValidateSlug`); anything else (a dot, a
 separator, `..`) is refused with `invalid_slug` before anything is stored, by
 every `Create*` call and by `Check`. The HTTP and GraphQL entry points already
-required an alphanumeric slug. Code that builds slugs must keep to the same
+validate the DTO with the same rule (`CreateDTO.Ok`), so a slug such as
+`brand-logo_v2` is accepted there too. Code that builds slugs must keep to the same
 rule: `automations/services.NewPrivateAttachments` appends 40 hex digits to its
 `slugPrefix`, so a prefix of more than 88 bytes or with a `.`, `:` or a
 separator makes every `Save` fail with `invalid_slug` (the SDK's own prefix,
 `emailattachment`, passes). The filesystem storage also refuses to write,
-rename or delete a path that resolves outside the uploads root
-(`persistence.ErrPathOutsideUploadsRoot`); reads are not confined, so records
-stored under an earlier uploads root stay readable.
+rename or delete a path outside the uploads root
+(`persistence.ErrPathOutsideUploadsRoot`). The check is lexical first, then
+resolves the symlinks of the deepest existing ancestor directory against the
+resolved root, so a symlinked directory inside the root that points outside it
+does not carry a write out; `Save` also refuses a symlink as the final
+component (and opens with `O_NOFOLLOW` on Unix). Rename and delete act on a
+final symlink itself, not its target. The check and the operation are separate
+steps: a process that can replace directories inside the uploads root between
+them is outside this guarantee, so keep the root writable only by the
+application. Reads are not confined, so records stored under an earlier
+uploads root stay readable.
 
 Content that byte-matches an upload the tenant already has resolves to that
-upload. It is checked by the name it arrives with and by the path the existing
+upload, for `Create`, `CreateKeeping` and `CreateMany`. `CreatePrivate` does
+not deduplicate by content, only by its deterministic slug: two private
+uploads of the same bytes under different slugs are two records and two
+stored files. `CreateMany` checks every file, and every earlier upload it would
+resolve to, before it stores the first one. It is checked by the name it arrives with and by the path the existing
 upload is served from (`Policy.CheckServed`), not by the existing upload's
 display name, which the record keeps: other references show that name. An
 existing upload whose stored extension the profile refuses (for example an
@@ -181,13 +194,14 @@ The upload controller serves the public uploads root with:
 
 | Content type | Headers |
 | --- | --- |
-| every response | `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`; any page `Content-Security-Policy(-Report-Only)` and `Reporting-Endpoints` removed |
+| every `GET` or `HEAD` response of the file server | `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`; any page `Content-Security-Policy(-Report-Only)` and `Reporting-Endpoints` removed |
 | raster images, video, audio | inline, `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'` |
 | `application/pdf` | inline, `Content-Security-Policy: frame-ancestors 'self'` only (browsers refuse to render a sandboxed PDF) |
 | everything else (HTML, SVG, XML, text, archives, ...) | `Content-Disposition: attachment`, `Content-Security-Policy: sandbox; default-src 'none'; frame-ancestors 'self'` |
 
-Only `GET` and `HEAD` reach the files; any other method answers `405` with
-`Allow: GET, HEAD` (`http.FileServer` ignores the method, so a cross-site form
+Only `GET` and `HEAD` reach the files; any other method answers a plain-text
+`405` with `Allow: GET, HEAD` and `X-Content-Type-Options: nosniff` only, and
+no file content (`http.FileServer` ignores the method, so a cross-site form
 `POST` would otherwise receive the file without these headers). CORS preflights
 are answered by the CORS middleware before the handler.
 

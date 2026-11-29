@@ -193,7 +193,13 @@ test.describe('upload inputs nested in htmx forms', () => {
 		await expect(preview).toBeVisible();
 		await expect.poll(() => preview.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 
+		// The preview already carries LogoID; wait for the save itself before
+		// reloading, or the sidebar may still show the previous logo.
+		const saved = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/settings/logo');
 		await page.locator('button[form=logo-form][type=submit]').click();
+		const saveResponse = await saved;
+		expect(saveResponse.status()).toBe(200);
+		await saveResponse.finished();
 		await expect(page.locator('#logo-form-fields input[type=hidden][name=LogoID]')).toHaveValue(/\d+/);
 		await page.reload();
 

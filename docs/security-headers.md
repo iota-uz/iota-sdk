@@ -18,6 +18,14 @@ so report-only mode sends an enforcing framing-only policy beside the
 report-only page policy. In enforce mode the full page policy carries
 `frame-ancestors 'self'` and only one `Content-Security-Policy` header is sent.
 
+Headers an outer middleware set before `CSP` runs are kept: `X-Frame-Options`
+stays as it is, and the middleware's `Content-Security-Policy` is added as a
+further header value beside an existing one (browsers enforce every policy, so
+the result is at least as strict as each). The framing-only policy is not
+added when an existing policy already declares `frame-ancestors`. A request
+that already went through another `CSP` instance (its context carries a nonce)
+is passed through, so stacked instances send one page policy.
+
 Headers are set before the handler runs. A handler that sets its own
 `Content-Security-Policy` (sandboxed file downloads, for example) replaces the
 middleware's value.
@@ -116,6 +124,8 @@ authentication.
    reported now and would be blocked in enforce mode.
 6. htmx executes inline scripts of swapped fragments; such a fragment rendered
    in its own request carries that request's nonce, not the page's. Move
-   fragment scripts into external files or Alpine components, or configure
-   htmx `inlineScriptNonce`.
+   fragment scripts into external files or Alpine components. The SDK does not
+   set htmx `inlineScriptNonce`: it would give the page nonce to every script
+   in any swapped response, including one injected into it. SDK fragments
+   (the CRM selected chat, for example) carry no inline script.
 7. Switch `HTTP_CSP_MODE=enforce` once reports stop.
