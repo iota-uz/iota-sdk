@@ -19,7 +19,17 @@ const (
 	AttachmentStorage       = "storage_failed"
 	AttachmentUnreadable    = "unreadable" // the part cannot be decoded
 	AttachmentNoStorage     = "no_storage"
+	// AttachmentRefused: the uploads storage's acceptance policy refused the file (an executable, a
+	// script, ...); attachments[].refusal carries the storage's reason code.
+	AttachmentRefused = "refused"
 )
+
+// Refusal is implemented by an error of Uploads.Save when the storage's acceptance policy refuses the file
+// (the SDK upload policy's *upload.RejectionError does); RefusalReason is its stable reason code.
+type Refusal interface {
+	error
+	RefusalReason() string
+}
 
 // Uploads is the uploads storage of the SDK, as the connector needs it: the attachments of incoming
 // messages are stored in it. The application provides the adapter over its upload service; every call is

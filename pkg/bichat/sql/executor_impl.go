@@ -27,14 +27,12 @@ var (
 	ErrWriteOperation   = errors.New("write operations are not allowed")
 	ErrDangerousPattern = errors.New("query contains disallowed patterns")
 	ErrNotReadOnly      = errors.New("query must start with SELECT, WITH, or VALUES")
-)
-
-// commentLineRE strips `-- foo` comments before validation. Multiline `/* */`
-// comments are stripped by blockCommentRE. Both run before uppercase
-// normalization so the keyword-prefix Contains scan is reliable.
-var (
-	commentLineRE  = regexp.MustCompile(`--[^\n]*`)
-	blockCommentRE = regexp.MustCompile(`/\*[\s\S]*?\*/`)
+	// ErrMultipleStatements: something other than whitespace or comments
+	// follows the first semicolon.
+	ErrMultipleStatements = errors.New("only one SQL statement is allowed per query")
+	// ErrTenantScopeChanged: app.tenant_id differed after the statement from
+	// the value the executor bound; the result is discarded.
+	ErrTenantScopeChanged = errors.New("the query changed the tenant scope")
 )
 
 // SafeQueryExecutor is the canonical pgx-backed QueryExecutor. It enforces
@@ -51,6 +49,7 @@ type SafeQueryExecutor struct {
 	queryTimeout   time.Duration
 	maxResultRows  int
 	policy         QueryPolicy
+	catalogPolicy  QueryPolicy // nil unless BIChatDefaults installed it
 	tenantResolver TenantResolver
 	statementCapMS int64 // SET LOCAL statement_timeout. 0 disables.
 }
@@ -95,6 +94,26 @@ func WithQueryPolicy(p QueryPolicy) ExecutorOption {
 		if p != nil {
 			e.policy = p
 		}
+	}
+}
+
+// withSystemCatalogGuard installs NewSystemCatalogPolicy in its own slot, so
+// WithQueryPolicy does not replace it. BIChatDefaults applies it.
+func withSystemCatalogGuard() ExecutorOption {
+	return func(e *SafeQueryExecutor) {
+		e.catalogPolicy = NewSystemCatalogPolicy()
+	}
+}
+
+// WithSystemCatalogAccess removes the system-catalog guard that
+// BIChatDefaults installs, so SQL run through this executor may read
+// information_schema, pg_* relations and the other constructs
+// NewSystemCatalogPolicy refuses. Apply it after BIChatDefaults. Use it only
+// for executors whose SQL is not written by a model; the SDK schema tools
+// work with the guard in place.
+func WithSystemCatalogAccess() ExecutorOption {
+	return func(e *SafeQueryExecutor) {
+		e.catalogPolicy = nil
 	}
 }
 
@@ -159,22 +178,16 @@ func (e *SafeQueryExecutor) ValidateQuery(ctx context.Context, query string) err
 		return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: %w (limit %d, got %d)", ErrQueryTooLong, e.maxQueryLength, len(query))
 	}
 
-	normalized := normalizeQuery(query)
-	// Specific scans first so callers get the most informative error:
-	// DROP, INSERT, etc. report ErrWriteOperation rather than the
-	// broader ErrNotReadOnly.
-	if isWriteOperation(normalized) {
-		return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: %w", ErrWriteOperation)
+	// The executor runs every statement with standard_conforming_strings on
+	// (see withTenantTx), so a plain literal's backslash is an ordinary
+	// character, as the scan reads it.
+	if err := checkStructure(scanSQL(query, true)); err != nil {
+		return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: %w", err)
 	}
-	if containsDangerousPatterns(normalized) {
-		return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: %w", ErrDangerousPattern)
-	}
-	// Positive allowlist: the first real keyword must be SELECT,
-	// WITH, or VALUES. Rejects SHOW, SET, DO, RESET, etc. — read-only
-	// from the server's perspective but outside the executor's
-	// read-data contract.
-	if !isReadOnlyStatement(normalized) {
-		return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: %w", ErrNotReadOnly)
+	if e.catalogPolicy != nil {
+		if err := e.catalogPolicy.Check(ctx, query); err != nil {
+			return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: policy: %w", err)
+		}
 	}
 	if err := e.policy.Check(ctx, query); err != nil {
 		return fmt.Errorf("sql.SafeQueryExecutor.ValidateQuery: policy: %w", err)
@@ -311,6 +324,11 @@ func (e *SafeQueryExecutor) resolveTimeout(perCall time.Duration) time.Duration 
 // withTenantTx opens a read-only transaction, applies SetTenantContext,
 // optionally sets a SQL-level statement_timeout, runs fn, and rolls back.
 // Read-only tx never commits, even on success — there's nothing to persist.
+//
+// After fn, app.tenant_id must still hold the value bound before it; if the
+// statement changed it, fn's result is discarded with ErrTenantScopeChanged.
+// This catches a scope change the structural checks missed, not one the
+// statement reverts before it ends: the checks remain the first line.
 func (e *SafeQueryExecutor) withTenantTx(ctx context.Context, timeout time.Duration, fn func(tx pgx.Tx) error) error {
 	if e.pool == nil {
 		return fmt.Errorf("sql.SafeQueryExecutor: pool is nil (executor misconfigured)")
@@ -331,6 +349,15 @@ func (e *SafeQueryExecutor) withTenantTx(ctx context.Context, timeout time.Durat
 	if err := SetTenantContext(ctx, tx, tenantID); err != nil {
 		return err
 	}
+	// ValidateQuery reads literals the standard way; the server must too,
+	// whatever the role or database default.
+	var standardStrings string
+	if err := tx.QueryRow(ctx, `SELECT set_config('standard_conforming_strings', 'on', true)`).Scan(&standardStrings); err != nil {
+		return fmt.Errorf("set standard_conforming_strings: %w", err)
+	}
+	if standardStrings != "on" {
+		return fmt.Errorf("set standard_conforming_strings: server reports %q", standardStrings)
+	}
 
 	if e.statementCapMS > 0 {
 		// Cap to the smaller of the configured statement cap and the
@@ -345,124 +372,67 @@ func (e *SafeQueryExecutor) withTenantTx(ctx context.Context, timeout time.Durat
 		}
 	}
 
-	return fn(tx)
-}
-
-// normalizeQuery strips comments, uppercases keywords, and collapses
-// whitespace so naive Contains scans against the write/dangerous lists
-// don't trip on formatting.
-//
-// Ordering matters:
-//
-//  1. Strip literals first. A literal like `'--'` or `$$INSERT...$$`
-//     must not be mistaken for a real comment or keyword. Running
-//     comment stripping first would let `SELECT '--'; INSERT ...`
-//     collapse into `SELECT ' `, hiding the INSERT from validation.
-//  2. Strip comments. Both replacements substitute a single space
-//     rather than the empty string: `UPDATE/*x*/foo` must not
-//     collapse to `UPDATEfoo`, which would slip past the `UPDATE `
-//     prefix check in isWriteOperation.
-//  3. Uppercase + collapse whitespace so naive Contains scans against
-//     the write/dangerous lists match regardless of source casing.
-//
-// Literal stripping runs before uppercasing because dollar-tag matching
-// is case sensitive.
-func normalizeQuery(query string) string {
-	query = stripSQLLiterals(query)
-	query = commentLineRE.ReplaceAllString(query, " ")
-	query = blockCommentRE.ReplaceAllString(query, " ")
-	query = strings.ToUpper(query)
-	query = strings.Join(strings.Fields(query), " ")
-	return query
-}
-
-// stripSQLLiterals blanks single-quoted strings, dollar-quoted strings,
-// and double-quoted identifiers so validation scans only real tokens.
-// Each literal is replaced with a single space to preserve token
-// boundaries (so `'X'Y` stays separable).
-func stripSQLLiterals(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for i := 0; i < len(s); {
-		c := s[i]
-		switch c {
-		case '\'':
-			// Single-quoted string. `''` is an embedded quote.
-			b.WriteByte(' ')
-			i++
-			for i < len(s) {
-				if s[i] == '\'' {
-					if i+1 < len(s) && s[i+1] == '\'' {
-						i += 2
-						continue
-					}
-					i++
-					break
-				}
-				i++
-			}
-		case '"':
-			// Double-quoted identifier. `""` is an embedded quote.
-			// A quoted identifier in call position ("pg_read_file" (...))
-			// still resolves to the function in PostgreSQL, so it must
-			// stay visible to the blocklist scan. Quoted non-call
-			// identifiers are blanked as before so column/table names
-			// cannot false-match.
-			b.WriteByte(' ')
-			i++
-			var inner strings.Builder
-			closed := false
-			for i < len(s) {
-				if s[i] == '"' {
-					if i+1 < len(s) && s[i+1] == '"' {
-						inner.WriteByte('"')
-						i += 2
-						continue
-					}
-					i++
-					closed = true
-					break
-				}
-				inner.WriteByte(s[i])
-				i++
-			}
-			if closed {
-				j := i
-				for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r') {
-					j++
-				}
-				if j < len(s) && s[j] == '(' {
-					b.WriteString(inner.String())
-					b.WriteByte(' ')
-				}
-			}
-		case '$':
-			// Potential dollar-quoted literal: $tag$ ... $tag$ or $$ ... $$.
-			j := i + 1
-			for j < len(s) && (s[j] == '_' || isAlphaNumByte(s[j])) {
-				j++
-			}
-			if j < len(s) && s[j] == '$' {
-				tag := s[i : j+1]
-				if end := strings.Index(s[j+1:], tag); end >= 0 {
-					b.WriteByte(' ')
-					i = j + 1 + end + len(tag)
-					continue
-				}
-			}
-			// Not a dollar-quoted literal; keep the character.
-			b.WriteByte(c)
-			i++
-		default:
-			b.WriteByte(c)
-			i++
-		}
+	bound, err := readTenantSetting(ctx, tx)
+	if err != nil {
+		return err
 	}
-	return b.String()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	after, err := readTenantSetting(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if after != bound {
+		return ErrTenantScopeChanged
+	}
+	return nil
 }
 
-func isAlphaNumByte(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+const readTenantSettingSQL = `SELECT coalesce(current_setting('app.tenant_id', true), '')`
+
+func readTenantSetting(ctx context.Context, tx pgx.Tx) (string, error) {
+	var value string
+	if err := tx.QueryRow(ctx, readTenantSettingSQL).Scan(&value); err != nil {
+		return "", fmt.Errorf("read tenant scope: %w", err)
+	}
+	return value, nil
+}
+
+// checkStructure applies the structural checks to one reading of a query.
+// Specific scans run first so callers get the most informative error:
+// DROP, INSERT, etc. report ErrWriteOperation rather than the broader
+// ErrNotReadOnly.
+func checkStructure(scan sqlScan) error {
+	normalized := normalizeMasked(scan.masked)
+	if isWriteOperation(normalized) {
+		return ErrWriteOperation
+	}
+	if containsDangerousPatterns(normalized) || callsDangerousFunction(scan) || scan.unicodeIdentifier {
+		return ErrDangerousPattern
+	}
+	if scan.statementAfterSemicolon {
+		return ErrMultipleStatements
+	}
+	// Positive allowlist: the first real keyword must be SELECT, WITH,
+	// VALUES or EXPLAIN. Rejects SHOW, SET, DO, RESET, etc. — read-only
+	// from the server's perspective but outside the executor's read-data
+	// contract.
+	if !isReadOnlyStatement(normalized) {
+		return ErrNotReadOnly
+	}
+	return nil
+}
+
+// normalizeQuery blanks literals, comments and quoted identifiers (see
+// scanSQL), uppercases and collapses whitespace so naive Contains scans
+// against the write/dangerous lists don't trip on formatting.
+func normalizeQuery(query string) string {
+	return normalizeMasked(scanSQL(query, true).masked)
+}
+
+func normalizeMasked(masked string) string {
+	return strings.Join(strings.Fields(strings.ToUpper(masked)), " ")
 }
 
 // readOnlyStatementPrefixes are the allow-listed first keywords for
@@ -537,45 +507,94 @@ var dangerousPatterns = []string{
 	// `COPY (SELECT ...) TO PROGRAM '...'` on a privileged role can exfil
 	// or shell out. Rely on role grants as primary defence; this is belt.
 	"COPY ",
-	// set_config() inside a SELECT can rewrite `app.tenant_id` mid-
-	// transaction, bypassing the executor's tenant binding and the RLS
-	// policies that key off current_setting('app.tenant_id'). Reject
-	// any call to set_config regardless of the is_local flag.
-	"SET_CONFIG(",
 	// SET ROLE / SET SESSION AUTHORIZATION switch the effective role
 	// and would also bypass role-scoped RLS policies. SET LOCAL is
 	// similarly blocked because read-only tx permits it.
 	"SET ROLE ",
 	"SET LOCAL ROLE ",
 	"SET SESSION AUTHORIZATION",
-	// Large-object import/export shells the file bytes through the client
-	// protocol on a privileged role. Rely on role grants as primary; block
-	// as belt.
-	"LO_EXPORT(",
-	"LO_IMPORT(",
 }
 
 // serverFileFunctionRE matches the whole PostgreSQL server-side file and
-// directory reader family as a call. Enumerating only pg_read_server_files
-// and pg_read_binary_file by name left the sibling readers reachable even
-// though they expose the same filesystem-read privilege: pg_read_file (the
-// plain reader), pg_stat_file, and the pg_ls_* directory listers (including
-// the replication slot / logical snapshot / summary dirs). All are usable
-// inside a bare SELECT, so they pass the read-only allowlist and reach the
-// database unless the blocklist covers them.
-//
-// The pattern requires a non-identifier byte (or start of input) before the
-// name and a paren after it, so a column or literal that merely contains one
-// of these names does not match. PostgreSQL allows $ after the first
-// identifier character, so $ is treated as an identifier byte; otherwise
-// my$pg_read_file() would false-match on the PG_READ_FILE suffix.
-// normalizeQuery has already blanked double-quoted identifiers,
-// single-quoted strings, and dollar-quoted literals before this scan runs,
-// so only real call tokens are seen.
+// directory reader family by name. Enumerating only pg_read_server_files and
+// pg_read_binary_file left the sibling readers reachable though they expose
+// the same filesystem-read privilege: pg_read_file, pg_stat_file, the pg_ls_*
+// directory listers and pg_current_logfile. All are usable inside a bare
+// SELECT, so they pass the read-only allowlist unless the blocklist covers
+// them.
 var serverFileFunctionRE = regexp.MustCompile(
-	`(?:^|[^A-Z0-9_$])PG_(?:READ_FILE|READ_BINARY_FILE|READ_SERVER_FILES|STAT_FILE|` +
-		`LS_DIR|LS_LOGDIR|LS_WALDIR|LS_TMPDIR|LS_ARCHIVE_STATUSDIR|LS_LOGICALSNAPDIR|LS_LOGICALMAPDIR|LS_REPLSLOTDIR|LS_SUMMARIESDIR|CURRENT_LOGFILE)\s*\(`,
+	`^pg_(?:read_file|read_binary_file|read_server_files|stat_file|` +
+		`ls_dir|ls_logdir|ls_waldir|ls_tmpdir|ls_archive_statusdir|ls_logicalsnapdir|ls_logicalmapdir|ls_replslotdir|ls_summariesdir|current_logfile)$`,
 )
+
+// dangerousFunctions are refused by exact name in call position and in
+// attribute position, whatever the quoting, case, schema qualification or
+// spacing:
+//
+//   - set_config rewrites app.tenant_id, the setting the executor binds the
+//     tenant scope to and the RLS policies read, mid-transaction;
+//   - functions that run SQL given as text, or dump a table, schema or
+//     database given by name, could call it, or anything else, out of sight
+//     of every name check;
+//   - large-object functions read and write server files and data.
+//
+// The names are the members of these families in PostgreSQL 18 and its
+// dblink, tablefunc and xml2 extensions.
+var dangerousFunctions = setOf(
+	"set_config",
+	"query_to_xml", "query_to_xmlschema", "query_to_xml_and_xmlschema",
+	"cursor_to_xml", "cursor_to_xmlschema",
+	"table_to_xml", "table_to_xmlschema", "table_to_xml_and_xmlschema",
+	"schema_to_xml", "schema_to_xmlschema", "schema_to_xml_and_xmlschema",
+	"database_to_xml", "database_to_xmlschema", "database_to_xml_and_xmlschema",
+	"ts_stat", "ts_rewrite",
+	"connectby", "xpath_table",
+	"crosstab", "crosstab2", "crosstab3", "crosstab4",
+	"dblink", "dblink_build_sql_delete", "dblink_build_sql_insert", "dblink_build_sql_update",
+	"dblink_cancel_query", "dblink_close", "dblink_connect", "dblink_connect_u",
+	"dblink_current_query", "dblink_disconnect", "dblink_error_message", "dblink_exec",
+	"dblink_fdw_validator", "dblink_fetch", "dblink_get_connections", "dblink_get_notify",
+	"dblink_get_pkey", "dblink_get_result", "dblink_is_busy", "dblink_open", "dblink_send_query",
+	"lo_close", "lo_creat", "lo_create", "lo_export", "lo_from_bytea", "lo_get", "lo_import",
+	"lo_lseek", "lo_lseek64", "lo_open", "lo_put", "lo_tell", "lo_tell64",
+	"lo_truncate", "lo_truncate64", "lo_unlink", "loread", "lowrite",
+)
+
+// dangerousFunctionPrefixes refuse, in call position only, family members a
+// later release or extension may add. In attribute position a name is matched
+// exactly, so columns such as t.lo_amount stay available.
+var dangerousFunctionPrefixes = []string{"lo_", "dblink", "crosstab"}
+
+func setOf(names ...string) map[string]bool {
+	set := make(map[string]bool, len(names))
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
+}
+
+func isDangerousFunction(name string) bool {
+	return dangerousFunctions[name] || serverFileFunctionRE.MatchString(name)
+}
+
+func callsDangerousFunction(scan sqlScan) bool {
+	for _, name := range scan.calls {
+		if isDangerousFunction(name) {
+			return true
+		}
+		for _, prefix := range dangerousFunctionPrefixes {
+			if strings.HasPrefix(name, prefix) {
+				return true
+			}
+		}
+	}
+	for _, name := range scan.attributes {
+		if isDangerousFunction(name) {
+			return true
+		}
+	}
+	return false
+}
 
 func containsDangerousPatterns(normalized string) bool {
 	for _, p := range dangerousPatterns {
@@ -583,8 +602,5 @@ func containsDangerousPatterns(normalized string) bool {
 			return true
 		}
 	}
-	// Match the server-side filesystem readers as a family so a new
-	// pg_read*/pg_stat_file/pg_ls_* sibling cannot slip past a literal
-	// name list.
-	return serverFileFunctionRE.MatchString(normalized)
+	return false
 }

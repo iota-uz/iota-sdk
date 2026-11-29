@@ -150,6 +150,16 @@ func TestAFileThatCannotBeStoredKeepsTheEvent(t *testing.T) {
 	assert.Equal(t, telegram.FileStorage, f["error"])
 	assert.NotContains(t, f, "upload_id")
 
+	r.up.fail, r.up.refuse = false, "executable_content"
+	_, evs = r.tenantUpdate(r.documentUpdate(700, "", "run.sh", "application/x-sh", []byte("#!/bin/sh")))
+	require.Len(t, evs, 1, "the message is processed though its file is refused")
+	refused := payloadOf(t, evs[0])["files"].([]any)[0].(map[string]any)
+	assert.Equal(t, telegram.FileRefused, refused["error"])
+	assert.Equal(t, "executable_content", refused["refusal"])
+	assert.NotContains(t, refused, "upload_id")
+	r.up.refuse = ""
+	r.up.fail = true
+
 	r.up.fail = false
 	big := r.documentUpdate(700, "", "big.bin", "application/octet-stream", []byte("x"))
 	big["message"].(map[string]any)["document"].(map[string]any)["file_size"] = 21 << 20

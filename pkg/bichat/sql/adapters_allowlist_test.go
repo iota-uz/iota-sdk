@@ -1,0 +1,239 @@
+package sql_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	bichatsql "github.com/iota-uz/iota-sdk/pkg/bichat/sql"
+	"github.com/stretchr/testify/require"
+)
+
+// validatingExecutor validates every query with a real SafeQueryExecutor
+// built from BIChatDefaults (using the context the caller passed), records it
+// and answers like the catalog would: SchemaList and the table lookup return
+// only relations in the bound allowlist.
+type validatingExecutor struct {
+	validator *bichatsql.SafeQueryExecutor
+	relations [][]any // schema, name, approximate_row_count, description, relkind
+
+	mu      sync.Mutex
+	queries []string
+	args    [][]any
+	refused []error
+}
+
+func newValidatingExecutor(relations ...[]any) *validatingExecutor {
+	return &validatingExecutor{
+		validator: bichatsql.NewSafeQueryExecutor(nil, bichatsql.BIChatDefaults(nil)...),
+		relations: relations,
+	}
+}
+
+func (e *validatingExecutor) ExecuteQuery(ctx context.Context, query string, args []any, _ time.Duration) (*bichatsql.QueryResult, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.validator.ValidateQuery(ctx, query); err != nil {
+		e.refused = append(e.refused, err)
+		return nil, err
+	}
+	e.queries = append(e.queries, query)
+	e.args = append(e.args, args)
+
+	switch {
+	case strings.Contains(query, "approximate_row_count"):
+		schemas, _ := args[0].([]string)
+		result := &bichatsql.QueryResult{Columns: []string{"schema", "name", "approximate_row_count", "description", "relkind"}}
+		for _, rel := range e.relations {
+			if slices.Contains(schemas, rel[0].(string)) {
+				result.Rows = append(result.Rows, rel)
+			}
+		}
+		return result, nil
+	case strings.Contains(query, "count(*)::bigint AS cnt"):
+		result := &bichatsql.QueryResult{Columns: []string{"name", "cnt"}}
+		for _, rel := range e.relations {
+			if strings.Contains(query, `"`+rel[0].(string)+`"."`+rel[1].(string)+`"`) {
+				result.Rows = append(result.Rows, []any{rel[1], int64(len(rel[0].(string)))})
+			}
+		}
+		return result, nil
+	case strings.Contains(query, "AS description") && strings.Contains(query, "LIMIT 1"):
+		name, _ := args[0].(string)
+		var schemas []string
+		if len(args) > 1 {
+			schemas, _ = args[1].([]string)
+		}
+		for _, s := range schemas {
+			for _, rel := range e.relations {
+				if rel[0] == s && rel[1] == name {
+					return &bichatsql.QueryResult{Rows: [][]any{{s, ""}}}, nil
+				}
+			}
+		}
+		return &bichatsql.QueryResult{}, nil
+	case strings.Contains(query, "column_name"):
+		return &bichatsql.QueryResult{Rows: [][]any{{"id", "integer", false, nil, ""}}}, nil
+	default:
+		return &bichatsql.QueryResult{Columns: []string{"id"}, Rows: [][]any{{1}}}, nil
+	}
+}
+
+func (e *validatingExecutor) reset() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.queries, e.args, e.refused = nil, nil, nil
+}
+
+func TestSchemaAdapters_CatalogSQLPassesSystemCatalogGuard(t *testing.T) {
+	t.Parallel()
+
+	exec := newValidatingExecutor(
+		[]any{"sales", "orders", int64(10), "", "r"},
+		[]any{"sales", "orders_summary", int64(0), "", "v"},
+	)
+	ctx := context.Background()
+
+	lister := bichatsql.NewQueryExecutorSchemaLister(exec,
+		bichatsql.WithSchemaAllowlist([]string{"sales"}),
+		bichatsql.WithCacheKeyFunc(func(context.Context) (string, error) { return "tenant", nil }),
+	)
+	tables, err := lister.SchemaList(ctx)
+	require.NoError(t, err)
+	require.Len(t, tables, 2)
+
+	describer := bichatsql.NewQueryExecutorSchemaDescriber(exec,
+		bichatsql.WithDescribeSchemaAllowlist([]string{"sales"}),
+		bichatsql.WithDescribeSampleRows(2),
+	)
+	desc, err := describer.SchemaDescribe(ctx, "orders")
+	require.NoError(t, err)
+	require.NotEmpty(t, desc.SampleRows)
+
+	require.Empty(t, exec.refused)
+	// list, view counts, table lookup, columns, sample rows.
+	require.Len(t, exec.queries, 5)
+
+	// The same SQL without the SDK's marker is refused.
+	catalogSQL := []string{exec.queries[0], exec.queries[2], exec.queries[3]}
+	for _, q := range catalogSQL {
+		require.ErrorIs(t, exec.validator.ValidateQuery(ctx, q), bichatsql.ErrSystemCatalogAccess, q)
+	}
+}
+
+func TestSchemaLister_AllowlistFuncScopesEachCaller(t *testing.T) {
+	t.Parallel()
+
+	type callerKey struct{}
+	exec := newValidatingExecutor(
+		[]any{"sales", "orders", int64(10), "", "r"},
+		[]any{"sales", "summary", int64(0), "", "v"},
+		[]any{"finance", "postings", int64(20), "", "r"},
+		[]any{"finance", "summary", int64(0), "", "v"},
+	)
+	allowlist := func(ctx context.Context) ([]string, error) {
+		if ctx.Value(callerKey{}) == "privileged" {
+			return []string{"finance"}, nil
+		}
+		return []string{"sales"}, nil
+	}
+	lister := bichatsql.NewQueryExecutorSchemaLister(exec,
+		bichatsql.WithSchemaAllowlist([]string{"sales", "finance"}),
+		bichatsql.WithAllSchemas(),
+		bichatsql.WithSchemaAllowlistFunc(allowlist),
+		bichatsql.WithCacheKeyFunc(func(context.Context) (string, error) { return "same-tenant", nil }),
+	)
+	privileged := context.WithValue(context.Background(), callerKey{}, "privileged")
+	ordinary := context.WithValue(context.Background(), callerKey{}, "ordinary")
+
+	tables, err := lister.SchemaList(privileged)
+	require.NoError(t, err)
+	require.Equal(t, []string{"finance"}, exec.args[0][0])
+	require.Equal(t, int64(len("finance")), rowCount(tables, "summary"))
+
+	exec.reset()
+	tables, err = lister.SchemaList(ordinary)
+	require.NoError(t, err)
+	require.Equal(t, []string{"sales"}, exec.args[0][0])
+	for _, ti := range tables {
+		require.Equal(t, "sales", ti.Schema)
+	}
+	// The ordinary caller gets counts for its own schema, not the cached
+	// counts computed for the privileged caller.
+	require.Len(t, exec.queries, 2, "view counts must be fetched again for a different allowlist")
+	require.Contains(t, exec.queries[1], `"sales"."summary"`)
+	require.Equal(t, int64(len("sales")), rowCount(tables, "summary"))
+}
+
+func rowCount(tables []bichatsql.TableInfo, name string) int64 {
+	for _, ti := range tables {
+		if ti.Name == name {
+			return ti.RowCount
+		}
+	}
+	return -1
+}
+
+func TestSchemaAdapters_AllowlistFuncErrorFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	exec := newValidatingExecutor([]any{"sales", "orders", int64(1), "", "r"})
+	boom := errors.New("no permission service")
+	failing := func(context.Context) ([]string, error) { return nil, boom }
+
+	lister := bichatsql.NewQueryExecutorSchemaLister(exec,
+		bichatsql.WithAllSchemas(),
+		bichatsql.WithSchemaAllowlistFunc(failing),
+	)
+	_, err := lister.SchemaList(context.Background())
+	require.ErrorIs(t, err, boom)
+
+	describer := bichatsql.NewQueryExecutorSchemaDescriber(exec,
+		bichatsql.WithDescribeAllSchemas(),
+		bichatsql.WithDescribeSchemaAllowlistFunc(failing),
+	)
+	_, err = describer.SchemaDescribe(context.Background(), "orders")
+	require.ErrorIs(t, err, boom)
+	require.Empty(t, exec.queries, "no query may reach the database")
+}
+
+func TestSchemaDescriber_AllowlistFuncScopesQualifiedAndBareLookups(t *testing.T) {
+	t.Parallel()
+
+	type callerKey struct{}
+	exec := newValidatingExecutor(
+		[]any{"sales", "orders", int64(1), "", "r"},
+		[]any{"finance", "postings", int64(1), "", "r"},
+	)
+	describer := bichatsql.NewQueryExecutorSchemaDescriber(exec,
+		bichatsql.WithDescribeSchemaAllowlist([]string{"sales", "finance"}),
+		bichatsql.WithDescribeSchemaAllowlistFunc(func(ctx context.Context) ([]string, error) {
+			if ctx.Value(callerKey{}) == "privileged" {
+				return []string{"sales", "finance"}, nil
+			}
+			return []string{"sales"}, nil
+		}),
+	)
+	privileged := context.WithValue(context.Background(), callerKey{}, "privileged")
+	ordinary := context.WithValue(context.Background(), callerKey{}, "ordinary")
+
+	got, err := describer.SchemaDescribe(privileged, "postings")
+	require.NoError(t, err)
+	require.Equal(t, "finance", got.Schema)
+	_, err = describer.SchemaDescribe(privileged, "finance.postings")
+	require.NoError(t, err)
+
+	exec.reset()
+	_, err = describer.SchemaDescribe(ordinary, "postings")
+	require.Error(t, err)
+	require.Equal(t, []string{"sales"}, exec.args[0][1], "bare lookups are bound to the caller's allowlist")
+
+	exec.reset()
+	_, err = describer.SchemaDescribe(ordinary, "finance.postings")
+	require.Error(t, err)
+	require.Empty(t, exec.queries, "a qualified lookup outside the allowlist must not reach the database")
+}

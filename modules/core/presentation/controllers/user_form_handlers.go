@@ -10,6 +10,7 @@ import (
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/role"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/users"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
@@ -100,6 +101,10 @@ func (c *UsersController) Create(
 		var errs *validators.ValidationError
 		if errors.As(err, &errs) {
 			respondWithForm(errs.Fields, dto)
+			return
+		}
+		if rejection, ok := upload.AsRejection(err); ok {
+			respondWithForm(map[string]string{"AvatarID": rejection.Message(r.Context())}, dto)
 			return
 		}
 		if respondPrivilegeDenied(w, r, err) {
@@ -232,6 +237,10 @@ func (c *UsersController) Update(
 		var errs *validators.ValidationError
 		if errors.As(err, &errs) {
 			respondWithForm(errs.Fields, dto)
+			return
+		}
+		if rejection, ok := upload.AsRejection(err); ok {
+			respondWithForm(map[string]string{"AvatarID": rejection.Message(r.Context())}, dto)
 			return
 		}
 		if respondPrivilegeDenied(w, r, err) {

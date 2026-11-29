@@ -45,6 +45,34 @@ func TestNewSchemaGatedPolicy_BlocksWhenAuthzFails(t *testing.T) {
 	}
 }
 
+func TestNewSchemaGatedPolicy_SeesThroughCommentsAndWhitespace(t *testing.T) {
+	denied := errors.New("permission denied")
+	policy := bichatsql.NewSchemaGatedPolicy("accounting", func(ctx context.Context) error {
+		return denied
+	})
+
+	cases := []string{
+		"SELECT * FROM accounting -- ledger\n.journal",
+		"SELECT * FROM \"accounting\"--x\n\t.\"journal\"",
+		"SELECT * FROM accounting -- a\r.journal",
+		"SELECT * FROM accounting -- a\n-- b\n .journal",
+		"SELECT * FROM accounting\v.journal",
+		"SELECT * FROM accounting\f.journal",
+		"SELECT * FROM accounting/**/.journal",
+		"SELECT * FROM \"accounting\"/* /* */ */.\"journal\"",
+		"SELECT * FROM accounting /* x */ -- y\n.journal",
+	}
+	for _, sql := range cases {
+		err := policy.Check(context.Background(), sql)
+		require.ErrorIs(t, err, denied, "sql=%q", sql)
+	}
+
+	allowed := bichatsql.NewSchemaGatedPolicy("accounting", func(ctx context.Context) error { return nil })
+	for _, sql := range cases {
+		require.NoError(t, allowed.Check(context.Background(), sql), "sql=%q", sql)
+	}
+}
+
 func TestNewSchemaGatedPolicy_EmptySchema_AllowsAll(t *testing.T) {
 	policy := bichatsql.NewSchemaGatedPolicy("", nil)
 	require.NoError(t, policy.Check(context.Background(), "SELECT * FROM accounting.anything"))

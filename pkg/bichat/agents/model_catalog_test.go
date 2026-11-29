@@ -110,3 +110,43 @@ func TestModelSpec_ToModelInfo(t *testing.T) {
 	infoDisplay := spec.ToModelInfo("gpt-5.4-mini-2026-01-15")
 	assert.Equal(t, "gpt-5.4-mini-2026-01-15", infoDisplay.Name)
 }
+
+func TestReasoningEffortsForModelInfo(t *testing.T) {
+	t.Parallel()
+
+	catalogued := SpecGPT5Mini.ToModelInfo("gpt-5.4-mini")
+	require.NotEmpty(t, SpecGPT5Mini.ReasoningEffortOptions)
+	assert.Equal(t, SpecGPT5Mini.ReasoningEffortOptions, catalogued.ReasoningEfforts)
+	assert.Equal(t, SpecGPT5Mini.ReasoningEffortOptions, ReasoningEffortsForModelInfo(ModelInfo{Name: "GPT-5.4-mini", Provider: " OpenAI "}))
+
+	declared := ModelInfo{Name: "gpt-5.4-mini", Provider: ProviderOpenAI, ReasoningEfforts: []ReasoningEffort{ReasoningLow}}
+	assert.Equal(t, []ReasoningEffort{ReasoningLow}, ReasoningEffortsForModelInfo(declared), "a declaration replaces the catalog entry")
+
+	assert.Nil(t, ReasoningEffortsForModelInfo(ModelInfo{Name: "own-model", Provider: "own"}), "an undeclared, uncatalogued model offers no effort")
+
+	got := ReasoningEffortsForModelInfo(declared)
+	got[0] = ReasoningMax
+	assert.Equal(t, ReasoningLow, declared.ReasoningEfforts[0], "the result is a copy")
+}
+
+// A provider is found whatever casing it was registered or is looked up with.
+func TestRegisterModelSpec_ProviderKeyIgnoresCase(t *testing.T) {
+	t.Parallel()
+	spec := ModelSpec{
+		Name:                   "acme-1",
+		Provider:               " Acme-Casing ",
+		ReasoningEffortOptions: []ReasoningEffort{ReasoningLow},
+	}
+	RegisterModelSpec(" Acme-Casing ", []string{"Acme-1"}, spec, true)
+
+	for _, provider := range []string{"Acme-Casing", "acme-casing", "ACME-CASING", " acme-casing"} {
+		got, ok := LookupModelSpec(provider, "acme-1")
+		require.True(t, ok, provider)
+		require.Equal(t, spec.Name, got.Name, provider)
+		name, ok := DefaultModelForProvider(provider)
+		require.True(t, ok, provider)
+		require.Equal(t, "acme-1", name, provider)
+		require.Equal(t, []ReasoningEffort{ReasoningLow},
+			ReasoningEffortsForModelInfo(ModelInfo{Name: "Acme-1", Provider: provider}), provider)
+	}
+}

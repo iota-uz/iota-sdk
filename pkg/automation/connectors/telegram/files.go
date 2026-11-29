@@ -50,6 +50,9 @@ const (
 	FileDownload     = "download_failed"
 	FileStorage      = "storage_failed"
 	FileNotConfigure = "no_storage"
+	// FileRefused: the uploads storage's acceptance policy refused the file (an executable, a script,
+	// ...); files[].refusal carries the storage's reason code.
+	FileRefused = "refused"
 )
 
 // attachments reads the uploads a send names.
@@ -93,6 +96,14 @@ type incomingFile struct {
 	Size     int64  `json:"size"`
 	URL      string `json:"url,omitempty"`
 	Error    string `json:"error,omitempty"`
+	Refusal  string `json:"refusal,omitempty"`
+}
+
+// Refusal is implemented by an error of Uploads.Save when the storage's acceptance policy refuses the file
+// (the SDK upload policy's *upload.RejectionError does); RefusalReason is its stable reason code.
+type Refusal interface {
+	error
+	RefusalReason() string
 }
 
 // fileRef is what the message names of a file before it is downloaded.
@@ -171,6 +182,12 @@ func (c *Connector) download(ctx context.Context, b *bot, tenant uuid.UUID, r fi
 		return
 	}
 	saved, err := c.cfg.Uploads.Save(ctx, tenant, UploadFile{Name: r.name, Mime: r.mime, Data: data})
+	var refusal Refusal
+	if errors.As(err, &refusal) {
+		f.Error, f.Refusal = FileRefused, refusal.RefusalReason()
+		c.log().WarnContext(ctx, "telegram file refused by the upload policy", "tenant", tenant, "reason", f.Refusal)
+		return
+	}
 	if err != nil {
 		f.Error = FileStorage
 		return

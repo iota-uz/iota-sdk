@@ -149,14 +149,14 @@ func buildModuleConfig(
 	}
 
 	chatRepo := bichatpersistence.NewPostgresChatRepository()
-	// SafeQueryExecutor ships with AllowAllPolicy by default: the bichat
-	// SDK module applies no schema-level gating and trusts the Postgres
-	// role behind `pool` (plus has_table_privilege filtering in the schema
-	// tools) to bound visible objects. Downstream consumers that need
-	// domain-aware permission checks wire them via WithQueryPolicy when
-	// they build their own executor instance.
+	// The bichat SDK module applies no schema-level gating and trusts the
+	// Postgres role behind `pool` (plus has_table_privilege filtering in the
+	// schema tools) to bound visible objects. Model-written SQL may not read
+	// the system catalogs; the schema tools still can. Downstream consumers
+	// that need domain-aware permission checks build their own executor.
 	executor := bichatsql.NewSafeQueryExecutor(pool,
 		bichatsql.WithTenantResolver(composables.UseTenantID),
+		bichatsql.WithQueryPolicy(bichatsql.NewSystemCatalogPolicy()),
 	)
 	learningStore := bichatpersistence.NewLearningRepository(pool)
 	validatedQueryStore := bichatpersistence.NewValidatedQueryRepository(pool)

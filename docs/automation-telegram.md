@@ -202,7 +202,7 @@ Rolling допустим: экземпляры с прежним ботом де
 этого события каталог не предлагает и не принимает платформенный credential (`catalog.TenantConnectionTriggers`);
 свои сообщения бота — `by_self`; сообщение без текста, но с файлом тоже событие, `event.text` пуст;
 `files[]` — `upload_id, name, mime, size, url` или `error`: `too_large` (>20 МБ), `download_failed`,
-`storage_failed`, `no_storage`). Параметры триггера: `commands: ignore|only|include` (по умолчанию
+`storage_failed`, `no_storage`, `refused` — политика загрузок отклонила файл; код причины в `files[].refusal`, сообщение обрабатывается, отказ пишется в лог). Параметры триггера: `commands: ignore|only|include` (по умолчанию
 `ignore`), `command_names`, `chat_ids`, `private_only`. `/start` с префиксом `StartHandler` не публикуется.
 `chat_ids` приводятся к каноническому десятичному виду при разборе (`"00042"` — это `"42"`); ключ дедупликации события — «id
 бота:update_id» (update_id у Telegram свой у каждого бота: бот, заменивший прежний за тем же подключением, не принимается за повтор;

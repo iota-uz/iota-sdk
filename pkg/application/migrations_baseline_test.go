@@ -46,6 +46,14 @@ func TestSquashedBaselineMatchesHistory(t *testing.T) {
 
 	freshManager := newManager(fresh.pool, sdkMigrationsDir)
 
+	// Each migration rolls back in its own transaction, so a refused reset
+	// still undoes the migrations after the baseline. Stand on the baseline
+	// alone first: the refusals below must leave it, and only it, applied.
+	if later := len(appliedMigrationIDs(t, fresh.pool)) - 1; later > 0 {
+		require.NoError(t, freshManager.Rollback(ctx, later))
+	}
+	require.Equal(t, []string{"changes-0001-baseline.sql"}, appliedMigrationIDs(t, fresh.pool))
+
 	// A consumer's table that depends on an SDK table (here by inheritance,
 	// which DROP ... CASCADE would remove with its rows) stops the reset; the
 	// rollback runs in one transaction, so nothing is dropped.

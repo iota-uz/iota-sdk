@@ -137,7 +137,7 @@ Payload: `connectionId`, `mailbox`, `messageId`, `inReplyTo?`, `threadId`, `refe
 
 Вложение: `filename`, `contentType`, `size`, и после сохранения в хранилище загрузок SDK — `upload_id` и
 `url` (маршрут `/automations/attachments/{id}`: отдаёт файл как скачивание, с `nosniff` и `sandbox`). До 25 MB каждое и до 50 MB на письмо; сверх лимита, при сбое хранилища или без него —
-`attachments[].error` (`too_large`, `message_too_big`, `storage_failed`, `no_storage`).
+`attachments[].error` (`too_large`, `message_too_big`, `storage_failed`, `no_storage`, `refused`). `refused` — политика загрузок отклонила файл (исполняемый файл, скрипт…); код причины политики лежит в `attachments[].refusal` (например, `executable_extension`), письмо обрабатывается как обычно, а отказ пишется в лог с тенантом и подключением.
 
 Параметры триггера:
 

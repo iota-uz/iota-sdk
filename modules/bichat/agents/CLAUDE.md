@@ -16,12 +16,64 @@ import (
 )
 
 executor := bichatsql.NewSafeQueryExecutor(dbPool,
-    bichatsql.WithTenantResolver(composables.UseTenantID),
+    bichatsql.BIChatDefaults(composables.UseTenantID)...,
 )
 agent, err := bichatagents.NewDefaultBIAgent(executor,
     bichatagents.WithSchemaAllowlist([]string{"public"}),
 )
 ```
+
+### What the executor refuses
+
+Every `SafeQueryExecutor` runs model SQL in a read-only transaction with
+`app.tenant_id` bound by `set_config(..., true)` and
+`standard_conforming_strings` pinned on, and reads it first with one
+PostgreSQL-order lexer (comments, nested block comments, `E''` and plain
+literals, dollar quotes, quoted identifiers). Before anything reaches the
+database it refuses:
+
+- writes (`INSERT`, `UPDATE`, ...), `COPY`, `SET ROLE`, `SET SESSION
+  AUTHORIZATION`, and statements that do not start with `SELECT`, `WITH`,
+  `VALUES` or `EXPLAIN` (`SET`, `RESET`, `DO`, `SHOW`, ...);
+- a second statement after `;` (`ErrMultipleStatements`);
+- `set_config` (it would rebind `app.tenant_id`), the large-object functions
+  (`lo_*`, `loread`, `lowrite`), functions that run SQL text or dump a table,
+  schema or database (`query_to_xml*`, `cursor_to_xml*`, `table_to_xml*`,
+  `schema_to_xml*`, `database_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`,
+  `crosstab*`, `connectby`, `xpath_table`) and the server file readers
+  (`pg_read_file`, `pg_ls_*`, `pg_stat_file`, ...). They are refused in call
+  position (`fn(`, however quoted, cased, schema-qualified or spaced, with
+  comments before the parenthesis) and in attribute position, because
+  PostgreSQL reads `(arg).fn` as `fn(arg)`: an identifier after a `.`, across
+  whitespace and comments, quoted or not, is refused when it is exactly one of
+  these names (`t.lo_amount` stays available);
+- `U&"..."` identifiers.
+
+After the statement the executor reads `app.tenant_id` again and discards the
+result with `ErrTenantScopeChanged` if it changed. This catches a change the
+checks missed (for example through a function the application defines), not
+one the statement reverts before it ends.
+
+`BIChatDefaults` adds the system catalog policy: `information_schema`, `pg_*`
+relations and functions (a `pg_*` alias written with `AS` is allowed), `reg*`
+casts, `to_reg*`, catalog helpers, `row_security_active`,
+`currval`/`nextval`/`setval`, `inet_server_*`/`inet_client_*`, `search_path`
+outside a string, `current_setting` with anything but one plain literal that
+is not `search_path`, optionally followed by `true` or `false` (so
+`current_setting('app.tenant_id', true)` passes; in attribute position it is
+refused at all), registry functions such as `regclassout`, `oidvectortypes`
+and the `acl*` functions, `U&` strings, and
+block comments outside string literals; the function names are matched in
+attribute position too. `version()`, `current_database()`, `current_user` and
+`session_user` stay available. A column whose name starts with `pg_` is still
+refused: without a parser it cannot be told from a catalog reference.
+
+These checks scan text; they do not parse SQL, and PostgreSQL's grammar has
+more ways to reach a function than a scan can enumerate. Grant the executor's
+database role only what model SQL may read, protect tenant data with
+row-level security on `app.tenant_id`, and do not give the role
+`pg_read_server_files`, large-object, `dblink` or superuser rights: the role's
+grants are the boundary, the checks a second layer.
 
 ### With Optional Features
 

@@ -47,8 +47,15 @@ func (f PolicyFunc) Check(ctx context.Context, sql string) error {
 // Detection is a case-insensitive regex on the raw query text. It
 // catches bare-identifier, quoted-identifier, and schema-qualified
 // references ("accounting.table", `"accounting"."table"`,
-// `FROM accounting .table`). False negatives are possible against
-// heavily obfuscated SQL — this is a permission gate, not a parser.
+// `FROM accounting .table`), including any PostgreSQL whitespace
+// (vertical tab and form feed too) and -- line comments between the
+// name and the dot. A block comment after the name counts as a
+// reference whenever a dot follows anywhere later: block comments nest,
+// so no regex can skip them reliably, and the gate errs on the side of
+// refusal. False negatives are still possible against obfuscated SQL
+// (Unicode-escaped identifiers, SQL built from strings): this is a
+// permission gate, not a parser. Pair it with NewSystemCatalogPolicy,
+// which refuses those constructs for model-written SQL.
 //
 // NOTE: the regex runs before string-literal stripping, so a literal
 // like `SELECT 'accounting.gl' AS x` will match. Errors on the side
@@ -62,12 +69,11 @@ func NewSchemaGatedPolicy(schema string, authz func(ctx context.Context) error) 
 	if schema == "" {
 		return AllowAllPolicy{}
 	}
-	// Match the schema name as a whole identifier, optionally wrapped
-	// in double quotes, followed by the qualifier dot. The
-	// [^a-zA-Z0-9_] preceding boundary avoids matching a column named
-	// `accounting_note`.
+	// The [^a-zA-Z0-9_] preceding boundary avoids matching a column
+	// named `accounting_note`. PostgreSQL ends a -- comment at either
+	// \n or \r.
 	pattern := regexp.MustCompile(
-		`(?i)(^|[^a-zA-Z0-9_])"?` + regexp.QuoteMeta(schema) + `"?\s*\.`,
+		`(?i)(^|[^a-zA-Z0-9_])"?` + regexp.QuoteMeta(schema) + `"?(?:[ \t\n\r\f\v]|--[^\n\r]*)*(?:/\*[\s\S]*)?\.`,
 	)
 	return PolicyFunc(func(ctx context.Context, sql string) error {
 		if !pattern.MatchString(sql) {

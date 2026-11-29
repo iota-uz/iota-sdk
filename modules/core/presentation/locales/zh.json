@@ -2056,5 +2056,14 @@
 		},
 		"FewerCurrencies": "收起货币",
 		"Empty": "未找到内容：合计为零。请更改期间或筛选条件。"
+	},
+	"UploadPolicy": {
+		"Refused": "无法上传此类型的文件。",
+		"NotImage": "文件必须是 PNG、JPEG、GIF 或 WebP 图片。",
+		"NotImageSVG": "文件必须是 PNG、JPEG、GIF、WebP 图片或 SVG。",
+		"SVGUnsafe": "此 SVG 包含脚本、链接或不允许的元素。请将其导出为普通 SVG。",
+		"SVGMalformed": "此文件不是有效的 SVG 图片。",
+		"SVGTooLarge": "此 SVG 过大或过于复杂。",
+		"InvalidSlug": "slug 只能包含拉丁字母、数字、“-”和“_”（最多 128 个）。"
 	}
 }

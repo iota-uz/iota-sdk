@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -194,5 +195,236 @@ func TestSafeQueryExecutor_PolicyDeniesQuery(t *testing.T) {
 	_, err := e.ExecuteQuery(context.Background(), "SELECT 1", nil, 5*time.Second)
 	if !errors.Is(err, denied) {
 		t.Fatalf("policy denial not propagated: %v", err)
+	}
+}
+
+func TestSafeQueryExecutor_TenantScopeCannotBeReboundByModelSQL(t *testing.T) {
+	pool := requirePostgresPool(t)
+	ctx := context.Background()
+	tenantID, other := uuid.New(), uuid.New()
+
+	// The quoted form does rebind the scope when it reaches the server.
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var rebound string
+	if err := tx.QueryRow(ctx, `SELECT "set_config"('app.tenant_id', $1, true), current_setting('app.tenant_id')`, other.String()).Scan(new(string), &rebound); err != nil {
+		t.Fatalf("direct: %v", err)
+	}
+	if rebound != other.String() {
+		t.Fatalf("direct rebinding: got %q", rebound)
+	}
+
+	attempts := []string{
+		`SELECT "set_config"('app.tenant_id','` + other.String() + `',true), current_setting('app.tenant_id')`,
+		`SELECT pg_catalog.set_config ('app.tenant_id','` + other.String() + `',true), current_setting('app.tenant_id')`,
+		`SELECT "pg_catalog"."set_config"('app.tenant_id','` + other.String() + `',true), current_setting('app.tenant_id')`,
+		"SELECT 1 -- '\n, set_config('app.tenant_id','" + other.String() + "',true), current_setting('app.tenant_id') -- '",
+		`SELECT E'\'', set_config('app.tenant_id','` + other.String() + `',true), current_setting('app.tenant_id') -- '`,
+		`SELECT U&"\0073et_config"('app.tenant_id','` + other.String() + `',true), current_setting('app.tenant_id')`,
+		`SELECT query_to_xml('select set_config(''app.tenant_id'',''` + other.String() + `'',true)', true, false, ''), current_setting('app.tenant_id')`,
+		`SELECT 1; SET LOCAL app.tenant_id = '` + other.String() + `'`,
+	}
+	resolver := func(context.Context) (uuid.UUID, error) { return tenantID, nil }
+	executors := map[string]*bichatsql.SafeQueryExecutor{
+		"plain":  bichatsql.NewSafeQueryExecutor(pool, bichatsql.WithTenantResolver(resolver)),
+		"bichat": bichatsql.NewSafeQueryExecutor(pool, bichatsql.BIChatDefaults(resolver)...),
+	}
+	for name, e := range executors {
+		for _, query := range attempts {
+			res, err := e.ExecuteQuery(ctx, query, nil, 5*time.Second)
+			if err == nil {
+				t.Fatalf("%s: executed %q: %v", name, query, res.Rows)
+			}
+			if !errors.Is(err, bichatsql.ErrDangerousPattern) && !errors.Is(err, bichatsql.ErrMultipleStatements) {
+				t.Fatalf("%s: %q refused by the server, not the executor: %v", name, query, err)
+			}
+		}
+		res, err := e.ExecuteQuery(ctx, `SELECT current_setting('app.tenant_id') AS t, E'it\'s' AS s, 'C:\path' AS p`, nil, 5*time.Second)
+		if err != nil {
+			t.Fatalf("%s: ordinary query: %v", name, err)
+		}
+		if got := res.Rows[0][0]; got != tenantID.String() {
+			t.Fatalf("%s: tenant scope: got %v", name, got)
+		}
+	}
+}
+
+// rlsFixture is a table protected by row-level security on app.tenant_id with
+// one row for each of two tenants, read through a non-superuser role.
+type rlsFixture struct {
+	reader           *pgxpool.Pool
+	tenantA, tenantB uuid.UUID
+}
+
+func requireRLSFixture(t *testing.T) rlsFixture {
+	t.Helper()
+	admin := requirePostgresPool(t)
+	ctx := context.Background()
+	name := "bichat_rls_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	password := uuid.NewString()
+	f := rlsFixture{tenantA: uuid.New(), tenantB: uuid.New()}
+	t.Cleanup(func() {
+		_, _ = admin.Exec(ctx, fmt.Sprintf(`DROP SCHEMA IF EXISTS %s CASCADE`, name))
+		_, _ = admin.Exec(ctx, fmt.Sprintf(`DROP ROLE IF EXISTS %s`, name))
+	})
+	for _, stmt := range []string{
+		fmt.Sprintf(`CREATE ROLE %s LOGIN PASSWORD '%s' NOSUPERUSER NOBYPASSRLS`, name, password),
+		fmt.Sprintf(`CREATE SCHEMA %s`, name),
+		fmt.Sprintf(`CREATE TABLE %s.secret2 (tenant_id uuid NOT NULL, v text NOT NULL)`, name),
+		fmt.Sprintf(`INSERT INTO %s.secret2 VALUES ('%s', 'tenant a row'), ('%s', 'tenant b secret')`, name, f.tenantA, f.tenantB),
+		fmt.Sprintf(`ALTER TABLE %s.secret2 ENABLE ROW LEVEL SECURITY`, name),
+		fmt.Sprintf(`CREATE POLICY tenant_isolation ON %s.secret2 USING (tenant_id = current_setting('app.tenant_id')::uuid)`, name),
+		// A function an application might define: it changes the scope out
+		// of sight of the executor's checks.
+		fmt.Sprintf(`CREATE FUNCTION %s.switch_scope(text) RETURNS int LANGUAGE sql AS $$ SELECT length(set_config('app.tenant_id', $1, true)) $$`, name),
+		fmt.Sprintf(`GRANT USAGE ON SCHEMA %s TO %s`, name, name),
+		fmt.Sprintf(`GRANT SELECT ON %s.secret2 TO %s`, name, name),
+		fmt.Sprintf(`ALTER ROLE %s SET search_path = %s, public`, name, name),
+	} {
+		if _, err := admin.Exec(ctx, stmt); err != nil {
+			t.Fatalf("row-level security fixture (%s): %v", stmt, err)
+		}
+	}
+	cfg := admin.Config().ConnConfig
+	reader, err := pgxpool.New(ctx, fmt.Sprintf(
+		"host=%s port=%d user=%s password=%s dbname=%s sslmode=disable",
+		cfg.Host, cfg.Port, name, password, cfg.Database,
+	))
+	if err != nil {
+		t.Fatalf("reader pool: %v", err)
+	}
+	t.Cleanup(reader.Close)
+	f.reader = reader
+	return f
+}
+
+func (f rlsFixture) executors() map[string]*bichatsql.SafeQueryExecutor {
+	resolver := func(context.Context) (uuid.UUID, error) { return f.tenantA, nil }
+	return map[string]*bichatsql.SafeQueryExecutor{
+		"plain":  bichatsql.NewSafeQueryExecutor(f.reader, bichatsql.WithTenantResolver(resolver)),
+		"bichat": bichatsql.NewSafeQueryExecutor(f.reader, bichatsql.BIChatDefaults(resolver)...),
+	}
+}
+
+func (f rlsFixture) requireOwnRowsOnly(t *testing.T, name string, e *bichatsql.SafeQueryExecutor) {
+	t.Helper()
+	res, err := e.ExecuteQuery(context.Background(), `SELECT v FROM secret2`, nil, 5*time.Second)
+	if err != nil {
+		t.Fatalf("%s: ordinary query: %v", name, err)
+	}
+	if res.RowCount != 1 || res.Rows[0][0] != "tenant a row" {
+		t.Fatalf("%s: tenant scope: %v", name, res.Rows)
+	}
+}
+
+func TestSafeQueryExecutor_RowLevelSecurityHoldsAgainstFieldSelection(t *testing.T) {
+	f := requireRLSFixture(t)
+	ctx := context.Background()
+	inner := `'SELECT to_tsvector(''simple'', x.v) FROM (SELECT set_config(''app.tenant_id'',''` + f.tenantB.String() +
+		`'',true)) s, LATERAL (SELECT v FROM secret2 WHERE s.set_config IS NOT NULL) x'::text`
+	attempts := []string{
+		`SELECT ((` + inner + `).ts_stat).word`,
+		`SELECT ((` + inner + `)."ts_stat").word`,
+		"SELECT ((" + inner + "). -- c\n TS_STAT).word",
+		`SELECT (` + inner + `).ts_stat.word`,
+		`SELECT word FROM ts_stat(` + inner + `)`,
+	}
+
+	// The fixture is sound: run directly, the first attempt reads tenant B.
+	tx, err := f.reader.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, f.tenantA.String()); err != nil {
+		t.Fatalf("bind tenant: %v", err)
+	}
+	var leaked []string
+	rows, err := tx.Query(ctx, attempts[0])
+	if err != nil {
+		t.Fatalf("direct: %v", err)
+	}
+	for rows.Next() {
+		var word string
+		if err := rows.Scan(&word); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		leaked = append(leaked, word)
+	}
+	rows.Close()
+	if !strings.Contains(strings.Join(leaked, " "), "secret") {
+		t.Fatalf("direct run did not read tenant B: %v", leaked)
+	}
+
+	for name, e := range f.executors() {
+		for _, query := range attempts {
+			res, err := e.ExecuteQuery(ctx, query, nil, 5*time.Second)
+			if err == nil {
+				t.Errorf("%s: executed %q: %v", name, query, res.Rows)
+				continue
+			}
+			if !errors.Is(err, bichatsql.ErrDangerousPattern) && !errors.Is(err, bichatsql.ErrSystemCatalogAccess) {
+				t.Errorf("%s: %q refused by the server, not the executor: %v", name, query, err)
+			}
+		}
+		f.requireOwnRowsOnly(t, name, e)
+	}
+}
+
+func TestSafeQueryExecutor_DiscardsResultWhenTenantScopeChanges(t *testing.T) {
+	f := requireRLSFixture(t)
+	ctx := context.Background()
+	query := `SELECT v FROM secret2 WHERE switch_scope('` + f.tenantB.String() + `') > 0`
+	for name, e := range f.executors() {
+		res, err := e.ExecuteQuery(ctx, query, nil, 5*time.Second)
+		if !errors.Is(err, bichatsql.ErrTenantScopeChanged) {
+			t.Fatalf("%s: want ErrTenantScopeChanged, got %v (%v)", name, err, res)
+		}
+		if res != nil {
+			t.Fatalf("%s: result returned: %v", name, res.Rows)
+		}
+		if _, err := e.ExplainQuery(ctx, query); !errors.Is(err, bichatsql.ErrTenantScopeChanged) {
+			t.Fatalf("%s: explain: want ErrTenantScopeChanged, got %v", name, err)
+		}
+		f.requireOwnRowsOnly(t, name, e)
+	}
+	noTenant := bichatsql.NewSafeQueryExecutor(f.reader)
+	if _, err := noTenant.ExecuteQuery(ctx, `SELECT switch_scope('`+f.tenantB.String()+`')`, nil, 5*time.Second); !errors.Is(err, bichatsql.ErrTenantScopeChanged) {
+		t.Fatalf("no tenant: want ErrTenantScopeChanged, got %v", err)
+	}
+}
+
+func TestSafeQueryExecutor_ReadsLiteralsTheStandardWayWhateverTheRoleDefault(t *testing.T) {
+	f := requireRLSFixture(t)
+	ctx := context.Background()
+	admin := requirePostgresPool(t)
+	var role string
+	if err := f.reader.QueryRow(ctx, `SELECT current_user`).Scan(&role); err != nil {
+		t.Fatalf("current_user: %v", err)
+	}
+	if _, err := admin.Exec(ctx, fmt.Sprintf(`ALTER ROLE %s SET standard_conforming_strings = off`, role)); err != nil {
+		t.Fatalf("role default: %v", err)
+	}
+	f.reader.Reset()
+	var setting string
+	if err := f.reader.QueryRow(ctx, `SHOW standard_conforming_strings`).Scan(&setting); err != nil || setting != "off" {
+		t.Fatalf("role default not applied: %q %v", setting, err)
+	}
+
+	// Read the standard way the dollar quote hides the call; read with
+	// backslash escapes it would run.
+	query := `SELECT 'a\' AS a, $$' , switch_scope('` + f.tenantB.String() + `') -- $$ AS b, v FROM secret2` +
+		` WHERE v <> 'C:\' AND (v LIKE '%;%' OR v <> 'update this')`
+	for name, e := range f.executors() {
+		res, err := e.ExecuteQuery(ctx, query, nil, 5*time.Second)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if res.RowCount != 1 || res.Rows[0][0] != `a\` || res.Rows[0][2] != "tenant a row" {
+			t.Fatalf("%s: %v", name, res.Rows)
+		}
 	}
 }

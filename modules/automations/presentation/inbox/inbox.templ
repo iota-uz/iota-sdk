@@ -255,7 +255,7 @@ templ meta(v tasks.TaskView, compact bool) {
 
 // relativeTimes refreshes every relative time of the screen with one timer a minute.
 templ relativeTimes() {
-	<script>
+	<script nonce={ templ.GetNonce(ctx) }>
 		(function () {
 			if (window.__iotaTaskTimes) { window.__iotaTaskTimes(); return; }
 			var lang = document.documentElement.lang || navigator.language || "en";
@@ -319,6 +319,7 @@ templ TaskScreen(p *TaskProps) {
 					hx-swap="outerHTML"
 					hx-sync="this:drop"
 					hx-disabled-elt="find button"
+					hx-disinherit="hx-disabled-elt"
 					data-testid="automations-task-custom-form"
 				>
 					@p.CustomForm
@@ -447,6 +448,7 @@ templ decisionForm(p *TaskProps) {
 		hx-swap="outerHTML"
 		hx-sync="this:drop"
 		hx-disabled-elt="find button"
+		hx-disinherit="hx-disabled-elt"
 		x-data={ state }
 		@htmx:config-request="check($event)"
 		@htmx:after-request="done()"
@@ -666,6 +668,7 @@ templ delegatePanel(p *TaskProps) {
 				hx-target={ "#" + screenID }
 				hx-swap="outerHTML"
 				hx-disabled-elt="find button[type='submit']"
+				hx-disinherit="hx-disabled-elt"
 				class="flex flex-col gap-3"
 				x-data="{ pending: false }"
 				@htmx:before-request="if ($event.target === $el) { if (pending) { $event.preventDefault() } else { pending = true } }"

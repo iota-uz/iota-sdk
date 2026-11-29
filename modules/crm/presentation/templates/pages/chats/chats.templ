@@ -94,17 +94,7 @@ templ SelectedChat(props SelectedChatProps) {
 		client := props.Chat.Client
 		clientPageURL := fmt.Sprintf("%s?tab=profile&view=%s&dp=true", props.ClientsURL, client.ID)
 	}}
-	<script>
-		function onUseTemplate(template) {
-			const textarea = document.getElementById("message");
-			textarea.value = template;
-			textarea.focus();
-			textarea.style.height = 'auto';
-			textarea.style.height = textarea.scrollHeight + 'px';
-		}
-	</script>
 	@InstantMessagesDialog(InstantMessagesDialogProps{
-		OnClick:   "onUseTemplate",
 		Templates: props.Templates,
 	})
 	<div class="border-b">
@@ -169,9 +159,13 @@ type ChatInputProps struct {
 
 templ ChatInput(props ChatInputProps) {
 	<div class="border border-primary rounded-md p-4 mb-4">
-		<div x-data="{text: ''}">
+		<div
+			x-data="{text: ''}"
+			{ templ.Attributes{"@" + UseTemplateEvent + ".window": "text = $event.detail; $nextTick(() => { $refs.message.focus(); $refs.message.style.height = 'auto'; $refs.message.style.height = $refs.message.scrollHeight + 'px' })"}... }
+		>
 			<textarea
 				id="message"
+				x-ref="message"
 				x-model="text"
 				@input="$el.style.height = 'auto'; $el.style.height = $el.scrollHeight + 'px'"
 				class="text-sm resize-none w-full focus:outline-none"
@@ -367,7 +361,7 @@ templ Index(props *IndexPageProps) {
 	@layouts.Authenticated(layouts.AuthenticatedProps{
 		BaseProps: layouts.BaseProps{Title: pageCtx.T("Chats.Meta.Title")},
 	}) {
-		<script>
+		<script nonce={ templ.GetNonce(ctx) }>
 			function handleMobileNavigation() {
 				// Use Tailwind's md breakpoint via media query
 				const isMobile = !window.matchMedia('(min-width: 768px)').matches;

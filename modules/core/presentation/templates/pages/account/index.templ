@@ -53,6 +53,7 @@ templ ProfileForm(props *ProfilePageProps) {
 		hx-post={ props.PostPath }
 		hx-swap="outerHTML"
 		hx-disabled-elt="find button[type=submit]"
+		hx-disinherit="hx-disabled-elt"
 		x-data="{ dirty: false }"
 		x-on:input="dirty = true"
 		x-on:change="dirty = true"
@@ -212,6 +213,7 @@ templ PasswordForm(postPath string, errors map[string]string) {
 		hx-post={ postPath }
 		hx-swap="outerHTML"
 		hx-disabled-elt="find button[type=submit]"
+		hx-disinherit="hx-disabled-elt"
 		x-data={ passwordState }
 	>
 		@composables.CSRFTokenField()

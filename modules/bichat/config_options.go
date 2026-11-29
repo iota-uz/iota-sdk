@@ -1,6 +1,7 @@
 package bichat
 
 import (
+	"context"
 	"io/fs"
 	"strings"
 	"time"
@@ -294,6 +295,14 @@ func WithStreamRequireAccessPermission(p permission.Permission) ConfigOption {
 func WithStreamReadAllPermission(p permission.Permission) ConfigOption {
 	return func(c *ModuleConfig) {
 		c.StreamReadAllPermission = p
+	}
+}
+
+// WithDebugModeAuthorizer lets callers for whom authorize returns true enable
+// debug mode from a stream request. Without it debug mode is ignored.
+func WithDebugModeAuthorizer(authorize func(ctx context.Context) bool) ConfigOption {
+	return func(c *ModuleConfig) {
+		c.StreamDebugModeAuthorizer = authorize
 	}
 }
 

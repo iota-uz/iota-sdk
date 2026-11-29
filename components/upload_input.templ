@@ -9,6 +9,7 @@ import (
 	icons "github.com/iota-uz/icons/phosphor"
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/loaders"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
 	"github.com/iota-uz/utils/random"
 )
@@ -21,11 +22,15 @@ type UploadInputProps struct {
 	Placeholder string
 	Uploads     []*viewmodels.Upload
 	Error       string
-	Accept      string
-	Name        string
-	Form        string
-	Class       string
-	Multiple    bool
+	// Profile declares what the field accepts. The upload route enforces it
+	// (see upload.Profile.PublicSafe for which profiles a form may select) and
+	// an empty Accept is derived from it.
+	Profile  upload.Profile
+	Accept   string
+	Name     string
+	Form     string
+	Class    string
+	Multiple bool
 
 	// MaxSize is the per-file size limit in bytes enforced client-side
 	// before upload. 0 = no client-side limit (server may still reject).
@@ -53,6 +58,9 @@ func newUploadInput(props *UploadInputProps) *UploadInputProps {
 	}
 	if props.ID == "" {
 		props.ID = random.String(12, random.LowerCharSet)
+	}
+	if props.Accept == "" {
+		props.Accept = props.Profile.Accept()
 	}
 	if props.Accept == "" {
 		props.Accept = "image/*"
@@ -97,6 +105,29 @@ func uploadInputDropAttrs(id string) templ.Attributes {
 		"ondragleave": "__upload.dragleave(this, event)",
 		"ondrop":      fmt.Sprintf("__upload.drop(this, event, %q)", id),
 	}
+}
+
+// uploadInputIsolationAttrs stop the file input from inheriting request
+// settings of an enclosing htmx form. A relative selector such as
+// hx-disabled-elt="find button" resolves against the input, matches nothing
+// and makes htmx throw before the upload is sent; an inherited hx-swap or
+// hx-include would reshape the upload's own request and response.
+//
+// hx-sync and hx-vals are set on the input itself, so its own sync applies and
+// an inherited value cannot replace its fields (an ancestor's other keys are
+// still sent, as the enclosing form's inputs are). hx-headers stays inherited
+// on purpose: a header the page sets for every request, such as a CSRF or
+// tenant header, must reach the upload route.
+var uploadInputIsolationAttrs = templ.Attributes{
+	"hx-disabled-elt": "unset",
+	"hx-include":      "unset",
+	"hx-select":       "unset",
+	"hx-select-oob":   "unset",
+	"hx-confirm":      "unset",
+	"hx-prompt":       "unset",
+	"hx-params":       "unset",
+	"hx-push-url":     "false",
+	"hx-replace-url":  "false",
 }
 
 // uploadInputDataAttrs serialises the per-instance config (size limit,
@@ -195,10 +226,12 @@ templ (p *UploadInputProps) render() {
 					accept={ p.Accept }
 					hx-trigger="change"
 					hx-target={ fmt.Sprintf("#target-%s", p.ID) }
+					hx-swap="innerHTML"
 					hx-indicator={ fmt.Sprintf("#spinner-%s", p.ID) }
+					{ uploadInputIsolationAttrs... }
 					hx-post={ p.UploadURL }
 					hx-encoding="multipart/form-data"
-					hx-vals={ fmt.Sprintf(`{"_id": "%s", "_formName": "%s", "_name": "%s", "_multiple": "%t"}`, p.ID, p.Form, p.Name, p.Multiple) }
+					hx-vals={ fmt.Sprintf(`{"_id": "%s", "_formName": "%s", "_name": "%s", "_multiple": "%t", "_profile": "%s"}`, p.ID, p.Form, p.Name, p.Multiple, p.Profile) }
 					hx-sync="this:drop"
 					name="file"
 					multiple?={ p.Multiple }
@@ -252,7 +285,7 @@ templ (p *UploadInputProps) render() {
 // `__upload.fn(this, event)` callbacks plus per-instance config in
 // data-* attributes.
 templ UploadHelpersScript() {
-	<script>
+	<script nonce={ templ.GetNonce(ctx) }>
 		if (typeof window.__upload === 'undefined') {
 			window.__upload = (function () {
 				function acceptMatches(file, accept) {

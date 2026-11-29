@@ -143,17 +143,7 @@ templ NewClientDrawer() {
 
 // ---- Chats -----
 templ Chats(props chatsui.SelectedChatProps) {
-	<script>
-		function onUseTemplate(template) {
-			const textarea = document.getElementById("message");
-			textarea.value = template;
-			textarea.focus();
-			textarea.style.height = 'auto';
-			textarea.style.height = textarea.scrollHeight + 'px';
-		}
-	</script>
 	@chatsui.InstantMessagesDialog(chatsui.InstantMessagesDialogProps{
-		OnClick:   "onUseTemplate",
 		Templates: props.Templates,
 	})
 	<div class="flex flex-col flex-1 px-4 min-h-0">

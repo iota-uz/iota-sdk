@@ -276,7 +276,20 @@ func SetupComplete(p *SetupCompleteProps) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "<script>\n\t\tfunction copyRecoveryCodes() {\n\t\t\tconst codes = Array.from(document.querySelectorAll('[class*=\"grid\"] > div'))\n\t\t\t\t.map(el => el.textContent.trim())\n\t\t\t\t.join('\\n');\n\t\t\tnavigator.clipboard.writeText(codes).then(() => {\n\t\t\t\talert('Recovery codes copied to clipboard');\n\t\t\t});\n\t\t}\n\t</script>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "<script nonce=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var15 string
+		templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(templ.GetNonce(ctx))
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `modules/core/presentation/templates/pages/twofactorsetup/setup_complete.templ`, Line: 113, Col: 36}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "\">\n\t\tfunction copyRecoveryCodes() {\n\t\t\tconst codes = Array.from(document.querySelectorAll('[class*=\"grid\"] > div'))\n\t\t\t\t.map(el => el.textContent.trim())\n\t\t\t\t.join('\\n');\n\t\t\tnavigator.clipboard.writeText(codes).then(() => {\n\t\t\t\talert('Recovery codes copied to clipboard');\n\t\t\t});\n\t\t}\n\t</script>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

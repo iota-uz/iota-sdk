@@ -267,6 +267,9 @@ type ModuleConfig struct {
 	// When not set, the module uses BiChat defaults.
 	StreamRequireAccessPermission permission.Permission
 	StreamReadAllPermission       permission.Permission
+	// Optional: decides whether a stream request may enable debug mode.
+	// Nil keeps debug mode off for every request.
+	StreamDebugModeAuthorizer func(ctx context.Context) bool
 
 	// Optional: Stale-run reaper tuning. Zero values fall back to the
 	// defaults in run_reaper.go (15s interval, 60s stale threshold, 30s lock TTL).

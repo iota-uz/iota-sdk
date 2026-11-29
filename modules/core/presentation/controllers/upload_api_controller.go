@@ -121,6 +121,8 @@ func (c *UploadAPIController) Create(w http.ResponseWriter, r *http.Request) {
 
 	// Get optional fields
 	slug := r.FormValue("slug")
+	// profile is a client hint limited to the profiles safe for the public root.
+	profile := requestedUploadProfile(r.FormValue("profile"), "", false)
 	latStr := r.FormValue("lat")
 	lngStr := r.FormValue("lng")
 
@@ -150,10 +152,11 @@ func (c *UploadAPIController) Create(w http.ResponseWriter, r *http.Request) {
 
 	// Build DTO
 	dto := &upload.CreateDTO{
-		File: file,
-		Name: header.Filename,
-		Size: int(header.Size),
-		Slug: slug,
+		Profile: profile,
+		File:    file,
+		Name:    header.Filename,
+		Size:    int(header.Size),
+		Slug:    slug,
 	}
 
 	// Parse geo coordinates if provided
@@ -179,6 +182,12 @@ func (c *UploadAPIController) Create(w http.ResponseWriter, r *http.Request) {
 		c.writeJSONError(r.Context(), w, http.StatusBadRequest, "Validation failed")
 		return
 	}
+	if err := c.uploadService.Check(r.Context(), dto); err != nil {
+		if !writeUploadRefusalJSON(w, r, err) {
+			c.writeJSONError(r.Context(), w, http.StatusBadRequest, serrors.Public(err, nil).Message)
+		}
+		return
+	}
 
 	// Create upload
 	var uploadEntity upload.Upload
@@ -187,6 +196,9 @@ func (c *UploadAPIController) Create(w http.ResponseWriter, r *http.Request) {
 		uploadEntity, createErr = c.uploadService.Create(txCtx, dto)
 		return createErr
 	}); err != nil {
+		if writeUploadRefusalJSON(w, r, err) {
+			return
+		}
 		c.writeJSONError(r.Context(), w, http.StatusInternalServerError, serrors.Public(err, nil).Message)
 		return
 	}

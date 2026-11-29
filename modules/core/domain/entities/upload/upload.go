@@ -294,7 +294,9 @@ func (u *upload) PreviewURL() string {
 	if IsS3Path(u.path) {
 		return DownloadPath(u.id)
 	}
-	return "/" + u.path
+	// An absolute uploads root would otherwise give "//root/file", a
+	// protocol-relative URL naming another host.
+	return "/" + strings.TrimLeft(u.path, "/")
 }
 
 func (u *upload) IsImage() bool {

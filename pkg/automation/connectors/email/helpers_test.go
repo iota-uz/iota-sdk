@@ -26,16 +26,26 @@ var tenant = uuid.MustParse("00000000-0000-0000-0000-0000000000a1")
 
 // memUploads is an uploads storage in memory.
 type memUploads struct {
-	mu    sync.Mutex
-	files map[string]UploadFile
-	fail  bool
+	mu     sync.Mutex
+	files  map[string]UploadFile
+	fail   bool
+	refuse string
 }
+
+// refusal is how an uploads storage reports a file its acceptance policy refuses.
+type refusal string
+
+func (r refusal) Error() string         { return "upload rejected: " + string(r) }
+func (r refusal) RefusalReason() string { return string(r) }
 
 func (m *memUploads) Save(_ context.Context, _ uuid.UUID, f UploadFile) (Stored, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail {
 		return Stored{}, fmt.Errorf("disk full")
+	}
+	if m.refuse != "" {
+		return Stored{}, fmt.Errorf("save: %w", refusal(m.refuse))
 	}
 	if m.files == nil {
 		m.files = map[string]UploadFile{}

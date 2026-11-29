@@ -263,22 +263,16 @@ func (a *BiChatApplet) buildCustomContext(ctx context.Context) (map[string]inter
 	}
 
 	modelProvider := ""
-	modelName := ""
+	var reasoningEffortOptions []string
 	if a.config.Model != nil {
 		info := a.config.Model.Info()
 		modelProvider = strings.ToLower(strings.TrimSpace(info.Provider))
-		modelName = info.Name
+		reasoningEffortOptions = agents.ReasoningEffortOptionsStrings(agents.ReasoningEffortsForModelInfo(info))
 	}
 	// apiKeyConfigured: determined from the OpenAI API key stored in ModuleConfig.
 	// The config field is set at construction time from bichatconfig, avoiding any
 	// runtime os.Getenv call here.
 	apiKeyConfigured := a.config.OpenAIAPIKeyConfigured
-
-	var reasoningEffortOptions []string
-	if modelName != "" && modelProvider != "" {
-		opts := agents.ReasoningEffortOptionsForModel(modelProvider, modelName)
-		reasoningEffortOptions = agents.ReasoningEffortOptionsStrings(opts)
-	}
 
 	return map[string]interface{}{
 		"features": features,

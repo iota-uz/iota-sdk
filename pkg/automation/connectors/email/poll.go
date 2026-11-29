@@ -335,6 +335,7 @@ type attachment struct {
 	UploadID    string `json:"upload_id,omitempty"`
 	URL         string `json:"url,omitempty"`
 	Error       string `json:"error,omitempty"`
+	Refusal     string `json:"refusal,omitempty"`
 }
 
 // store saves the attachments of a message in the uploads storage: each up to 25 MB, and 50 MB per
@@ -359,9 +360,15 @@ func (c *imapConnector) store(ctx context.Context, conn connectors.Connection, p
 			a.Error = AttachmentNoStorage
 		default:
 			saved, err := c.cfg.Uploads.Save(ctx, conn.TenantID, UploadFile{Name: name, Mime: p.contentType, Data: p.data})
-			if err != nil {
+			var refusal Refusal
+			switch {
+			case errors.As(err, &refusal):
+				a.Error, a.Refusal = AttachmentRefused, refusal.RefusalReason()
+				c.log().WarnContext(ctx, "email attachment refused by the upload policy",
+					"tenant", conn.TenantID, "connection", conn.ID, "reason", a.Refusal)
+			case err != nil:
 				a.Error = AttachmentStorage
-			} else {
+			default:
 				a.UploadID, a.URL = saved.ID, saved.URL
 				total += p.size
 			}

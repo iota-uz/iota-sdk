@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"path"
 
 	"github.com/gorilla/mux"
 	"github.com/iota-uz/iota-sdk/internal/assets"
@@ -13,8 +14,10 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/bootstrap"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/csp"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/headers"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/ratelimitconfig"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/sirupsen/logrus"
@@ -31,6 +34,8 @@ type options struct {
 	methodNotAllowedHandler http.Handler
 	corsOrigins             []string
 	rateLimit               *RateLimitOptions
+	securityHeaders         *middleware.CSPOptions
+	securityHeadersOff      bool
 }
 
 type RateLimitOptions struct {
@@ -77,6 +82,29 @@ func WithRateLimit(cfg RateLimitOptions) Option {
 	}
 }
 
+// WithSecurityHeaders sets the options of the default security headers
+// middleware (middleware.CSP). An empty Mode keeps the configured
+// HTTP_CSP_MODE, nil SkipPrefixes keep the public uploads prefix (pass an
+// empty non-nil slice to skip nothing) and a nil Logger uses the runtime
+// logger.
+func WithSecurityHeaders(opts middleware.CSPOptions) Option {
+	return func(o *options) {
+		securityOpts := opts
+		o.securityHeaders = &securityOpts
+		o.securityHeadersOff = false
+	}
+}
+
+// WithoutSecurityHeaders removes the default security headers middleware, for
+// applications that mount middleware.CSP themselves or set these headers at a
+// proxy.
+func WithoutSecurityHeaders() Option {
+	return func(o *options) {
+		o.securityHeaders = nil
+		o.securityHeadersOff = true
+	}
+}
+
 func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 	if rt == nil || rt.App == nil {
 		return nil, fmt.Errorf("bootstrap runtime with application is required")
@@ -110,8 +138,19 @@ func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 		}
 	}
 
-	stack := make([]mux.MiddlewareFunc, 0, len(cfg.before)+len(cfg.after)+10)
+	stack := make([]mux.MiddlewareFunc, 0, len(cfg.before)+len(cfg.after)+11)
 	stack = append(stack, cfg.before...)
+	if !cfg.securityHeadersOff {
+		defaults, err := defaultSecurityHeaders(rt.Container())
+		if err != nil {
+			return nil, fmt.Errorf("server.New: %w", err)
+		}
+		securityOpts := mergeSecurityHeaders(defaults, cfg.securityHeaders)
+		if securityOpts.Logger == nil {
+			securityOpts.Logger = cfg.logger
+		}
+		stack = append(stack, middleware.CSP(securityOpts))
+	}
 	stack = append(stack,
 		middleware.WithLogger(cfg.logger, middleware.DefaultLoggerOptions(), headersCfg),
 		middleware.HTMXCacheControl(),
@@ -176,6 +215,61 @@ func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 		)
 	}
 	return srv, nil
+}
+
+// defaultSecurityHeaders resolves the optional csp and uploads configs for
+// securityHeaderDefaults.
+func defaultSecurityHeaders(container *composition.Container) (middleware.CSPOptions, error) {
+	var cspCfg *csp.Config
+	if composition.Has[*csp.Config](container) {
+		resolved, err := composition.Resolve[*csp.Config](container)
+		if err != nil {
+			return middleware.CSPOptions{}, fmt.Errorf("resolve csp config: %w", err)
+		}
+		cspCfg = resolved
+	}
+	var uploadsCfg *uploadsconfig.Config
+	if composition.Has[*uploadsconfig.Config](container) {
+		resolved, err := composition.Resolve[*uploadsconfig.Config](container)
+		if err != nil {
+			return middleware.CSPOptions{}, fmt.Errorf("resolve uploads config: %w", err)
+		}
+		uploadsCfg = resolved
+	}
+	return securityHeaderDefaults(cspCfg, uploadsCfg), nil
+}
+
+// securityHeaderDefaults takes the mode from cspCfg (report-only when nil)
+// and exempts the public uploads prefix, whose raw files must not carry the
+// page policy.
+func securityHeaderDefaults(cspCfg *csp.Config, uploadsCfg *uploadsconfig.Config) middleware.CSPOptions {
+	opts := middleware.CSPOptions{Mode: middleware.CSPModeReportOnly}
+	if cspCfg != nil {
+		opts.Mode = cspCfg.Mode
+	}
+	root := ""
+	if uploadsCfg != nil {
+		root = uploadsCfg.Path
+	}
+	if root == "" {
+		root = "static"
+	}
+	opts.SkipPrefixes = []string{path.Join("/", root) + "/"}
+	return opts
+}
+
+func mergeSecurityHeaders(defaults middleware.CSPOptions, override *middleware.CSPOptions) middleware.CSPOptions {
+	if override == nil {
+		return defaults
+	}
+	merged := *override
+	if merged.Mode == "" {
+		merged.Mode = defaults.Mode
+	}
+	if merged.SkipPrefixes == nil {
+		merged.SkipPrefixes = defaults.SkipPrefixes
+	}
+	return merged
 }
 
 // Shutdown gracefully stops a server started with Start: readiness paths

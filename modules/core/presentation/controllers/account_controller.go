@@ -274,7 +274,7 @@ func (c *AccountController) Update(w http.ResponseWriter, r *http.Request) {
 
 	updated, err := c.userService.UpdateSelf(r.Context(), entity)
 	if errors.Is(err, upload.ErrAvatarType) {
-		http.Error(w, intl.MustT(r.Context(), "Onboarding.Errors.AvatarNotImage"), http.StatusUnsupportedMediaType)
+		http.Error(w, intl.MustT(r.Context(), "Onboarding.Errors.AvatarNotImage"), UploadRefusalStatus)
 		return
 	}
 	if err != nil {

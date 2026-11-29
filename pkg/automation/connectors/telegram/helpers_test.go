@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,16 +51,26 @@ func (i *inbound) Correlation(_ context.Context, token string) (uuid.UUID, bool,
 
 // uploads is an in-memory uploads store.
 type uploads struct {
-	mu    sync.Mutex
-	files map[string]telegram.UploadFile
-	fail  bool
+	mu     sync.Mutex
+	files  map[string]telegram.UploadFile
+	fail   bool
+	refuse string
 }
+
+// refusal is how an uploads storage reports a file its acceptance policy refuses.
+type refusal string
+
+func (r refusal) Error() string         { return "upload rejected: " + string(r) }
+func (r refusal) RefusalReason() string { return string(r) }
 
 func (u *uploads) Save(_ context.Context, _ uuid.UUID, f telegram.UploadFile) (telegram.Stored, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.fail {
 		return telegram.Stored{}, errors.New("disk full")
+	}
+	if u.refuse != "" {
+		return telegram.Stored{}, fmt.Errorf("save: %w", refusal(u.refuse))
 	}
 	if u.files == nil {
 		u.files = map[string]telegram.UploadFile{}

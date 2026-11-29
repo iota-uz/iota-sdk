@@ -2,6 +2,7 @@
 package agents
 
 import (
+	"slices"
 	"strings"
 	"sync"
 )
@@ -28,10 +29,11 @@ func (s ModelSpec) ToModelInfo(displayName string) ModelInfo {
 	caps := make([]Capability, len(s.Capabilities))
 	copy(caps, s.Capabilities)
 	return ModelInfo{
-		Name:          name,
-		Provider:      s.Provider,
-		ContextWindow: s.ContextWindow,
-		Capabilities:  caps,
+		Name:             name,
+		Provider:         s.Provider,
+		ContextWindow:    s.ContextWindow,
+		Capabilities:     caps,
+		ReasoningEfforts: slices.Clone(s.ReasoningEffortOptions),
 	}
 }
 
@@ -46,7 +48,7 @@ var (
 // If defaultForProvider is true, this model becomes the default for the provider (using first non-blank name).
 // Empty provider or nil/empty names are ignored.
 func RegisterModelSpec(provider string, names []string, spec ModelSpec, defaultForProvider bool) {
-	provider = strings.TrimSpace(provider)
+	provider = normalizeCatalogKey(provider)
 	if provider == "" || len(names) == 0 {
 		return
 	}
@@ -76,13 +78,14 @@ func normalizeCatalogKey(name string) string {
 }
 
 // LookupModelSpec returns the ModelSpec for the given provider and model name.
-// The name is normalized (lowercase, trimmed); registration uses the same normalization.
+// Provider and name are normalized (lowercase, trimmed), as registration
+// normalizes them.
 // Returns (spec, true) if found, (ModelSpec{}, false) otherwise.
 func LookupModelSpec(provider, modelName string) (ModelSpec, bool) {
 	catalogMu.RLock()
 	defer catalogMu.RUnlock()
 	key := normalizeCatalogKey(modelName)
-	byName, ok := modelCatalog[provider]
+	byName, ok := modelCatalog[normalizeCatalogKey(provider)]
 	if !ok {
 		return ModelSpec{}, false
 	}
@@ -97,7 +100,7 @@ func LookupModelSpec(provider, modelName string) (ModelSpec, bool) {
 func DefaultModelForProvider(provider string) (string, bool) {
 	catalogMu.RLock()
 	defer catalogMu.RUnlock()
-	name, ok := defaultByProvider[provider]
+	name, ok := defaultByProvider[normalizeCatalogKey(provider)]
 	return name, ok
 }
 
@@ -119,6 +122,17 @@ func ReasoningEffortOptionsForModel(provider, modelName string) []ReasoningEffor
 		return nil
 	}
 	return spec.ReasoningEffortOptions
+}
+
+// ReasoningEffortsForModelInfo returns the reasoning efforts a request may
+// select for a model: those the model declares in ModelInfo.ReasoningEfforts,
+// else its catalog entry's options. Nil means the model accepts no
+// per-request effort.
+func ReasoningEffortsForModelInfo(info ModelInfo) []ReasoningEffort {
+	if len(info.ReasoningEfforts) > 0 {
+		return slices.Clone(info.ReasoningEfforts)
+	}
+	return slices.Clone(ReasoningEffortOptionsForModel(info.Provider, info.Name))
 }
 
 // ReasoningEffortOptionsStrings converts reasoning effort options to plain strings.
