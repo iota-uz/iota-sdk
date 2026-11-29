@@ -13,6 +13,9 @@ type DateRange struct {
 }
 
 type FindParams struct {
+	CategoryID         uuid.UUID
+	IncludeDescendants bool
+
 	Limit  int
 	Offset int
 	SortBy []string
