@@ -359,26 +359,15 @@ func (s *agentServiceImpl) resolveModel(ctx context.Context) agents.Model {
 	return s.model
 }
 
-// knownReasoningEfforts applies to models missing from the model catalog.
-var knownReasoningEfforts = []agents.ReasoningEffort{
-	agents.ReasoningNone, agents.ReasoningLow, agents.ReasoningMedium,
-	agents.ReasoningHigh, agents.ReasoningXHigh, agents.ReasoningMax,
-}
-
-// supportedReasoningEffort accepts effort only when the model offers it: the
-// catalog options for a catalogued model (the list the UI shows), the known
-// effort values otherwise.
+// supportedReasoningEffort accepts effort only when the model offers it, as
+// agents.ReasoningEffortsForModelInfo resolves it (the list the UI shows). A
+// model that declares no efforts accepts none.
 func supportedReasoningEffort(model agents.Model, effort string) (agents.ReasoningEffort, bool) {
-	re := agents.ReasoningEffort(strings.TrimSpace(effort))
-	options := knownReasoningEfforts
-	if model != nil {
-		info := model.Info()
-		provider := strings.ToLower(strings.TrimSpace(info.Provider))
-		if _, catalogued := agents.LookupModelSpec(provider, info.Name); catalogued {
-			options = agents.ReasoningEffortOptionsForModel(provider, info.Name)
-		}
+	if model == nil {
+		return "", false
 	}
-	return re, slices.Contains(options, re)
+	re := agents.ReasoningEffort(strings.TrimSpace(effort))
+	return re, slices.Contains(agents.ReasoningEffortsForModelInfo(model.Info()), re)
 }
 
 // buildExecutor creates an Executor with shared options (delegation, formatter, checkpointer).

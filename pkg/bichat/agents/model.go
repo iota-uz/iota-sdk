@@ -88,6 +88,12 @@ type ModelInfo struct {
 	// Capabilities lists supported features for this model.
 	// Check capabilities before using capability-specific options.
 	Capabilities []Capability
+
+	// ReasoningEfforts are the reasoning efforts a request may select for this
+	// model. Empty defers to the model catalog (RegisterModelSpec); a model
+	// declared in neither accepts no per-request effort and runs with its
+	// default.
+	ReasoningEfforts []ReasoningEffort
 }
 
 // String returns the full model identifier in "provider/name" format.

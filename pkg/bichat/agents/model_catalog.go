@@ -2,6 +2,7 @@
 package agents
 
 import (
+	"slices"
 	"strings"
 	"sync"
 )
@@ -28,10 +29,11 @@ func (s ModelSpec) ToModelInfo(displayName string) ModelInfo {
 	caps := make([]Capability, len(s.Capabilities))
 	copy(caps, s.Capabilities)
 	return ModelInfo{
-		Name:          name,
-		Provider:      s.Provider,
-		ContextWindow: s.ContextWindow,
-		Capabilities:  caps,
+		Name:             name,
+		Provider:         s.Provider,
+		ContextWindow:    s.ContextWindow,
+		Capabilities:     caps,
+		ReasoningEfforts: slices.Clone(s.ReasoningEffortOptions),
 	}
 }
 
@@ -119,6 +121,17 @@ func ReasoningEffortOptionsForModel(provider, modelName string) []ReasoningEffor
 		return nil
 	}
 	return spec.ReasoningEffortOptions
+}
+
+// ReasoningEffortsForModelInfo returns the reasoning efforts a request may
+// select for a model: those the model declares in ModelInfo.ReasoningEfforts,
+// else its catalog entry's options. Nil means the model accepts no
+// per-request effort.
+func ReasoningEffortsForModelInfo(info ModelInfo) []ReasoningEffort {
+	if len(info.ReasoningEfforts) > 0 {
+		return slices.Clone(info.ReasoningEfforts)
+	}
+	return slices.Clone(ReasoningEffortOptionsForModel(strings.ToLower(strings.TrimSpace(info.Provider)), info.Name))
 }
 
 // ReasoningEffortOptionsStrings converts reasoning effort options to plain strings.

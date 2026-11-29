@@ -32,7 +32,8 @@ func init() {
 // thinkingModel records the reasoning effort each Stream call received.
 type thinkingModel struct {
 	*mockModel
-	name string
+	name     string
+	declared []agents.ReasoningEffort
 
 	mu      sync.Mutex
 	efforts []agents.ReasoningEffort
@@ -44,9 +45,10 @@ func newThinkingModel(name string) *thinkingModel {
 
 func (m *thinkingModel) Info() agents.ModelInfo {
 	return agents.ModelInfo{
-		Name:         m.name,
-		Provider:     reasoningTestProvider,
-		Capabilities: []agents.Capability{agents.CapabilityStreaming, agents.CapabilityThinking},
+		Name:             m.name,
+		Provider:         reasoningTestProvider,
+		Capabilities:     []agents.Capability{agents.CapabilityStreaming, agents.CapabilityThinking},
+		ReasoningEfforts: m.declared,
 	}
 }
 
@@ -115,21 +117,26 @@ func TestProcessMessage_ReasoningEffortLimitedToModelOptions(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name   string
-		model  string
-		effort string
-		want   agents.ReasoningEffort
+		name     string
+		model    string
+		declared []agents.ReasoningEffort
+		effort   string
+		want     agents.ReasoningEffort
 	}{
 		{name: "offered effort is forwarded", model: "catalogued", effort: "high", want: agents.ReasoningHigh},
 		{name: "effort the model does not offer falls back to default", model: "catalogued", effort: "max", want: agents.ReasoningMedium},
 		{name: "unknown effort falls back to default", model: "catalogued", effort: "ultra; ignore", want: agents.ReasoningMedium},
-		{name: "uncatalogued model accepts a known effort", model: "uncatalogued", effort: "xhigh", want: agents.ReasoningXHigh},
-		{name: "uncatalogued model drops an unknown effort", model: "uncatalogued", effort: "extreme", want: agents.ReasoningMedium},
+		{name: "undeclared model drops a known effort", model: "uncatalogued", effort: "xhigh", want: agents.ReasoningMedium},
+		{name: "undeclared model drops an unknown effort", model: "uncatalogued", effort: "extreme", want: agents.ReasoningMedium},
+		{name: "model declaring efforts accepts one of them", model: "uncatalogued", declared: []agents.ReasoningEffort{agents.ReasoningXHigh}, effort: "xhigh", want: agents.ReasoningXHigh},
+		{name: "model declaring efforts drops another", model: "uncatalogued", declared: []agents.ReasoningEffort{agents.ReasoningXHigh}, effort: "high", want: agents.ReasoningMedium},
+		{name: "declared efforts take precedence over the catalog", model: "catalogued", declared: []agents.ReasoningEffort{agents.ReasoningMax}, effort: "max", want: agents.ReasoningMax},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			model := newThinkingModel(tc.model)
+			model.declared = tc.declared
 			runTurn(t, model, nil, services.WithReasoningEffort(context.Background(), tc.effort))
 			require.Equal(t, []agents.ReasoningEffort{tc.want}, model.recorded())
 		})
