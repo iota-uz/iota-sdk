@@ -1,16 +1,45 @@
 package itf
 
 import (
+	"bytes"
 	"context"
 	"reflect"
 	"runtime"
+	"runtime/pprof"
 	"testing"
 	"time"
 	"weak"
 
 	"github.com/iota-uz/iota-sdk/modules"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestOpenHarnessClosesDashboardPool(t *testing.T) {
+	healthChecks := func(t require.TestingT) int {
+		var stacks bytes.Buffer
+		require.NoError(t, pprof.Lookup("goroutine").WriteTo(&stacks, 2))
+		return bytes.Count(stacks.Bytes(), []byte("pgxpool.(*Pool).backgroundHealthCheck("))
+	}
+	before := healthChecks(t)
+
+	h := OpenHarness(t, HarnessConfig{Name: "dashboard_pool_lifetime_test", Components: modules.Components()})
+	t.Cleanup(func() { require.NoError(t, h.Close()) })
+	t.Run("dashboard installed", func(t *testing.T) {
+		s := h.Scope(t)
+		for _, controller := range s.App.Controllers() {
+			if _, ok := controller.(*controllers.DashboardController); ok {
+				return
+			}
+		}
+		t.Fatal("core dashboard controller is missing")
+	})
+	require.NoError(t, h.Close())
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		require.LessOrEqual(collect, healthChecks(collect), before, "pgxpool health checks after closing the app")
+	}, 3*time.Second, 10*time.Millisecond)
+}
 
 // Falsely green if the first scope commits: the second must see the same database without its writes.
 func TestOpenHarnessRetainsDatabaseAndRollsBackScopes(t *testing.T) {

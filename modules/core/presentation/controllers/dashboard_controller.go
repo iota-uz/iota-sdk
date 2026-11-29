@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/dashboard"
@@ -30,8 +31,9 @@ import (
 
 const dashboardLensBasePath = "/dashboard"
 
+// NewDashboardController creates a dashboard with a dedicated pool. Its caller
+// must close the controller when the dashboard is no longer in use.
 func NewDashboardController(dbCfg *dbconfig.Config, navPermissions ...[]permission.Permission) application.Controller {
-	perms := firstPermissionSet(navPermissions)
 	ds, err := lenspostgres.New(lenspostgres.Config{
 		ConnectionString: dbCfg.ConnectionString(),
 		MaxConnections:   5,
@@ -41,25 +43,40 @@ func NewDashboardController(dbCfg *dbconfig.Config, navPermissions ...[]permissi
 	})
 	if err != nil {
 		log.Printf("Failed to create lens data source for dashboard: %v", err)
-		return &DashboardController{
-			navPermissions: perms,
-			runtime:        runtime.New(runtime.Options{}),
-			snapshots:      lensdocument.NewMemoryStore(30*time.Minute, 128),
-		}
+		return newDashboardController(nil, navPermissions)
 	}
+	controller := newDashboardController(ds, navPermissions)
+	controller.closeDataSource = ds.Close
+	return controller
+}
+
+// NewDashboardControllerFromPool uses the application-owned pool.
+func NewDashboardControllerFromPool(pool *pgxpool.Pool, navPermissions ...[]permission.Permission) application.Controller {
+	return newDashboardController(lenspostgres.NewFromPoolWithRequiredParams(pool, "tenant_id"), navPermissions)
+}
+
+func newDashboardController(ds datasource.DataSource, navPermissions [][]permission.Permission) *DashboardController {
 	return &DashboardController{
 		ds:             ds,
-		navPermissions: perms,
+		navPermissions: firstPermissionSet(navPermissions),
 		runtime:        runtime.New(runtime.Options{}),
 		snapshots:      lensdocument.NewMemoryStore(30*time.Minute, 128),
 	}
 }
 
 type DashboardController struct {
-	ds             datasource.DataSource
-	navPermissions []permission.Permission
-	runtime        *runtime.Runtime
-	snapshots      lensdocument.SnapshotStore
+	ds              datasource.DataSource
+	closeDataSource func()
+	navPermissions  []permission.Permission
+	runtime         *runtime.Runtime
+	snapshots       lensdocument.SnapshotStore
+}
+
+func (c *DashboardController) Close() error {
+	if c.closeDataSource != nil {
+		c.closeDataSource()
+	}
+	return nil
 }
 
 func (c *DashboardController) Descriptor() application.ControllerDescriptor {

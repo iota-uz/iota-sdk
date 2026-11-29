@@ -45,6 +45,7 @@ type Config struct {
 
 type DataSource struct {
 	pool           *pgxpool.Pool
+	ownsPool       bool
 	timeout        time.Duration
 	requiredParams []string
 	txMu           sync.Mutex
@@ -75,13 +76,30 @@ func New(cfg Config) (*DataSource, error) {
 	}
 	return &DataSource{
 		pool:           pool,
+		ownsPool:       true,
 		timeout:        timeout,
 		requiredParams: append([]string(nil), cfg.RequiredParams...),
 	}, nil
 }
 
 func NewFromPool(pool *pgxpool.Pool) *DataSource {
-	return &DataSource{pool: pool, timeout: 30 * time.Second}
+	return NewFromPoolWithRequiredParams(pool)
+}
+
+// NewFromPoolWithRequiredParams uses a caller-owned pool and validates required query parameters.
+func NewFromPoolWithRequiredParams(pool *pgxpool.Pool, requiredParams ...string) *DataSource {
+	return &DataSource{
+		pool:           pool,
+		timeout:        30 * time.Second,
+		requiredParams: append([]string(nil), requiredParams...),
+	}
+}
+
+// Close releases the pool allocated by New. Caller-owned pools are left open.
+func (d *DataSource) Close() {
+	if d.ownsPool {
+		d.pool.Close()
+	}
 }
 
 func (d *DataSource) Capabilities() datasource.CapabilitySet {
