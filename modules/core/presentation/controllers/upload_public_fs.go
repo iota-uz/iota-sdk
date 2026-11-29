@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -50,7 +52,9 @@ func (p *publicUploadsFS) Open(name string) (http.File, error) {
 func (p *publicUploadsFS) insidePrivateDirectory(full string, opened os.FileInfo) bool {
 	private, err := os.Stat(filepath.Join(p.root, uploadsconfig.PrivateDirectory))
 	if err != nil {
-		return false
+		// Without a private directory nothing is private; any other error
+		// cannot rule it out.
+		return !errors.Is(err, fs.ErrNotExist)
 	}
 	resolved, err := filepath.EvalSymlinks(full)
 	if err != nil {

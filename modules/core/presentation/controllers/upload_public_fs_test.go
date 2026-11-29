@@ -58,3 +58,24 @@ func TestPublicUploadsFS_RefusesThePrivateDirectoryByIdentity(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, fs.(*publicUploadsFS).insidePrivateDirectory(filepath.Join(root, "PUBLIC.PNG"), public))
 }
+
+// A private directory that cannot be read cannot be ruled out, so the file is
+// treated as private; only a missing one makes nothing private.
+func TestPublicUploadsFS_UnreadablePrivateDirectoryDenies(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "public.png"), []byte("p"), 0o600))
+	public, err := os.Stat(filepath.Join(root, "public.png"))
+	require.NoError(t, err)
+	fs := newPublicUploadsFS(root).(*publicUploadsFS)
+	assert.False(t, fs.insidePrivateDirectory(filepath.Join(root, "public.png"), public), "no private directory")
+
+	// A self-referencing symlink makes the stat fail with ELOOP.
+	if err := os.Symlink(uploadsconfig.PrivateDirectory, filepath.Join(root, uploadsconfig.PrivateDirectory)); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	_, err = os.Stat(filepath.Join(root, uploadsconfig.PrivateDirectory))
+	require.Error(t, err)
+	require.NotErrorIs(t, err, os.ErrNotExist)
+	assert.True(t, fs.insidePrivateDirectory(filepath.Join(root, "public.png"), public))
+}

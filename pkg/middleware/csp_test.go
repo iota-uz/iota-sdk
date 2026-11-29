@@ -287,6 +287,26 @@ func TestCSP_StackedInstancesSendOnePolicy(t *testing.T) {
 	}
 }
 
+// A nonce placed in the context by other code is not a CSP instance: the
+// page still gets its policy and framing headers.
+func TestCSP_ForeignNonceDoesNotSkipThePolicy(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []string{CSPModeReportOnly, CSPModeEnforce} {
+		var nonce string
+		h := CSP(CSPOptions{Mode: mode, Registerer: prometheus.NewRegistry()})(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			nonce = templ.GetNonce(r.Context())
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/login", nil)
+		req = req.WithContext(templ.WithNonce(req.Context(), "foreign"))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		assert.NotEqual(t, "foreign", nonce, mode)
+		assert.Equal(t, "SAMEORIGIN", rec.Header().Get("X-Frame-Options"), mode)
+		assert.NotEmpty(t, rec.Header().Values("Content-Security-Policy"), mode)
+	}
+}
+
 // Skipped prefixes leave the response to an inner middleware that sets its
 // own policy only when none is present. A framing policy leaking in from CSP
 // would be kept by that set-if-absent rule and replace the sandbox.

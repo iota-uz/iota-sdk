@@ -23,8 +23,9 @@ stays as it is, and the middleware's `Content-Security-Policy` is added as a
 further header value beside an existing one (browsers enforce every policy, so
 the result is at least as strict as each). The framing-only policy is not
 added when an existing policy already declares `frame-ancestors`. A request
-that already went through another `CSP` instance (its context carries a nonce)
-is passed through, so stacked instances send one page policy.
+that already went through another `CSP` instance (which marks its context with
+a key only the middleware sets) is passed through, so stacked instances send
+one page policy; a nonce placed in the context by other code does not count.
 
 Headers are set before the handler runs. A handler that sets its own
 `Content-Security-Policy` (sandboxed file downloads, for example) replaces the

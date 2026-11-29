@@ -3,6 +3,7 @@ package services_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/png"
 	"io"
@@ -174,4 +175,34 @@ func TestUploadService_CreateManyChecksReuseOfAnEarlierSibling(t *testing.T) {
 	require.ErrorIs(t, err, upload.ErrTypeRejected)
 	storage.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
 	repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+}
+
+// A file that takes over a slug replaces the earlier file of the batch that
+// held it: a later file with that earlier content does not resolve to it.
+func TestUploadService_CreateManyForgetsAReplacedSibling(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pngOf := func(size int) []byte {
+		var b bytes.Buffer
+		require.NoError(t, png.Encode(&b, image.NewRGBA(image.Rect(0, 0, size, size))))
+		return b.Bytes()
+	}
+	contentA, contentB := pngOf(2), pngOf(3)
+	dto := func(name, slug string, content []byte, profile upload.Profile) *upload.CreateDTO {
+		return &upload.CreateDTO{File: bytes.NewReader(content), Name: name, Size: len(content), Slug: slug, Profile: profile}
+	}
+	batch := []*upload.CreateDTO{
+		dto("brand.txt", "brand", contentA, upload.ProfilePublic),
+		dto("brand.txt", "brand", contentB, upload.ProfilePublic),
+		dto("third.png", "third", contentA, upload.ProfileRasterImage),
+	}
+	repo := new(MockUploadRepository)
+	repo.On("GetBySlug", mock.Anything, mock.Anything).Return(nil, persistence.ErrUploadNotFound)
+	repo.On("GetByHash", mock.Anything, mock.Anything).Return(nil, persistence.ErrUploadNotFound)
+	storage := new(MockUploadStorage)
+	storage.On("Save", mock.Anything, mock.Anything, mock.Anything).Return(errors.New("stop after the preflight"))
+	service := services.NewUploadService(repo, storage, nil)
+
+	_, err := service.CreateMany(ctx, batch)
+	require.EqualError(t, err, "stop after the preflight", "the preflight passes and storing starts")
 }

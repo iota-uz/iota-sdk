@@ -570,7 +570,15 @@ func (s *UploadService) CreateMany(ctx context.Context, data []*upload.CreateDTO
 		if err != nil {
 			return nil, err
 		}
-		resolved = append(resolved, target)
+		// A file that takes over a slug replaces the earlier file of the
+		// batch holding it, as Create would.
+		kept := resolved[:0]
+		for _, u := range resolved {
+			if u.Slug() != target.Slug() || u.Hash() == target.Hash() {
+				kept = append(kept, u)
+			}
+		}
+		resolved = append(kept, target)
 	}
 	entities := make([]upload.Upload, 0, len(data))
 	for _, d := range data {

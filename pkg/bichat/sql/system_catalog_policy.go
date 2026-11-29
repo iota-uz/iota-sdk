@@ -33,18 +33,18 @@ var systemCatalogPatterns = []*regexp.Regexp{
 	// regdictionary types disclose no relation.
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?_?(regclass|regnamespace|regproc|regprocedure|regoper|regoperator|regtype|regrole|regcollation)(in|out|recv|send)?([^a-z0-9_$]|$)`),
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?_?aclitem([^a-z0-9_$]|$)`),
-	regexp.MustCompile(`(^|[^a-z0-9_$])"?to_reg[a-z]*"?\s*\(`),
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?to_reg[a-z]*"?[ \t\n\r\f\v]*\(`),
 	// Catalog helpers that live in pg_catalog without the pg_ prefix.
-	regexp.MustCompile(`(^|[^a-z0-9_$])"?(obj_description|col_description|shobj_description|format_type|current_schemas|has_[a-z_]+_privilege|oidvectortypes|acldefault|aclexplode|aclinsert|aclremove|aclcontains|aclitemin|aclitemout|makeaclitem)"?\s*\(`),
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?(obj_description|col_description|shobj_description|format_type|current_schemas|has_[a-z_]+_privilege|oidvectortypes|acldefault|aclexplode|aclinsert|aclremove|aclcontains|aclitemin|aclitemout|makeaclitem)"?[ \t\n\r\f\v]*\(`),
 	// Functions that run SQL text or dump a schema/table given by name; a
 	// query assembled from string fragments would bypass every name check.
-	regexp.MustCompile(`(^|[^a-z0-9_$])"?(query|table|schema|database|cursor)_to_xml[a-z_]*"?\s*\(`),
-	regexp.MustCompile(`(^|[^a-z0-9_$])"?(ts_stat|ts_rewrite|dblink[a-z_]*|crosstab[0-9]*|connectby|xpath_table)"?\s*\(`),
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?(query|table|schema|database|cursor)_to_xml[a-z_]*"?[ \t\n\r\f\v]*\(`),
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?(ts_stat|ts_rewrite|dblink[a-z_]*|crosstab[0-9]*|connectby|xpath_table)"?[ \t\n\r\f\v]*\(`),
 	// Functions that resolve a relation or sequence named in a string (an
 	// implicit regclass cast), and ones that disclose the server's network
 	// position. version(), current_database(), current_user and
 	// session_user stay available.
-	regexp.MustCompile(`(^|[^a-z0-9_$])"?(row_security_active|currval|nextval|setval|brin_summarize_range|brin_summarize_new_values|brin_desummarize_range|gin_clean_pending_list|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port)"?\s*\(`),
+	regexp.MustCompile(`(^|[^a-z0-9_$])"?(row_security_active|currval|nextval|setval|brin_summarize_range|brin_summarize_new_values|brin_desummarize_range|gin_clean_pending_list|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port)"?[ \t\n\r\f\v]*\(`),
 	// search_path named outside a string; current_setting's argument is
 	// checked separately.
 	regexp.MustCompile(`(^|[^a-z0-9_$])"?search_path`),
@@ -94,15 +94,15 @@ func attributeCallPattern(names []string) *regexp.Regexp {
 }
 
 // currentSettingCall finds current_setting calls in masked text.
-var currentSettingCall = regexp.MustCompile(`(^|[^a-z0-9_$])"?current_setting"?\s*\(`)
+var currentSettingCall = regexp.MustCompile(`(^|[^a-z0-9_$])"?current_setting"?[ \t\n\r\f\v]*\(`)
 
 // currentSettingArgs is the only argument list current_setting may take: one
 // plain literal with no backslash, optionally followed by true or false.
-var currentSettingArgs = regexp.MustCompile(`^\s*'((?:[^'\\]|'')*)'\s*(?:,\s*(?:true|false)\s*)?\)`)
+var currentSettingArgs = regexp.MustCompile(`^[ \t\n\r\f\v]*'((?:[^'\\]|'')*)'[ \t\n\r\f\v]*(?:,[ \t\n\r\f\v]*(?:true|false)[ \t\n\r\f\v]*)?\)`)
 
 // pgAlias finds a pg_-prefixed name right after the AS keyword: a column or
 // table alias, which reads nothing.
-var pgAlias = regexp.MustCompile(`(^|[^a-z0-9_$.])as\s+("?pg_[a-z0-9_$]*"?)`)
+var pgAlias = regexp.MustCompile(`(^|[^a-z0-9_$.])as[ \t\n\r\f\v]+("?pg_[a-z0-9_$]*"?)`)
 
 // rawSystemCatalogPatterns run on the raw case-folded text, literals
 // included: U&'...' / U&"..." spell text no other pattern can read.

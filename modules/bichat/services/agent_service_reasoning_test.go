@@ -132,7 +132,10 @@ func TestProcessMessage_ReasoningEffortLimitedToModelOptions(t *testing.T) {
 		{name: "undeclared model drops an unknown effort", model: "uncatalogued", effort: "extreme"},
 		{name: "undeclared model gets no default effort", model: "uncatalogued"},
 		{name: "model declaring efforts accepts one of them", model: "uncatalogued", declared: []agents.ReasoningEffort{agents.ReasoningXHigh}, effort: "xhigh", want: agents.ReasoningXHigh},
-		{name: "model declaring efforts drops another", model: "uncatalogued", declared: []agents.ReasoningEffort{agents.ReasoningXHigh}, effort: "high", want: agents.ReasoningMedium},
+		// A dropped effort falls back to medium only when the model offers it.
+		{name: "model declaring efforts drops another", model: "uncatalogued", declared: []agents.ReasoningEffort{agents.ReasoningXHigh}, effort: "high"},
+		{name: "model declaring efforts without medium gets no default", model: "uncatalogued", declared: []agents.ReasoningEffort{agents.ReasoningLow, agents.ReasoningHigh}},
+		{name: "model declaring medium gets it by default", model: "uncatalogued", declared: []agents.ReasoningEffort{agents.ReasoningMedium}, want: agents.ReasoningMedium},
 		{name: "declared efforts take precedence over the catalog", model: "catalogued", declared: []agents.ReasoningEffort{agents.ReasoningMax}, effort: "max", want: agents.ReasoningMax},
 	}
 	for _, tc := range cases {

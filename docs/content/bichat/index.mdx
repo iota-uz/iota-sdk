@@ -230,8 +230,9 @@ statement the executor reads `app.tenant_id` again and discards the result with 
 if the statement changed it.
 
 Tenant binding needs a resolver. `bichatsql.NewSafeQueryExecutor(pool)` defaults to `bichatsql.NoTenantResolver`,
-which returns `uuid.Nil`: the executor then binds no `app.tenant_id`, and `current_setting('app.tenant_id', true)`
-is empty in its queries. Pass one, as `bichatsql.BIChatDefaults(composables.UseTenantID)` in the example below
+which returns `uuid.Nil`: the executor then leaves `app.tenant_id` as the connection has it. It does not clear it, so
+a pooled connection that carries a session-level value keeps it; on one that never had the setting,
+`current_setting('app.tenant_id', true)` returns `NULL`. Pass one, as `bichatsql.BIChatDefaults(composables.UseTenantID)` in the example below
 does, or `bichatsql.WithTenantResolver`.
 
 Build the executor that runs model-written SQL from `bichatsql.BIChatDefaults`. Besides timeouts and row and length

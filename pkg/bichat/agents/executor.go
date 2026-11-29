@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -275,10 +276,11 @@ type Input struct {
 	PreviousResponseID *string
 
 	// ReasoningEffort overrides the default reasoning effort for this request.
-	// Only effective when the model has CapabilityThinking. If nil, a model
-	// that offers reasoning efforts (ReasoningEffortsForModelInfo) gets
-	// ReasoningMedium; one that offers none gets no effort and uses its own
-	// default.
+	// Only effective when the model has CapabilityThinking. It is sent as
+	// given, not checked against the efforts the model offers; callers that
+	// take it from users filter it first (the BiChat agent service does). If
+	// nil, a model that offers ReasoningMedium (ReasoningEffortsForModelInfo)
+	// gets it; any other model gets no effort and uses its own default.
 	ReasoningEffort *ReasoningEffort
 
 	// isResume is set internally by Resume() so that AgentStartEvent.IsResume
@@ -1802,9 +1804,9 @@ func joinStrings(parts []string) string {
 	return string(result)
 }
 
-// requestReasoningEffort is the effort a model call carries: the override, or
-// ReasoningMedium when the model offers reasoning efforts. A model that offers
-// none is sent no effort, so it is never sent one it did not declare.
+// requestReasoningEffort is the effort a model call carries: the override as
+// given, or ReasoningMedium when the model offers it. Without an override a
+// model is never sent an effort it did not declare.
 func requestReasoningEffort(model Model, info ModelInfo, override *ReasoningEffort) (ReasoningEffort, bool) {
 	if !model.HasCapability(CapabilityThinking) {
 		return "", false
@@ -1812,7 +1814,7 @@ func requestReasoningEffort(model Model, info ModelInfo, override *ReasoningEffo
 	if override != nil {
 		return *override, true
 	}
-	if len(ReasoningEffortsForModelInfo(info)) == 0 {
+	if !slices.Contains(ReasoningEffortsForModelInfo(info), ReasoningMedium) {
 		return "", false
 	}
 	return ReasoningMedium, true

@@ -47,6 +47,9 @@ func TestValidateQuery_AllowsTokenBoundariesPostgreSQLAccepts(t *testing.T) {
 		// A continued E'' literal keeps its escape mode.
 		"SELECT E'first'\n       'it\\'s; fine'",
 		"SELECT E'first' -- note\n  -- more\n 'it\\'s; fine' AS v",
+		// PostgreSQL's whitespace includes the vertical tab.
+		"SELECT current_setting(\v'TimeZone'\v,\vtrue\v)",
+		"SELECT 1 AS\vpg_total",
 	}
 	for name, e := range boundaryExecutors() {
 		for _, query := range queries {
@@ -97,6 +100,16 @@ func TestValidateQuery_RefusesSpellingsNextToAcceptedBoundaries(t *testing.T) {
 		`SELECT (x)."currval" FROM t`,
 		`SELECT (x).currval FROM t`,
 		"SELECT E'a'\n'\\'x' , relname FROM pg_class --'",
+		// A vertical tab before the parenthesis is still a call.
+		"SELECT currval\v('sales.orders_id_seq')",
+		"SELECT to_regclass\v('pg_catalog.pg_class')",
+		"SELECT format_type\v(23, NULL)",
+		"SELECT \"has_table_privilege\"\v('a', 'b', 'SELECT')",
+		"SELECT query_to_xml\v('select 1', true, true, '')",
+		"SELECT * FROM ts_stat\v('select 1')",
+		"SELECT current_setting\v('search_path')",
+		"SELECT current_setting\v(\v'search' || '_path')",
+		"SELECT oidvectortypes\v('23 25')",
 	}
 	for name, e := range boundaryExecutors() {
 		for _, query := range both {

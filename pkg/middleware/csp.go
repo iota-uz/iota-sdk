@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -86,9 +87,10 @@ type CSPOptions struct {
 // policy carries the directive instead). Headers an outer middleware already
 // set are kept: X-Frame-Options stays as it is, and the middleware's policies
 // are added beside an existing Content-Security-Policy, the framing-only one
-// only when no existing policy declares frame-ancestors. A request that
-// already carries a nonce passed through another CSP instance and is left as
-// it is. Headers are set
+// only when no existing policy declares frame-ancestors. A request another
+// CSP instance already handled (it marks the context with a key only this
+// package sets, beside the nonce) is left as it is; a nonce set by other
+// code does not count. Headers are set
 // before the handler runs, so a handler that sets its own
 // Content-Security-Policy replaces them.
 //
@@ -127,7 +129,7 @@ func CSP(opts CSPOptions) mux.MiddlewareFunc {
 			}
 			// A CSP mounted further out already sent its policy and nonce;
 			// a second policy with another nonce would block every script.
-			if cspHasAnyPrefix(r.URL.Path, skip) || templ.GetNonce(r.Context()) != "" {
+			if cspHasAnyPrefix(r.URL.Path, skip) || r.Context().Value(cspHandledKey{}) != nil {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -162,7 +164,7 @@ func CSP(opts CSPOptions) mux.MiddlewareFunc {
 				h.Add("Content-Security-Policy-Report-Only", CSPPolicy(nonce, origins))
 			}
 			h.Add("Reporting-Endpoints", `csp="`+CSPReportPath+`"`)
-			next.ServeHTTP(w, r.WithContext(templ.WithNonce(r.Context(), nonce)))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(templ.WithNonce(r.Context(), nonce), cspHandledKey{}, true)))
 		})
 	}
 }
@@ -208,6 +210,10 @@ func cspDeclares(policies []string, directive string) bool {
 	}
 	return false
 }
+
+// cspHandledKey marks a request context a CSP instance has sent its page
+// policy for.
+type cspHandledKey struct{}
 
 func normalizeCSPMode(mode string) string {
 	switch strings.ToLower(strings.TrimSpace(mode)) {

@@ -91,13 +91,7 @@ func (d *CreateDTO) Ok(ctx context.Context) (map[string]string, bool) {
 	}
 	for _, err := range errs.(validator.ValidationErrors) {
 		if err.Tag() == slugTag {
-			errorMessages[err.Field()] = l.MustLocalize(&i18n.LocalizeConfig{
-				MessageID: "ValidationErrors.custom",
-				TemplateData: map[string]string{
-					"Field": err.Field(),
-					"Error": "only letters, digits, '-' and '_', at most 128 characters",
-				},
-			})
+			errorMessages[err.Field()] = l.MustLocalize(&i18n.LocalizeConfig{MessageID: "UploadPolicy.InvalidSlug"})
 			continue
 		}
 		errorMessages[err.Field()] = l.MustLocalize(&i18n.LocalizeConfig{
