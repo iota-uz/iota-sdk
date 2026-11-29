@@ -11,6 +11,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/gorilla/mux"
 	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sirupsen/logrus"
 
 	"github.com/iota-uz/iota-sdk/components/sidebar"
@@ -37,14 +38,17 @@ import (
 )
 
 type ShowcaseController struct {
-	basePath  string
-	httpCfg   *httpconfig.Config
-	appCfg    *appconfig.Config
-	ds        datasource.DataSource
-	runtime   *runtime.Runtime
-	snapshots lensdocument.SnapshotStore
+	basePath        string
+	httpCfg         *httpconfig.Config
+	appCfg          *appconfig.Config
+	ds              datasource.DataSource
+	closeDataSource func()
+	runtime         *runtime.Runtime
+	snapshots       lensdocument.SnapshotStore
 }
 
+// NewShowcaseController creates a showcase with a dedicated pool. Its caller
+// must close the controller when the showcase is no longer in use.
 func NewShowcaseController(dbCfg *dbconfig.Config, httpCfg *httpconfig.Config, appCfg *appconfig.Config) application.Controller {
 	ds, err := lenspostgres.New(lenspostgres.Config{
 		ConnectionString: dbCfg.ConnectionString(),
@@ -55,15 +59,30 @@ func NewShowcaseController(dbCfg *dbconfig.Config, httpCfg *httpconfig.Config, a
 	})
 	if err != nil {
 		log.Printf("Failed to create lens data source for showcase: %v", err)
-		return &ShowcaseController{
-			basePath: "/_dev", httpCfg: httpCfg, appCfg: appCfg,
-			runtime: runtime.New(runtime.Options{}), snapshots: lensdocument.NewMemoryStore(30*time.Minute, 128),
-		}
+		return newShowcaseController(nil, httpCfg, appCfg)
 	}
+	controller := newShowcaseController(ds, httpCfg, appCfg)
+	controller.closeDataSource = ds.Close
+	return controller
+}
+
+// NewShowcaseControllerFromPool uses the application-owned pool.
+func NewShowcaseControllerFromPool(pool *pgxpool.Pool, httpCfg *httpconfig.Config, appCfg *appconfig.Config) application.Controller {
+	return newShowcaseController(lenspostgres.NewFromPoolWithRequiredParams(pool, "tenant_id"), httpCfg, appCfg)
+}
+
+func newShowcaseController(ds datasource.DataSource, httpCfg *httpconfig.Config, appCfg *appconfig.Config) *ShowcaseController {
 	return &ShowcaseController{
 		basePath: "/_dev", httpCfg: httpCfg, appCfg: appCfg, ds: ds,
 		runtime: runtime.New(runtime.Options{}), snapshots: lensdocument.NewMemoryStore(30*time.Minute, 128),
 	}
+}
+
+func (c *ShowcaseController) Close() error {
+	if c.closeDataSource != nil {
+		c.closeDataSource()
+	}
+	return nil
 }
 
 func (c *ShowcaseController) Descriptor() application.ControllerDescriptor {

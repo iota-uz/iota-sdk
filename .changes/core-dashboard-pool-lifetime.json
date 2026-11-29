@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Reuse the application PostgreSQL pool for the core dashboard and dev showcase so they follow application shutdown and ITF database isolation."}
