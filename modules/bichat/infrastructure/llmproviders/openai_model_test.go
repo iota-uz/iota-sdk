@@ -1029,3 +1029,29 @@ func TestOpenAIModel_Pricing(t *testing.T) {
 	cost := pricing.CalculateCost(types.TokenUsage{PromptTokens: 1000, CompletionTokens: 500})
 	assert.GreaterOrEqual(t, cost, 0.)
 }
+
+func TestOpenAIModel_ReasoningEffortsOnlyForCataloguedOrDeclaredModels(t *testing.T) {
+	catalogued, err := NewOpenAIModelFromConfig(testCfg("gpt-5.5"))
+	require.NoError(t, err)
+	spec, ok := agents.LookupModelSpec(agents.ProviderOpenAI, "gpt-5.5")
+	require.True(t, ok)
+	require.NotEmpty(t, spec.ReasoningEffortOptions)
+	assert.Equal(t, spec.ReasoningEffortOptions, agents.ReasoningEffortsForModelInfo(catalogued.Info()))
+
+	for _, name := range []string{"ft:some-custom", "unknown-model"} {
+		uncatalogued, err := NewOpenAIModelFromConfig(testCfg(name))
+		require.NoError(t, err)
+		info := uncatalogued.Info()
+		assert.Empty(t, info.ReasoningEfforts, name)
+		assert.Empty(t, agents.ReasoningEffortsForModelInfo(info), "%s must not inherit the default model's efforts", name)
+		assert.Equal(t, 1050000, info.ContextWindow, "%s still borrows the default's context window", name)
+	}
+
+	declared, err := NewOpenAIModelFromConfig(testCfg("ft:some-custom"), WithReasoningEfforts(agents.ReasoningLow, agents.ReasoningHigh))
+	require.NoError(t, err)
+	assert.Equal(t, []agents.ReasoningEffort{agents.ReasoningLow, agents.ReasoningHigh}, agents.ReasoningEffortsForModelInfo(declared.Info()))
+
+	narrowed, err := NewOpenAIModelFromConfig(testCfg("gpt-5.5"), WithReasoningEfforts(agents.ReasoningMedium))
+	require.NoError(t, err)
+	assert.Equal(t, []agents.ReasoningEffort{agents.ReasoningMedium}, agents.ReasoningEffortsForModelInfo(narrowed.Info()))
+}

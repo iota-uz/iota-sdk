@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,7 @@ type OpenAIModel struct {
 	codeInterpreterArtifactLimit int
 	artifactResolver             CodeInterpreterArtifactResolver
 	imageUploadResolver          OpenAIImageUploadLookup
+	reasoningEfforts             []agents.ReasoningEffort
 }
 
 // OpenAIModelOption configures an OpenAIModel.
@@ -101,6 +103,17 @@ func WithCodeInterpreterArtifactLimit(limit int) OpenAIModelOption {
 			m.codeInterpreterArtifactLimit = limit
 			m.mu.Unlock()
 		}
+	}
+}
+
+// WithReasoningEfforts declares the reasoning efforts a request may select for
+// this model, replacing those of its catalog entry. A model whose name is not
+// in the catalog offers none without it.
+func WithReasoningEfforts(efforts ...agents.ReasoningEffort) OpenAIModelOption {
+	return func(m *OpenAIModel) {
+		m.mu.Lock()
+		m.reasoningEfforts = slices.Clone(efforts)
+		m.mu.Unlock()
 	}
 }
 
