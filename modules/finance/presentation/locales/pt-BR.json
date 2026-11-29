@@ -1,5 +1,6 @@
 {
   "CategoryHierarchy": {
+    "CategoryNetCashFlow": "Fluxo de caixa líquido por categoria",
     "ExpenseCategory": "Categoria de despesa",
     "PaymentCategory": "Categoria de pagamento",
     "Parent": "Categoria superior",

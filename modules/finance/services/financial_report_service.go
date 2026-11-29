@@ -223,13 +223,17 @@ func (s *FinancialReportService) GenerateCashflowStatement(ctx context.Context, 
 		NetCashFlow: money.New(0, data.StartingBalance.Currency().Code),
 	}
 
-	// Set totals
-	cashflowStatement.TotalInflows = data.TotalInflows
-	cashflowStatement.TotalOutflows = data.TotalOutflows
-
-	// Calculate totals and percentages
 	cashflowStatement.CalculateTotals()
 	cashflowStatement.CalculatePercentages()
+
+	if query.ReportCategoryFiltersFromContext(ctx).Active() {
+		cashflowStatement.TotalInflows = data.TotalInflows
+		cashflowStatement.TotalOutflows = data.TotalOutflows
+		cashflowStatement.NetCashFlow, err = data.EndingBalance.Subtract(data.StartingBalance)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to reconcile account balances")
+		}
+	}
 
 	// Publish event
 	tenantID, _ := composables.UseTenantID(ctx)

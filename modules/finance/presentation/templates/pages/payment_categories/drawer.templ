@@ -1,23 +1,23 @@
 package payment_categories
 
 import (
- financecomponents "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/components"
 	"fmt"
 	"github.com/iota-uz/iota-sdk/components/base/dialog"
 	"github.com/iota-uz/iota-sdk/components/base/input"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/controllers/dtos"
+	financecomponents "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/components"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
 
 type DrawerEditProps struct {
- Parents []viewmodels.CategoryOption
+	Parents  []viewmodels.CategoryOption
 	Category *viewmodels.PaymentCategory
 	Errors   map[string]string
 }
 
 type DrawerCreateProps struct {
- Parents []viewmodels.CategoryOption
+	Parents  []viewmodels.CategoryOption
 	Category dtos.PaymentCategoryCreateDTO
 	Errors   map[string]string
 }

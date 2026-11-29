@@ -610,6 +610,7 @@ func toCashflowSectionViewModel(section valueobjects.CashflowSection) viewmodels
 	outflowItems := cashflowLineItems(section.Outflows, nil, nil, time.Time{}, time.Time{})
 
 	return viewmodels.CashflowSection{
+		IsPositive:              section.NetCashFlow.Amount() >= 0,
 		Name:                    section.Name,
 		Inflows:                 inflowItems,
 		Outflows:                outflowItems,
@@ -690,7 +691,7 @@ func calculateMonthlyNetCashflow(
 		}
 
 		// Calculate net cashflow
-		netCashflow, _ := totalInflows.Subtract(totalOutflows)
+		netCashflow, _ := totalInflows.Add(totalOutflows)
 
 		monthlyNetCashflow[i] = viewmodels.MonthlyAmount{
 			Month:              month,

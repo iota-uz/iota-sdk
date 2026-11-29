@@ -1,5 +1,6 @@
 {
   "CategoryHierarchy": {
+    "CategoryNetCashFlow": "Чистый денежный поток по категориям",
     "ExpenseCategory": "Категория расхода",
     "PaymentCategory": "Категория платежа",
     "Parent": "Родительская категория",

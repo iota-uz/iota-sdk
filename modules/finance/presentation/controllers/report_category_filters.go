@@ -5,10 +5,11 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+	expensecategory "github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/expense_category"
+	paymentcategory "github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/payment_category"
 	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/query"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
-	"github.com/iota-uz/iota-sdk/modules/finance/services"
 	"github.com/iota-uz/iota-sdk/pkg/mapping"
 )
 
@@ -36,11 +37,15 @@ func reportCategoryContext(r *http.Request) (context.Context, error) {
 	return query.WithReportCategoryFilters(ctx, filters), nil
 }
 
+type reportCategorySource[T any] interface {
+	GetAll(context.Context) ([]T, error)
+}
+
 func addReportCategoryOptions(
 	ctx context.Context,
 	formData map[string]interface{},
-	expenses *services.ExpenseCategoryService,
-	payments *services.PaymentCategoryService,
+	expenses reportCategorySource[expensecategory.ExpenseCategory],
+	payments reportCategorySource[paymentcategory.PaymentCategory],
 ) error {
 	expenseCategories, err := expenses.GetAll(ctx)
 	if err != nil {

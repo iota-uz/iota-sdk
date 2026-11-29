@@ -1,5 +1,6 @@
 {
   "CategoryHierarchy": {
+    "CategoryNetCashFlow": "按类别统计的净现金流",
     "ExpenseCategory": "支出类别",
     "PaymentCategory": "付款类别",
     "Parent": "父类别",

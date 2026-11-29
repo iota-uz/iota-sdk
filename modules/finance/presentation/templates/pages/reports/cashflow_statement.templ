@@ -97,7 +97,7 @@ templ CashflowStatementPage(formData map[string]interface{}) {
 							</div>
 						</div>
 						@reportCategoryFilters(formData)
-      <!-- Generate Button -->
+						<!-- Generate Button -->
 						<div class="mt-4">
 							@button.Primary(button.Props{
 								Class: "w-full md:w-auto",
@@ -224,7 +224,7 @@ templ CashflowStatementPageWithReport(formData map[string]interface{}, report *v
 							</div>
 						</div>
 						@reportCategoryFilters(formData)
-      <!-- Generate Button -->
+						<!-- Generate Button -->
 						<div class="mt-4">
 							@button.Primary(button.Props{
 								Class: "w-full md:w-auto",
@@ -340,7 +340,7 @@ templ CashflowStatementTable(report *viewmodels.CashflowStatement) {
 			<!-- Summary Row -->
 			<tr class="bg-gray-100 dark:bg-gray-700 font-semibold">
 				<td class="px-6 py-4 text-sm text-gray-900 dark:text-white">
-					{ pageCtx.T("Reports.CashflowStatement.NetCashFlow") }
+					{ pageCtx.T("CategoryHierarchy.CategoryNetCashFlow") }
 				</td>
 				if len(report.MonthlyNetCashFlow) > 0 {
 					for _, monthlyAmount := range report.MonthlyNetCashFlow {
@@ -353,8 +353,8 @@ templ CashflowStatementTable(report *viewmodels.CashflowStatement) {
 						<td class="px-4 py-4 text-sm text-right text-gray-300 dark:text-gray-400">-</td>
 					}
 				}
-				<td class={ "px-6 py-4 text-sm text-right whitespace-nowrap", templ.KV("text-green-600 dark:text-green-400", report.IsPositive), templ.KV("text-red-600 dark:text-red-400", !report.IsPositive) }>
-					{ report.NetCashFlowWithCurrency }
+				<td class={ "px-6 py-4 text-sm text-right whitespace-nowrap", templ.KV("text-green-600 dark:text-green-400", report.OperatingActivities.IsPositive), templ.KV("text-red-600 dark:text-red-400", !report.OperatingActivities.IsPositive) }>
+					{ report.OperatingActivities.NetCashFlowWithCurrency }
 				</td>
 				<td colspan="2" class="px-4 py-4"></td>
 			</tr>
@@ -379,12 +379,12 @@ templ cashflowSection(section viewmodels.CashflowSection, months []string, secti
 			<td colspan={ fmt.Sprintf("%d", len(months)+3) }></td>
 		</tr>
 		for i, item := range section.Inflows {
-    {{ key := fmt.Sprintf("%s-inflow-%d", sectionType, i) }}
-    @cashflowLineItem(item, months, "inflow", key, false)
-    for _, child := range item.Children {
-     @cashflowLineItem(child, months, "inflow", key, true)
-    }
-  }
+			{{ key := fmt.Sprintf("%s-inflow-%d", sectionType, i) }}
+			@cashflowLineItem(item, months, "inflow", key, false)
+			for _, child := range item.Children {
+				@cashflowLineItem(child, months, "inflow", key, true)
+			}
+		}
 	}
 	<!-- Outflows -->
 	if len(section.Outflows) > 0 {
@@ -395,12 +395,12 @@ templ cashflowSection(section viewmodels.CashflowSection, months []string, secti
 			<td colspan={ fmt.Sprintf("%d", len(months)+3) }></td>
 		</tr>
 		for i, item := range section.Outflows {
-    {{ key := fmt.Sprintf("%s-outflow-%d", sectionType, i) }}
-    @cashflowLineItem(item, months, "outflow", key, false)
-    for _, child := range item.Children {
-     @cashflowLineItem(child, months, "outflow", key, true)
-    }
-  }
+			{{ key := fmt.Sprintf("%s-outflow-%d", sectionType, i) }}
+			@cashflowLineItem(item, months, "outflow", key, false)
+			for _, child := range item.Children {
+				@cashflowLineItem(child, months, "outflow", key, true)
+			}
+		}
 	}
 	<!-- Section Net Cashflow -->
 	<tr class="bg-gray-50 dark:bg-gray-700 font-medium">
@@ -426,8 +426,14 @@ templ cashflowSection(section viewmodels.CashflowSection, months []string, secti
 }
 
 templ cashflowLineItem(item viewmodels.CashflowLineItem, months []string, flowType, key string, nested bool) {
- {{ visible := fmt.Sprintf("expanded[%q]", key) }}
-	<tr class="hover:bg-gray-50 dark:hover:bg-gray-700/50" if nested { x-cloak x-show={ visible } }>
+	{{ visible := fmt.Sprintf("expanded[%q]", key) }}
+	<tr
+		class="hover:bg-gray-50 dark:hover:bg-gray-700/50"
+		if nested {
+			x-cloak
+			x-show={ visible }
+		}
+	>
 		<td class={ "px-6 py-3 text-sm text-gray-900 dark:text-white pl-10", templ.KV("pl-16", nested) }>
 			@reportCategoryLabel(item.Name, item.Direct, len(item.Children) > 0, visible)
 		</td>

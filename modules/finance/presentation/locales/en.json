@@ -1,5 +1,6 @@
 {
   "CategoryHierarchy": {
+    "CategoryNetCashFlow": "Net cash flow by category",
     "ExpenseCategory": "Expense category",
     "PaymentCategory": "Payment category",
     "Parent": "Parent category",

@@ -23,6 +23,7 @@ type MonthlyCount struct {
 
 // CashflowSection represents a section of the cashflow statement
 type CashflowSection struct {
+	IsPositive              bool
 	Name                    string
 	Inflows                 []CashflowLineItem
 	Outflows                []CashflowLineItem

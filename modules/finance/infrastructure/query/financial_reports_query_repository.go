@@ -974,14 +974,21 @@ func (r *pgFinancialReportsQueryRepository) GetCashflowData(ctx context.Context,
 		return nil, errors.Wrap(err, "failed to get cashflow data")
 	}
 
-	// Calculate totals
-	totalInflows := money.New(0, startingBalance.Currency().Code)
-	for _, item := range inflows {
-		totalInflows, _ = totalInflows.Add(item.Amount)
+	accountInflows, accountOutflows := inflows, outflows
+	if ReportCategoryFiltersFromContext(ctx).Active() {
+		unfiltered := WithReportCategoryFilters(ctx, ReportCategoryFilters{})
+		accountInflows, accountOutflows, err = r.GetCashflowByCategory(unfiltered, accountID, startDate, endDate)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to get account cashflow totals")
+		}
 	}
 
+	totalInflows := money.New(0, startingBalance.Currency().Code)
+	for _, item := range accountInflows {
+		totalInflows, _ = totalInflows.Add(item.Amount)
+	}
 	totalOutflows := money.New(0, startingBalance.Currency().Code)
-	for _, item := range outflows {
+	for _, item := range accountOutflows {
 		totalOutflows, _ = totalOutflows.Add(item.Amount)
 	}
 

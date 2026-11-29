@@ -16,6 +16,10 @@ type ReportCategoryFilters struct {
 	Payment ReportCategoryFilter
 }
 
+func (f ReportCategoryFilters) Active() bool {
+	return f.Expense.CategoryID != uuid.Nil || f.Payment.CategoryID != uuid.Nil
+}
+
 type reportCategoryFiltersKey struct{}
 
 // WithReportCategoryFilters applies independent expense and payment filters to
