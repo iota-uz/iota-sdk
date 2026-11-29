@@ -45,11 +45,12 @@ CREATE TABLE expense_categories (
     updated_at timestamp with time zone DEFAULT now(),
     UNIQUE (tenant_id, name),
     parent_id uuid,
-    root_id uuid GENERATED ALWAYS AS (CASE WHEN parent_id IS NULL THEN id END) STORED,
+    root_id uuid GENERATED ALWAYS AS ( CASE WHEN parent_id IS NULL THEN
+        id
+    END) STORED,
     CONSTRAINT expense_categories_root_key UNIQUE (tenant_id, root_id),
     CONSTRAINT expense_categories_parent_not_self CHECK (parent_id <> id),
-    CONSTRAINT expense_categories_parent_fkey FOREIGN KEY (tenant_id, parent_id)
-        REFERENCES expense_categories (tenant_id, root_id) ON DELETE RESTRICT
+    CONSTRAINT expense_categories_parent_fkey FOREIGN KEY (tenant_id, parent_id) REFERENCES expense_categories (tenant_id, root_id) ON DELETE RESTRICT
 );
 
 CREATE TABLE money_accounts (
@@ -99,11 +100,12 @@ CREATE TABLE payment_categories (
     updated_at timestamp with time zone DEFAULT now(),
     UNIQUE (tenant_id, name),
     parent_id uuid,
-    root_id uuid GENERATED ALWAYS AS (CASE WHEN parent_id IS NULL THEN id END) STORED,
+    root_id uuid GENERATED ALWAYS AS ( CASE WHEN parent_id IS NULL THEN
+        id
+    END) STORED,
     CONSTRAINT payment_categories_root_key UNIQUE (tenant_id, root_id),
     CONSTRAINT payment_categories_parent_not_self CHECK (parent_id <> id),
-    CONSTRAINT payment_categories_parent_fkey FOREIGN KEY (tenant_id, parent_id)
-        REFERENCES payment_categories (tenant_id, root_id) ON DELETE RESTRICT
+    CONSTRAINT payment_categories_parent_fkey FOREIGN KEY (tenant_id, parent_id) REFERENCES payment_categories (tenant_id, root_id) ON DELETE RESTRICT
 );
 
 CREATE TABLE payments (
@@ -189,7 +191,11 @@ CREATE INDEX debts_money_account_id_idx ON debts (money_account_id);
 
 CREATE INDEX debts_project_id_idx ON debts (project_id);
 
+CREATE INDEX expense_categories_parent_idx ON expense_categories (tenant_id, parent_id)
+WHERE
+    parent_id IS NOT NULL;
 
-CREATE INDEX expense_categories_parent_idx ON expense_categories (tenant_id, parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX payment_categories_parent_idx ON payment_categories (tenant_id, parent_id)
+WHERE
+    parent_id IS NOT NULL;
 
-CREATE INDEX payment_categories_parent_idx ON payment_categories (tenant_id, parent_id) WHERE parent_id IS NOT NULL;
