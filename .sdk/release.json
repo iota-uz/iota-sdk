@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Add reusable tus 1.0.0 resumable uploads (/api/uploads/tus) backed by tusd/v2 with purpose handler registry, per-upload background bearer tokens, deterministic resume, superseding, and periodic cleanup; add streaming upload.StreamingWriteStorage (SaveReader) and UploadService.AdoptLocalFile/AdoptLocalFilePrivate so large uploads register without buffering whole files in memory."
+    }
+  ],
+  "source": "66d3c3d5a2f01c335e08f571040ce6a55ce3ef3e",
+  "version": "0.59.0"
+}
