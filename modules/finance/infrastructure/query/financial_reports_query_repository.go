@@ -235,7 +235,7 @@ const (
 				ec.name as category_name,
 				ec.parent_id, COALESCE(parent.name, '') AS parent_name,
 				EXISTS (SELECT 1 FROM expense_categories child WHERE child.tenant_id = ec.tenant_id AND child.parent_id = ec.id) AS has_children,
-				COALESCE(SUM(t.amount), 0) as total_amount,
+				COALESCE(SUM(` + accountmovement.WithdrawalSQL + `), 0) as total_amount,
 				COUNT(t.id) as transaction_count,
 				ma.balance_currency_id as currency
 			FROM transactions t
@@ -297,7 +297,7 @@ const (
 				EXISTS (SELECT 1 FROM expense_categories child WHERE child.tenant_id = ec.tenant_id AND child.parent_id = ec.id) AS has_children,
 				EXTRACT(YEAR FROM t.accounting_period) as year,
 				EXTRACT(MONTH FROM t.accounting_period) as month,
-				COALESCE(SUM(t.amount), 0) as total_amount,
+				COALESCE(SUM(` + accountmovement.WithdrawalSQL + `), 0) as total_amount,
 				COUNT(t.id) as transaction_count,
 				ma.balance_currency_id as currency
 			FROM transactions t

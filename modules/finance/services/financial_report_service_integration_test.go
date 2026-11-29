@@ -235,7 +235,11 @@ func TestFinancialReportService_CashflowStatement_Integration(t *testing.T) {
 			require.NoError(t, err)
 		}
 
-		_, err = expenseService.Create(ctx, expense.New(money.New(5000, "USD"), filteredAccount, expenseCat, startDate,
+		expenseChild, err := expenseCategoryService.Create(ctx, expensecategory.New("Rent",
+			expensecategory.WithTenantID(tenantID), expensecategory.WithParentID(expenseCat.ID()),
+		))
+		require.NoError(t, err)
+		firstDayExpense, err := expenseService.Create(ctx, expense.New(money.New(5000, "USD"), filteredAccount, expenseChild, startDate,
 			expense.WithTenantID(tenantID), expense.WithAccountingPeriod(startDate),
 		))
 		require.NoError(t, err)
@@ -249,25 +253,43 @@ func TestFinancialReportService_CashflowStatement_Integration(t *testing.T) {
 		require.NoError(t, moneyAccountService.RecalculateBalance(ctx, filteredAccount.ID()))
 
 		filtered := query.WithReportCategoryFilters(ctx, query.ReportCategoryFilters{
+			Expense: query.ReportCategoryFilter{CategoryID: expenseCat.ID(), IncludeDescendants: true},
 			Payment: query.ReportCategoryFilter{CategoryID: paymentCat.ID(), IncludeDescendants: true},
 		})
-		stmt, err = reportService.GenerateCashflowStatement(filtered, filteredAccount.ID(), startDate, endDate)
-		require.NoError(t, err)
-		require.EqualValues(t, 100000, stmt.StartingBalance.Amount())
-		require.EqualValues(t, 162500, stmt.EndingBalance.Amount())
-		require.EqualValues(t, 67500, stmt.TotalInflows.Amount())
-		require.EqualValues(t, -5000, stmt.TotalOutflows.Amount())
-		require.EqualValues(t, 62500, stmt.NetCashFlow.Amount())
-		require.Equal(t, stmt.EndingBalance.Amount(), stmt.StartingBalance.Amount()+stmt.NetCashFlow.Amount())
-		require.EqualValues(t, 25000, stmt.OperatingActivities.NetCashFlow.Amount())
-		require.Len(t, stmt.OperatingActivities.Inflows, 1)
-		require.Len(t, stmt.OperatingActivities.Inflows[0].Children, 1)
-		require.Equal(t, child.ID(), stmt.OperatingActivities.Inflows[0].Children[0].CategoryID)
+		checkCashflow := func(t *testing.T) {
+			t.Helper()
+			stmt, err := reportService.GenerateCashflowStatement(filtered, filteredAccount.ID(), startDate, endDate)
+			require.NoError(t, err)
+			require.EqualValues(t, 100000, stmt.StartingBalance.Amount())
+			require.EqualValues(t, 162500, stmt.EndingBalance.Amount())
+			require.EqualValues(t, 67500, stmt.TotalInflows.Amount())
+			require.EqualValues(t, -5000, stmt.TotalOutflows.Amount())
+			require.EqualValues(t, 62500, stmt.NetCashFlow.Amount())
+			require.Equal(t, stmt.EndingBalance.Amount(), stmt.StartingBalance.Amount()+stmt.NetCashFlow.Amount())
+			require.EqualValues(t, 25000, stmt.OperatingActivities.NetCashFlow.Amount())
+			require.Len(t, stmt.OperatingActivities.Inflows, 1)
+			require.Len(t, stmt.OperatingActivities.Inflows[0].Children, 1)
+			require.Equal(t, child.ID(), stmt.OperatingActivities.Inflows[0].Children[0].CategoryID)
 
-		inflows, outflows, err := queryRepo.GetMonthlyCashflowByCategory(filtered, filteredAccount.ID(), startDate, endDate)
-		require.NoError(t, err)
-		vm := mappers.ToCashflowStatementViewModelWithMonthlyData(stmt, filteredAccount.Name(), inflows, outflows)
-		require.Equal(t, "250.00", vm.MonthlyNetCashFlow[0].Amount)
+			inflows, outflows, err := queryRepo.GetMonthlyCashflowByCategory(filtered, filteredAccount.ID(), startDate, endDate)
+			require.NoError(t, err)
+			require.Len(t, stmt.OperatingActivities.Outflows, 1)
+			require.EqualValues(t, -5000, stmt.OperatingActivities.Outflows[0].Amount.Amount())
+			require.Len(t, stmt.OperatingActivities.Outflows[0].Children, 1)
+			require.EqualValues(t, -5000, stmt.OperatingActivities.Outflows[0].Children[0].Amount.Amount())
+			require.Len(t, outflows, 1)
+			require.EqualValues(t, -5000, outflows[0].MonthlyAmounts["2024-06"].Amount())
+			vm := mappers.ToCashflowStatementViewModelWithMonthlyData(stmt, filteredAccount.Name(), inflows, outflows)
+			require.Equal(t, "250.00", vm.MonthlyNetCashFlow[0].Amount)
+		}
+		t.Run("signed withdrawal", checkCashflow)
+		t.Run("legacy positive withdrawal", func(t *testing.T) {
+			_, err := env.Pool.Exec(ctx, "UPDATE transactions SET amount = ABS(amount) WHERE id = $1 AND tenant_id = $2",
+				firstDayExpense.TransactionID(), tenantID)
+			require.NoError(t, err)
+			require.NoError(t, moneyAccountService.RecalculateBalance(ctx, filteredAccount.ID()))
+			checkCashflow(t)
+		})
 	})
 
 	t.Run("Historical balance calculation", func(t *testing.T) {
