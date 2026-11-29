@@ -411,13 +411,7 @@ func (s *UploadService) findReuseTargets(ctx context.Context, profile upload.Pro
 		}
 		return u, err
 	}
-	served := func(u upload.Upload) error {
-		if err := s.policy.CheckServed(profile, u, content); err != nil {
-			logRejection(ctx, err)
-			return err
-		}
-		return data.ValidateType.CheckServed(u)
-	}
+	served := func(u upload.Upload) error { return s.checkServedTarget(ctx, profile, data, u, content) }
 	var targets reuseTargets
 	var err error
 	if targets.up, err = found(s.repo.GetBySlug(ctx, entity.Slug())); err != nil {
@@ -442,11 +436,23 @@ func (s *UploadService) findReuseTargets(ctx context.Context, profile upload.Pro
 	return targets, served(targets.existing)
 }
 
-// checkCreate refuses a file Create would refuse for its policy, including an
-// earlier upload it would reuse, and rewinds data.File.
-func (s *UploadService) checkCreate(ctx context.Context, data *upload.CreateDTO) error {
-	if err := s.Check(ctx, data); err != nil {
+// checkServedTarget refuses reusing target for content when target's stored
+// path fails profile or the DTO's type policy.
+func (s *UploadService) checkServedTarget(ctx context.Context, profile upload.Profile, data *upload.CreateDTO, target upload.Upload, content []byte) error {
+	if err := s.policy.CheckServed(profile, target, content); err != nil {
+		logRejection(ctx, err)
 		return err
+	}
+	return data.ValidateType.CheckServed(target)
+}
+
+// checkCreate refuses a file Create would refuse for its policy, including an
+// upload it would reuse: an existing one, or one an earlier file of the same
+// batch (earlier, as checkCreate returned them) would store. It returns the
+// upload the file resolves to and rewinds data.File.
+func (s *UploadService) checkCreate(ctx context.Context, data *upload.CreateDTO, earlier []upload.Upload) (upload.Upload, error) {
+	if err := s.Check(ctx, data); err != nil {
+		return nil, err
 	}
 	prepared := *data
 	if prepared.UploadsPath == "" {
@@ -457,13 +463,45 @@ func (s *UploadService) checkCreate(ctx context.Context, data *upload.CreateDTO)
 	}
 	entity, content, err := prepared.ToEntity()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := data.File.Seek(0, io.SeekStart); err != nil {
-		return err
+		return nil, err
 	}
-	_, err = s.findReuseTargets(ctx, publicProfile(data.Profile), data, entity, content, true, true)
-	return err
+	profile := publicProfile(data.Profile)
+	targets, err := s.findReuseTargets(ctx, profile, data, entity, content, true, true)
+	if err != nil {
+		return nil, err
+	}
+	if targets.up != nil {
+		if targets.up.Hash() == entity.Hash() {
+			return targets.up, nil
+		}
+		return entity, nil
+	}
+	// As create resolves it: the slug first, then the content.
+	var sibling upload.Upload
+	for _, match := range []func(upload.Upload) bool{
+		func(u upload.Upload) bool { return u.Slug() == entity.Slug() },
+		func(u upload.Upload) bool { return u.Hash() == entity.Hash() },
+	} {
+		for _, u := range earlier {
+			if match(u) {
+				sibling = u
+				break
+			}
+		}
+		if sibling != nil {
+			break
+		}
+	}
+	if sibling != nil && sibling.Hash() == entity.Hash() {
+		if err := s.checkServedTarget(ctx, profile, data, sibling, content); err != nil {
+			return nil, err
+		}
+		return sibling, nil
+	}
+	return entity, nil
 }
 
 // moveSlugToExisting gives slug to existing and parks holder under its own hash.
@@ -522,14 +560,17 @@ func (s *UploadService) moveSlugToExisting(ctx context.Context, holder, existing
 	return nil
 }
 
-// CreateMany checks every file, and every earlier upload it would reuse,
-// before it stores the first one, so a policy refusal leaves no stored sibling
-// behind. Each file is read twice: once for the checks and once to store it.
+// CreateMany checks every file, and every upload it would reuse (an existing
+// one or one an earlier file of the batch stores), before it stores the first
+// one, so a policy refusal leaves no stored sibling behind. Each file is read twice: once for the checks and once to store it.
 func (s *UploadService) CreateMany(ctx context.Context, data []*upload.CreateDTO) ([]upload.Upload, error) {
+	resolved := make([]upload.Upload, 0, len(data))
 	for _, d := range data {
-		if err := s.checkCreate(ctx, d); err != nil {
+		target, err := s.checkCreate(ctx, d, resolved)
+		if err != nil {
 			return nil, err
 		}
+		resolved = append(resolved, target)
 	}
 	entities := make([]upload.Upload, 0, len(data))
 	for _, d := range data {

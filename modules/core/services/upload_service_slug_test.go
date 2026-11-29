@@ -150,3 +150,28 @@ func TestUploadService_CreateManyChecksReuseTargetsFirst(t *testing.T) {
 		assert.Empty(t, d.Slug, "%s keeps its slug", d.Name)
 	}
 }
+
+// A later file of a batch that would reuse what an earlier file of the same
+// batch stores is checked against that upload's stored path before anything
+// is stored.
+func TestUploadService_CreateManyChecksReuseOfAnEarlierSibling(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	var img bytes.Buffer
+	require.NoError(t, png.Encode(&img, image.NewRGBA(image.Rect(0, 0, 2, 2))))
+	first := &upload.CreateDTO{File: bytes.NewReader(img.Bytes()), Name: "first.txt", Size: img.Len(), Profile: upload.ProfilePublic}
+	second := &upload.CreateDTO{File: bytes.NewReader(img.Bytes()), Name: "second.png", Size: img.Len(), Profile: upload.ProfileRasterImage}
+	entity, _, err := (&upload.CreateDTO{File: bytes.NewReader(img.Bytes()), Name: "x.png", Size: img.Len()}).ToEntity()
+	require.NoError(t, err)
+
+	repo := new(MockUploadRepository)
+	repo.On("GetBySlug", mock.Anything, entity.Hash()).Return(nil, persistence.ErrUploadNotFound).Maybe()
+	repo.On("GetByHash", mock.Anything, entity.Hash()).Return(nil, persistence.ErrUploadNotFound).Maybe()
+	storage := new(MockUploadStorage)
+	service := services.NewUploadService(repo, storage, nil)
+
+	_, err = service.CreateMany(ctx, []*upload.CreateDTO{first, second})
+	require.ErrorIs(t, err, upload.ErrTypeRejected)
+	storage.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+}

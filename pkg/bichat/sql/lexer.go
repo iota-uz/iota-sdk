@@ -209,7 +209,7 @@ type pendingCall struct {
 // [NOT] MATERIALIZED, and a parenthesised query. A function call cannot be
 // followed by this: an alias cannot start with "(", and a column definition
 // list cannot start with a reserved word, a "(" or "VALUES (".
-var cteBody = regexp.MustCompile(`(?i)^\s*as\s+(?:not\s+)?(?:materialized\s*)?\(\s*(?:(?:select|with|table)(?:[^a-z0-9_$\x{80}-\x{10FFFF}]|$)|values\s*\(|\()`)
+var cteBody = regexp.MustCompile(`(?i)^[ \t\n\r\f\v]*as(?:[ \t\n\r\f\v]+not)?(?:[ \t\n\r\f\v]+materialized)?[ \t\n\r\f\v]*\([ \t\n\r\f\v]*(?:(?:select|with|table)(?:[^a-z0-9_$\x{80}-\x{10FFFF}]|$)|values[ \t\n\r\f\v]*\(|\()`)
 
 // declaresCTEColumns reports that the "(" at paren in masked opens a CTE
 // column list, as in WITH name(a, b) AS (SELECT ...), rather than a call.

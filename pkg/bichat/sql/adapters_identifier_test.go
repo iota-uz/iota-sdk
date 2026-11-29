@@ -62,6 +62,8 @@ func TestSafeQueryExecutor_RunsTokenBoundariesPostgreSQLAccepts(t *testing.T) {
 		`; SELECT 1`,
 		`;; SELECT 1;`,
 		`WITH lo_summary(n) AS (SELECT 1) SELECT n FROM lo_summary`,
+		`WITH lo_summary(n) AS(SELECT 1) SELECT n FROM lo_summary`,
+		"WITH lo_summary(n)\vAS\vNOT\vMATERIALIZED\v(\vSELECT 1) SELECT n FROM lo_summary",
 		`WITH a AS (SELECT 1), lo_rows(x, "y") AS NOT MATERIALIZED (VALUES (1, 2)) SELECT * FROM lo_rows`,
 		`SELECT * FROM (VALUES (1)) AS pg_totals(n)`,
 		`SELECT "a/*b" FROM (VALUES (1)) AS t("a/*b")`,

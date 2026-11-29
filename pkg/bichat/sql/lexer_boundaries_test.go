@@ -29,6 +29,8 @@ func TestValidateQuery_AllowsTokenBoundariesPostgreSQLAccepts(t *testing.T) {
 		`WITH lo_summary(n) AS (SELECT 1) SELECT n FROM lo_summary`,
 		`WITH a AS (SELECT 1), lo_rows(x, "y") AS NOT MATERIALIZED (VALUES (1, 2)) SELECT * FROM lo_rows`,
 		`WITH RECURSIVE set_config(n) AS MATERIALIZED ((SELECT 1)) SELECT n FROM set_config`,
+		`WITH lo_summary(n) AS(SELECT 1) SELECT n FROM lo_summary`,
+		"WITH lo_summary(n)\vAS\vNOT\vMATERIALIZED\v(\vSELECT 1) SELECT n FROM lo_summary",
 		// A table alias with a column list.
 		`SELECT * FROM (VALUES (1)) AS pg_totals(n)`,
 		`SELECT * FROM (VALUES (1, 2)) AS "pg_totals" (n, "m")`,
@@ -71,6 +73,8 @@ func TestValidateQuery_RefusesSpellingsNextToAcceptedBoundaries(t *testing.T) {
 		`SELECT lo_summary(n) FROM t`,
 		`WITH lo_summary(n) AS (SELECT 1) SELECT lo_summary(n) FROM lo_summary`,
 		`WITH s(n) AS (SELECT lo_get(1)) SELECT n FROM s`,
+		`SELECT lo_get(1)aspect(SELECT 1)`,
+		`SELECT * FROM lo_get(1) ASNOT MATERIALIZED (SELECT 1)`,
 		`WITH s(n) AS (SELECT set_config('app.tenant_id', 'x', true)) SELECT n FROM s`,
 		// PostgreSQL reads the continuation as part of the E'' literal, so
 		// the call after it is code.
