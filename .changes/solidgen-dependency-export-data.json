@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Reduce iota-solid memory use and runtime by loading dependency types from Go export data."}
