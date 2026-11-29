@@ -33,7 +33,7 @@ templ Hub(props *HubPageProps) {
 	}) {
 		<div class="p-6 md:p-8 max-w-6xl mx-auto" x-data={ hubSearchState } data-testid="settings-hub">
 			<div class="flex items-center gap-2 mb-6">
-				<h1 class="text-2xl font-semibold text-gray-900">
+				<h1 class="text-2xl font-semibold text-100">
 					{ pageCtx.T("Settings.Hub.Title") }
 				</h1>
 				@sdkhelp.Link(sdkhelp.LinkProps{Path: "modules/core-administration.md"})
@@ -47,7 +47,7 @@ templ Hub(props *HubPageProps) {
 							Placeholder: pageCtx.T("Settings.Hub.SearchPlaceholder"),
 							AddonLeft: &input.Addon{
 								Component: icons.MagnifyingGlass(icons.Props{Size: "18"}),
-								Class:     "text-gray-400",
+								Class:     "text-300",
 							},
 							Attrs: templ.Attributes{
 								"x-model.debounce.100ms": "search",
@@ -65,7 +65,7 @@ templ Hub(props *HubPageProps) {
 						data-section-key={ section.Key }
 						x-show="anyMatch($el)"
 					>
-						<h2 class="text-xs font-semibold text-gray-700 uppercase tracking-wider mb-4">
+						<h2 class="text-xs font-semibold text-200 uppercase tracking-wider mb-4">
 							{ section.Name }
 						</h2>
 						<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -103,11 +103,11 @@ templ hubCard(page settingsreg.ResolvedPage) {
 			}
 		</div>
 		<div class="min-w-0">
-			<div class="text-sm font-medium text-gray-900 group-hover:text-primary-600 truncate">
+			<div class="text-sm font-medium text-100 group-hover:text-primary-600 truncate">
 				{ page.Name }
 			</div>
 			if page.Description != "" {
-				<div class="text-xs text-gray-600 mt-0.5 line-clamp-2">
+				<div class="text-xs text-200 mt-0.5 line-clamp-2">
 					{ page.Description }
 				</div>
 			}
@@ -124,7 +124,7 @@ templ hubEmptyState(title, description, testID string, attrs templ.Attributes) {
 		<div class="flex items-center justify-center w-12 h-12 mb-3 rounded-full bg-primary-500/10 text-primary-600">
 			@icons.MagnifyingGlass(icons.Props{Size: "22"})
 		</div>
-		<h2 class="text-base font-medium text-gray-900">{ title }</h2>
-		<p class="mt-1 text-sm text-gray-600 max-w-md">{ description }</p>
+		<h2 class="text-base font-medium text-100">{ title }</h2>
+		<p class="mt-1 text-sm text-200 max-w-md">{ description }</p>
 	</div>
 }
