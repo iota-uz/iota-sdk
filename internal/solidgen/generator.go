@@ -77,13 +77,14 @@ func Run(cfg Config) (Result, error) {
 	}
 	outputs := make(map[string][]byte, len(candidates)+1)
 	ids := make(map[string]string, len(candidates))
+	enumScopes := make(map[*types.Package]*types.Scope)
 	for _, feature := range candidates {
 		id := solid.FeatureID(feature.packagePath, feature.source)
 		if previous, exists := ids[id]; exists {
 			return Result{}, fmt.Errorf("%s:%d: duplicate Solid feature %s (already declared at %s)", feature.goFile, feature.line, id, previous)
 		}
 		ids[id] = fmt.Sprintf("%s:%d", feature.goFile, feature.line)
-		contents, err := emitBindings(feature)
+		contents, err := emitBindings(feature, enumScopes)
 		if err != nil {
 			return Result{}, fmt.Errorf("%s:%d: %w", feature.goFile, feature.line, err)
 		}
@@ -426,8 +427,13 @@ func genericTypeArguments(expression ast.Expr) []ast.Expr {
 	}
 }
 
-func emitBindings(feature candidate) (string, error) {
-	emitter := typeEmitter{active: make(map[types.Type]bool)}
+func emitBindings(feature candidate, enumScopes map[*types.Package]*types.Scope) (string, error) {
+	emitter := typeEmitter{
+		active:      make(map[types.Type]bool),
+		directory:   filepath.Dir(feature.goFile),
+		packagePath: feature.packagePath,
+		enumScopes:  enumScopes,
+	}
 	props, err := emitter.emit(feature.component)
 	if err != nil {
 		return "", fmt.Errorf("generate Props: %w", err)
@@ -487,7 +493,10 @@ func emitCatalog(catalog string, features []candidate) (string, error) {
 }
 
 type typeEmitter struct {
-	active map[types.Type]bool
+	active      map[types.Type]bool
+	directory   string
+	packagePath string
+	enumScopes  map[*types.Package]*types.Scope
 }
 
 func (emitter *typeEmitter) emit(value types.Type) (string, error) {
@@ -526,7 +535,11 @@ func (emitter *typeEmitter) emit(value types.Type) (string, error) {
 		if known, ok := knownNamed(typed); ok {
 			return known, nil
 		}
-		if enum := stringEnum(typed); len(enum) > 0 {
+		enum, err := emitter.stringEnum(typed)
+		if err != nil {
+			return "never", err
+		}
+		if len(enum) > 0 {
 			quoted := make([]string, len(enum))
 			for index, value := range enum {
 				quoted[index] = strconv.Quote(value)
@@ -616,15 +629,42 @@ func knownNamed(named *types.Named) (string, bool) {
 	return "", false
 }
 
-func stringEnum(named *types.Named) []string {
+func (emitter *typeEmitter) stringEnum(named *types.Named) ([]string, error) {
 	basic, ok := named.Underlying().(*types.Basic)
-	if !ok || basic.Info()&types.IsString == 0 || named.Obj().Pkg() == nil {
-		return nil
+	pkg := named.Obj().Pkg()
+	if !ok || basic.Info()&types.IsString == 0 || pkg == nil {
+		return nil, nil
 	}
+	scope := pkg.Scope()
+	imported := pkg.Path() != emitter.packagePath
+	if imported {
+		scope = emitter.enumScopes[pkg]
+		if scope == nil {
+			// Export data can omit constants, including unexported ones in direct imports.
+			loaded, err := packages.Load(&packages.Config{
+				Dir:  emitter.directory,
+				Mode: packages.NeedName | packages.NeedCompiledGoFiles | packages.NeedSyntax | packages.NeedTypes,
+			}, pkg.Path())
+			if err != nil {
+				return nil, fmt.Errorf("load enum declarations from %s: %w", pkg.Path(), err)
+			}
+			if packages.PrintErrors(loaded) > 0 || len(loaded) != 1 || loaded[0].Types == nil {
+				return nil, fmt.Errorf("load enum declarations from %s: expected one package without errors", pkg.Path())
+			}
+			scope = loaded[0].Types.Scope()
+			emitter.enumScopes[pkg] = scope
+		}
+	}
+	typeName := types.TypeString(named, nil)
 	values := make([]string, 0)
-	for _, name := range named.Obj().Pkg().Scope().Names() {
-		constant, ok := named.Obj().Pkg().Scope().Lookup(name).(*types.Const)
-		if !ok || !types.Identical(types.Unalias(constant.Type()), named) {
+	for _, name := range scope.Names() {
+		constant, ok := scope.Lookup(name).(*types.Const)
+		if !ok {
+			continue
+		}
+		constantType := types.Unalias(constant.Type())
+		if imported && types.TypeString(constantType, nil) != typeName ||
+			!imported && !types.Identical(constantType, named) {
 			continue
 		}
 		value := constant.Val().ExactString()
@@ -633,7 +673,7 @@ func stringEnum(named *types.Named) []string {
 		}
 	}
 	sort.Strings(values)
-	return values
+	return values, nil
 }
 
 func jsonField(fallback, raw string) (string, bool, bool, bool) {

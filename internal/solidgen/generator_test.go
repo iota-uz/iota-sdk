@@ -78,6 +78,7 @@ func TestRunGeneratesColocatedBindingsAndCatalog(t *testing.T) {
 
 import (
 	"example.test/app/contract"
+	"example.test/app/dto"
 	solidui "github.com/iota-uz/iota-sdk/pkg/clienthost/solid"
 )
 
@@ -87,12 +88,11 @@ type Props struct {
 	Optional *string `+"`json:\"optional,omitempty\"`"+`
 }
 type LoadRequest struct { ID string `+"`json:\"id\"`"+` }
-type LoadResponse struct { Values []string `+"`json:\"values\"`"+` }
 type SaveRequest struct { Draft Props `+"`json:\"draft\"`"+` }
 type SaveResponse struct { Saved bool `+"`json:\"saved\"`"+` }
 
 var Screen = solidui.Import[Props]("./Screen.tsx", solidui.WithRPC(
-	solidui.Query[LoadRequest, LoadResponse]("product.load", solidui.Cacheable(2)),
+	solidui.Query[LoadRequest, dto.LoadResponse]("product.load", solidui.Cacheable(2)),
 	solidui.Action[SaveRequest, SaveResponse]("product.save", solidui.Invalidates("product.load")),
 ))
 `, `export default function Screen() { return null }
@@ -104,7 +104,28 @@ type Mode string
 
 const (
 	ModeCreate Mode = "create"
-	ModeEdit Mode = "edit"
+	modeEdit Mode = "edit"
+)
+`), 0o644))
+
+	require.NoError(t, os.Mkdir(filepath.Join(root, "dto"), 0o755))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "status"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "dto", "response.go"), []byte(`package dto
+
+import "example.test/app/status"
+
+type LoadResponse struct {
+	Values []string `+"`json:\"values\"`"+`
+	Status status.State `+"`json:\"status\"`"+`
+}
+`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "status", "state.go"), []byte(`package status
+
+type State string
+
+const (
+	StateNew State = "new"
+	StateReady State = "ready"
 )
 `), 0o644))
 
@@ -116,7 +137,7 @@ const (
 
 	bindings := readFixture(t, root, "feature/Screen.solid.generated.ts")
 	require.Contains(t, bindings, `export type Props = { "id": string; "mode": "create" | "edit"; "optional"?: string }`)
-	require.Contains(t, bindings, `"product.load": { params: { "id": string }; result: { "values": Array<string> } }`)
+	require.Contains(t, bindings, `"product.load": { params: { "id": string }; result: { "values": Array<string>; "status": "new" | "ready" } }`)
 	require.Contains(t, bindings, `kind: "query", cacheable: true, maxRetries: 2`)
 	require.Contains(t, bindings, `kind: "mutation", cacheable: false, maxRetries: 0, invalidates: ["product.load"]`)
 	require.Contains(t, bindings, `const checked: Component<SolidRouteProps<Props>> = Screen`)
