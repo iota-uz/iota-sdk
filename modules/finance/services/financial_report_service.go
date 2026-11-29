@@ -229,9 +229,9 @@ func (s *FinancialReportService) GenerateCashflowStatement(ctx context.Context, 
 	if query.ReportCategoryFiltersFromContext(ctx).Active() {
 		cashflowStatement.TotalInflows = data.TotalInflows
 		cashflowStatement.TotalOutflows = data.TotalOutflows
-		cashflowStatement.NetCashFlow, err = data.EndingBalance.Subtract(data.StartingBalance)
+		cashflowStatement.NetCashFlow, err = data.TotalInflows.Add(data.TotalOutflows)
 		if err != nil {
-			return nil, errors.Wrap(err, "failed to reconcile account balances")
+			return nil, errors.Wrap(err, "failed to sum account cashflow totals")
 		}
 	}
 

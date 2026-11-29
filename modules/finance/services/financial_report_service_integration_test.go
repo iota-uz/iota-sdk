@@ -225,6 +225,15 @@ func TestFinancialReportService_CashflowStatement_Integration(t *testing.T) {
 			assert.Equal(t, int64(-300000), stmt.OperatingActivities.Outflows[0].Amount.Amount())
 		}
 
+		filteredExpenseFlow := query.WithReportCategoryFilters(ctx, query.ReportCategoryFilters{
+			Payment: query.ReportCategoryFilter{CategoryID: paymentCat.ID(), IncludeDescendants: true},
+		})
+		filteredStatement, err := reportService.GenerateCashflowStatement(filteredExpenseFlow, account.ID(), startDate, endDate)
+		require.NoError(t, err)
+		require.EqualValues(t, 500000, filteredStatement.TotalInflows.Amount())
+		require.EqualValues(t, -300000, filteredStatement.TotalOutflows.Amount())
+		require.EqualValues(t, 200000, filteredStatement.NetCashFlow.Amount())
+
 		monthlyInflows, monthlyOutflows, err := queryRepo.GetMonthlyCashflowByCategory(ctx, account.ID(), startDate, endDate)
 		require.NoError(t, err)
 		require.Len(t, monthlyOutflows, 1)
