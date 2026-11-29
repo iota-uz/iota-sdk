@@ -73,8 +73,12 @@ func TestParallelHarnessReleasesApplication(t *testing.T) {
 		prepare func(*testing.T, *TestEnvironment)
 	}{
 		{name: "scope"},
-		{name: "replacement", prepare: func(t *testing.T, env *TestEnvironment) { env.FreshTx(t) }},
+		{name: "replacement", prepare: func(t *testing.T, env *TestEnvironment) {
+			t.Helper()
+			env.FreshTx(t)
+		}},
 		{name: "transaction", prepare: func(t *testing.T, env *TestEnvironment) {
+			t.Helper()
 			Transaction(t, env)
 		}},
 	} {

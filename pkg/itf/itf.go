@@ -68,11 +68,17 @@ func Transaction(tb testing.TB, env *TestEnvironment) pgx.Tx {
 }
 
 func rollbackOnCleanup(tb testing.TB, ctx context.Context, tx pgx.Tx) {
+	tb.Helper()
+	type rollbackState struct {
+		ctx context.Context
+		tx  pgx.Tx
+	}
+	pending := rollbackState{ctx: ctx, tx: tx}
 	tb.Cleanup(func() {
-		rollbackCtx, rollbackTx := ctx, tx
+		rollback := pending
 		// testing can retain cleanup closures after they have run.
-		ctx, tx = nil, nil
-		if err := rollbackTx.Rollback(rollbackCtx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+		pending = rollbackState{}
+		if err := rollback.tx.Rollback(rollback.ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
 			tb.Logf("warning: failed to roll back transaction: %v", err)
 		}
 	})
