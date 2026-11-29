@@ -2,6 +2,8 @@
 package itf
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -61,12 +63,19 @@ func Transaction(tb testing.TB, env *TestEnvironment) pgx.Tx {
 	if err != nil {
 		tb.Fatalf("Failed to begin transaction: %v", err)
 	}
+	rollbackOnCleanup(tb, env.Ctx, tx)
+	return tx
+}
+
+func rollbackOnCleanup(tb testing.TB, ctx context.Context, tx pgx.Tx) {
 	tb.Cleanup(func() {
-		if err := tx.Rollback(env.Ctx); err != nil && err != pgx.ErrTxClosed {
-			tb.Logf("Warning: failed to rollback transaction: %v", err)
+		rollbackCtx, rollbackTx := ctx, tx
+		// testing can retain cleanup closures after they have run.
+		ctx, tx = nil, nil
+		if err := rollbackTx.Rollback(rollbackCtx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			tb.Logf("warning: failed to roll back transaction: %v", err)
 		}
 	})
-	return tx
 }
 
 // Option configures the test setup

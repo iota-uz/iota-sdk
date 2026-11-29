@@ -2,7 +2,11 @@ package itf
 
 import (
 	"context"
+	"reflect"
+	"runtime"
 	"testing"
+	"time"
+	"weak"
 
 	"github.com/iota-uz/iota-sdk/modules"
 	"github.com/stretchr/testify/require"
@@ -32,4 +36,37 @@ func TestOpenHarnessRetainsDatabaseAndRollsBackScopes(t *testing.T) {
 	})
 	require.NoError(t, h.Close())
 	require.Error(t, poolClosed())
+}
+
+func TestParallelHarnessReleasesApplication(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		prepare func(*testing.T, *TestEnvironment)
+	}{
+		{name: "scope"},
+		{name: "replacement", prepare: func(t *testing.T, env *TestEnvironment) { env.FreshTx(t) }},
+		{name: "transaction", prepare: func(t *testing.T, env *TestEnvironment) {
+			Transaction(t, env)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var app weak.Pointer[byte]
+			t.Cleanup(func() {
+				require.Eventually(t, func() bool {
+					runtime.GC()
+					return app.Value() == nil
+				}, 5*time.Second, 10*time.Millisecond, "finished parallel test retained its application")
+			})
+			t.Run("parallel", func(t *testing.T) {
+				t.Parallel()
+				env := Setup(t, WithComponents(modules.Components()...))
+				// The application's concrete type is private to package application.
+				app = weak.Make((*byte)(reflect.ValueOf(env.App).UnsafePointer()))
+				require.NotNil(t, app.Value())
+				if tc.prepare != nil {
+					tc.prepare(t, env)
+				}
+			})
+		})
+	}
 }

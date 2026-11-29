@@ -3,7 +3,6 @@ package itf
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -221,9 +220,5 @@ func (te *TestEnvironment) beginScopeTx(tb testing.TB) {
 	tx = repo.NewGuardedTx(tx)
 	te.Tx = tx
 	te.Ctx = ScopeTx(te.Ctx, tx)
-	tb.Cleanup(func() {
-		if err := tx.Rollback(te.Ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
-			tb.Logf("warning: failed to roll back scope transaction: %v", err)
-		}
-	})
+	rollbackOnCleanup(tb, te.Ctx, tx)
 }

@@ -209,13 +209,12 @@ type harnessImpl struct {
 	state     *harnessState
 	shared    bool
 	closed    bool
-	mu        sync.Mutex
+	mu        sync.RWMutex
 	closeErr  error
 	closeDone chan struct{}
 }
 
 type harnessState struct {
-	cfg       HarnessConfig
 	key       string
 	dbName    string
 	pool      *pgxpool.Pool
@@ -282,6 +281,12 @@ func OpenHarness(tb testing.TB, cfg HarnessConfig) Harness {
 func (h *harnessImpl) Scope(tb testing.TB) *Scope {
 	tb.Helper()
 
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.closed {
+		tb.Fatal("cannot create a scope from a closed harness")
+	}
+
 	ctx := h.state.baseCtx
 	if h.cfg.Context.User != nil {
 		ctx = composables.WithUser(ctx, h.cfg.Context.User)
@@ -326,11 +331,7 @@ func (h *harnessImpl) Scope(tb testing.TB) *Scope {
 			}
 		}
 
-		tb.Cleanup(func() {
-			if err := tx.Rollback(scopeCtx); err != nil && err != pgx.ErrTxClosed {
-				tb.Logf("warning: failed to rollback scope tx: %v", err)
-			}
-		})
+		rollbackOnCleanup(tb, scopeCtx, tx)
 
 		return &Scope{
 			Ctx:       scopeCtx,
@@ -374,6 +375,8 @@ func (h *harnessImpl) Close() error {
 	}
 
 	h.mu.Lock()
+	h.state = nil
+	h.cfg = HarnessConfig{}
 	h.closeErr = err
 	h.closeDone = nil
 	close(done)
@@ -474,6 +477,13 @@ func (m *harnessManager) close(key string, cleanup CleanupMode) error {
 func (s *harnessState) close(cleanup CleanupMode) error {
 	var closeErr error
 	s.closeOnce.Do(func() {
+		defer func() {
+			s.app = nil
+			s.container = nil
+			s.pool = nil
+			s.tenant = nil
+			s.baseCtx = nil
+		}()
 		if s.app != nil {
 			closeErr = mergeCloseErrors(closeErr, closeApplication(s.app, s.container))
 		}
@@ -584,7 +594,6 @@ func createHarnessState(key string, cfg HarnessConfig, isPerTest bool) (*harness
 	}
 
 	return &harnessState{
-		cfg:       cfg,
 		key:       key,
 		dbName:    dbName,
 		pool:      pool,
