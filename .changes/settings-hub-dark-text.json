@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Settings hub text uses theme text tokens, so the title, card names and empty state stay readable in dark mode."}
