@@ -41,3 +41,18 @@ type CutoverRepository interface {
 	// the tenant to rule routing; deleted is false when there was none.
 	Delete(ctx context.Context, tenantID uuid.UUID) (deleted bool, err error)
 }
+
+// GraphRoutedEvents tells which event keys notification graphs deliver after a cutover: the events with a
+// native event that can start a graph. An event no graph can start (a signal for waiting nodes, an event left
+// out of the automation catalog) stays on rule routing whatever the cutover, so nothing it delivers is lost.
+// The automations module provides it; without it the bridge delivers every row by the rules.
+type GraphRoutedEvents interface {
+	GraphRouted(ctx context.Context, eventKey string) (bool, error)
+}
+
+// GraphRoutedFunc adapts a function to GraphRoutedEvents.
+type GraphRoutedFunc func(ctx context.Context, eventKey string) (bool, error)
+
+func (f GraphRoutedFunc) GraphRouted(ctx context.Context, eventKey string) (bool, error) {
+	return f(ctx, eventKey)
+}

@@ -284,7 +284,13 @@ func (s *Service) owner(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) (int64
 func (s *Service) rules(ctx context.Context) ([]rule, error) {
 	var out []rule
 	for _, d := range s.cfg.Definitions.Definitions() {
-		if d.Event == nil || !listed(d) {
+		if !listed(d) {
+			continue
+		}
+		// An event no graph can start on stays on rule routing: the bridge keeps delivering it.
+		if native, err := s.isNative(ctx, d); err != nil {
+			return nil, err
+		} else if !native {
 			continue
 		}
 		r, err := s.cfg.Rules.Rule(ctx, d.Key)

@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/iota-uz/iota-sdk/modules/automations/notifygraphs"
@@ -14,6 +16,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/notifications"
 	corePerms "github.com/iota-uz/iota-sdk/modules/core/permissions"
 	coreservices "github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/host"
 )
@@ -29,9 +32,75 @@ func WithoutNotificationRuleMigration() Option {
 // notificationRuleMigrationInterval is how often the migration looks for tenants without a cutover.
 const notificationRuleMigrationInterval = 6 * time.Hour
 
-// notificationGraphs is the service of the section «Notifications» and of the rule migration, nil when the
-// composition has no engine or no core notification stack.
+// NotificationGraphs holds the service of the section «Notifications» and of the rule migration
+// (Migrate, MigrateAll, Rollback); Service is nil when the composition has no engine or no core notification
+// stack.
+type NotificationGraphs struct {
+	Service *notifygraphs.Service
+}
+
+// routedEvents is notifications.GraphRoutedEvents over the automation catalog: an event a graph can start on
+// (in the catalog and not a signal for waiting nodes). The set is read from the system view at most once a
+// minute: the native events are registered when the application starts.
+type routedEvents struct {
+	reg catalog.Registry
+	mu  sync.Mutex
+	at  time.Time
+	set map[string]bool
+}
+
+const routedEventsTTL = time.Minute
+
+func (r *routedEvents) GraphRouted(ctx context.Context, eventKey string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.set == nil || time.Since(r.at) > routedEventsTTL {
+		view, err := r.reg.ForTenant(ctx, uuid.Nil)
+		if err != nil {
+			return false, err
+		}
+		set := make(map[string]bool, len(view.Catalog.Events))
+		for key, spec := range view.Catalog.Events {
+			if !spec.NoTrigger {
+				set[key] = true
+			}
+		}
+		r.set, r.at = set, time.Now()
+	}
+	return r.set[eventKey], nil
+}
+
+// provideNotificationGraphs provides NotificationGraphs and the events the graphs deliver after a cutover.
+func (c *component) provideNotificationGraphs(b *composition.Builder) {
+	composition.Provide[notifications.GraphRoutedEvents](b, func(container *composition.Container) (notifications.GraphRoutedEvents, error) {
+		reg, err := composition.Resolve[catalog.Registry](container)
+		if err != nil {
+			return nil, err
+		}
+		return &routedEvents{reg: reg}, nil
+	})
+	composition.Provide[*NotificationGraphs](b, func(container *composition.Container) (*NotificationGraphs, error) {
+		svc, err := c.buildNotificationGraphs(container)
+		if err != nil {
+			return nil, err
+		}
+		return &NotificationGraphs{Service: svc}, nil
+	})
+}
+
+// notificationGraphs is the composition's service; nil without one.
 func (c *component) notificationGraphs(container *composition.Container) (*notifygraphs.Service, error) {
+	if !composition.Has[*NotificationGraphs](container) {
+		return nil, nil //nolint:nilnil // not provided: no section
+	}
+	h, err := composition.Resolve[*NotificationGraphs](container)
+	if err != nil {
+		return nil, err
+	}
+	return h.Service, nil
+}
+
+func (c *component) buildNotificationGraphs(container *composition.Container) (*notifygraphs.Service, error) {
 	rt, err := c.runtime(container)
 	if err != nil || rt == nil {
 		return nil, err
@@ -68,8 +137,13 @@ func (c *component) notificationGraphs(container *composition.Container) (*notif
 			return nil, err
 		}
 	}
+	routed, err := composition.Resolve[notifications.GraphRoutedEvents](container)
+	if err != nil {
+		return nil, err
+	}
 	return notifygraphs.New(notifygraphs.Config{
-		DB: db, Engine: rt.Service(), Migrations: rt.Migrations(), Definitions: definitions, Rules: router, Names: router,
+		Routed: routed,
+		DB:     db, Engine: rt.Service(), Migrations: rt.Migrations(), Definitions: definitions, Rules: router, Names: router,
 		Cutovers: cutovers, Subjects: subjects, Sender: sender, Logger: slog.Default(),
 		ManagePermission: corePerms.NotificationRulesManage.Name(), ReadPermission: corePerms.NotificationRulesRead.Name(),
 	})

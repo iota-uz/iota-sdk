@@ -152,8 +152,9 @@ func mountAll(t *testing.T, s *itf.Suite) *itf.Suite {
 type rpcReply struct {
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
-		Code string          `json:"code"`
-		Data json.RawMessage `json:"data"`
+		Code    string          `json:"code"`
+		Message string          `json:"message"`
+		Data    json.RawMessage `json:"data"`
 	} `json:"error"`
 }
 

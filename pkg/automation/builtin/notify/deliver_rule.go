@@ -185,6 +185,10 @@ func ParseDeliverRuleParams(params map[string]any) (DeliverRuleParams, error) {
 // such graphs without Automations.Author (NotificationScope).
 func IsNotificationGraph(g graph.Graph) bool { return notificationGraphRefusal(g) == "" }
 
+// engineEvents are the engine's own triggers and signals: a schedule, a manual start, a call by another
+// graph, a run's end. A notification graph starts on business events only.
+var engineEvents = []string{engine.EventSchedule, engine.EventManual, engine.EventCalled, engine.EventRunFinished, engine.EventRunFailed}
+
 // notificationGraphRefusal says why g is not a notification graph ("" when it is).
 func notificationGraphRefusal(g graph.Graph) string {
 	if g.RunAs != "" && g.RunAs != graph.RunAsOwner {
@@ -195,7 +199,7 @@ func notificationGraphRefusal(g graph.Graph) string {
 	}
 	for _, t := range g.Triggers {
 		switch {
-		case strings.HasPrefix(t.Event, "automation."):
+		case slices.Contains(engineEvents, t.Event):
 			return fmt.Sprintf("trigger %s (%s) is not an event of a module: a notification graph starts only on events", t.ID, t.Event)
 		case len(t.Params) > 0 || t.Collect != nil:
 			return fmt.Sprintf("trigger %s (%s) has parameters: a notification graph starts only on plain events", t.ID, t.Event)

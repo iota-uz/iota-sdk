@@ -172,7 +172,10 @@ type Config struct {
 	ManagePermission string
 	// ReadPermission reads them (NotificationRules.Read).
 	ReadPermission string
-	Logger         *slog.Logger
+	// Routed tells the events graphs deliver: a definition of another event stays on rule routing (shown as
+	// «Prior setup», never migrated). Nil: every event-backed definition.
+	Routed notifications.GraphRoutedEvents
+	Logger *slog.Logger
 }
 
 // Service implements NotificationCatalog and the migration.
@@ -354,9 +357,13 @@ func (s *Service) List(ctx context.Context, a engine.Actor, locale string) ([]Ev
 		if !listed(d) {
 			continue
 		}
+		native, err := s.isNative(ctx, d)
+		if err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
 		e := EventEntry{
 			EventKey: d.Key, Module: d.Module, Title: notifications.Localized(d.Name, locale),
-			Description: notifications.Localized(d.Description, locale), Native: d.Event != nil,
+			Description: notifications.Localized(d.Description, locale), Native: native,
 			Graphs: byEvent[d.Key], RecipientKeys: []RecipientKey{},
 		}
 		if e.Title == "" {
@@ -485,13 +492,28 @@ func (s *Service) Graphs(ctx context.Context, a engine.Actor) ([]NotificationGra
 	return out, nil
 }
 
-// native is the event-backed definition of key.
-func (s *Service) native(key string) (notifications.Definition, error) {
+// isNative reports whether graphs deliver a definition: it is built from a native event a graph can start on.
+func (s *Service) isNative(ctx context.Context, d notifications.Definition) (bool, error) {
+	if d.Event == nil {
+		return false, nil
+	}
+	if s.cfg.Routed == nil {
+		return true, nil
+	}
+	return s.cfg.Routed.GraphRouted(ctx, d.Key)
+}
+
+// native is the definition of key that graphs deliver.
+func (s *Service) native(ctx context.Context, key string) (notifications.Definition, error) {
 	d, ok := s.cfg.Definitions.Get(key)
 	if !ok || !listed(d) {
 		return d, ErrUnknownEvent
 	}
-	if d.Event == nil {
+	native, err := s.isNative(ctx, d)
+	if err != nil {
+		return d, err
+	}
+	if !native {
 		return d, ErrNotNative
 	}
 	return d, nil
@@ -537,7 +559,7 @@ func ids(g graph.Graph) map[string]bool {
 
 func (s *Service) AddToGraph(ctx context.Context, a engine.Actor, eventKey string, automationID uuid.UUID, deliverNodeID string, expectedVersion int) error {
 	const op serrors.Op = "notifygraphs.AddToGraph"
-	if _, err := s.native(eventKey); err != nil {
+	if _, err := s.native(ctx, eventKey); err != nil {
 		return serrors.Wrap(op, err)
 	}
 	am, err := s.cfg.Engine.Get(ctx, a, automationID)
@@ -631,7 +653,7 @@ func (s *Service) CreateGraph(ctx context.Context, a engine.Actor, name string, 
 		return uuid.Nil, serrors.New(serrors.Invalid, "choose at least one event").WithOp(op)
 	}
 	for _, key := range eventKeys {
-		if _, err := s.native(key); err != nil {
+		if _, err := s.native(ctx, key); err != nil {
 			return uuid.Nil, serrors.Wrap(op, err)
 		}
 	}
@@ -738,7 +760,11 @@ func (s *Service) TestSend(ctx context.Context, a engine.Actor, eventKey string)
 		return TestResult{}, serrors.Wrap(op, err)
 	}
 	var rules []notifications.Rule
-	if d.Event != nil {
+	native, err := s.isNative(ctx, d)
+	if err != nil {
+		return TestResult{}, serrors.Wrap(op, err)
+	}
+	if native {
 		gs, err := s.graphs(ctx, a)
 		if err != nil {
 			return TestResult{}, serrors.Wrap(op, err)

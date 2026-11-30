@@ -43,16 +43,18 @@ type NotificationOutboxBridgeOption func(*notificationOutboxBridge)
 
 // WithNotificationCutovers makes the bridge leave a tenant's rows after its
 // cutover (notifications.Cutover) to the tenant's notification graphs: a row
-// with seq <= cutover_seq is delivered by the rules, a later one is skipped.
-// Without it every row is delivered by the rules.
-func WithNotificationCutovers(cutovers notifications.CutoverRepository) NotificationOutboxBridgeOption {
-	return func(b *notificationOutboxBridge) { b.cutovers = cutovers }
+// of an event the graphs deliver (routed) with seq <= cutover_seq is delivered
+// by the rules, a later one is skipped. Rows of other events, and every row
+// without this option, are delivered by the rules.
+func WithNotificationCutovers(cutovers notifications.CutoverRepository, routed notifications.GraphRoutedEvents) NotificationOutboxBridgeOption {
+	return func(b *notificationOutboxBridge) { b.cutovers, b.routed = cutovers, routed }
 }
 
 type notificationOutboxBridge struct {
 	catalog  *notifications.Catalog
 	dispatch NotificationEnqueuer
 	cutovers notifications.CutoverRepository
+	routed   notifications.GraphRoutedEvents
 }
 
 func (b *notificationOutboxBridge) ID() string { return NotificationOutboxConsumerID }
@@ -80,7 +82,14 @@ func (b *notificationOutboxBridge) Deliver(ctx context.Context, _ pgx.Tx, ev eve
 	if !ok || definition.Event == nil {
 		return nil // the definition was removed: nothing to deliver
 	}
-	if b.cutovers != nil {
+	routed := false
+	if b.cutovers != nil && b.routed != nil {
+		var err error
+		if routed, err = b.routed.GraphRouted(ctx, ev.Event); err != nil {
+			return serrors.Wrap(op, err)
+		}
+	}
+	if routed {
 		// Read in the delivery's transaction: a cutover committed before it is
 		// seen, and one committed after was drawn at a seq at or above every
 		// row this transaction can see unless the row's own transaction was

@@ -1,0 +1,198 @@
+package services_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
+	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/core/notifications"
+	"github.com/iota-uz/iota-sdk/modules/core/permissions"
+	"github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/events"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/host"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/spi"
+	"github.com/iota-uz/iota-sdk/pkg/itf"
+)
+
+// graphRecipient creates an active user of the tenant who may read users and roles: the required permissions
+// of the core events' notifications.
+func graphRecipient(t *testing.T, f *itf.TestEnvironment, ctx context.Context, name string) user.User {
+	t.Helper()
+	perms := []permission.Permission{permissions.UserRead, permissions.RoleRead}
+	for _, p := range perms {
+		require.NoError(t, persistence.NewPermissionRepository().Save(ctx, p))
+	}
+	u, err := persistence.NewUserRepository(persistence.NewUploadRepository()).Create(ctx, user.New("Graph", name,
+		internet.MustParseEmail(uuid.NewString()+"@example.com"), user.UILanguageEN, user.WithTenantID(f.TenantID()), user.WithPermissions(perms)))
+	require.NoError(t, err)
+	return u
+}
+
+// graphEvent is the event of an outbox row as a notification graph's delivery node builds it.
+func graphEvent(t *testing.T, f *itf.TestEnvironment, key string, payload json.RawMessage, subject notifications.SubjectReference) notifications.Event {
+	t.Helper()
+	def, ok := itf.GetService[services.NotificationRoutingService](f).Catalog().Get(key)
+	require.True(t, ok)
+	data, err := def.DataOf(payload)
+	require.NoError(t, err)
+	id := uuid.NewString()
+	ev := notifications.Event{Key: key, ID: id, TenantID: f.TenantID(), Payload: payload, Data: data, Subject: subject, Producer: notifications.Producer{EventID: id}}
+	if def.DedupeKey != nil {
+		ev.DedupeKey = def.DedupeKey(ev)
+	}
+	return ev
+}
+
+func processAll(t *testing.T, ctx context.Context, dispatch *services.NotificationDispatchService) {
+	t.Helper()
+	for {
+		more, err := dispatch.Process(ctx)
+		require.NoError(t, err)
+		if !more {
+			return
+		}
+	}
+}
+
+func inboxTitles(t *testing.T, f *itf.TestEnvironment, userID uint) []string {
+	t.Helper()
+	rows, err := f.Pool.Query(context.Background(), `SELECT title FROM core.notifications WHERE tenant_id = $1 AND user_id = $2 ORDER BY title`, f.TenantID(), int(userID)) //nolint:gosec // user IDs are serial integers
+	require.NoError(t, err)
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var title string
+		require.NoError(t, rows.Scan(&title))
+		out = append(out, title)
+	}
+	require.NoError(t, rows.Err())
+	return out
+}
+
+func enqueueRule(t *testing.T, ctx context.Context, dispatch *services.NotificationDispatchService, d notifications.RuleDelivery) notifications.RuleReceipt {
+	t.Helper()
+	var receipt notifications.RuleReceipt
+	require.NoError(t, composables.InTx(ctx, func(txCtx context.Context) error {
+		var err error
+		receipt, err = dispatch.EnqueueRule(txCtx, d)
+		return err
+	}))
+	return receipt
+}
+
+// One event delivered by two graphs: a person both name gets one notification per channel, the people only
+// one names get theirs, and a repeated step queues nothing new (#1351).
+func TestNotificationGraphs_OneDeliveryPerRecipientAndChannel(t *testing.T) {
+	f, ctx := setupUserCreatedNotification(t)
+	dispatch := itf.GetService[services.NotificationDispatchService](f)
+	alice := graphRecipient(t, f, ctx, "Alice")
+	bob := graphRecipient(t, f, ctx, "Bob")
+	ev := graphEvent(t, f, services.RoleCreatedEventID, json.RawMessage(`{"roleId":"9","name":"Underwriters"}`), notifications.SubjectReference{})
+
+	first := enqueueRule(t, ctx, dispatch, notifications.RuleDelivery{Event: ev, Rule: notifications.Rule{UserIDs: []uint{alice.ID()}}, Source: "automation:a:deliver"})
+	require.Equal(t, 1, first.Recipients)
+	second := enqueueRule(t, ctx, dispatch, notifications.RuleDelivery{Event: ev, Rule: notifications.Rule{UserIDs: []uint{alice.ID(), bob.ID()}}, Source: "automation:b:deliver"})
+	require.Equal(t, 2, second.Recipients)
+	require.Equal(t, first.NoticeID, second.NoticeID, "the event's notice is shared by every graph")
+	again := enqueueRule(t, ctx, dispatch, notifications.RuleDelivery{Event: ev, Rule: notifications.Rule{UserIDs: []uint{alice.ID()}}, Source: "automation:a:deliver"})
+	require.Equal(t, first, again, "a repeated step returns its first job")
+	processAll(t, ctx, dispatch)
+
+	require.Equal(t, []string{"Role created"}, inboxTitles(t, f, alice.ID()), "named by both graphs: one notification")
+	require.Equal(t, []string{"Role created"}, inboxTitles(t, f, bob.ID()))
+	var jobs, deliveries int
+	require.NoError(t, f.Pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_dispatches WHERE tenant_id = $1 AND event_key = $2`, f.TenantID(), ev.Key).Scan(&jobs))
+	require.Equal(t, 2, jobs, "one job per graph node")
+	require.NoError(t, f.Pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_deliveries WHERE tenant_id = $1 AND event_key = $2 AND recipient_user_id = $3`,
+		f.TenantID(), ev.Key, int(alice.ID())).Scan(&deliveries)) //nolint:gosec // user IDs are serial integers
+	require.Equal(t, 1, deliveries, "one delivery per recipient and channel")
+}
+
+// A delivery node fed by two events sends, for each, the event's own notice in the recipient's language.
+func TestNotificationGraphs_EachEventDeliversItsOwnText(t *testing.T) {
+	f, ctx := setupUserCreatedNotification(t)
+	dispatch := itf.GetService[services.NotificationDispatchService](f)
+	alice := graphRecipient(t, f, ctx, "Alice")
+	created := graphRecipient(t, f, ctx, "Created")
+	rule := notifications.Rule{UserIDs: []uint{alice.ID()}}
+	role := graphEvent(t, f, services.RoleCreatedEventID, json.RawMessage(`{"roleId":"9","name":"Underwriters"}`), notifications.SubjectReference{})
+	usr := graphEvent(t, f, services.UserCreatedEventID, userCreatedPayload(created.ID(), "Created", "User"), notifications.SubjectReference{Type: "user", ID: fmt.Sprint(created.ID())})
+	enqueueRule(t, ctx, dispatch, notifications.RuleDelivery{Event: role, Rule: rule, Source: "automation:a:deliver"})
+	enqueueRule(t, ctx, dispatch, notifications.RuleDelivery{Event: usr, Rule: rule, Source: "automation:a:deliver"})
+	processAll(t, ctx, dispatch)
+	require.Equal(t, []string{"Role created", "User created"}, inboxTitles(t, f, alice.ID()))
+}
+
+// After a tenant's cutover the outbox bridge delivers by the rules only the rows up to it: the later ones
+// are the notification graphs' (#1351). Without a cutover every row is the rules'.
+func TestNotificationOutboxBridge_SkipsRowsAfterTheCutover(t *testing.T) {
+	f, ctx := setupUserCreatedNotification(t)
+	router := itf.GetService[services.NotificationRoutingService](f)
+	dispatch := itf.GetService[services.NotificationDispatchService](f)
+	require.NoError(t, router.SaveRule(ctx, notifications.Rule{EventKey: services.UserCreatedEventID, Enabled: true, UserIDs: []uint{f.User.ID()}}))
+	users := persistence.NewUserRepository(persistence.NewUploadRepository())
+	seqs := map[string]int64{}
+	for _, name := range []string{"Before", "After"} {
+		u, err := users.Create(ctx, user.New("Cutover", name, internet.MustParseEmail(uuid.NewString()+"@example.com"), user.UILanguageEN, user.WithTenantID(f.TenantID())))
+		require.NoError(t, err)
+		var seq int64
+		require.NoError(t, f.Pool.QueryRow(context.Background(), `
+			INSERT INTO extruntime.outbox_events (id, tenant_id, event, subject_entity, subject_key, payload, initiator_user_id)
+			VALUES (gen_random_uuid(), $1, $2, 'core.user', $3, $4, $5) RETURNING seq`,
+			f.TenantID(), services.UserCreatedEventID, fmt.Sprint(u.ID()), userCreatedPayload(u.ID(), u.FirstName(), u.LastName()), int64(f.User.ID())).Scan(&seq))
+		seqs[name] = seq
+	}
+	cutovers := persistence.NewNotificationCutoverRepository()
+	require.NoError(t, composables.InTx(ctx, func(txCtx context.Context) error {
+		if err := cutovers.Lock(txCtx, f.TenantID()); err != nil {
+			return err
+		}
+		created, err := cutovers.Create(txCtx, notifications.Cutover{TenantID: f.TenantID(), Seq: seqs["Before"]})
+		require.True(t, created)
+		return err
+	}))
+	d, err := events.NewDispatcher(events.Config{
+		DB:        f.Pool,
+		Consumers: events.StaticConsumers(services.NewNotificationOutboxBridge(router.Catalog(), dispatch, services.WithNotificationCutovers(cutovers, notifications.GraphRoutedFunc(func(_ context.Context, key string) (bool, error) {
+			return key == services.UserCreatedEventID, nil
+		})))),
+		Subjects: host.SubjectLoaderFunc(func(context.Context, uuid.UUID, int64, spi.SubjectKind) (spi.Subject, error) {
+			return spi.Subject{}, events.ErrNoSubject
+		}),
+	})
+	require.NoError(t, err)
+	_, err = d.RunOnce(deliveryCtx(f))
+	require.NoError(t, err)
+	processAll(t, ctx, dispatch)
+	var bodies []string
+	rows, err := f.Pool.Query(context.Background(), `SELECT body FROM core.notifications WHERE tenant_id = $1 AND event_key = $2 ORDER BY body`, f.TenantID(), services.UserCreatedEventID)
+	require.NoError(t, err)
+	for rows.Next() {
+		var b string
+		require.NoError(t, rows.Scan(&b))
+		bodies = append(bodies, b)
+	}
+	rows.Close()
+	require.Equal(t, []string{"Cutover Before"}, bodies, "the row after the cutover is left to the graphs")
+
+	// A second cutover of the tenant is refused; deleting it returns every row to the rules.
+	require.NoError(t, composables.InTx(ctx, func(txCtx context.Context) error {
+		created, err := cutovers.Create(txCtx, notifications.Cutover{TenantID: f.TenantID(), Seq: seqs["After"]})
+		require.False(t, created)
+		if err != nil {
+			return err
+		}
+		deleted, err := cutovers.Delete(txCtx, f.TenantID())
+		require.True(t, deleted)
+		return err
+	}))
+}

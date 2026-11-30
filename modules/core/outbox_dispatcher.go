@@ -38,7 +38,14 @@ func (c *component) buildOutboxDelivery(builder *composition.Builder) {
 		if err != nil {
 			return nil, err
 		}
-		bridge := services.NewNotificationOutboxBridge(catalog, dispatch, services.WithNotificationCutovers(cutovers))
+		// The automations module tells which events its notification graphs deliver after a cutover.
+		var routed notifications.GraphRoutedEvents
+		if composition.Has[notifications.GraphRoutedEvents](container) {
+			if routed, err = composition.Resolve[notifications.GraphRoutedEvents](container); err != nil {
+				return nil, err
+			}
+		}
+		bridge := services.NewNotificationOutboxBridge(catalog, dispatch, services.WithNotificationCutovers(cutovers, routed))
 		return []events.ConsumerSource{events.StaticConsumers(bridge)}, nil
 	})
 

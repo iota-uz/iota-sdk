@@ -567,6 +567,7 @@ func (c *component) Build(b *composition.Builder) error {
 		}
 		return []application.Controller{attachments.NewController(uploads)}, nil
 	})
+	c.provideNotificationGraphs(b)
 	c.buildPages(b)
 	c.contributeRuleMigration(b)
 	if hostManifest != nil {

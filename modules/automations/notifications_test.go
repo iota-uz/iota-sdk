@@ -1,0 +1,342 @@
+package automations_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/iota-uz/iota-sdk/modules/automations"
+	"github.com/iota-uz/iota-sdk/modules/automations/notifygraphs"
+	"github.com/iota-uz/iota-sdk/modules/automations/presentation/graphs"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
+	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/core/notifications"
+	corePerms "github.com/iota-uz/iota-sdk/modules/core/permissions"
+	coreservices "github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/notify"
+	"github.com/iota-uz/iota-sdk/pkg/automation/graph"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/composition"
+	"github.com/iota-uz/iota-sdk/pkg/itf"
+)
+
+// notificationManager manages notification rules and reads the events of roles, groups and users the tests
+// configure (an author sees only the events it may read).
+var notificationManager = []permission.Permission{corePerms.NotificationRulesRead, corePerms.NotificationRulesManage, corePerms.RoleRead, corePerms.GroupRead, corePerms.UserRead}
+
+// tenantCtx is a committed context of the suite's tenant and user.
+func tenantCtx(s *itf.Suite) context.Context {
+	env := s.Env()
+	ctx := composables.WithPool(context.Background(), env.Pool)
+	ctx = composables.WithTenantID(ctx, env.Tenant.ID)
+	return composables.WithUser(ctx, env.User)
+}
+
+// notificationGraph is a graph of the role events to the caller.
+func notificationGraph(t *testing.T, s *itf.Suite, extra ...map[string]any) map[string]any {
+	t.Helper()
+	nodes := []any{
+		map[string]any{"id": "deliver", "type": notify.NodeDeliverRule, "params": notify.DeliverRuleParams{UserIDs: []uint{s.Env().User.ID()}}.Params()},
+		map[string]any{"id": "done", "type": "end", "params": map[string]any{}},
+	}
+	for _, n := range extra {
+		nodes = append(nodes, n)
+	}
+	return map[string]any{
+		"name": "Notifications: roles", "run_as": "owner",
+		"triggers": []any{map[string]any{"id": "role_created", "event": coreservices.RoleCreatedEventID}},
+		"nodes":    nodes,
+		"edges": []any{
+			map[string]any{"from": map[string]any{"node": "role_created", "outcome": "fired"}, "to": "deliver"},
+			map[string]any{"from": map[string]any{"node": "deliver", "outcome": "sent"}, "to": "done"},
+			map[string]any{"from": map[string]any{"node": "deliver", "outcome": "no_recipients"}, "to": "done"},
+			map[string]any{"from": map[string]any{"node": "deliver", "outcome": "failed"}, "to": "ignore"},
+		},
+	}
+}
+
+// NP7: a manager of notification rules without Automations.Author creates, saves and enables notification
+// graphs; any other node is refused by the server with the reason; a reader has no actions.
+func TestNotificationManagerAuthorsOnlyNotificationGraphs(t *testing.T) {
+	s, _ := app(t, notificationManager...)
+
+	var catalog graphs.NotificationsResponse
+	require.Nil(t, rpc(t, s, graphs.MethodNotifications, map[string]any{}, &catalog).Error)
+	assert.True(t, catalog.Can.Manage)
+	assert.True(t, catalog.Can.Test)
+	var roleCreated *graphs.NotificationEvent
+	for i, e := range catalog.Events {
+		if e.Key == coreservices.RoleCreatedEventID {
+			roleCreated = &catalog.Events[i]
+		}
+		assert.NotEqual(t, notifications.TestEventKey, e.Key, "the test notice is no event")
+	}
+	require.NotNil(t, roleCreated)
+	assert.True(t, roleCreated.Native)
+	assert.Equal(t, "core", roleCreated.Module)
+	assert.Empty(t, roleCreated.Graphs, "not configured yet")
+
+	var created graphs.NotificationsSaveResult
+	require.Nil(t, rpc(t, s, graphs.MethodNotificationsCreate, map[string]any{"name": "Roles", "event_keys": []string{coreservices.RoleCreatedEventID},
+		"params": map[string]any{"users": []int64{int64(s.Env().User.ID())}, "groups": []string{}, "roles": []int64{}, "recipient_keys": []string{}, "channels": []string{}, "level": ""}}, &created).Error)
+	require.True(t, created.OK, "%+v", created)
+	assert.False(t, created.EnableFailed, "a person who manages notifications enables it")
+
+	var get graphs.GetResponse
+	require.Nil(t, rpc(t, s, graphs.MethodGet, map[string]any{"id": created.ID}, &get).Error)
+	assert.True(t, get.Automation.Enabled)
+	assert.True(t, get.Can.Author, "a notification graph is the manager's to edit")
+	assert.Nil(t, get.ReadOnly)
+
+	// A new version of only notification nodes is saved; one with any other node is refused with the reason.
+	var saved graphs.SaveResult
+	require.Nil(t, rpc(t, s, graphs.MethodSave, map[string]any{"id": created.ID, "base": get.Version, "graph": notificationGraph(t, s), "layout": map[string]any{}}, &saved).Error)
+	require.True(t, saved.OK, "%+v", saved)
+	r := rpc(t, s, graphs.MethodSave, map[string]any{"id": created.ID, "base": saved.Version,
+		"graph": notificationGraph(t, s, map[string]any{"id": "script", "type": "acme.code", "params": map[string]any{"source": "return 1"}}), "layout": map[string]any{}}, nil)
+	require.NotNil(t, r.Error, "S5: refused on the server")
+	assert.Equal(t, "forbidden", r.Error.Code)
+	assert.Contains(t, r.Error.Message, "not allowed in a notification graph")
+
+	var validated graphs.ValidateResponse
+	require.Nil(t, rpc(t, s, graphs.MethodValidate, map[string]any{"graph": notificationGraph(t, s, map[string]any{"id": "script", "type": "acme.code", "params": map[string]any{"source": "return 1"}})}, &validated).Error)
+	require.False(t, validated.OK)
+	assert.Equal(t, "outside_scope", validated.Errors[0].Code, "the editor shows why before saving")
+
+	// Other graphs stay the authors'.
+	r = rpc(t, s, graphs.MethodCreate, map[string]any{"graph": codeGraph("Notes", "return 1"), "layout": map[string]any{}}, nil)
+	require.NotNil(t, r.Error)
+	assert.Equal(t, "forbidden", r.Error.Code)
+
+	// The list shows the manager the notification graphs only.
+	var list graphs.ListResponse
+	require.Nil(t, rpc(t, s, graphs.MethodList, map[string]any{}, &list).Error)
+	require.Len(t, list.Items, 1)
+	assert.Equal(t, created.ID, list.Items[0].ID)
+
+	require.Nil(t, rpc(t, s, graphs.MethodNotifications, map[string]any{}, &catalog).Error)
+	for _, e := range catalog.Events {
+		if e.Key == coreservices.RoleCreatedEventID {
+			require.Len(t, e.Graphs, 1, "the catalog links the graph that delivers it")
+			assert.Equal(t, created.ID, e.Graphs[0].ID)
+			assert.True(t, e.Graphs[0].Enabled)
+		}
+	}
+
+	// A reader sees the section and cannot act.
+	reader := s.AsUser(sameTenant(s, corePerms.NotificationRulesRead))
+	require.Nil(t, rpc(t, reader, graphs.MethodNotifications, map[string]any{}, &catalog).Error)
+	assert.False(t, catalog.Can.Manage)
+	assert.False(t, catalog.Can.Test)
+	r = rpc(t, reader, graphs.MethodNotificationsCreate, map[string]any{"name": "Roles", "event_keys": []string{coreservices.RoleCreatedEventID}, "params": map[string]any{}}, nil)
+	require.NotNil(t, r.Error)
+	assert.Equal(t, "forbidden", r.Error.Code)
+}
+
+// notificationGraphsOf is the composition's service of the section and the migration.
+func notificationGraphsOf(t *testing.T, container *composition.Container) *notifygraphs.Service {
+	t.Helper()
+	h, err := composition.Resolve[*automations.NotificationGraphs](container)
+	require.NoError(t, err)
+	require.NotNil(t, h.Service)
+	return h.Service
+}
+
+// persistedUser creates an active user of the suite's tenant with perms, in the database: a recipient of the
+// rules and, with NotificationRules.Manage, the migration's owner.
+func persistedUser(t *testing.T, s *itf.Suite, perms ...permission.Permission) user.User {
+	t.Helper()
+	ctx := tenantCtx(s)
+	for _, p := range perms {
+		require.NoError(t, persistence.NewPermissionRepository().Save(ctx, p))
+	}
+	u, err := persistence.NewUserRepository(persistence.NewUploadRepository()).Create(ctx, user.New("Notification", "Manager",
+		internet.MustParseEmail(uuid.NewString()+"@example.com"), user.UILanguageRU, user.WithTenantID(s.Env().Tenant.ID), user.WithPermissions(perms)))
+	require.NoError(t, err)
+	return u
+}
+
+type storedGraph struct {
+	id      uuid.UUID
+	name    string
+	scope   string
+	enabled bool
+	owner   *int64
+	version int
+	g       graph.Graph
+}
+
+func migratedGraphs(t *testing.T, pool *pgxpool.Pool, tenant uuid.UUID) []storedGraph {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `
+		SELECT a.id, a.name, a.scope, a.enabled_version IS NOT NULL, a.owner_user_id, a.latest_version, v.graph
+		FROM automation.automations a JOIN automation.versions v ON v.tenant_id = a.tenant_id AND v.automation_id = a.id AND v.version = a.latest_version
+		WHERE a.tenant_id = $1 AND a.created_origin = 'migration' ORDER BY a.name`, tenant)
+	require.NoError(t, err)
+	defer rows.Close()
+	var out []storedGraph
+	for rows.Next() {
+		var sg storedGraph
+		var raw []byte
+		require.NoError(t, rows.Scan(&sg.id, &sg.name, &sg.scope, &sg.enabled, &sg.owner, &sg.version, &raw))
+		require.NoError(t, json.Unmarshal(raw, &sg.g))
+		out = append(out, sg)
+	}
+	require.NoError(t, rows.Err())
+	return out
+}
+
+func graphNamed(t *testing.T, list []storedGraph, name string) storedGraph {
+	t.Helper()
+	for _, g := range list {
+		if g.name == name {
+			return g
+		}
+	}
+	t.Fatalf("no graph %q", name)
+	return storedGraph{}
+}
+
+func edgesFrom(g graph.Graph, node string) []string {
+	var out []string
+	for _, e := range g.Edges {
+		if e.From.Node == node {
+			out = append(out, e.To)
+		}
+	}
+	return out
+}
+
+// The rules of a tenant become one graph per module; rules with equal recipients, channels and level share
+// a delivery node; a disabled rule is a trigger that delivers nothing; the graph is enabled with the owner and
+// its triggers start after the cutover; a second run changes nothing; a rollback disables the graphs and
+// returns the tenant to rule routing, and it stays there.
+func TestRuleMigration(t *testing.T) {
+	s, container := app(t, notificationManager...)
+	ctx := tenantCtx(s)
+	router, err := composition.Resolve[*coreservices.NotificationRoutingService](container)
+	require.NoError(t, err)
+	me := persistedUser(t, s, notificationManager...).ID()
+	same := notifications.Rule{Enabled: true, UserIDs: []uint{me}}
+	for key, rule := range map[string]notifications.Rule{
+		coreservices.RoleCreatedEventID:           same,
+		coreservices.RolePermissionGrantedEventID: same,
+		coreservices.GroupCreatedEventID:          {Enabled: true, UserIDs: []uint{me}, Level: "warning"},
+		coreservices.UserBlockedEventID:           {Enabled: false, UserIDs: []uint{me}},
+	} {
+		rule.EventKey = key
+		require.NoError(t, router.SaveRule(ctx, rule))
+	}
+	svc := notificationGraphsOf(t, container)
+	tenant := s.Env().Tenant.ID
+
+	res, err := svc.Migrate(context.Background(), tenant, notifygraphs.MigrateOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, notifygraphs.StatusMigrated, res.Status)
+	assert.EqualValues(t, me, res.Owner)
+	stored := migratedGraphs(t, s.Env().Pool, tenant)
+	// The core rules above and the automations module's default rule (a task's assignees): one graph per
+	// module, not per event.
+	require.Len(t, stored, 2)
+	core := graphNamed(t, stored, "Уведомления: core")
+	assert.Equal(t, notify.ScopeName, core.scope)
+	assert.True(t, core.enabled, "a person enabled the rules: the graph runs without a second decision")
+	require.NotNil(t, core.owner)
+	assert.EqualValues(t, me, *core.owner)
+	assert.True(t, notify.IsNotificationGraph(core.g))
+
+	byEvent := map[string]string{}
+	for _, tr := range core.g.Triggers {
+		to := edgesFrom(core.g, tr.ID)
+		require.Len(t, to, 1)
+		byEvent[tr.Event] = to[0]
+	}
+	assert.Equal(t, byEvent[coreservices.RoleCreatedEventID], byEvent[coreservices.RolePermissionGrantedEventID], "equal rules share a delivery node")
+	assert.NotEqual(t, byEvent[coreservices.RoleCreatedEventID], byEvent[coreservices.GroupCreatedEventID], "another level, another node")
+	assert.Equal(t, "done", byEvent[coreservices.UserBlockedEventID], "a disabled rule is a trigger that delivers nothing")
+	deliver := 0
+	for _, n := range core.g.Nodes {
+		if n.Type == notify.NodeDeliverRule {
+			deliver++
+		}
+	}
+	assert.Equal(t, 2, deliver)
+
+	var afterSeq []int64
+	rows, err := s.Env().Pool.Query(context.Background(), `SELECT DISTINCT after_seq FROM automation.triggers WHERE tenant_id = $1 AND automation_id = $2`, tenant, core.id)
+	require.NoError(t, err)
+	for rows.Next() {
+		var v int64
+		require.NoError(t, rows.Scan(&v))
+		afterSeq = append(afterSeq, v)
+	}
+	rows.Close()
+	assert.Equal(t, []int64{res.CutoverSeq}, afterSeq, "the graph takes the outbox rows after the cutover, the bridge the ones up to it")
+
+	again, err := svc.Migrate(context.Background(), tenant, notifygraphs.MigrateOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, notifygraphs.StatusAlreadyMigrated, again.Status)
+	after := migratedGraphs(t, s.Env().Pool, tenant)
+	require.Len(t, after, 2, "no second set of graphs")
+	assert.Equal(t, core.version, graphNamed(t, after, "Уведомления: core").version, "the version is unchanged")
+
+	rule, err := router.Rule(ctx, coreservices.RoleCreatedEventID)
+	require.NoError(t, err)
+	assert.True(t, rule.Enabled, "the rules are kept for a rollback")
+
+	rolled, err := svc.Rollback(context.Background(), tenant)
+	require.NoError(t, err)
+	assert.True(t, rolled)
+	assert.False(t, graphNamed(t, migratedGraphs(t, s.Env().Pool, tenant), "Уведомления: core").enabled, "the migrated graphs are disabled with the cutover")
+	var cutovers int
+	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_cutovers WHERE tenant_id = $1`, tenant).Scan(&cutovers))
+	assert.Zero(t, cutovers)
+	back, err := svc.Migrate(context.Background(), tenant, notifygraphs.MigrateOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, notifygraphs.StatusRolledBack, back.Status, "a rolled back tenant stays on rule routing")
+}
+
+// Without anybody who manages notification rules the graphs are created disabled and wait in «Needs
+// attention» until a person takes them over (NP6).
+func TestRuleMigrationWithoutOwnerNeedsAttention(t *testing.T) {
+	s, container := app(t, notificationManager...)
+	ctx := tenantCtx(s)
+	router, err := composition.Resolve[*coreservices.NotificationRoutingService](container)
+	require.NoError(t, err)
+	// The recipient reads roles and manages nothing: nobody may own the graph.
+	recipient := persistedUser(t, s, corePerms.RoleRead)
+	require.NoError(t, router.SaveRule(ctx, notifications.Rule{EventKey: coreservices.RoleCreatedEventID, Enabled: true, UserIDs: []uint{recipient.ID()}}))
+	svc := notificationGraphsOf(t, container)
+	res, err := svc.Migrate(context.Background(), s.Env().Tenant.ID, notifygraphs.MigrateOptions{})
+	require.NoError(t, err)
+	require.Equal(t, notifygraphs.StatusMigrated, res.Status)
+	assert.Zero(t, res.Owner)
+	assert.Empty(t, res.Enabled)
+
+	var catalog graphs.NotificationsResponse
+	require.Nil(t, rpc(t, s, graphs.MethodNotifications, map[string]any{}, &catalog).Error)
+	var core *graphs.NotificationAttention
+	for i, item := range catalog.Attention {
+		assert.Equal(t, string(notifygraphs.ReasonNoOwner), item.Reason)
+		if item.Name == "Уведомления: core" {
+			core = &catalog.Attention[i]
+		}
+	}
+	require.NotNil(t, core, "%+v", catalog.Attention)
+
+	var own graphs.EnableResponse
+	require.Nil(t, rpc(t, s, graphs.MethodNotificationsOwn, map[string]any{"id": core.ID}, &own).Error)
+	require.True(t, own.OK, "%+v", own)
+	var get graphs.GetResponse
+	require.Nil(t, rpc(t, s, graphs.MethodGet, map[string]any{"id": core.ID}, &get).Error)
+	assert.True(t, get.Automation.Enabled, "taken over and enabled")
+	require.NotNil(t, get.Automation.Owner)
+	assert.EqualValues(t, s.Env().User.ID(), get.Automation.Owner.UserID, "the person who took it over owns it")
+}
