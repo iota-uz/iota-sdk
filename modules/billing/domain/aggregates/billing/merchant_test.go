@@ -156,3 +156,23 @@ func TestMerchantCredentials_NeverPrintSecrets(t *testing.T) {
 	require.ErrorIs(t, err, billing.ErrCredentialsInvalid)
 	assert.NotErrorIs(t, err, billing.ErrCredentialsUnavailable)
 }
+
+func TestMerchantCredentials_ValidateRefusesForeignPayloadsAndMissingOctoHash(t *testing.T) {
+	t.Parallel()
+	click := billing.MerchantCredentials{
+		Gateway: billing.Click,
+		Binding: billing.MerchantBinding{ConnectionID: "c", Version: 1, Account: "m"},
+		Click:   &billing.ClickCredentials{ServiceID: 1, MerchantID: 2, SecretKey: "k"},
+		Payme:   &billing.PaymeCredentials{MerchantID: "m", SecretKey: "k"},
+	}
+	require.ErrorIs(t, click.Validate(), billing.ErrCredentialsInvalid)
+
+	octo := billing.MerchantCredentials{
+		Gateway: billing.Octo,
+		Binding: billing.MerchantBinding{ConnectionID: "o", Version: 1, Account: "7"},
+		Octo:    &billing.OctoCredentials{ShopID: 7, Secret: "s"},
+	}
+	require.ErrorIs(t, octo.Validate(), billing.ErrCredentialsInvalid, "a shop that cannot verify notifications is incomplete")
+	octo.Octo.SecretHash = "h"
+	require.NoError(t, octo.Validate())
+}

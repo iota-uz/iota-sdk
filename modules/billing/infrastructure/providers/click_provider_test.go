@@ -5,14 +5,15 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
-	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
-	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/paymentsconfig"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/paymentsconfig"
 
 	"github.com/stretchr/testify/require"
 

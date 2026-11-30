@@ -115,13 +115,16 @@ func (c MerchantCredentials) Validate() error {
 			return fmt.Errorf("%w: click needs a service id, a merchant id and a secret key", ErrCredentialsInvalid)
 		}
 	case Octo:
-		if c.Octo == nil || c.Octo.ShopID == 0 || c.Octo.Secret == "" {
-			return fmt.Errorf("%w: octo needs a shop id and a secret", ErrCredentialsInvalid)
+		if c.Octo == nil || c.Octo.ShopID == 0 || c.Octo.Secret == "" || c.Octo.SecretHash == "" {
+			return fmt.Errorf("%w: octo needs a shop id, a secret and a secret hash", ErrCredentialsInvalid)
 		}
 	case Stripe, Cash, Transfer, Integrator, Uzum:
 		return fmt.Errorf("%w: gateway %s has no merchant credentials", ErrCredentialsInvalid, c.Gateway)
 	default:
 		return fmt.Errorf("%w: unknown gateway %s", ErrCredentialsInvalid, c.Gateway)
+	}
+	if (c.Payme != nil && c.Gateway != Payme) || (c.Click != nil && c.Gateway != Click) || (c.Octo != nil && c.Gateway != Octo) {
+		return fmt.Errorf("%w: %s credentials carry another gateway's payload", ErrCredentialsInvalid, c.Gateway)
 	}
 	if account := AccountOf(c); account != c.Binding.Account {
 		return fmt.Errorf("%w: binding names account %q, credentials belong to %q", ErrCredentialsInvalid, c.Binding.Account, account)

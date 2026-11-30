@@ -562,11 +562,12 @@ func (c *PaymeController) ownTransactions(
 			own = append(own, entity)
 		}
 	}
+	if unavailable {
+		// A group that could not be resolved may be the requester's: never answer an incomplete statement.
+		errRPC := paymeapi.InternalSystemError()
+		return nil, &errRPC
+	}
 	if len(own) == 0 && len(entities) > 0 {
-		if unavailable {
-			errRPC := paymeapi.InternalSystemError()
-			return nil, &errRPC
-		}
 		logger.Error("Payme authentication failed in GetStatement")
 		errRPC := paymeapi.InsufficientPrivilegesError()
 		return nil, &errRPC
@@ -613,15 +614,17 @@ func (c *PaymeController) authenticate(
 			matched = append(matched, candidate)
 		}
 	}
+	// An unresolved candidate might be the one the request is about: an outage is answered as a system
+	// error (Payme retries) even when another candidate matched.
 	switch {
-	case len(matched) == 1:
-		return matched[0], nil
 	case len(matched) > 1:
 		logger.WithField("count", len(matched)).Error("Payme request matches several transactions")
 		return nil, &ambiguous
 	case unavailable:
 		errRPC := paymeapi.InternalSystemError()
 		return nil, &errRPC
+	case len(matched) == 1:
+		return matched[0], nil
 	default:
 		logger.Error("Payme authentication failed")
 		errRPC := paymeapi.InsufficientPrivilegesError()

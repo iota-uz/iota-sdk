@@ -3,11 +3,12 @@ package providers_test
 import (
 	"context"
 	"encoding/base64"
-	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
-	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/paymentsconfig"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/paymentsconfig"
 
 	"github.com/stretchr/testify/require"
 

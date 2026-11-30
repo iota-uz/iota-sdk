@@ -133,3 +133,48 @@ func TestEnvSource_IsOneAccountForEveryCompany(t *testing.T) {
 	_, err = src.Version(ctx, uuid.New(), billing.Payme, "payme", 1)
 	require.ErrorIs(t, err, billing.ErrCredentialsNotConfigured, "the environment serves only its own connection")
 }
+
+type failingLocator struct{ err error }
+
+func (l failingLocator) Current(context.Context, uuid.UUID, billing.Gateway) (credentials.Connection, error) {
+	return credentials.Connection{}, l.err
+}
+
+func (l failingLocator) Find(context.Context, uuid.UUID, billing.Gateway, string) (credentials.Connection, error) {
+	return credentials.Connection{}, l.err
+}
+
+func TestSecretsSource_LocatorOutageIsUnavailable(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	src := credentials.NewSecretsSource(&kv{}, failingLocator{err: context.DeadlineExceeded})
+	_, err := src.Current(ctx, uuid.New(), billing.Payme)
+	require.ErrorIs(t, err, billing.ErrCredentialsUnavailable)
+	_, err = src.Version(ctx, uuid.New(), billing.Payme, "payme", 1)
+	require.ErrorIs(t, err, billing.ErrCredentialsUnavailable)
+
+	absent := credentials.NewSecretsSource(&kv{}, failingLocator{err: billing.ErrCredentialsNotConfigured})
+	_, err = absent.Current(ctx, uuid.New(), billing.Payme)
+	require.ErrorIs(t, err, billing.ErrCredentialsNotConfigured)
+	require.NotErrorIs(t, err, billing.ErrCredentialsUnavailable)
+}
+
+func TestMemorySource_StoredVersionsCannotBeChangedThroughPointers(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	company := uuid.New()
+	src := credentials.NewMemorySource()
+
+	payload := &billing.PaymeCredentials{MerchantID: "m1", SecretKey: "k1"}
+	got, err := src.Put(company, billing.Payme, "payme", billing.MerchantCredentials{Payme: payload})
+	require.NoError(t, err)
+	payload.MerchantID, payload.SecretKey = "m2", "k2"
+	got.Payme.SecretKey = "changed"
+	_, err = src.Put(company, billing.Payme, "payme", billing.MerchantCredentials{Payme: payload})
+	require.NoError(t, err)
+
+	first, err := src.Version(ctx, company, billing.Payme, "payme", 1)
+	require.NoError(t, err)
+	assert.Equal(t, billing.PaymeCredentials{MerchantID: "m1", SecretKey: "k1"}, *first.Payme)
+}

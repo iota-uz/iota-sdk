@@ -13,7 +13,8 @@ CREATE TABLE billing_transactions (
     updated_at timestamptz NOT NULL DEFAULT NOW(),
     CONSTRAINT billing_transactions_merchant_complete CHECK (
         (merchant_connection_id IS NULL AND merchant_credentials_version IS NULL AND merchant_account IS NULL)
-        OR (merchant_connection_id IS NOT NULL AND merchant_credentials_version >= 1 AND merchant_account IS NOT NULL)
+        OR (merchant_connection_id IS NOT NULL AND merchant_credentials_version IS NOT NULL
+            AND merchant_credentials_version >= 1 AND merchant_account IS NOT NULL)
     )
 );
 

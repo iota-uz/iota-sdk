@@ -2,12 +2,13 @@ package services_test
 
 import (
 	"embed"
+	"os"
+	"testing"
+
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/billing"
 	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/paymentsconfig"
-	"os"
-	"testing"
 
 	"github.com/iota-uz/iota-sdk/modules"
 	"github.com/iota-uz/iota-sdk/modules/billing/services"

@@ -211,20 +211,20 @@ func TestMerchantRotation_Octo_TwoCompanies(t *testing.T) {
 	b1 := h.repo.add(octoPayment(companyB, b.Binding, "shop-tx-b1", "uuid-b1"))
 
 	// A notification is verified with the hash of the shop its payment was prepared in.
-	assert.Equal(t, http.StatusInternalServerError, h.octoNotify(ctx, t, "shop-tx-a1", "uuid-a1", "hash-b1"),
+	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-a1", "uuid-a1", "hash-b1"),
 		"company B's hash does not verify company A's payment")
 	assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-a1", "uuid-a1", "hash-a1"))
 	assert.Equal(t, billing.Completed, h.repo.get(a1.ID()).Status())
 
 	// Rotation of the same shop's hash: the old hash is refused for the in-flight payment.
 	putOcto(t, src, companyB, "octo-b", 22, "hash-b2")
-	assert.Equal(t, http.StatusInternalServerError, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-b1", "hash-b1"))
+	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-b1", "hash-b1"))
 
 	// Company B moves to another shop: the payment prepared in shop 22 keeps verifying with shop 22's
 	// latest hash, the new shop's hash is refused for it.
 	putOcto(t, src, companyB, "octo-b", 33, "hash-b3")
-	assert.Equal(t, http.StatusInternalServerError, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-b1", "hash-b3"))
-	assert.Equal(t, http.StatusInternalServerError, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-b1", "hash-b1"),
+	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-b1", "hash-b3"))
+	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-b1", "hash-b1"),
 		"the version the payment was opened with was rotated out on its own shop")
 	assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-b1", "hash-b2"))
 	assert.Equal(t, billing.Completed, h.repo.get(b1.ID()).Status())
@@ -648,4 +648,73 @@ func matchesAll(doc map[string]any, filters []billing.DetailsFieldFilter) bool {
 func toFloat(v any) float64 {
 	f, _ := strconv.ParseFloat(fmt.Sprint(v), 64)
 	return f
+}
+
+// outageSource fails reads of one company; others are served from the wrapped source.
+type outageSource struct {
+	billing.CredentialsSource
+	down uuid.UUID
+}
+
+func (s outageSource) Version(ctx context.Context, tenantID uuid.UUID, gateway billing.Gateway, connectionID string, version int) (billing.MerchantCredentials, error) {
+	if tenantID == s.down {
+		return billing.MerchantCredentials{}, billing.ErrCredentialsUnavailable
+	}
+	return s.CredentialsSource.Version(ctx, tenantID, gateway, connectionID, version)
+}
+
+// When one candidate's credentials cannot be read, the request is answered as an outage even though another
+// candidate matched: the unread one may be the payment the request is about.
+func TestMerchantRotation_OutageOfOneCandidateIsASystemError(t *testing.T) {
+	t.Parallel()
+
+	src := credentials.NewMemorySource()
+	putPayme(t, src, companyA, "payme-a", "merchant-a", "key-a1")
+	putPayme(t, src, companyB, "payme-b", "merchant-b", "key-b1")
+	putClick(t, src, companyA, "click-a", 101, 501, "click-key-a1")
+	putClick(t, src, companyB, "click-b", 101, 501, "click-key-a1")
+
+	h := newRotationHarness(t, src)
+	ctx, _ := newOutboxCtx()
+	h.createPayme(ctx, t, companyA, "order-1")
+	h.createPayme(ctx, t, companyB, "order-1")
+	h.createClick(ctx, t, companyA, "sale-1")
+	h.createClick(ctx, t, companyB, "sale-1")
+
+	down := rebindHarness(t, outageSource{CredentialsSource: src, down: companyB}, h.repo)
+
+	res := down.payme(ctx, t, "key-a1", "CheckPerformTransaction", map[string]any{"amount": 12500, "account": map[string]any{"order_id": "order-1"}})
+	require.NotNil(t, res.Error)
+	assert.Equal(t, paymeapi.InternalSystemError().Code, res.Error.Code)
+
+	res = down.payme(ctx, t, "key-a1", "GetStatement", map[string]any{"from": 0, "to": 10})
+	require.NotNil(t, res.Error, "a statement is never answered incomplete")
+	assert.Equal(t, paymeapi.InternalSystemError().Code, res.Error.Code)
+
+	assert.Equal(t, http.StatusServiceUnavailable, down.clickPrepare(ctx, t, 101, "click-key-a1", 9001, "sale-1", 1000))
+}
+
+// rebindHarness builds a harness over src that shares repo with another harness.
+func rebindHarness(t *testing.T, src billing.CredentialsSource, repo *memoryRepo) *rotationHarness {
+	t.Helper()
+	h := newRotationHarness(t, src)
+	resolver := billing.NewCredentialsResolver(src)
+	service := services.NewBillingService(repo, nil, noopEventBus{}, services.WithCredentials(resolver))
+	paymeCtrl := &PaymeController{billingService: service, payme: paymentsconfig.PaymeConfig{User: "Paycom"}}
+	h.repo, h.service = repo, service
+	h.click = &ClickController{billingService: service}
+	h.octo = &OctoController{billingService: service, logTransport: h.octo.logTransport}
+	h.payme = func(ctx context.Context, t *testing.T, key, method string, params map[string]any) paymeResult {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+		require.NoError(t, err)
+		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/billing/payme", strings.NewReader(string(body)))
+		r.SetBasicAuth("Paycom", key)
+		w := httptest.NewRecorder()
+		paymeCtrl.Handle(r, w, logrus.NewEntry(logrus.New()))
+		var res paymeResult
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res), w.Body.String())
+		return res
+	}
+	return h
 }

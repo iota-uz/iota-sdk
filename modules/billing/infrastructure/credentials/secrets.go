@@ -92,7 +92,7 @@ var _ billing.CredentialsSource = (*SecretsSource)(nil)
 func (s *SecretsSource) Current(ctx context.Context, tenantID uuid.UUID, gateway billing.Gateway) (billing.MerchantCredentials, error) {
 	conn, err := s.locator.Current(ctx, tenantID, gateway)
 	if err != nil {
-		return billing.MerchantCredentials{}, err
+		return billing.MerchantCredentials{}, locatorError(err)
 	}
 	return s.read(ctx, tenantID, gateway, conn, 0)
 }
@@ -104,9 +104,18 @@ func (s *SecretsSource) Version(ctx context.Context, tenantID uuid.UUID, gateway
 	}
 	conn, err := s.locator.Find(ctx, tenantID, gateway, connectionID)
 	if err != nil {
-		return billing.MerchantCredentials{}, err
+		return billing.MerchantCredentials{}, locatorError(err)
 	}
 	return s.read(ctx, tenantID, gateway, conn, version)
+}
+
+// locatorError keeps an absent connection as such and reports any other locator failure (a database
+// timeout) as an outage, so a caller answers it with a system error rather than a refusal.
+func locatorError(err error) error {
+	if errors.Is(err, billing.ErrCredentialsNotConfigured) || errors.Is(err, billing.ErrCredentialsUnavailable) {
+		return err
+	}
+	return fmt.Errorf("%w: connection lookup failed: %w", billing.ErrCredentialsUnavailable, err)
 }
 
 func (s *SecretsSource) read(ctx context.Context, tenantID uuid.UUID, gateway billing.Gateway, conn Connection, version int) (billing.MerchantCredentials, error) {

@@ -93,8 +93,14 @@ func (c *OctoController) Handle(
 
 	// The notification is verified with the hash of the shop the payment was prepared in — the merchant
 	// account the transaction is bound to — not with the environment's or the company's newer shop.
+	// An invalid signature gets the same answer as an unknown payment, so an unauthenticated caller cannot
+	// tell whether its identifiers name one; only a credentials outage is a server error (Octo retries).
 	if err := c.validateSignature(r.Context(), entity, &notification, logger); err != nil {
-		http.Error(w, errMsgInternalServerError, http.StatusInternalServerError)
+		if errors.Is(err, billing.ErrCredentialsUnavailable) {
+			http.Error(w, errMsgInternalServerError, http.StatusInternalServerError)
+			return
+		}
+		http.Error(w, errMsgTransactionNotFound, http.StatusBadRequest)
 		return
 	}
 

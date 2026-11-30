@@ -365,14 +365,16 @@ func (c *ClickController) authenticate(
 			matched = append(matched, candidate)
 		}
 	}
+	// An unresolved candidate might be the one that signed: an outage is answered as such (Click retries)
+	// even when another candidate matched.
 	switch {
-	case len(matched) == 1:
-		return matched[0], http.StatusOK
 	case len(matched) > 1:
 		logger.WithField("count", len(matched)).Error("Click callback matches transactions of several merchants")
 		return nil, http.StatusBadRequest
 	case unavailable:
 		return nil, http.StatusServiceUnavailable
+	case len(matched) == 1:
+		return matched[0], http.StatusOK
 	default:
 		logger.WithField("service_id", serviceID).Error("Invalid signature in Click request")
 		return nil, http.StatusBadRequest

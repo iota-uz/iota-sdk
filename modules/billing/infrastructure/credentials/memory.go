@@ -54,9 +54,9 @@ func (s *MemorySource) Put(tenantID uuid.UUID, gateway billing.Gateway, connecti
 	if err := creds.Validate(); err != nil {
 		return billing.MerchantCredentials{}, err
 	}
-	s.conns[key] = append(s.conns[key], creds)
+	s.conns[key] = append(s.conns[key], clone(creds))
 	s.current[key.memoryKey] = connectionID
-	return creds, nil
+	return clone(creds), nil
 }
 
 // Forget removes version of a connection (a pruned KV v2 version); later reads of it are not configured.
@@ -91,5 +91,23 @@ func (s *MemorySource) Version(_ context.Context, tenantID uuid.UUID, gateway bi
 	if version < 1 || version > len(versions) || versions[version-1].Binding.Version == 0 {
 		return billing.MerchantCredentials{}, billing.ErrCredentialsNotConfigured
 	}
-	return versions[version-1], nil
+	return clone(versions[version-1]), nil
+}
+
+// clone copies the gateway payloads, so neither a caller's later change nor a change to what it was given
+// rewrites a stored version.
+func clone(c billing.MerchantCredentials) billing.MerchantCredentials {
+	if c.Payme != nil {
+		p := *c.Payme
+		c.Payme = &p
+	}
+	if c.Click != nil {
+		k := *c.Click
+		c.Click = &k
+	}
+	if c.Octo != nil {
+		o := *c.Octo
+		c.Octo = &o
+	}
+	return c
 }
