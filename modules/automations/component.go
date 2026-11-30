@@ -151,6 +151,8 @@ type component struct {
 	subjectNames tasks.SubjectResolver
 	// historySources are the modules' history sources of backtests (WithHistorySources).
 	historySources []backtest.HistorySource
+	// noRuleMigration keeps the notification rule migration from running here (#1351).
+	noRuleMigration bool
 }
 
 func (c *component) Descriptor() composition.Descriptor {
@@ -566,6 +568,7 @@ func (c *component) Build(b *composition.Builder) error {
 		return []application.Controller{attachments.NewController(uploads)}, nil
 	})
 	c.buildPages(b)
+	c.contributeRuleMigration(b)
 	if hostManifest != nil {
 		composition.AddSettings(b, settings.OrganizationSection(IntegrationsSettingsPage()))
 	} else if logger := b.Context().Logger(); logger != nil {
@@ -870,11 +873,15 @@ func (c *component) buildPages(b *composition.Builder) {
 		if bt != nil {
 			backtests = bt
 		}
+		section, err := c.notificationsSection(container)
+		if err != nil {
+			return nil, err
+		}
 		ctrl, err := graphs.NewController(graphs.Config{
 			Engine: graphs.Engine{Service: rt.Service(), Authoring: rt.Authoring(), Operations: rt.Operations(), Memory: rt.Memory()}, Backtests: backtests,
 			Catalog: reg, Users: persistence.NewUserNames(db), Host: host, Assets: assets, Path: path,
 			IntegrationsPath: integrations.DefaultPath, MessageKeys: keys, Logger: slog.Default(), MCPTools: tools, Links: c.links,
-			Options: connectionOptions{store: store, dir: dir},
+			Options: connectionOptions{store: store, dir: dir}, Notifications: section,
 		})
 		if err != nil {
 			return nil, err

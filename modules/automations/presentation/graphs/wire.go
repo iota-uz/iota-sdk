@@ -277,6 +277,8 @@ type GraphFix struct {
 type Conflict struct {
 	By      string `json:"by"`
 	Version int    `json:"version"`
+	// At is when the other version was saved (RFC 3339), when known.
+	At string `json:"at,omitempty"`
 }
 
 // SaveResult is SaveResult of #1331: ok with the saved graph, validation errors, or a conflict.
@@ -762,4 +764,174 @@ type StateSetResponse struct {
 type StateKeyRequest struct {
 	ID  string `json:"id"`
 	Key string `json:"key"`
+}
+
+// ViewNotifications is the section «Notifications» (/automations/notifications, #1351).
+const ViewNotifications View = "notifications"
+
+// NotificationsRequest is automations.notifications: the catalog of the section «Notifications».
+type NotificationsRequest struct{}
+
+// NotificationsResponse is the catalog of events with a notification, the notification graphs (for
+// «Configure»), the graphs that cannot start, the channels and what the caller may do.
+type NotificationsResponse struct {
+	Events    []NotificationEvent     `json:"events"`
+	Graphs    []NotificationGraph     `json:"graphs"`
+	Attention []NotificationAttention `json:"attention"`
+	Channels  []ChannelOption         `json:"channels"`
+	Can       NotificationsCan        `json:"can"`
+	// ChannelsPath is the page of the channels and the delivery queue ("" when none).
+	ChannelsPath string `json:"channels_path"`
+}
+
+// NotificationsCan is what the caller may do in the section.
+type NotificationsCan struct {
+	// Manage: add an event to a graph, create a graph (NotificationRules.Manage or Automations.Author).
+	Manage bool `json:"manage"`
+	// Enable: enable a notification graph, take its ownership.
+	Enable bool `json:"enable"`
+	// Test: send the test notice of an event (NotificationRules.Manage).
+	Test bool `json:"test"`
+}
+
+// NotificationEvent is an event of the catalog.
+type NotificationEvent struct {
+	Key         string `json:"key"`
+	Module      string `json:"module"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	// Native: graphs deliver it; false: its rule does (Legacy, read-only).
+	Native        bool                   `json:"native"`
+	Graphs        []NotificationGraphRef `json:"graphs"`
+	Legacy        *NotificationLegacy    `json:"legacy,omitempty"`
+	RecipientKeys []RecipientKeyOption   `json:"recipient_keys"`
+}
+
+// NotificationGraphRef is a graph with the event as a trigger.
+type NotificationGraphRef struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+	// Delivers: a delivery node is reachable from the event's trigger.
+	Delivers bool `json:"delivers"`
+}
+
+// NotificationLegacy is the rule of an event without a native event («Prior setup»).
+type NotificationLegacy struct {
+	Enabled       bool     `json:"enabled"`
+	Users         []string `json:"users"`
+	Groups        []string `json:"groups"`
+	Roles         []string `json:"roles"`
+	RecipientKeys []string `json:"recipient_keys"`
+	Channels      []string `json:"channels"`
+}
+
+// RecipientKeyOption is a recipient an event declares.
+type RecipientKeyOption struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// NotificationGraph is a notification graph and its delivery nodes.
+type NotificationGraph struct {
+	ID      string                    `json:"id"`
+	Name    string                    `json:"name"`
+	Enabled bool                      `json:"enabled"`
+	Version int                       `json:"version"`
+	Nodes   []NotificationDeliverNode `json:"nodes"`
+}
+
+// NotificationDeliverNode is a notifications.deliver_rule node and the trigger events that reach it.
+type NotificationDeliverNode struct {
+	ID            string   `json:"id"`
+	Events        []string `json:"events"`
+	RecipientKeys []string `json:"recipient_keys"`
+}
+
+// NotificationAttention is a notification graph that cannot start: reason no_owner or owner_lost_access.
+type NotificationAttention struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+	Owner  string `json:"owner,omitempty"`
+}
+
+// ChannelOption is a notification channel the tenant can use.
+type ChannelOption struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+// NotificationsAddRequest is automations.notifications_add: the event becomes a trigger of the graph with
+// an edge to the delivery node, as a version over ExpectedVersion.
+type NotificationsAddRequest struct {
+	EventKey        string `json:"event_key"`
+	AutomationID    string `json:"automation_id"`
+	DeliverNodeID   string `json:"deliver_node_id"`
+	ExpectedVersion int    `json:"expected_version"`
+}
+
+// DeliverParams are the params of a delivery node.
+type DeliverParams struct {
+	Users         []int64  `json:"users"`
+	Groups        []string `json:"groups"`
+	Roles         []int64  `json:"roles"`
+	RecipientKeys []string `json:"recipient_keys"`
+	Channels      []string `json:"channels"`
+	// Level is info, success, warning or error; "" is the event's default.
+	Level string `json:"level"`
+}
+
+// NotificationsCreateRequest is automations.notifications_create: a graph trigger(events) →
+// notifications.deliver_rule → end.
+type NotificationsCreateRequest struct {
+	Name      string        `json:"name"`
+	EventKeys []string      `json:"event_keys"`
+	Params    DeliverParams `json:"params"`
+}
+
+// NotificationsSaveResult is the result of add and create: OK with the graph's id, a conflict (VERSION_CONFLICT:
+// who saved another version and when), or the problems of the graph.
+type NotificationsSaveResult struct {
+	OK       bool         `json:"ok"`
+	ID       string       `json:"id,omitempty"`
+	Conflict *Conflict    `json:"conflict,omitempty"`
+	Errors   []GraphError `json:"errors,omitempty"`
+	// EnableFailed: the graph was created and could not be enabled.
+	EnableFailed bool `json:"enable_failed,omitempty"`
+}
+
+// NotificationsTestRequest is automations.notifications_test.
+type NotificationsTestRequest struct {
+	EventKey string `json:"event_key"`
+}
+
+// NotificationsTestResponse is what the test send queued.
+type NotificationsTestResponse struct {
+	Recipients int `json:"recipients"`
+	// ToSelf: nothing delivers the event yet: the test went to the caller.
+	ToSelf bool `json:"to_self"`
+	// SkippedKeys are the event's recipients a test cannot resolve without a real event.
+	SkippedKeys []string `json:"skipped_keys"`
+}
+
+// RecipientsRequest is automations.recipients: users (a page by Query, or by IDs), groups or roles.
+type RecipientsRequest struct {
+	Kind   string   `json:"kind"`
+	Query  string   `json:"query"`
+	Offset int      `json:"offset"`
+	IDs    []string `json:"ids"`
+}
+
+// RecipientsResponse are recipient options.
+type RecipientsResponse struct {
+	Items   []RecipientOption `json:"items"`
+	HasMore bool              `json:"has_more"`
+}
+
+// RecipientOption is a person, group or role a delivery node names.
+type RecipientOption struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Hint  string `json:"hint,omitempty"`
 }
