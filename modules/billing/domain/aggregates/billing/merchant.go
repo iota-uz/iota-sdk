@@ -106,6 +106,9 @@ func (c MerchantCredentials) Validate() error {
 	if c.Binding.Version < 1 {
 		return fmt.Errorf("%w: %s credentials have no version", ErrCredentialsInvalid, c.Gateway)
 	}
+	if c.Binding.ConnectionID == "" {
+		return fmt.Errorf("%w: %s credentials have no connection id", ErrCredentialsInvalid, c.Gateway)
+	}
 	switch c.Gateway {
 	case Payme:
 		if c.Payme == nil || c.Payme.MerchantID == "" || c.Payme.SecretKey == "" {

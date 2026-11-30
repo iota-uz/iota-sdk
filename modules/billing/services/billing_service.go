@@ -135,6 +135,9 @@ func (s *BillingService) GetPaginated(ctx context.Context, params *billing.FindP
 // the provider again (after a lost result).
 const OperationLease = time.Minute
 
+// releaseTimeout bounds releasing a failed attempt's lease.
+const releaseTimeout = 5 * time.Second
+
 // Create opens a payment.
 //
 // A payment of a gateway provider is bound to the company's current merchant account
@@ -221,9 +224,13 @@ func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionComma
 		if store != nil {
 			// The attempt ended here; a retry need not wait for the lease. A result Octo did accept is
 			// recovered from its notification (OctoController) or by the retry under the same binding.
-			if releaseErr := store.ReleaseOperation(ctx, claim.Transaction.ID(), claim.Token); releaseErr != nil {
+			// The caller's context may be what ended the attempt (a deadline during the provider call); the
+			// release keeps its values but not its cancellation, bounded on its own.
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+			if releaseErr := store.ReleaseOperation(releaseCtx, claim.Transaction.ID(), claim.Token); releaseErr != nil {
 				err = errors.Join(err, releaseErr)
 			}
+			cancel()
 		}
 		return nil, err
 	}

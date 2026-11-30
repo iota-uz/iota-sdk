@@ -168,6 +168,51 @@ func TestBillingRepository_StaleReleaseKeepsTheNewLease(t *testing.T) {
 	require.ErrorIs(t, err, billing.ErrOperationMismatch)
 }
 
+// cancellingOcto fails the prepare after the caller's context was cancelled (a client gone, a deadline).
+type cancellingOcto struct {
+	recordingOcto
+	cancel context.CancelFunc
+}
+
+func (p *cancellingOcto) Create(context.Context, billing.Transaction) (billing.Transaction, error) {
+	p.cancel()
+	return nil, context.Canceled
+}
+
+// A failed attempt releases its lease even when its own context is what ended it: a retry right after
+// resumes the claimed payment instead of waiting for the lease to expire.
+func TestBillingService_Create_ReleasesTheLeaseAfterCancellation(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t)
+	f.CommitTx(t)
+
+	tenant, err := composables.UseTenantID(f.Ctx)
+	require.NoError(t, err)
+	src := credentials.NewMemorySource()
+	putShop(t, src, tenant, 22)
+	repo := persistence.NewBillingRepository()
+	shopTx := "cancelled-" + uuid.NewString()
+	command := &services.CreateTransactionCommand{
+		TenantID: tenant, Quantity: 500, Currency: billing.UZS, Gateway: billing.Octo,
+		Details: details.NewOctoDetails(shopTx),
+	}
+	base := composables.WithTenantID(composables.WithPool(context.Background(), f.Pool), tenant)
+
+	ctx, cancel := context.WithCancel(base)
+	failing := services.NewBillingService(repo, []billing.Provider{&cancellingOcto{cancel: cancel}}, eventbus.NewEventPublisher(logrus.New()),
+		services.WithCredentials(billing.NewCredentialsResolver(src)), services.WithOperationLease(time.Hour))
+	_, err = failing.Create(ctx, command)
+	require.Error(t, err)
+
+	octo := &recordingOcto{}
+	retrying := services.NewBillingService(repo, []billing.Provider{octo}, eventbus.NewEventPublisher(logrus.New()),
+		services.WithCredentials(billing.NewCredentialsResolver(src)), services.WithOperationLease(time.Hour))
+	resumed, err := retrying.Create(base, command)
+	require.NoError(t, err, "the cancelled attempt released its lease")
+	assert.Equal(t, []string{"22"}, octo.prepared())
+	assert.Equal(t, "uuid-"+shopTx, resumed.Details().(details.OctoDetails).OctoPaymentUUID())
+}
+
 // Concurrent attempts of one operation share one claim: exactly one of them may call the provider.
 func TestBillingRepository_ClaimOperationAdmitsOneAttempt(t *testing.T) {
 	t.Parallel()

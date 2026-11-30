@@ -2,6 +2,7 @@
 package controllers
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"math"
@@ -27,9 +28,11 @@ type PaymeController struct {
 	billingService *services.BillingService
 	payme          paymentsconfig.PaymeConfig
 	basePath       string
-	// statementAuth bounds statement authentications (statementAuthBudget); nil until first used.
+	// statementAuth bounds full statement authentications (statementAuthBudget); known remembers keys that
+	// authenticated, which are re-checked against their own connections outside that budget.
 	statementAuthOnce sync.Once
 	statementAuth     *tokenBucket
+	known             *knownKeys
 }
 
 func NewPaymeController(billingService *services.BillingService, payme paymentsconfig.PaymeConfig, basePath string) application.Controller {
@@ -555,7 +558,9 @@ func accountOf(entity billing.Transaction) merchantOf {
 //     company has left still reconciles its own payments.
 //
 // The work is proportional to the number of connections, not to the number of payments, and it runs at
-// most statementAuthBudget times a minute whatever the request volume.
+// most statementAuthBudget times a minute whatever the request volume. A key that authenticated within
+// knownKeyTTL is re-checked against its own connections instead, outside that budget, so invalid keys
+// cannot starve the cashboxes that reconcile.
 //
 // None is InsufficientPrivileges, as is a deployment that offers neither listing: a statement is never
 // answered without verifying the key. A credentials outage is a system error, never a partial answer.
@@ -572,11 +577,37 @@ func (c *PaymeController) requesterConnections(
 		if c.statementAuth == nil {
 			c.statementAuth = newTokenBucket(statementAuthBudget, time.Minute)
 		}
+		if c.known == nil {
+			c.known = newKnownKeys()
+		}
 	})
+	_, password, _ := r.BasicAuth()
+	keyHash := sha256.Sum256([]byte(password))
+
+	// A key that authenticated recently is re-checked against the connections it matched, with their
+	// current credentials, outside the shared budget.
+	if probes, ok := c.known.get(keyHash); ok {
+		matched := map[merchantOf]bool{}
+		for _, p := range probes {
+			ok, err := c.verifies(r, p.transaction())
+			if err != nil {
+				return systemError(err, "Payme credentials of a merchant account cannot be resolved")
+			}
+			if ok {
+				matched[p.merchant] = true
+			}
+		}
+		if len(matched) > 0 {
+			return matched, nil
+		}
+		c.known.forget(keyHash) // rotated out: the key goes back to the shared budget
+	}
+
 	if !c.statementAuth.allow() {
 		return systemError(errors.New("statement authentication budget exhausted"), "GetStatement refused: too many statement requests")
 	}
 	matched := map[merchantOf]bool{}
+	var probes []knownProbe
 	sources := 0
 
 	if lister, ok := c.billingService.Credentials().Source().(billing.ConnectionLister); ok {
@@ -592,7 +623,12 @@ func (c *PaymeController) requesterConnections(
 					continue
 				}
 				if paymeauth.ValidateBasicAuth(r, c.payme.User, creds.Payme.SecretKey) == nil {
-					matched[merchantOf{tenantID: creds.TenantID, connectionID: creds.Binding.ConnectionID, account: creds.Binding.Account}] = true
+					p := knownProbe{
+						merchant: merchantOf{tenantID: creds.TenantID, connectionID: creds.Binding.ConnectionID, account: creds.Binding.Account},
+						binding:  creds.Binding,
+					}
+					matched[p.merchant] = true
+					probes = append(probes, p)
 				}
 			}
 		}
@@ -605,17 +641,18 @@ func (c *PaymeController) requesterConnections(
 	if listed {
 		sources++
 		for _, account := range accounts {
-			probe := billing.New(0, billing.UZS, billing.Payme,
-				details.NewPaymeDetails("", details.PaymeWithMerchantID(account.Account)),
-				billing.WithTenantID(account.TenantID),
-				billing.WithMerchant(account.Binding),
-			)
+			p := knownProbe{binding: account.Binding, account: account.Account, tenantID: account.TenantID}
+			probe := p.transaction()
 			ok, err := c.verifies(r, probe)
 			if err != nil {
 				return systemError(err, "Payme credentials of a merchant account cannot be resolved")
 			}
 			if ok {
-				matched[accountOf(probe)] = true
+				p.merchant = accountOf(probe)
+				if !matched[p.merchant] {
+					probes = append(probes, p)
+				}
+				matched[p.merchant] = true
 			}
 		}
 	}
@@ -628,7 +665,32 @@ func (c *PaymeController) requesterConnections(
 		errRPC := paymeapi.InsufficientPrivilegesError()
 		return nil, &errRPC
 	}
+	c.known.put(keyHash, probes)
 	return matched, nil
+}
+
+// knownProbe is a connection a statement key authenticated against, re-verified on its next use.
+type knownProbe struct {
+	merchant merchantOf
+	tenantID uuid.UUID
+	binding  billing.MerchantBinding
+	account  string
+}
+
+// transaction is a payment of the probe's account, for CredentialsResolver.ForTransaction.
+func (p knownProbe) transaction() billing.Transaction {
+	tenantID, account := p.tenantID, p.account
+	if tenantID == uuid.Nil {
+		tenantID = p.merchant.tenantID
+	}
+	if account == "" {
+		account = p.binding.Account
+	}
+	return billing.New(0, billing.UZS, billing.Payme,
+		details.NewPaymeDetails("", details.PaymeWithMerchantID(account)),
+		billing.WithTenantID(tenantID),
+		billing.WithMerchant(p.binding),
+	)
 }
 
 func activePaymeTransactions(entities []billing.Transaction) []billing.Transaction {

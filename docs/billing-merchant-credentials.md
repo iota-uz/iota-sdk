@@ -112,7 +112,9 @@ companies' connections. Two lists feed this check:
 Statement rows are matched by company, connection and account. An empty period answers an empty statement to
 the right key and a refusal to any other. A deployment that offers neither list refuses every statement. Checking a key costs one credentials read per
 connection, and a process runs at most 30 such checks a minute; past that, a statement gets a system error and
-Payme retries.
+Payme retries. A key that authenticated a statement in the last ten minutes is re-checked only against the
+connections it matched, with their current credentials, and outside that budget. So invalid keys cannot starve a
+cashbox that reconciles, and a rotated-out key stops working at once.
 Implement `ConnectionEnumerator` on your locator so that new connections can reconcile. An unreadable store answers a
 system error, never a fallback.
 

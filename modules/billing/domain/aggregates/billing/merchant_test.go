@@ -176,3 +176,15 @@ func TestMerchantCredentials_ValidateRefusesForeignPayloadsAndMissingOctoHash(t 
 	octo.Octo.SecretHash = "h"
 	require.NoError(t, octo.Validate())
 }
+
+func TestMerchantCredentials_ValidateRefusesAnEmptyConnection(t *testing.T) {
+	t.Parallel()
+	c := billing.MerchantCredentials{
+		Gateway: billing.Payme,
+		Binding: billing.MerchantBinding{Version: 1, Account: "m"},
+		Payme:   &billing.PaymeCredentials{MerchantID: "m", SecretKey: "k"},
+	}
+	require.ErrorIs(t, c.Validate(), billing.ErrCredentialsInvalid)
+	c.Binding.ConnectionID = "payme"
+	require.NoError(t, c.Validate())
+}
