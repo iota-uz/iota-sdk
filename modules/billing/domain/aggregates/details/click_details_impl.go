@@ -158,6 +158,11 @@ func (d *clickDetails) MerchantUserID() int64 {
 	return d.merchantUserID
 }
 
+// InvoiceKey is the merchant transaction id Click knows the invoice by.
+func (d *clickDetails) InvoiceKey() ([]string, string) {
+	return []string{"merchant_trans_id"}, d.merchantTransID
+}
+
 func (d *clickDetails) MerchantTransID() string {
 	return d.merchantTransID
 }

@@ -201,8 +201,13 @@ func NewCredentialsResolver(source CredentialsSource) *CredentialsResolver {
 	return &CredentialsResolver{source: source}
 }
 
-// Source is the wrapped source.
-func (r *CredentialsResolver) Source() CredentialsSource { return r.source }
+// Source is the wrapped source, nil for a nil resolver.
+func (r *CredentialsResolver) Source() CredentialsSource {
+	if r == nil {
+		return nil
+	}
+	return r.source
+}
 
 // ForNew returns the company's current credentials for gateway.
 func (r *CredentialsResolver) ForNew(ctx context.Context, tenantID uuid.UUID, gateway Gateway) (MerchantCredentials, error) {
@@ -332,7 +337,8 @@ type OperationStore interface {
 	// before it returns — whatever transaction ctx carries — so a rollback after the provider call cannot
 	// lose it:
 	//   - no payment yet: t is stored, bound by bind, and leased to this attempt;
-	//   - a payment whose result is saved: it is returned Settled, nothing changes;
+	//   - a payment whose result is saved: it is returned Settled, nothing changes (t asking for another
+	//     amount or currency is ErrOperationMismatch);
 	//   - a payment pending, lease free: it is leased to this attempt with its stored binding, amount and
 	//     details; t asking for another amount or currency is ErrOperationMismatch;
 	//   - a payment pending, leased to another attempt: ErrOperationInProgress.
@@ -343,8 +349,21 @@ type OperationStore interface {
 	ReleaseOperation(ctx context.Context, id, token uuid.UUID) error
 	// SettleProviderResult saves the provider's result t of a claimed operation, unless the payment moved on
 	// since the claim (a notification recorded the provider's answer first): then the stored payment is
-	// returned unchanged. It runs in ctx's transaction and locks the row.
+	// returned unchanged. It runs in ctx's transaction and locks the row. A token that no longer holds the
+	// lease — it expired and another attempt claimed the operation — saves nothing: ErrOperationInProgress.
 	SettleProviderResult(ctx context.Context, t Transaction, token uuid.UUID) (Transaction, error)
+}
+
+// ErrOperationStoreRequired is returned when a payment whose creation is a remote provider operation
+// (ProviderOperation) cannot be claimed before the call: the repository is not an OperationStore, or no
+// credentials resolver is set. The provider is not called.
+var ErrOperationStoreRequired = errors.New("billing: a remote provider operation needs a durable claim (OperationStore and credentials)")
+
+// InvoiceKey is implemented by gateway details whose invoice the merchant identifies by an id it chose,
+// with no remote call at creation (Click merchant_trans_id). Creating an invoice again under the same id
+// while the company's unpaid one exists resumes that one under its merchant binding.
+type InvoiceKey interface {
+	InvoiceKey() (path []string, value string)
 }
 
 // ConnectionLister is an optional capability of a CredentialsSource: the latest credentials of every

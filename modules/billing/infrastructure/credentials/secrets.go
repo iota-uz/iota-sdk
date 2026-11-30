@@ -64,8 +64,42 @@ type ConnectionEnumerator interface {
 
 // DefaultLocator gives each company one connection per gateway, at
 // "<prefix>tenants/<tenant>/billing/<gateway>", with the gateway's name as its id; prefix is the
-// environment ("prod/") and may be empty.
+// environment ("prod/") and may be empty. It cannot list companies, so a SecretsSource over it does not
+// list connections; use DefaultLocatorFor where Payme statements must recognise a connection that has no
+// payment yet.
 func DefaultLocator(prefix string) ConnectionLocator { return defaultLocator{prefix: prefix} }
+
+// TenantLister lists the companies whose connections a locator enumerates.
+type TenantLister interface {
+	TenantIDs(ctx context.Context) ([]uuid.UUID, error)
+}
+
+// DefaultLocatorFor is DefaultLocator that also enumerates connections (ConnectionEnumerator): one per
+// company tenants lists. DatabaseTenants lists the tenants table.
+func DefaultLocatorFor(prefix string, tenants TenantLister) ConnectionLocator {
+	return enumeratingLocator{defaultLocator: defaultLocator{prefix: prefix}, tenants: tenants}
+}
+
+type enumeratingLocator struct {
+	defaultLocator
+	tenants TenantLister
+}
+
+func (l enumeratingLocator) Connections(ctx context.Context, gateway billing.Gateway) ([]TenantConnection, error) {
+	ids, err := l.tenants.TenantIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TenantConnection, 0, len(ids))
+	for _, tenantID := range ids {
+		conn, err := l.Current(ctx, tenantID, gateway)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, TenantConnection{TenantID: tenantID, Connection: conn})
+	}
+	return out, nil
+}
 
 type defaultLocator struct{ prefix string }
 

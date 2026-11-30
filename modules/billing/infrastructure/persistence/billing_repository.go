@@ -330,6 +330,9 @@ func (r *BillingRepository) ClaimOperation(
 
 	token := uuid.New()
 	switch {
+	case found && (math.Abs(quantity-t.Amount().Quantity()) > amountTolerance || currency != string(t.Amount().Currency())):
+		return none, fmt.Errorf("%w: claimed %v %s, retry %v %s", billing.ErrOperationMismatch,
+			quantity, currency, t.Amount().Quantity(), t.Amount().Currency())
 	case found && settled:
 		stored, err := r.GetByID(own, id)
 		if err != nil {
@@ -339,10 +342,6 @@ func (r *BillingRepository) ClaimOperation(
 	case found && leased:
 		return none, billing.ErrOperationInProgress
 	case found:
-		if math.Abs(quantity-t.Amount().Quantity()) > amountTolerance || currency != string(t.Amount().Currency()) {
-			return none, fmt.Errorf("%w: claimed %v %s, retry %v %s", billing.ErrOperationMismatch,
-				quantity, currency, t.Amount().Quantity(), t.Amount().Currency())
-		}
 		if _, err := tx.Exec(ctx, leaseOperationQuery, id, lease.Milliseconds(), token); err != nil {
 			return none, errors.Wrap(err, "failed to lease provider operation")
 		}
@@ -397,9 +396,19 @@ func (r *BillingRepository) ReleaseOperation(ctx context.Context, id, token uuid
 	return errors.Wrap(err, "failed to release provider operation")
 }
 
+const leaseTokenQuery = `SELECT operation_lease_token FROM billing_transactions WHERE id = $1 FOR UPDATE`
+
 // SettleProviderResult implements billing.OperationStore in ctx's transaction.
-func (r *BillingRepository) SettleProviderResult(ctx context.Context, t billing.Transaction, _ uuid.UUID) (billing.Transaction, error) {
-	stored, err := r.GetByIDForUpdate(ctx, t.ID())
+func (r *BillingRepository) SettleProviderResult(ctx context.Context, t billing.Transaction, token uuid.UUID) (billing.Transaction, error) {
+	tx, err := composables.UseTx(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get transaction")
+	}
+	var held *uuid.UUID
+	if err := tx.QueryRow(ctx, leaseTokenQuery, t.ID()).Scan(&held); err != nil {
+		return nil, errors.Wrap(err, "failed to lock provider operation")
+	}
+	stored, err := r.GetByID(ctx, t.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -407,6 +416,10 @@ func (r *BillingRepository) SettleProviderResult(ctx context.Context, t billing.
 	// carries a provider result or another status, and the call's snapshot must not overwrite it.
 	if providerDone(stored) || stored.Status() != billing.Created {
 		return stored, nil
+	}
+	// The lease expired and another attempt holds the operation now: that attempt settles it.
+	if held == nil || *held != token {
+		return nil, billing.ErrOperationInProgress
 	}
 	return r.update(ctx, t)
 }

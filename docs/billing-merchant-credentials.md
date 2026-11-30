@@ -24,7 +24,9 @@ composition.Provide[billing.CredentialsSource](builder, func(c *composition.Cont
     if err != nil {
         return nil, err
     }
-    return credentials.NewSecretsSource(bao.Reader(), credentials.DefaultLocator("prod/")), nil
+    // DefaultLocatorFor lists every company's connection, so a Payme statement recognises a connection
+    // before its first payment; DatabaseTenants lists the tenants table.
+    return credentials.NewSecretsSource(bao.Reader(), credentials.DefaultLocatorFor("prod/", credentials.DatabaseTenants())), nil
 })
 ```
 
@@ -32,8 +34,10 @@ With a per-company source, `PAYMENTS_*` merchant ids and keys are never read for
 provider and callback URLs (`PAYMENTS_PAYME_URL`, `PAYMENTS_CLICK_URL`, `PAYMENTS_OCTO_NOTIFYURL`,
 `PAYMENTS_PAYME_USER`) stay environment settings.
 
-`credentials.DefaultLocator(prefix)` keeps one connection per company and gateway at
-`<prefix>tenants/<tenant>/billing/<gateway>`. Implement `credentials.ConnectionLocator` for other layouts or for
+`credentials.DefaultLocatorFor(prefix, tenants)` keeps one connection per company and gateway at
+`<prefix>tenants/<tenant>/billing/<gateway>` and lists them (`credentials.ConnectionEnumerator`).
+`credentials.DefaultLocator(prefix)` uses the same paths but cannot list companies, so a Payme statement
+recognises a company only once it has a payment. Implement `credentials.ConnectionLocator` for other layouts or for
 several connections per company; a connection id is stored on the payments opened with it and must keep naming
 that connection while they can be retried or called back.
 
@@ -73,6 +77,10 @@ runs inside the caller's transaction. The claim records `provider_operation`, wh
 gateway and is kept after the result is saved, plus a lease with a token (`services.OperationLease`, one
 minute).
 
+- Without a durable claim — a repository that is not an `OperationStore`, or a service built without
+  `services.WithCredentials` — an Octo payment is refused with `billing.ErrOperationStoreRequired` before Octo
+  is called. The Octo call is bounded by the lease, and a result whose lease another attempt took over is not
+  saved.
 - If Octo's answer is lost (a failed save, a caller transaction rolled back), the claimed payment and its
   binding stay. A retry with the same `shop_transaction_id` resumes the payment under the shop it was bound to,
   even if the company changed shops meanwhile. A retry with another amount or currency is refused
@@ -89,7 +97,9 @@ minute).
   the signature does not cover `shop_transaction_id`.
 
 Click needs none of this: building a Click invoice calls nothing remote, so there is no lost result. A Click
-invoice is bound when it is created, and a retry of a stored invoice (`provider.Create`) keeps its binding.
+invoice is bound when it is created. Creating it again with the same `merchant_trans_id` while the company's
+invoice is unpaid resumes that invoice under its binding, not the company's current service. If the customer is
+already paying, the result is `ErrOperationInProgress`; another amount gives `ErrOperationMismatch`.
 
 Payments created before bindings existed are served only while the company's current account is the one their
 details name.

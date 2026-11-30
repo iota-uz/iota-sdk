@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -182,29 +183,47 @@ func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionComma
 		store billing.OperationStore
 		claim billing.OperationClaim
 	)
-	if operation, keyed := entity.Details().(billing.ProviderOperation); keyed && provider != nil && s.credentials != nil {
-		if st, ok := s.repo.(billing.OperationStore); ok {
-			store = st
-			_, key := operation.OperationKey()
-			claim, err = store.ClaimOperation(ctx, entity, key, s.lease, func(ctx context.Context) (billing.MerchantBinding, error) {
-				creds, err := s.credentials.ForNew(ctx, entity.TenantID(), entity.Gateway())
-				return creds.Binding, err
-			})
-			if err != nil {
-				return nil, err
-			}
-			if claim.Settled {
-				return claim.Transaction, nil
-			}
-			entity = claim.Transaction
+	if operation, keyed := entity.Details().(billing.ProviderOperation); keyed && provider != nil {
+		st, ok := s.repo.(billing.OperationStore)
+		if !ok || s.credentials == nil {
+			return nil, billing.ErrOperationStoreRequired
 		}
+		store = st
+		_, key := operation.OperationKey()
+		claim, err = store.ClaimOperation(ctx, entity, key, s.lease, func(ctx context.Context) (billing.MerchantBinding, error) {
+			creds, err := s.credentials.ForNew(ctx, entity.TenantID(), entity.Gateway())
+			return creds.Binding, err
+		})
+		if err != nil {
+			return nil, err
+		}
+		if claim.Settled {
+			return claim.Transaction, nil
+		}
+		entity = claim.Transaction
 	}
 
 	var createdTransaction billing.Transaction
 	err = composables.InTx(ctx, func(txCtx context.Context) error {
+		if _, keyed := entity.Details().(billing.InvoiceKey); keyed && provider != nil {
+			resumed, found, err := s.unpaidInvoice(txCtx, entity)
+			if err != nil {
+				return err
+			}
+			if found {
+				entity = resumed
+			}
+		}
 		// If provider exists (Click, Payme, Octo, Stripe), use it
 		if provider != nil {
-			providedTransaction, err := provider.Create(txCtx, entity)
+			callCtx := txCtx
+			if store != nil {
+				// The call may not outlive the lease: past it another attempt may call the provider.
+				var cancel context.CancelFunc
+				callCtx, cancel = context.WithTimeout(txCtx, s.lease)
+				defer cancel()
+			}
+			providedTransaction, err := provider.Create(callCtx, entity)
 			if err != nil {
 				return err
 			}
@@ -239,6 +258,51 @@ func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionComma
 	s.publisher.Publish(createdEvent)
 
 	return createdTransaction, nil
+}
+
+// ErrInvoiceAmbiguous is returned when several unpaid invoices of a company carry the invoice id a Create
+// names, so it cannot tell which one it resumes.
+var ErrInvoiceAmbiguous = errors.New("several unpaid invoices carry this id")
+
+// unpaidInvoice is the company's stored invoice with entity's invoice id (billing.InvoiceKey) that is still
+// unpaid, locked: Create resumes it under its own merchant binding rather than opening a second invoice
+// under the company's current account. One the customer is paying is ErrOperationInProgress; another amount
+// or currency is ErrOperationMismatch. found is false when there is none.
+func (s *BillingService) unpaidInvoice(txCtx context.Context, entity billing.Transaction) (billing.Transaction, bool, error) {
+	path, value := entity.Details().(billing.InvoiceKey).InvoiceKey()
+	if value == "" {
+		return nil, false, nil
+	}
+	rows, err := s.repo.GetByDetailsFields(txCtx, entity.Gateway(), []billing.DetailsFieldFilter{
+		{Path: path, Operator: billing.OpEqual, Value: value},
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	var unpaid []billing.Transaction
+	for _, row := range rows {
+		if row.TenantID() == entity.TenantID() && row.Status().IsActive() {
+			unpaid = append(unpaid, row)
+		}
+	}
+	switch {
+	case len(unpaid) == 0:
+		return nil, false, nil
+	case len(unpaid) > 1:
+		return nil, false, fmt.Errorf("%w: %s %q", ErrInvoiceAmbiguous, entity.Gateway(), value)
+	}
+	stored, err := s.repo.GetByIDForUpdate(txCtx, unpaid[0].ID())
+	if err != nil {
+		return nil, false, err
+	}
+	switch {
+	case stored.Status() != billing.Created:
+		return nil, false, fmt.Errorf("%w: invoice %q is being paid", billing.ErrOperationInProgress, value)
+	case math.Abs(stored.Amount().Quantity()-entity.Amount().Quantity()) > refundTolerance ||
+		stored.Amount().Currency() != entity.Amount().Currency():
+		return nil, false, fmt.Errorf("%w: invoice %q", billing.ErrOperationMismatch, value)
+	}
+	return stored, true, nil
 }
 
 func (s *BillingService) Save(ctx context.Context, entity billing.Transaction) (billing.Transaction, error) {

@@ -158,6 +158,14 @@ func TestBillingRepository_StaleReleaseKeepsTheNewLease(t *testing.T) {
 	require.ErrorIs(t, err, billing.ErrOperationInProgress, "the stale release did not free the second attempt's lease")
 
 	require.NoError(t, repo.ReleaseOperation(ctx, second.Transaction.ID(), second.Token))
+	// The first attempt, whose lease was taken over, cannot save its result over the second's lease.
+	result := first.Transaction.SetDetails(first.Transaction.Details().(details.OctoDetails).SetOctoPaymentUUID("uuid-first"))
+	err = composables.InTx(ctx, func(txCtx context.Context) error {
+		_, err := repo.SettleProviderResult(txCtx, result, first.Token)
+		return err
+	})
+	require.ErrorIs(t, err, billing.ErrOperationInProgress)
+
 	third, err := repo.ClaimOperation(ctx, payment(), key, time.Hour, bind)
 	require.NoError(t, err, "the holder's own release frees the operation")
 

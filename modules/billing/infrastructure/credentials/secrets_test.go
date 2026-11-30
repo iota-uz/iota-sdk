@@ -213,3 +213,26 @@ func TestSecretsSource_ListsConnectionsOnlyThroughAnEnumeratingLocator(t *testin
 	assert.Equal(t, a, listed[0].TenantID)
 	assert.Equal(t, "ka", listed[0].Payme.SecretKey)
 }
+
+type staticTenants []uuid.UUID
+
+func (t staticTenants) TenantIDs(context.Context) ([]uuid.UUID, error) { return t, nil }
+
+func TestDefaultLocatorFor_ListsEveryCompanysConnection(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a, b := uuid.New(), uuid.New()
+	store := &kv{}
+	store.put(a, "prod/tenants/"+a.String()+"/billing/payme", map[string]string{"merchant_id": "ma", "secret_key": "ka"})
+	store.put(b, "prod/tenants/"+b.String()+"/billing/payme", map[string]string{"merchant_id": "mb", "secret_key": "kb"})
+
+	src := credentials.NewSecretsSource(store, credentials.DefaultLocatorFor("prod/", staticTenants{a, b, uuid.New()}))
+	listed, err := src.Connections(ctx, billing.Payme)
+	require.NoError(t, err)
+	require.Len(t, listed, 2, "a company without a connection is skipped")
+	got := map[uuid.UUID]string{}
+	for _, c := range listed {
+		got[c.TenantID] = c.Payme.MerchantID
+	}
+	assert.Equal(t, map[uuid.UUID]string{a: "ma", b: "mb"}, got)
+}

@@ -192,11 +192,17 @@ func TestMerchantRotation_Click_TwoCompanies(t *testing.T) {
 	b4 := h.createClick(ctx, t, companyB, "sale-4") // unpaid when the company moves
 	putClick(t, src, companyB, "click-b", 202, 602, "click-key-b2")
 
-	// A retry of the invoice opened before the move builds its link for the service it was bound to.
-	retried, err := h.service.Provider(billing.Click).Create(ctx, h.repo.get(b4.ID()))
-	require.NoError(t, err)
+	// Creating the invoice again under the same merchant_trans_id after the move resumes the unpaid one
+	// under the service it was bound to, instead of opening a second invoice on the new service.
+	retried := h.createClick(ctx, t, companyB, "sale-4")
+	assert.Equal(t, b4.ID(), retried.ID())
 	assert.Equal(t, b4.Merchant(), retried.Merchant())
 	assert.Contains(t, clickDetails(t, retried).Link(), "service_id=201")
+	_, err := h.service.Create(ctx, &services.CreateTransactionCommand{
+		TenantID: companyB, Quantity: 2000, Currency: billing.UZS, Gateway: billing.Click,
+		Details: details.NewClickDetails("sale-4", details.ClickWithParams(map[string]any{})),
+	})
+	require.ErrorIs(t, err, billing.ErrOperationMismatch, "another amount under the same invoice id is refused")
 
 	b2 := h.createClick(ctx, t, companyB, "sale-2")
 	assert.Equal(t, billing.MerchantBinding{ConnectionID: "click-b", Version: 2, Account: "202"}, b2.Merchant())
@@ -261,6 +267,10 @@ func TestMerchantRotation_Octo_TwoCompanies(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, b1.ID(), settled.ID())
 	assert.Len(t, octo.prepared(), 4)
+	settledOther := octoCommand(companyB, "shop-tx-b1")
+	settledOther.Quantity = 600
+	_, err = h.service.Create(ctx, settledOther)
+	require.ErrorIs(t, err, billing.ErrOperationMismatch, "a settled operation is not returned for another amount")
 
 	// A retry with another amount than the claimed payment is refused: Octo holds the first one.
 	h.repo.failProvidedSave()
@@ -365,6 +375,43 @@ func TestMerchantRotation_PaymeStatementByConnection(t *testing.T) {
 	assert.Equal(t, []string{"pa-2"}, statementIDs(t, res))
 
 	res = h.payme(ctx, t, "key-unknown", "GetStatement", map[string]any{"from": 0, "to": 100})
+	require.NotNil(t, res.Error)
+	assert.Equal(t, paymeapi.InsufficientPrivilegesError().Code, res.Error.Code)
+}
+
+// storeless hides the OperationStore of a repository.
+type storeless struct{ billing.Repository }
+
+// An Octo prepare is a remote operation: without a durable claim it is refused before Octo is called.
+func TestMerchantRotation_OctoNeedsADurableClaim(t *testing.T) {
+	t.Parallel()
+	octo := newFakeOcto(t)
+	src := credentials.NewMemorySource()
+	putOcto(t, src, companyA, "octo-a", 11, "hash-a1")
+	h := newRotationHarness(t, src, withOctoAPI(octo.server))
+	ctx, _ := newOutboxCtx()
+
+	for name, svc := range map[string]*services.BillingService{
+		"repository without OperationStore": services.NewBillingService(storeless{h.repo}, []billing.Provider{h.service.Provider(billing.Octo)},
+			noopEventBus{}, services.WithCredentials(billing.NewCredentialsResolver(src))),
+		"no credentials resolver": services.NewBillingService(h.repo, []billing.Provider{h.service.Provider(billing.Octo)}, noopEventBus{}),
+	} {
+		_, err := svc.Create(ctx, octoCommand(companyA, "shop-tx-"+name))
+		require.ErrorIs(t, err, billing.ErrOperationStoreRequired, name)
+	}
+	assert.Empty(t, octo.prepared())
+}
+
+// A service built without credentials refuses a statement instead of failing.
+func TestMerchantRotation_StatementWithoutCredentialsIsRefused(t *testing.T) {
+	t.Parallel()
+	ctx, _ := newOutboxCtx()
+	ctrl := &PaymeController{
+		billingService: services.NewBillingService(newMemoryRepo(), nil, noopEventBus{}),
+		payme:          paymentsconfig.PaymeConfig{User: "Paycom"},
+	}
+	h := &rotationHarness{}
+	res := h.paymeWith(ctx, t, ctrl, "any", "GetStatement", map[string]any{"from": 0, "to": 1})
 	require.NotNil(t, res.Error)
 	assert.Equal(t, paymeapi.InsufficientPrivilegesError().Code, res.Error.Code)
 }
@@ -766,6 +813,12 @@ func (r *memoryRepo) ClaimOperation(ctx context.Context, t billing.Transaction, 
 	_, leased := r.leases[id]
 	r.mu.Unlock()
 	token := uuid.New()
+	if found {
+		stored := r.get(id)
+		if stored.Amount().Quantity() != t.Amount().Quantity() || stored.Amount().Currency() != t.Amount().Currency() {
+			return billing.OperationClaim{}, billing.ErrOperationMismatch
+		}
+	}
 	switch {
 	case found && providerDone(r.get(id)):
 		return billing.OperationClaim{Transaction: r.get(id), Settled: true}, nil
@@ -773,9 +826,6 @@ func (r *memoryRepo) ClaimOperation(ctx context.Context, t billing.Transaction, 
 		return billing.OperationClaim{}, billing.ErrOperationInProgress
 	case found:
 		stored := r.get(id)
-		if stored.Amount().Quantity() != t.Amount().Quantity() || stored.Amount().Currency() != t.Amount().Currency() {
-			return billing.OperationClaim{}, billing.ErrOperationMismatch
-		}
 		r.mu.Lock()
 		r.leases[id] = token
 		r.mu.Unlock()
@@ -810,10 +860,16 @@ func (r *memoryRepo) ReleaseOperation(_ context.Context, id, token uuid.UUID) er
 	return nil
 }
 
-func (r *memoryRepo) SettleProviderResult(ctx context.Context, t billing.Transaction, _ uuid.UUID) (billing.Transaction, error) {
+func (r *memoryRepo) SettleProviderResult(ctx context.Context, t billing.Transaction, token uuid.UUID) (billing.Transaction, error) {
 	stored := r.get(t.ID())
 	if providerDone(stored) || stored.Status() != billing.Created {
 		return stored, nil
+	}
+	r.mu.Lock()
+	held, ok := r.leases[t.ID()]
+	r.mu.Unlock()
+	if !ok || held != token {
+		return nil, billing.ErrOperationInProgress
 	}
 	return r.Save(ctx, t)
 }
