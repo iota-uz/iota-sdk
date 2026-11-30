@@ -76,8 +76,12 @@ func eligible(ctx context.Context, tx pgx.Tx, req startRequest) error {
 		return serrors.FromDB(opStart, err)
 	case req.restartOf > 0 && req.version == req.restartOf:
 		return nil
-	case enabled == nil || *enabled != req.version:
+	case enabled == nil:
 		return fmt.Errorf("%w: version %d of %s is not enabled", ErrNotEnabled, req.version, req.automationID)
+	case *enabled != req.version:
+		// Another version was enabled between the selection and this start (a save that switched it): the
+		// event is the new version's, so an event start tries again instead of starting nothing.
+		return fmt.Errorf("%w: %w: version %d of %s is enabled instead of %d", ErrNotEnabled, errVersionMoved, *enabled, req.automationID, req.version)
 	case req.restartOf > 0:
 		return nil
 	}
@@ -95,6 +99,9 @@ func eligible(ctx context.Context, tx pgx.Tx, req startRequest) error {
 	}
 	return nil
 }
+
+// errVersionMoved: the graph is enabled on another version than the one selected for the start.
+var errVersionMoved = errors.New("automation engine: the enabled version changed")
 
 // notEligible reports a start the graph's state refused (deleted, disabled, another version enabled):
 // an event or a schedule slot then starts nothing.

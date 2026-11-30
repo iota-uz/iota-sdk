@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"net/http"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -19,6 +21,7 @@ import (
 	corecontrollers "github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	coreservices "github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
+	"github.com/iota-uz/iota-sdk/pkg/clienthost"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/events"
@@ -165,20 +168,44 @@ func (c *component) buildNotificationGraphs(container *composition.Container) (*
 	})
 }
 
+// graphsHost is the client host bundle the automations pages are rendered with: the application's
+// (WithHostManifest), else the module's embedded one. The pages, and the section «Notifications» with them,
+// are mounted only with one.
+func (c *component) graphsHost() (*clienthost.Manifest, http.Handler, error) {
+	if c.host != nil {
+		return c.host, nil, nil
+	}
+	bundle, err := graphs.DefaultBundle()
+	if err != nil {
+		return nil, nil, err
+	}
+	return &bundle.Manifest, bundle.Handler, nil
+}
+
 // provideNotificationGraphsPage tells core where /settings/notifications leads: the section, when this
-// composition mounts it.
+// composition mounts it (the graphs bundle loads and the section's service exists), else nowhere (core then
+// leads to the channels page).
 func (c *component) provideNotificationGraphsPage(b *composition.Builder) {
 	composition.Provide[*corecontrollers.NotificationGraphsPage](b, func(container *composition.Container) (*corecontrollers.NotificationGraphsPage, error) {
 		svc, err := c.notificationGraphs(container)
-		if err != nil || svc == nil {
+		if err != nil {
 			return nil, err
 		}
-		path := c.automationsPath
-		if path == "" {
-			path = graphs.DefaultPath
-		}
-		return &corecontrollers.NotificationGraphsPage{Path: path + graphs.NotificationsPath}, nil
+		host, _, hostErr := c.graphsHost()
+		return notificationGraphsPage(host != nil && hostErr == nil, svc != nil, c.automationsPath), nil
 	})
+}
+
+// notificationGraphsPage is the page of the section when both the graphs pages and the section are mounted;
+// nil otherwise.
+func notificationGraphsPage(pagesMounted, section bool, automationsPath string) *corecontrollers.NotificationGraphsPage {
+	if !pagesMounted || !section {
+		return nil
+	}
+	if automationsPath == "" {
+		automationsPath = graphs.DefaultPath
+	}
+	return &corecontrollers.NotificationGraphsPage{Path: automationsPath + graphs.NotificationsPath}
 }
 
 // notificationsSection is the section «Notifications» of the automations pages; nil without the service.

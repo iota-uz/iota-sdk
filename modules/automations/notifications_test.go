@@ -316,12 +316,24 @@ func TestRuleMigration(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, rule.Enabled, "the rules are kept for a rollback")
 
-	// An event after the cutover that the graphs' router has not taken yet (no background work runs here).
-	var eventID string
-	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `
-		INSERT INTO extruntime.outbox_events (id, tenant_id, event, subject_entity, subject_key, payload)
-		VALUES (gen_random_uuid(), $1, $2, 'core.role', '77', '{"roleId":"77","name":"Underwriters"}') RETURNING id::text`,
-		tenant, coreservices.RoleCreatedEventID).Scan(&eventID))
+	// Events after the cutover: one the graphs' router has not taken (no background work runs here), one it
+	// failed to deliver and will retry, and one it delivered (its run delivers).
+	outbox := func(key string) string {
+		var id string
+		require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `
+			INSERT INTO extruntime.outbox_events (id, tenant_id, event, subject_entity, subject_key, payload)
+			VALUES (gen_random_uuid(), $1, $2, 'core.role', $3, $4) RETURNING id::text`,
+			tenant, coreservices.RoleCreatedEventID, key, `{"roleId":"`+key+`","name":"Underwriters"}`).Scan(&id))
+		return id
+	}
+	receipt := func(id, status string) {
+		_, err := s.Env().Pool.Exec(context.Background(), `INSERT INTO extruntime.subscription_receipts (subscription, event_id, tenant_id, status, attempts) VALUES ($1, $2::uuid, $3, $4, 1)`,
+			engine.ConsumerID, id, tenant, status)
+		require.NoError(t, err)
+	}
+	eventID, failedID, doneID := outbox("77"), outbox("78"), outbox("79")
+	receipt(failedID, "failed")
+	receipt(doneID, "done")
 
 	rolled, err := svc.Rollback(context.Background(), tenant)
 	require.NoError(t, err)
@@ -330,13 +342,19 @@ func TestRuleMigration(t *testing.T) {
 	var cutovers int
 	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_cutovers WHERE tenant_id = $1`, tenant).Scan(&cutovers))
 	assert.Zero(t, cutovers)
-	var jobs, receipts int
-	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_dispatches WHERE tenant_id = $1 AND event_key = $2 AND event_id = $3 AND source = ''`,
-		tenant, coreservices.RoleCreatedEventID, eventID).Scan(&jobs))
-	assert.Equal(t, 1, jobs, "the rollback hands the row the graphs did not route back to the rules")
+	ruleJobs := func(id string) int {
+		var n int
+		require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_dispatches WHERE tenant_id = $1 AND event_key = $2 AND event_id = $3 AND source = ''`,
+			tenant, coreservices.RoleCreatedEventID, id).Scan(&n))
+		return n
+	}
+	assert.Equal(t, 1, ruleJobs(eventID), "the rollback hands a row the graphs did not route back to the rules")
+	assert.Equal(t, 1, ruleJobs(failedID), "and one whose routing failed and waits for a retry")
+	assert.Zero(t, ruleJobs(doneID), "a routed row is left to the run it started")
+	var receipts int
 	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM extruntime.subscription_receipts WHERE subscription = $1 AND event_id = $2::uuid`,
 		engine.ConsumerID, eventID).Scan(&receipts))
-	assert.Equal(t, 1, receipts, "and the graphs' router will not take it")
+	assert.Zero(t, receipts, "the router's receipt is left alone: other graphs and waits still get the row")
 	back, err := svc.Migrate(context.Background(), tenant, notifygraphs.MigrateOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, notifygraphs.StatusRolledBack, back.Status, "a rolled back tenant stays on rule routing")

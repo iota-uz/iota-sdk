@@ -331,14 +331,8 @@ func (s *Service) Rollback(ctx context.Context, tenantID uuid.UUID) (bool, error
 		if err != nil {
 			return err
 		}
-		if found {
-			if err := s.redeliver(tctx, tx, tenantID, cutover.Seq); err != nil {
-				return err
-			}
-			if deleted, err = s.cfg.Cutovers.Delete(tctx, tenantID); err != nil {
-				return err
-			}
-		}
+		// The graphs are disabled first: their rows are locked for update, so a start of the router that
+		// selected one of them waits for this transaction and then finds it disabled (it starts nothing).
 		rows, err := tx.Query(ctx, `SELECT id FROM automation.automations WHERE tenant_id = $1 AND created_origin = 'migration' AND scope = $2 AND deleted_at IS NULL AND enabled_version IS NOT NULL ORDER BY id`,
 			tenantID, notify.ScopeName)
 		if err != nil {
@@ -353,6 +347,14 @@ func (s *Service) Rollback(ctx context.Context, tenantID uuid.UUID) (bool, error
 				return err
 			}
 		}
+		if found {
+			if err := s.redeliver(tctx, tx, tenantID, cutover.Seq); err != nil {
+				return err
+			}
+			if deleted, err = s.cfg.Cutovers.Delete(tctx, tenantID); err != nil {
+				return err
+			}
+		}
 		_, previous, err := migrationState(ctx, tx, tenantID)
 		if err != nil {
 			return err
@@ -362,10 +364,12 @@ func (s *Service) Rollback(ctx context.Context, tenantID uuid.UUID) (bool, error
 	return deleted, serrors.Wrap(op, err)
 }
 
-// redeliver hands the rows after the cutover that the engine's router has not taken yet back to the rules: a
-// receipt of the router's subscription claims each one (the router never takes it then; a row the router is
-// taking now waits for this transaction and is left to the run it starts), and the rules deliver it. The
-// rules' delivery shares the outbox bridge's identity, so the bridge delivering the row again is a no-op.
+// redeliver hands the rows after the cutover that the engine's router has not delivered back to the rules: a
+// row without a done receipt of the router's subscription (none yet, or failed or blocked and waiting for a
+// retry) is delivered by the rules now. The router's receipt is left alone: the router still delivers the row
+// to the other graphs and waits it concerns, and the migrated graphs, disabled before this runs, start
+// nothing for it. A row the router delivered (done) is left to the runs it started. The rules' delivery shares
+// the outbox bridge's identity, so the bridge delivering the row again is a no-op.
 func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, cutover int64) error {
 	if s.cfg.Redeliver == nil {
 		return nil
@@ -383,7 +387,9 @@ func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, cu
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT id::text, seq, event, subject_entity, subject_key, payload, initiator_user_id, occurred_at
-		FROM extruntime.outbox_events WHERE tenant_id = $1 AND seq > $2 AND event = ANY($3) ORDER BY seq`, tenant, cutover, routed)
+		FROM extruntime.outbox_events o WHERE o.tenant_id = $1 AND o.seq > $2 AND o.event = ANY($3)
+		  AND NOT EXISTS (SELECT 1 FROM extruntime.subscription_receipts r WHERE r.subscription = $4 AND r.event_id = o.id AND r.status = 'done')
+		ORDER BY o.seq`, tenant, cutover, routed, engine.ConsumerID)
 	if err != nil {
 		return err
 	}
@@ -405,17 +411,6 @@ func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, cu
 		return err
 	}
 	for _, ev := range envs {
-		var claimed bool
-		err := tx.QueryRow(ctx, `
-			INSERT INTO extruntime.subscription_receipts (subscription, event_id, tenant_id, status, attempts)
-			VALUES ($1, $2::uuid, $3, 'done', 1) ON CONFLICT (subscription, event_id) DO NOTHING RETURNING true`,
-			engine.ConsumerID, ev.ID, tenant).Scan(&claimed)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue // the router took it: its run delivers
-		}
-		if err != nil {
-			return err
-		}
 		if err := s.cfg.Redeliver(ctx, tx, ev); err != nil {
 			return fmt.Errorf("redeliver %s: %w", ev.ID, err)
 		}

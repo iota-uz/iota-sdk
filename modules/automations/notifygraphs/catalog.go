@@ -265,6 +265,39 @@ func (s *Service) graphs(ctx context.Context, a engine.Actor) ([]graphOf, error)
 	return gs, nil
 }
 
+// liveGraphs are the enabled versions of the enabled graphs the actor may read: what runs now, whatever a
+// draft saved after it holds (a test send reaches whom the running graphs name).
+func (s *Service) liveGraphs(ctx context.Context, a engine.Actor) ([]graph.Graph, error) {
+	var out []graph.Graph
+	cursor := ""
+	for {
+		on := true
+		page, err := s.cfg.Engine.List(ctx, a, engine.ListFilter{Cursor: cursor, Limit: 100, Enabled: &on})
+		if err != nil {
+			return nil, err
+		}
+		for _, am := range page.Items {
+			if am.EnabledVersion == nil {
+				continue
+			}
+			v, err := s.cfg.Engine.GetVersion(ctx, a, am.ID, *am.EnabledVersion)
+			if err != nil {
+				if errors.Is(err, engine.ErrNotFound) {
+					continue
+				}
+				return nil, err
+			}
+			if g, errs := graph.Decode(v.Graph); len(errs) == 0 {
+				out = append(out, g)
+			}
+		}
+		if page.Next == "" {
+			return out, nil
+		}
+		cursor = page.Next
+	}
+}
+
 func (s *Service) loadGraphs(ctx context.Context, a engine.Actor) ([]graphOf, error) {
 	var out []graphOf
 	cursor := ""
@@ -823,33 +856,17 @@ func (s *Service) TestSend(ctx context.Context, a engine.Actor, eventKey string)
 		return TestResult{}, serrors.Wrap(op, err)
 	}
 	if native {
-		gs, err := s.graphs(ctx, a)
+		live, err := s.liveGraphs(ctx, a)
 		if err != nil {
 			return TestResult{}, serrors.Wrap(op, err)
 		}
-		for _, gr := range gs {
-			if gr.am.EnabledVersion == nil {
-				continue
-			}
-			// The test reaches whom the running version names, not a draft saved after it.
-			live := gr.g
-			if *gr.am.EnabledVersion != gr.am.LatestVersion {
-				v, err := s.cfg.Engine.GetVersion(ctx, a, gr.am.ID, *gr.am.EnabledVersion)
-				if err != nil {
-					return TestResult{}, serrors.Wrap(op, err)
-				}
-				g, errs := graph.Decode(v.Graph)
-				if len(errs) > 0 {
-					continue
-				}
-				live = g
-			}
-			r := reaches(live)
-			for _, n := range live.Nodes {
+		for _, g := range live {
+			r := reaches(g)
+			for _, n := range g.Nodes {
 				if n.Type != notify.NodeDeliverRule {
 					continue
 				}
-				fed := slices.ContainsFunc(live.Triggers, func(t graph.Trigger) bool { return t.Event == eventKey && r[t.ID][n.ID] })
+				fed := slices.ContainsFunc(g.Triggers, func(t graph.Trigger) bool { return t.Event == eventKey && r[t.ID][n.ID] })
 				if !fed {
 					continue
 				}

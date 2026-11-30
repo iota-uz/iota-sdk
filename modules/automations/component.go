@@ -571,9 +571,7 @@ func (c *component) Build(b *composition.Builder) error {
 		return []application.Controller{attachments.NewController(uploads)}, nil
 	})
 	c.buildPages(b)
-	if hostManifest != nil {
-		c.provideNotificationGraphsPage(b)
-	}
+	c.provideNotificationGraphsPage(b)
 	if hostManifest != nil {
 		composition.AddSettings(b, settings.OrganizationSection(IntegrationsSettingsPage()))
 	} else if logger := b.Context().Logger(); logger != nil {
@@ -853,12 +851,9 @@ func (c *component) buildPages(b *composition.Builder) {
 		if err != nil {
 			return nil, err
 		}
-		host, assets := c.host, http.Handler(nil)
-		if host == nil {
-			bundle, err := graphs.DefaultBundle()
-			if err == nil {
-				host, assets = &bundle.Manifest, bundle.Handler
-			} else if logger := b.Context().Logger(); logger != nil {
+		host, assets, err := c.graphsHost()
+		if err != nil {
+			if logger := b.Context().Logger(); logger != nil {
 				logger.Warnf("automations: the embedded automations bundle is unavailable: %v", err)
 			}
 		}
