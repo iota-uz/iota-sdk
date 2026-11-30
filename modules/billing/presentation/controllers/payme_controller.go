@@ -615,14 +615,14 @@ func (c *PaymeController) authenticate(
 		}
 	}
 	// An unresolved candidate might be the one the request is about: an outage is answered as a system
-	// error (Payme retries) even when another candidate matched.
+	// error (Payme retries) whatever the other candidates matched.
 	switch {
-	case len(matched) > 1:
-		logger.WithField("count", len(matched)).Error("Payme request matches several transactions")
-		return nil, &ambiguous
 	case unavailable:
 		errRPC := paymeapi.InternalSystemError()
 		return nil, &errRPC
+	case len(matched) > 1:
+		logger.WithField("count", len(matched)).Error("Payme request matches several transactions")
+		return nil, &ambiguous
 	case len(matched) == 1:
 		return matched[0], nil
 	default:
