@@ -39,6 +39,10 @@ type Repository interface {
 	GetByIDs(ctx context.Context, ids []uint) ([]Upload, error)
 	GetByHash(ctx context.Context, hash string) (Upload, error)
 	GetBySlug(ctx context.Context, slug string) (Upload, error)
+	// GetByLayoutPath finds the current tenant's upload stored at the
+	// filesystem-layout path ("static/<file>") on any backend: as that path on
+	// the filesystem or as that key in an S3 bucket.
+	GetByLayoutPath(ctx context.Context, layoutPath string) (Upload, error)
 	Exists(ctx context.Context, id uint) (bool, error)
 	Create(ctx context.Context, data Upload) (Upload, error)
 	Update(ctx context.Context, data Upload) error

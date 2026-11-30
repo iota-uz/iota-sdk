@@ -210,13 +210,14 @@ func requestedUploadProfile(hint, fieldName string, avatarRoute bool) upload.Pro
 	return upload.ProfilePublic
 }
 
-// Download streams one upload of the current tenant to a signed-in user. It
-// serves exactly the uploads the public file handler would expose (inside the
-// uploads root, outside its private namespace) from either storage backend,
-// so S3-backed uploads stay off the anonymous file handler.
+// Download streams one upload of the current tenant to a signed-in user who
+// may read it (UploadService.CanRead). It serves only uploads inside the
+// uploads root and outside its private namespace, from either storage
+// backend, so S3-backed uploads stay off the anonymous file handler.
 func (c *UploadController) Download(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if _, err := composables.UseUser(ctx); err != nil {
+	currentUser, err := composables.UseUser(ctx)
+	if err != nil {
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return
 	}
@@ -242,6 +243,16 @@ func (c *UploadController) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !c.isPublicUploadPath(entity.Path()) {
+		http.NotFound(w, r)
+		return
+	}
+	// Refused access looks exactly like a missing upload.
+	allowed, err := c.uploadService.CanRead(ctx, currentUser, entity)
+	if err != nil {
+		serrorhttp.WriteTextContext(ctx, w, err, http.StatusInternalServerError, nil)
+		return
+	}
+	if !allowed {
 		http.NotFound(w, r)
 		return
 	}

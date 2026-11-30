@@ -17,12 +17,12 @@ var (
 )
 
 const (
-	selectUploadQuery = `SELECT id, hash, slug, path, name, size, type, mimetype, geopoint, created_at, updated_at, tenant_id FROM uploads`
+	selectUploadQuery = `SELECT id, hash, slug, path, name, size, type, mimetype, geopoint, visibility, uploaded_by, created_at, updated_at, tenant_id FROM uploads`
 
 	countUploadsQuery = `SELECT COUNT(*) FROM uploads`
 
-	insertUploadQuery = `INSERT INTO uploads (hash, slug, path, name, size, type, mimetype, geopoint, created_at, updated_at, tenant_id)
-                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+	insertUploadQuery = `INSERT INTO uploads (hash, slug, path, name, size, type, mimetype, geopoint, created_at, updated_at, tenant_id, visibility, uploaded_by)
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
                          RETURNING id`
 
 	updatedUploadQuery = `UPDATE uploads
@@ -34,8 +34,12 @@ const (
                               type = $6,
                               mimetype = $7,
                               geopoint = $8,
-                              updated_at = $9
+                              updated_at = $9,
+                              visibility = $12
                           WHERE id = $10 AND tenant_id = $11`
+
+	// layoutPathCondition matches a filesystem path or the key of any s3:// path.
+	layoutPathCondition = `(path = $2 OR (path LIKE 's3://%' AND substr(path, strpos(substr(path, 6), '/') + 6) = $2))`
 
 	deleteUploadQuery = `DELETE FROM uploads WHERE id = $1 AND tenant_id = $2`
 
@@ -84,6 +88,8 @@ func (g *GormUploadRepository) queryUploads(
 			&dbUpload.Type,
 			&dbUpload.Mimetype,
 			&dbUpload.GeoPoint,
+			&dbUpload.Visibility,
+			&dbUpload.UploadedBy,
 			&dbUpload.CreatedAt,
 			&dbUpload.UpdatedAt,
 			&dbUpload.TenantID,
@@ -223,6 +229,21 @@ func (g *GormUploadRepository) GetBySlug(ctx context.Context, slug string) (uplo
 	return uploads[0], nil
 }
 
+func (g *GormUploadRepository) GetByLayoutPath(ctx context.Context, layoutPath string) (upload.Upload, error) {
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	uploads, err := g.queryUploads(ctx, repo.Join(selectUploadQuery, "WHERE tenant_id = $1 AND", layoutPathCondition, "ORDER BY id LIMIT 1"), tenantID.String(), layoutPath)
+	if err != nil {
+		return nil, err
+	}
+	if len(uploads) == 0 {
+		return nil, ErrUploadNotFound
+	}
+	return uploads[0], nil
+}
+
 func (g *GormUploadRepository) Exists(ctx context.Context, id uint) (bool, error) {
 	pool, err := composables.UseTx(ctx)
 	if err != nil {
@@ -269,6 +290,8 @@ func (g *GormUploadRepository) Create(ctx context.Context, data upload.Upload) (
 		dbUpload.CreatedAt,
 		dbUpload.UpdatedAt,
 		dbUpload.TenantID,
+		dbUpload.Visibility,
+		dbUpload.UploadedBy,
 	).Scan(&dbUpload.ID); err != nil {
 		return nil, err
 	}
@@ -303,6 +326,7 @@ func (g *GormUploadRepository) Update(ctx context.Context, data upload.Upload) e
 		dbUpload.UpdatedAt,
 		dbUpload.ID,
 		dbUpload.TenantID,
+		dbUpload.Visibility,
 	); err != nil {
 		return err
 	}

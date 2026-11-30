@@ -255,18 +255,23 @@ func ToDBUpload(upload upload.Upload) *models.Upload {
 		mimetypeStr = mime.String()
 	}
 	model := &models.Upload{
-		ID:        upload.ID(),
-		TenantID:  upload.TenantID().String(),
-		Path:      upload.Path(),
-		Hash:      upload.Hash(),
-		Slug:      upload.Slug(),
-		Name:      upload.Name(),
-		Size:      upload.Size().Bytes(),
-		Type:      upload.Type().String(),
-		Mimetype:  mimetypeStr,
-		CreatedAt: upload.CreatedAt(),
-		UpdatedAt: upload.UpdatedAt(),
-		GeoPoint:  &models.Point{X: 0, Y: 0},
+		ID:         upload.ID(),
+		TenantID:   upload.TenantID().String(),
+		Path:       upload.Path(),
+		Hash:       upload.Hash(),
+		Slug:       upload.Slug(),
+		Name:       upload.Name(),
+		Size:       upload.Size().Bytes(),
+		Type:       upload.Type().String(),
+		Mimetype:   mimetypeStr,
+		CreatedAt:  upload.CreatedAt(),
+		UpdatedAt:  upload.UpdatedAt(),
+		GeoPoint:   &models.Point{X: 0, Y: 0},
+		Visibility: string(upload.Visibility()),
+		UploadedBy: sql.NullInt64{},
+	}
+	if userID, ok := upload.UploadedBy(); ok {
+		model.UploadedBy = sql.NullInt64{Int64: int64(userID), Valid: true}
 	}
 	if point := upload.GeoPoint(); point != nil {
 		model.GeoPoint = &models.Point{
@@ -301,7 +306,11 @@ func ToDomainUpload(dbUpload *models.Upload) (upload.Upload, error) {
 		upload.UploadType(dbUpload.Type),
 		dbUpload.CreatedAt,
 		dbUpload.UpdatedAt,
+		upload.WithVisibility(upload.Visibility(dbUpload.Visibility)),
 	)
+	if dbUpload.UploadedBy.Valid {
+		up.SetUploadedBy(uint(dbUpload.UploadedBy.Int64))
+	}
 
 	if dbUpload.GeoPoint != nil {
 		up.SetGeoPoint(geopoint.New(dbUpload.GeoPoint.X, dbUpload.GeoPoint.Y))

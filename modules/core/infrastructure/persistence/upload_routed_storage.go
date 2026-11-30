@@ -22,12 +22,14 @@ type RoutedStorage struct {
 }
 
 var (
-	_ upload.Storage               = (*RoutedStorage)(nil)
-	_ upload.StreamingStorage      = (*RoutedStorage)(nil)
-	_ upload.StreamingWriteStorage = (*RoutedStorage)(nil)
-	_ upload.DeletingStorage       = (*RoutedStorage)(nil)
-	_ upload.PresigningStorage     = (*RoutedStorage)(nil)
-	_ upload.LocatingStorage       = (*RoutedStorage)(nil)
+	_ upload.Storage                   = (*RoutedStorage)(nil)
+	_ upload.StreamingStorage          = (*RoutedStorage)(nil)
+	_ upload.StreamingWriteStorage     = (*RoutedStorage)(nil)
+	_ upload.DeletingStorage           = (*RoutedStorage)(nil)
+	_ upload.PresigningStorage         = (*RoutedStorage)(nil)
+	_ upload.LocatingStorage           = (*RoutedStorage)(nil)
+	_ upload.VisibilityLocatingStorage = (*RoutedStorage)(nil)
+	_ upload.CopyingStorage            = (*RoutedStorage)(nil)
 )
 
 const defaultPresignTTL = 5 * time.Minute
@@ -88,6 +90,15 @@ func (s *RoutedStorage) backend(fileName string) (upload.Storage, error) {
 	return s.s3, nil
 }
 
+// VisibilityLocation implements upload.VisibilityLocatingStorage.
+func (s *RoutedStorage) VisibilityLocation(v upload.Visibility) string {
+	locating, ok := s.s3.(upload.VisibilityLocatingStorage)
+	if !ok {
+		return ""
+	}
+	return locating.VisibilityLocation(v)
+}
+
 // StorageLocation implements upload.LocatingStorage.
 func (s *RoutedStorage) StorageLocation() string {
 	if !s.s3Primary {
@@ -142,6 +153,23 @@ func (s *RoutedStorage) Rename(ctx context.Context, oldPath, newPath string) err
 		return serrors.Wrap(op, err)
 	}
 	return backend.Rename(ctx, oldPath, newPath)
+}
+
+// Copy implements upload.CopyingStorage for two S3 paths.
+func (s *RoutedStorage) Copy(ctx context.Context, sourcePath, targetPath string) error {
+	const op serrors.Op = "persistence.RoutedStorage.Copy"
+	if !upload.IsS3Path(sourcePath) || !upload.IsS3Path(targetPath) {
+		return serrors.Wrap(op, upload.ErrStorageBackendMismatch)
+	}
+	backend, err := s.backend(sourcePath)
+	if err != nil {
+		return serrors.Wrap(op, err)
+	}
+	copier, ok := backend.(upload.CopyingStorage)
+	if !ok {
+		return serrors.Wrap(op, serrors.NewUnimplemented("upload storage cannot copy"))
+	}
+	return copier.Copy(ctx, sourcePath, targetPath)
 }
 
 func (s *RoutedStorage) Delete(ctx context.Context, fileName string) error {

@@ -23,9 +23,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
@@ -454,7 +456,7 @@ func TestUploadController_DownloadStreamsS3UploadsToSignedInUsers(t *testing.T) 
 	controllers.NewUploadController(service, f.cfg).Register(router)
 	email, err := internet.NewEmail("viewer@example.com")
 	require.NoError(t, err)
-	viewer := user.New("View", "Er", email, user.UILanguageEN)
+	viewer := user.New("View", "Er", email, user.UILanguageEN, user.WithPermissions([]permission.Permission{permissions.UploadReadAll}))
 
 	serve := func(requestPath string, signedIn bool) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodGet, requestPath, nil)
