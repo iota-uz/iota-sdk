@@ -50,6 +50,10 @@ const fake: FakeOptions = {
   telegram: params.has('telegram'),
   agent,
   backtests: (params.get('bt') as FakeOptions['backtests']) ?? 'default',
+  // ?cannot=manage: the session has neither NotificationRules.Manage nor the right to test (NP7).
+  notifCan: { manage: !cannot.has('manage'), enable: !cannot.has('manage') && can.enable, test: !cannot.has('manage') },
+  notifConflict: params.has('notifConflict'),
+  splitCase: params.has('splitCase'),
 }
 ;(window as unknown as { __calls: FakeOptions['calls'] }).__calls = fake.calls
 installFake('/automations/rpc', fake)
@@ -57,7 +61,7 @@ installFake('/automations/rpc', fake)
 document.documentElement.dataset.theme = theme
 document.documentElement.lang = lang
 if (theme === 'dark') document.documentElement.classList.add('dark')
-const view = (params.get('view') ?? 'list') as 'list' | 'new' | 'editor' | 'backtests'
+const view = (params.get('view') ?? 'list') as 'list' | 'new' | 'editor' | 'backtests' | 'notifications'
 const context = {
   bootstrapVersion: '1.0.0',
   protocolVersion: SDK_IDENTITY.protocolVersion,

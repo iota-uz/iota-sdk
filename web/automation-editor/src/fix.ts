@@ -1,5 +1,6 @@
 // Fixes of validation issues; loaded with the validation panel, not with the canvas.
-import type { AutomationGraph } from './types'
+import { takenIds, uniqueId } from './graph'
+import type { AutomationGraph, GraphError, SplitFix } from './types'
 
 /** A fix path the editor can apply: a top-level param of a node ("nodes[2].params.tool_schema"). */
 export function removablePath(path: string): { index: number; param: string } | null {
@@ -16,4 +17,37 @@ export function applyFix(graph: AutomationGraph, path: string): AutomationGraph 
   const nodes = graph.nodes.slice()
   nodes[at.index] = { ...node, params }
   return { ...graph, nodes }
+}
+
+/**
+ * The graph with a split applied: the trigger gets its own copy of the node (the node's type, the split's
+ * params and the node's outgoing edges), and the trigger's edges to the node go to the copy. `copy` is the
+ * new node's id. Null when the split no longer fits the graph: the trigger or the node is gone, or the
+ * trigger does not lead straight to the node (a step between them is shared, so moving it is the author's).
+ */
+export function applySplit(graph: AutomationGraph, split: SplitFix): { graph: AutomationGraph; copy: string } | null {
+  const node = graph.nodes.find((n) => n.id === split.node)
+  const trigger = graph.triggers.find((tr) => tr.id === split.trigger)
+  if (!node || !trigger) return null
+  const direct = graph.edges.filter((e) => e.from.node === trigger.id && e.to === node.id)
+  if (direct.length === 0) return null
+  const copy = uniqueId(node.id, takenIds(graph))
+  const outgoing = graph.edges.filter((e) => e.from.node === node.id).map((e) => ({ from: { node: copy, outcome: e.from.outcome }, to: e.to }))
+  const edges = graph.edges.map((e) => (e.from.node === trigger.id && e.to === node.id ? { from: { ...e.from }, to: copy } : e))
+  const at = graph.nodes.indexOf(node)
+  const nodes = [...graph.nodes.slice(0, at + 1), { id: copy, type: node.type, params: structuredClone(split.params) }, ...graph.nodes.slice(at + 1)]
+  return { graph: { ...graph, nodes, edges: [...edges, ...outgoing] }, copy }
+}
+
+/** What applying an issue's fix gives: the graph, and the id of a node the fix added (placed near `near`). */
+export type FixResult = { graph: AutomationGraph; added?: { id: string; near: string } }
+
+/** Applies an issue's fix (a split or a removal), or null when the editor cannot apply it to this graph. */
+export function fixOf(graph: AutomationGraph, fix: NonNullable<GraphError['fix']>): FixResult | null {
+  if (fix.split) {
+    const done = applySplit(graph, fix.split)
+    return done ? { graph: done.graph, added: { id: done.copy, near: fix.split.node } } : null
+  }
+  const next = applyFix(graph, fix.remove)
+  return next ? { graph: next } : null
 }

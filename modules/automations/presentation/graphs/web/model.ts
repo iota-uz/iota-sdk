@@ -80,7 +80,7 @@ export function graphStatusText(t: Translator, s: GraphStatus): string {
 /** The icon of a run status and whether it needs attention. */
 export type IconName =
   | 'check' | 'x' | 'clock' | 'play' | 'pause' | 'alert' | 'dot' | 'bolt' | 'calendar' | 'hand' | 'plug' | 'filter' | 'plus' | 'search'
-  | 'robot' | 'code' | 'key' | 'globe' | 'lock' | 'copy' | 'trash' | 'refresh' | 'arrow'
+  | 'robot' | 'code' | 'key' | 'globe' | 'lock' | 'copy' | 'trash' | 'refresh' | 'arrow' | 'bell'
 
 export function runIcon(s: RunStatus): IconName {
   switch (s) {
@@ -435,4 +435,128 @@ export function writeRunsView(base: string, id: string, view: RunsView, current:
   if (view.state && view.state.length > 0) url.searchParams.set('state', view.state.join(','))
   if (view.subject) url.searchParams.set('subject', view.subject)
   return url.pathname + url.search
+}
+
+// ——— the section «Notifications» (#1351) ———
+export type NotificationsResult = RPC['automations.notifications']['result']
+export type NotificationEvent = NotificationsResult['events'][number]
+export type NotificationGraph = NotificationsResult['graphs'][number]
+export type DeliverNode = NotificationGraph['nodes'][number]
+export type NotificationsSave = RPC['automations.notifications_add']['result']
+export type NotificationsTest = RPC['automations.notifications_test']['result']
+export type RecipientKind = 'users' | 'groups' | 'roles'
+
+/** The node type that delivers the notification of the event that started the run. */
+export const DELIVER_RULE = 'notifications.deliver_rule'
+
+/** The catalog's events whose title has the query, by module (modules and titles in the language's order). */
+export function eventGroups(events: readonly NotificationEvent[], query: string, lang: string): { module: string; events: NotificationEvent[] }[] {
+  const q = query.trim().toLocaleLowerCase()
+  const hit = q ? events.filter((e) => (e.title || e.key).toLocaleLowerCase().includes(q)) : [...events]
+  const tag = intlTag(lang)
+  const byModule = new Map<string, NotificationEvent[]>()
+  for (const e of hit) byModule.set(e.module, [...(byModule.get(e.module) ?? []), e])
+  return [...byModule.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, tag))
+    .map(([module, list]) => ({ module, events: list.sort((a, b) => (a.title || a.key).localeCompare(b.title || b.key, tag)) }))
+}
+
+/** Whether an event can be added to a delivery node: not when it already feeds it or lacks a key the node names. */
+export type NodeChoice = { ok: true } | { ok: false; reason: 'already' } | { ok: false; reason: 'keys'; keys: string[] }
+
+export function nodeChoice(event: Pick<NotificationEvent, 'key' | 'recipient_keys'>, node: DeliverNode): NodeChoice {
+  if (node.events.includes(event.key)) return { ok: false, reason: 'already' }
+  const own = new Set(event.recipient_keys.map((k) => k.key))
+  const keys = node.recipient_keys.filter((k) => !own.has(k))
+  return keys.length > 0 ? { ok: false, reason: 'keys', keys } : { ok: true }
+}
+
+/** The result of «Send a test» in words (NP8). keyName names a recipient key. */
+export function testResultText(t: Translator, res: NotificationsTest, lang: string, keyName: (key: string) => string): string {
+  const parts = [res.to_self ? t('Notifications.Test.ToSelf') : counted(t, 'Notifications.Test.Sent', res.recipients, lang)]
+  if (res.skipped_keys.length > 0) parts.push(t('Notifications.Test.Skipped', { keys: res.skipped_keys.map(keyName).join(', ') }))
+  return parts.join(' ')
+}
+
+/** Why a notification graph needs attention, in words (NP6). */
+export function attentionText(t: Translator, item: { reason: string; owner?: string }): string {
+  switch (item.reason) {
+    case 'no_owner': return t('Notifications.Attention.NoOwner')
+    case 'owner_lost_access': return item.owner ? t('Notifications.Attention.OwnerLostNamed', { name: item.owner }) : t('Notifications.Attention.OwnerLost')
+  }
+  return t('Notifications.Attention.OtherReason')
+}
+
+/** A refusal of adding an event or creating a graph, in words (C1, C2): a graph error is named by its code. */
+export function saveErrorText(t: Translator, errors: readonly { code?: string }[]): string {
+  const codes = new Set(errors.map((e) => e.code))
+  if (codes.has('recipient_key_not_declared')) return t('Notifications.Errors.KeyNotDeclared')
+  if (codes.has('no_recipients')) return t('Notifications.Errors.NoRecipients')
+  if (codes.has('outside_scope')) return t('Notifications.Errors.OutsideScope')
+  if (codes.has('no_notification_definition')) return t('Notifications.Errors.NoDefinition')
+  for (const code of codes) if (code) console.warn('automations: notification graph refused', code)
+  return t('Notifications.Errors.Invalid')
+}
+
+/** The triggers that reach an item of a graph, following the edges. */
+function reachingTriggers(graph: AutomationGraph, id: string): AutomationGraph['triggers'] {
+  return graph.triggers.filter((trigger) => {
+    const seen = new Set([trigger.id])
+    const queue = [trigger.id]
+    while (queue.length > 0) {
+      const current = queue.shift()!
+      if (current === id) return true
+      for (const edge of graph.edges) {
+        if (edge.from.node === current && !seen.has(edge.to)) { seen.add(edge.to); queue.push(edge.to) }
+      }
+    }
+    return false
+  })
+}
+
+/**
+ * The recipient keys a delivery node may name (NP3): those every trigger event that reaches it declares (the
+ * catalog's participants). A node no trigger reaches may name none.
+ */
+export function commonRecipientKeys(graph: AutomationGraph, catalog: Pick<EditorCatalog, 'events'>, id: string): string[] {
+  const reaching = reachingTriggers(graph, id)
+  if (reaching.length === 0) return []
+  let keys: string[] | null = null
+  for (const trigger of reaching) {
+    const own = catalog.events.find((e) => e.key === trigger.event)?.participants ?? []
+    keys = keys === null ? [...own] : keys.filter((k) => own.includes(k))
+  }
+  return keys ?? []
+}
+
+/** The recipients param of a delivery node, read leniently: ids as the pickers keep them (strings). */
+export interface Recipients { users: string[]; groups: string[]; roles: string[]; recipient_keys: string[] }
+
+export function readRecipients(value: unknown): Recipients {
+  const v = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+  const list = (x: unknown) => (Array.isArray(x) ? x.filter((i) => typeof i === 'string' || typeof i === 'number').map(String) : [])
+  return { users: list(v.users), groups: list(v.groups), roles: list(v.roles), recipient_keys: list(v.recipient_keys) }
+}
+
+/** The recipients param as the node stores it: users and roles are numbers, empty lists are left out. */
+export function writeRecipients(r: Recipients): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  const nums = (ids: string[]) => ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+  if (r.users.length > 0) out.users = nums(r.users)
+  if (r.groups.length > 0) out.groups = [...r.groups]
+  if (r.roles.length > 0) out.roles = nums(r.roles)
+  if (r.recipient_keys.length > 0) out.recipient_keys = [...r.recipient_keys]
+  return out
+}
+
+/** The channels a node delivers on: empty is in-app only. */
+export function readChannels(value: unknown): string[] {
+  const list = Array.isArray(value) ? value.filter((c): c is string => typeof c === 'string') : []
+  return list.length > 0 ? list : ['in_app']
+}
+
+/** The channels param as the node stores it: in-app alone is the default and is left out. */
+export function writeChannels(channels: string[]): string[] | undefined {
+  const unique = [...new Set(channels)]
+  return unique.length === 0 || (unique.length === 1 && unique[0] === 'in_app') ? undefined : unique
 }

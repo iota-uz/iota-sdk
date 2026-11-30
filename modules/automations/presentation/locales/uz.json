@@ -792,6 +792,150 @@
           "Became": "boʻldi",
           "ParamsChanged": "{effects}: oʻsha effekt, boshqa mazmun bilan"
         }
+      },
+      "Notifications": {
+        "Title": "Bildirishnomalar",
+        "Lead": "Quyidagi har bir hodisani bildirishnoma graflari yetkazadi: hodisa grafni ishga tushiradi, yetkazish qadami bildirishnomani qabul qiluvchilarga yuboradi.",
+        "Path": "Yoʻl",
+        "LoadFailed": "«Bildirishnomalar» boʻlimini yuklab boʻlmadi.",
+        "Channels": "Kanallar va yetkazish",
+        "Search": "Hodisalarni qidirish",
+        "ResetSearch": "Qidiruvni tozalash",
+        "EmptyTitle": "Bildirishnomali hodisalar hali yoʻq",
+        "EmptyText": "Modullar oʻz bildirishnomalarini eʼlon qilganda hodisalar shu yerda paydo boʻladi.",
+        "ReadOnly": "Boʻlimni koʻrishingiz mumkin. Uni oʻzgartirish uchun «Bildirishnoma sozlamalarini boshqarish» huquqi kerak.",
+        "NotConfigured": "Sozlanmagan",
+        "GraphOn": "Yoqilgan",
+        "GraphOff": "Oʻchirilgan",
+        "NotDelivering": "hodisa yetkazish qadamiga ulanmagan",
+        "Configure": "Sozlash",
+        "ConfigureTitle": "«{event}»ni sozlash",
+        "OpenGraph": "Grafni ochish",
+        "How": "Qanday yetkazish",
+        "ModeAdd": "Mavjud bildirishnoma grafiga qoʻshish",
+        "ModeCreate": "Shablondan yangi graf yaratish",
+        "NoGraphs": "Bildirishnoma graflari hali yoʻq.",
+        "Graph": "Graf",
+        "Step": "Yetkazish qadami",
+        "StepName": "Yetkazish qadami {n}",
+        "StepFeeds": "Yetkazadi: {events}",
+        "StepNoEvents": "Unga hali hech qaysi hodisa olib kelmaydi",
+        "StepKeys": "Hodisadan qabul qiluvchilar: {keys}",
+        "StepAlready": "Bu hodisani allaqachon yetkazadi.",
+        "StepNoKey": "Mavjud emas: bu hodisada {keys} qabul qiluvchisi yoʻq. Yangi graf yarating yoki boshqa qadamni tanlang.",
+        "NoSteps": "Bu grafda yetkazish qadami yoʻq.",
+        "Name": "Graf nomi",
+        "DefaultName": "Bildirishnomalar: {module}",
+        "Recipients": "Qabul qiluvchilar",
+        "NobodyHint": "Kamida bitta qabul qiluvchini tanlang.",
+        "Add": "Grafga qoʻshish",
+        "Adding": "Qoʻshilmoqda…",
+        "Create": "Graf yaratish",
+        "Creating": "Yaratilmoqda…",
+        "Added": "«{event}» «{name}»ga qoʻshildi",
+        "Created": "«{name}» yaratildi va yoqildi",
+        "CreatedOff": "«{name}» yaratildi, lekin yoqilmadi: sababini koʻrish uchun uni oching",
+        "Conflict": "{by} oʻzgartirdi. Graflarni qayta oʻqing va yana tanlang.",
+        "ConflictAt": "{by} {time} da oʻzgartirdi. Graflarni qayta oʻqing va yana tanlang.",
+        "Reload": "Qayta oʻqish",
+        "ReloadFailed": "Graflarni qayta oʻqib boʻlmadi. Bir daqiqadan soʻng qayta urining.",
+        "StillWaiting": "Server javobini hali kutyapmiz. Hech narsa ikki marta saqlanmaydi.",
+        "Columns": {
+          "Event": "Hodisa",
+          "Delivery": "Kim yetkazadi",
+          "Actions": "Amallar"
+        },
+        "Actions": {
+          "Load": "bildirishnomalarni yuklash",
+          "Add": "hodisani grafga qoʻshish",
+          "Create": "graf yaratish",
+          "Test": "sinov yuborish",
+          "Own": "grafni yoqish"
+        },
+        "Legacy": {
+          "Title": "Eski sozlama",
+          "Recipients": "Qabul qiluvchilar",
+          "Channels": "Kanallar",
+          "State": "Holat",
+          "Off": "Oʻchirilgan"
+        },
+        "Test": {
+          "Send": "Sinov yuborish",
+          "Sending": "Yuborilmoqda…",
+          "Sent": {
+            "Singular": "{count} ta qabul qiluvchiga yuborildi.",
+            "Paucal": "{count} ta qabul qiluvchiga yuborildi.",
+            "Multiple": "{count} ta qabul qiluvchiga yuborildi.",
+            "Plural": "{count} ta qabul qiluvchiga yuborildi."
+          },
+          "ToSelf": "Bu hodisani hali hech narsa yetkazmaydi: sinov sizga yuborildi.",
+          "Skipped": "Oʻtkazib yuborildi (sinovda bunday ishtirokchi yoʻq): {keys}."
+        },
+        "Attention": {
+          "Title": "Eʼtibor talab qiladi",
+          "NoOwner": "Oʻchirilgan: grafning bildirishnomalarni boshqarish huquqiga ega egasi yoʻq, shuning uchun u ishga tushmaydi.",
+          "OwnerLost": "Oʻchirilgan: egasida endi bildirishnomalarni boshqarish huquqi yoʻq.",
+          "OwnerLostNamed": "Oʻchirilgan: egasi {name}da endi bildirishnomalarni boshqarish huquqi yoʻq.",
+          "OtherReason": "Oʻchirilgan: graf ishga tusha olmaydi.",
+          "Own": "Egasini tayinlash va yoqish",
+          "Owning": "Yoqilmoqda…",
+          "Enabled": "«{name}» yoqildi, egasi — siz",
+          "Invalid": "Grafda xatolar bor: uni oching va avval ularni tuzating."
+        },
+        "Errors": {
+          "KeyNotDeclared": "Bu qadamning hodisalaridan birida qadam koʻrsatgan qabul qiluvchi yoʻq. Boshqa qadamni tanlang yoki yangi graf yarating.",
+          "NoRecipients": "Kamida bitta qabul qiluvchini tanlang.",
+          "OutsideScope": "Bu grafda bildirishnomalardan boshqa qadamlar bor: uni oʻzgartirish uchun avtomatlashtirishlarni tahrirlash huquqi kerak.",
+          "NoDefinition": "Bu hodisaning oʻz bildirishnomasi yoʻq, uni graf orqali yetkazib boʻlmaydi.",
+          "Invalid": "Graf tekshiruvdan oʻtmadi. Nimani tuzatish kerakligini koʻrish uchun uni oching."
+        },
+        "ConfigureNamed": "«{event}»ni sozlash",
+        "TestNamed": "«{event}» uchun sinov yuborish"
+      },
+      "Recipients": {
+        "Users": "Odamlar",
+        "Groups": "Guruhlar",
+        "Roles": "Rollar",
+        "Keys": "Hodisadan",
+        "KeysHint": "Faqat bu qadamning har bir hodisasi koʻrsatgan qabul qiluvchilar taklif qilinadi.",
+        "NoCommonKeys": "Bu qadam hodisalarining umumiy qabul qiluvchilari yoʻq.",
+        "KeyNotCommon": "Bu qabul qiluvchi qadamning hamma hodisalarida yoʻq: uni olib tashlang yoki hodisani alohida qadamga chiqaring.",
+        "Channels": "Kanallar",
+        "ChannelsDefault": "Kanal tanlanmasa, bildirishnoma faqat ilovaga keladi.",
+        "Level": "Daraja",
+        "LevelDefault": "Hodisada belgilanganidek",
+        "Levels": {
+          "info": "Maʼlumot",
+          "success": "Muvaffaqiyat",
+          "warning": "Ogohlantirish",
+          "error": "Xato"
+        },
+        "Search": {
+          "users": "Odamni ism yoki pochta boʻyicha toping",
+          "groups": "Guruhni toping",
+          "roles": "Rolni toping"
+        },
+        "None": {
+          "users": "Tanlash uchun hech kim yoʻq",
+          "groups": "Guruhlar yoʻq",
+          "roles": "Rollar yoʻq"
+        },
+        "Unknown": {
+          "users": "Oʻchirilgan foydalanuvchi",
+          "groups": "Oʻchirilgan guruh",
+          "roles": "Oʻchirilgan rol"
+        },
+        "NothingFor": "«{query}»ga hech narsa mos kelmadi",
+        "Count": "Topildi: {shown}",
+        "CountMore": "Koʻrsatildi: {shown}, yana bor",
+        "CountOf": "{total} tadan {shown} ta",
+        "More": "Yana koʻrsatish",
+        "Load": "roʻyxatni yuklash",
+        "Chosen": "Tanlangan: {label}",
+        "Remove": "{name}ni olib tashlash",
+        "Resolving": "Yuklanmoqda…",
+        "Selected": "Tanlangan",
+        "Nobody": "Hech kim"
       }
     },
     "Title": "Avtomatlashtirishlar",

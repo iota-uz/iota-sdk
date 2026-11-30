@@ -26,6 +26,7 @@ const PATHS: Record<IconName, string> = {
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   refresh: 'M20 11a8 8 0 0 0-14.3-4.6L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.6L20 16M20 20v-4h-4',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0',
 }
 
 export function Icon(props: { name: IconName; size?: number; class?: string; label?: string }): JSX.Element {

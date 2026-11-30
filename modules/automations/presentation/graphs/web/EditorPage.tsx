@@ -10,10 +10,11 @@ import { useApp } from './context'
 import { DeleteDialog, DisableDialog, ReviewDialog } from './Dialogs'
 import { Icon } from './Icon'
 import {
-  editorLocale, emptyGraph, errorCode, errorText, graphPath, readRunsView, runDataOf, runSummaryOf, writeRunsView,
+  DELIVER_RULE, editorLocale, emptyGraph, errorCode, errorText, graphPath, readRunsView, runDataOf, runSummaryOf, writeRunsView,
   type ConnectionOptions, type GetResult, type ManualTrigger,
 } from './model'
 import { BacktestsLink } from './BacktestsLink'
+import { DeliverChannelsField, DeliverRecipientsField, type DeliverInfo } from './DeliverRuleFields'
 import { RunDialog } from './RunDialog'
 import { StatePanel } from './StatePanel'
 
@@ -468,8 +469,32 @@ export default function EditorPage(): JSX.Element {
     return kindsOf(nodeType).flatMap((k) => data.connections[k] ?? [])
   }
 
-  // A node's connection: the tenant's working connections of the node's connector kinds.
+  // The tenant's channels and the names of recipient keys, read once for a delivery step (#1351).
+  const [deliverInfo, setDeliverInfo] = createSignal<DeliverInfo | undefined>()
+  let deliverAsked = false
+  const askDeliverInfo = () => {
+    if (deliverAsked) return
+    deliverAsked = true
+    app.call('automations.notifications', {})
+      .then((res) => setDeliverInfo({ channels: res.channels, events: res.events }))
+      .catch((e) => { console.warn('automations: the notification channels did not load', e); setDeliverInfo(null) })
+  }
+
+  // A node's connection: the tenant's working connections of the node's connector kinds. A delivery step's
+  // recipients and channels: pickers and checkboxes by name (NP3).
   const fieldSlot: FieldSlot = (field) => {
+    if (field.nodeType === DELIVER_RULE && (field.param === 'recipients' || field.param === 'channels')) {
+      const data = loaded()
+      if (!data) return undefined
+      askDeliverInfo()
+      const Field = field.param === 'recipients' ? DeliverRecipientsField : DeliverChannelsField
+      return (
+        <Field
+          nodeId={field.nodeId} value={field.value} onChange={field.onChange} readOnly={field.readOnly}
+          graph={field.graph} catalog={data.catalog} info={deliverInfo()}
+        />
+      )
+    }
     if (field.param !== 'connection') return undefined
     if (!loaded() || kindsOf(field.nodeType).length === 0) return undefined
     const options = connectionsOf(field.nodeType)

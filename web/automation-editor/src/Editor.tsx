@@ -1047,8 +1047,16 @@ function EditorBody(props: EditorProps): JSX.Element {
                 catalog={props.catalog}
                 locale={props.locale}
                 onPick={pickIssue}
-                // An issue's fix (a pinned tool schema the server changed: dropped, the next save pins it anew).
-                onFix={readOnly() ? undefined : (next) => { commitGraph(next); void validate(next) }}
+                // An issue's fix (a pinned tool schema the server changed: dropped, the next save pins it anew; an
+                // event moved to its own delivery node: the copy stands next to the original). One history step.
+                onFix={readOnly() ? undefined : (fixed) => {
+                  const at = fixed.added ? layout()[fixed.added.near] : undefined
+                  const placed = fixed.added && at
+                    ? { ...layout(), [fixed.added.id]: placeNew(fixed.graph, props.catalog, layout(), fixed.added.id, { near: at }) }
+                    : layout()
+                  commit({ graph: fixed.graph, layout: ensureLayout(fixed.graph, props.catalog, placed) })
+                  void validate(fixed.graph)
+                }}
                 onRetry={() => void validate()}
                 onClose={() => setValidationOpen(false)}
               />

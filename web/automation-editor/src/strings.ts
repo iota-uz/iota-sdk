@@ -118,6 +118,8 @@ export type Strings = {
     noConnection(title: string): string
     close: string
     graph: string
+    /** The action of a fix that moves an event off a shared delivery node onto its own copy. */
+    split: string
   }
   settings: {
     title: string
@@ -295,6 +297,7 @@ const en: Strings = {
     noConnection: (title) => `“${title}”: its connection is unavailable. Reconnect it in Integrations or pick another connection.`,
     close: 'Close validation',
     graph: 'Automation',
+    split: 'Move the event to its own delivery node',
   },
   settings: {
     title: 'Automation settings',
@@ -493,6 +496,7 @@ const ru: Strings = {
     noConnection: (title) => `«${title}»: подключение недоступно. Переподключите его в «Интеграциях» или выберите другое.`,
     close: 'Закрыть проверку',
     graph: 'Автоматизация',
+    split: 'Вынести событие на отдельную ноду',
   },
   settings: {
     title: 'Настройки автоматизации',
@@ -691,6 +695,7 @@ const uz: Strings = {
     noConnection: (title) => `«${title}»: ulanish mavjud emas. Uni «Integratsiyalar»da qayta ulang yoki boshqasini tanlang.`,
     close: 'Tekshiruvni yopish',
     graph: 'Avtomatlashtirish',
+    split: 'Hodisani alohida yetkazish qadamiga chiqarish',
   },
   settings: {
     title: 'Avtomatlashtirish sozlamalari',
@@ -889,6 +894,7 @@ const uzCyrl: Strings = {
     noConnection: (title) => `«${title}»: уланиш мавжуд эмас. Уни «Интеграциялар»да қайта уланг ёки бошқасини танланг.`,
     close: 'Текширувни ёпиш',
     graph: 'Автоматлаштириш',
+    split: 'Ҳодисани алоҳида етказиш қадамига чиқариш',
   },
   settings: {
     title: 'Автоматлаштириш созламалари',

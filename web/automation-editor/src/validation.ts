@@ -75,9 +75,17 @@ export function rebaseErrors(errors: readonly GraphError[], from: AutomationGrap
   const out: GraphError[] = []
   for (const error of errors) {
     const path = rebasePath(error.path, from, to)
-    // A fix names an item by its index too: it follows the same item, or it is dropped.
-    const remove = error.fix && rebasePath(error.fix.remove, from, to)
-    if (path !== null) out.push({ ...error, path, fix: remove ? { ...error.fix!, remove } : undefined } as GraphError)
+    if (path === null) continue
+    // A removal names an item by its index too: it follows the same item, or it is dropped. A split names
+    // its trigger and node by id: it stays while both are in the graph.
+    const fix = error.fix
+    if (fix?.split) {
+      const kept = to.triggers.some((tr) => tr.id === fix.split!.trigger) && to.nodes.some((n) => n.id === fix.split!.node)
+      out.push({ ...error, path, fix: kept ? fix : undefined } as GraphError)
+      continue
+    }
+    const remove = fix && rebasePath(fix.remove, from, to)
+    out.push({ ...error, path, fix: remove ? { ...fix!, remove } : undefined } as GraphError)
   }
   return out
 }

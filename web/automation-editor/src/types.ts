@@ -90,9 +90,17 @@ export type CatalogNode = {
 
 export type GraphError = {
   path: string; message: string; line?: number; column?: number; code?: string
-  /** An action that resolves the issue: remove the value at `remove` (a later save fills it anew). */
-  fix?: { remove: string; label: string }
+  /**
+   * An action that resolves the issue: remove the value at `remove` (a later save fills it anew), or, with
+   * `split`, give a trigger its own copy of a node (`remove` is then empty).
+   */
+  fix?: { remove: string; label: string; split?: SplitFix }
 }
+/**
+ * Moves `trigger` off `node` onto a copy of it: the copy takes the node's type, `params` and outgoing edges,
+ * and the trigger's edges to the node go to the copy (a delivery node whose recipient key one event lacks).
+ */
+export type SplitFix = { trigger: string; node: string; params: Record<string, unknown> }
 /** url: the subject's page, when the host knows it (a run's «Open <subject>»). */
 export type Subject = { entity: string; key: string; label?: string; url?: string }
 
