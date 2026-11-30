@@ -103,18 +103,14 @@ describe('a split fix', () => {
     expect(removed?.graph.nodes[0]?.params).toEqual({ tool: 'weather' })
     expect(fixOf(shared, { remove: '', label: 'Move' })).toBeNull()
   })
-  it('a split stays on its issue while its trigger and node are in the graph', async () => {
-    const { rebaseErrors } = await import('./validation')
-    const error = { path: 'nodes[0].params.recipients.recipient_keys', message: 'no buyer', code: 'recipient_key_not_declared', fix: { remove: '', label: 'Move', split } }
+  it('a split names its trigger and node by id, so it applies after other edits and not once they are gone', () => {
     const edited = { ...shared, nodes: [{ id: 'first', type: 'end', params: {} }, ...shared.nodes] } as AutomationGraph
-    const [moved] = rebaseErrors([error], shared, edited)
-    expect(moved?.path).toBe('nodes[1].params.recipients.recipient_keys')
-    expect(moved?.fix?.split).toEqual(split)
+    expect(applySplit(edited, split)).not.toBeNull()
     const noTrigger = { ...edited, triggers: [edited.triggers[0]!] } as AutomationGraph
-    expect(rebaseErrors([error], shared, noTrigger)[0]?.fix).toBeUndefined()
+    expect(applySplit(noTrigger, split)).toBeNull()
     // The author removed «buyer» from the node after the check: nothing is left to split off.
     const resolved = { ...edited, nodes: edited.nodes.map((n) => (n.id === 'deliver' ? { ...n, params: { recipients: { users: [7] }, channels: ['email'] } } : n)) } as AutomationGraph
-    expect(rebaseErrors([error], shared, resolved)[0]?.fix).toBeUndefined()
+    expect(applySplit(resolved, split)).toBeNull()
   })
 })
 

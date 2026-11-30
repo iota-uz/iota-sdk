@@ -79,6 +79,10 @@ for (const theme of ['light', 'dark']) {
     const panel = page.getByTestId('deliver-recipients')
     await expect(panel.getByTestId('chip').filter({ hasText: 'Dilnoza Karimova' })).toBeVisible()
     await expect(panel.getByTestId('chip').filter({ hasText: 'Operators' })).toBeVisible()
+    // The channels load after the panel: the shot waits for their checkboxes, never the loading line.
+    const channels = page.getByTestId('deliver-channels')
+    await expect(channels.getByText('Email', { exact: true })).toBeVisible()
+    await expect(channels.getByRole('status')).toHaveCount(0)
     await settle(page)
     await expectNoA11yViolations(page, { include: ['[data-testid="deliver-recipients"]', '[data-testid="deliver-channels"]'] })
     await expect(page).toHaveScreenshot(`deliver-step-1440-${theme}.png`)

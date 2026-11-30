@@ -1,6 +1,5 @@
 // Maps the paths of graph errors (`nodes[2].params.expression`, `triggers[0].filter`, `edges[3]`) to
 // the canvas item and the field they are about.
-import { applySplit } from './fix'
 import type { AutomationGraph, GraphError } from './types'
 
 export type ErrorTarget = { id: string | null; field: string | null }
@@ -76,33 +75,11 @@ export function rebaseErrors(errors: readonly GraphError[], from: AutomationGrap
   const out: GraphError[] = []
   for (const error of errors) {
     const path = rebasePath(error.path, from, to)
-    if (path === null) continue
-    // A removal names an item by its index too: it follows the same item, or it is dropped. A split names
-    // its trigger and node by id and applies to the node's params as they are then: it stays while both are
-    // in the graph and the node still holds a value the split drops (otherwise the edit resolved the issue).
-    const fix = error.fix
-    if (fix?.split) {
-      const split = fix.split
-      const node = to.nodes.find((n) => n.id === split.node)
-      // Kept while the node still holds a dropped value and the split still resolves something in this graph
-      // (the same check the panel's Fix applies).
-      const kept = node !== undefined && holdsDropped(node.params, split.drop ?? {}) && applySplit(to, split) !== null
-      out.push({ ...error, path, fix: kept ? fix : undefined } as GraphError)
-      continue
-    }
-    const remove = fix && rebasePath(fix.remove, from, to)
-    out.push({ ...error, path, fix: remove ? { ...fix!, remove } : undefined } as GraphError)
+    // A fix names an item by its index too: it follows the same item, or it is dropped.
+    const remove = error.fix && rebasePath(error.fix.remove, from, to)
+    if (path !== null) out.push({ ...error, path, fix: remove ? { ...error.fix!, remove } : undefined } as GraphError)
   }
   return out
-}
-
-/** Whether a list param named by a dotted path of `drop` still holds one of the values listed for it. */
-function holdsDropped(params: unknown, drop: Record<string, string[]>): boolean {
-  return Object.entries(drop).some(([path, values]) => {
-    let at: unknown = params
-    for (const key of path.split('.')) at = typeof at === 'object' && at !== null && !Array.isArray(at) ? (at as Record<string, unknown>)[key] : undefined
-    return Array.isArray(at) && at.some((v) => values.includes(v as string))
-  })
 }
 
 /** A path of `from` as a path of `to` (the same item, by id), or null when the item is gone. */

@@ -37,6 +37,8 @@ export function applySplit(graph: AutomationGraph, split: SplitFix): { graph: Au
   const outgoing = graph.edges.filter((e) => e.from.node === node.id).map((e) => ({ from: { node: copy, outcome: e.from.outcome }, to: e.to }))
   const edges = graph.edges.map((e) => (e.from.node === trigger.id && e.to === node.id ? { from: { ...e.from }, to: copy } : e))
   const at = graph.nodes.indexOf(node)
+  // An edit made since the check removed every dropped value: the issue is resolved, nothing to split.
+  if (!holdsDropped(node.params, split.drop ?? {})) return null
   const params = dropValues(structuredClone((node.params ?? {}) as Record<string, unknown>), split.drop ?? {})
   if (split.require?.length && !split.require.some((path) => nonEmptyList(params, path))) return null
   const nodes = [...graph.nodes.slice(0, at + 1), { id: copy, type: node.type, params }, ...graph.nodes.slice(at + 1)]
@@ -78,6 +80,15 @@ function reachesOtherwise(graph: AutomationGraph, from: string, to: string): boo
     }
   }
   return false
+}
+
+/** Whether a list param named by a dotted path of `drop` still holds one of the values listed for it. */
+function holdsDropped(params: unknown, drop: Record<string, string[]>): boolean {
+  return Object.entries(drop).some(([path, values]) => {
+    let at: unknown = params
+    for (const key of path.split('.')) at = isRecord(at) ? at[key] : undefined
+    return Array.isArray(at) && at.some((v) => values.includes(v as string))
+  })
 }
 
 /** Whether the param at a dotted path is a non-empty list. */

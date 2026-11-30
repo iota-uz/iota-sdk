@@ -6,8 +6,17 @@ import { Icon } from './icons'
 import { describeItem } from './names'
 import { strings } from './strings'
 import type { AutomationGraph, EditorCatalog, EditorLocale, GraphError } from './types'
-import { fixOf, type FixResult } from './fix'
+import { fixOf } from './fix'
 import { errorTarget, issuesOf, type ValidationState } from './validation'
+
+/** The action of a fix that moves an event off a shared delivery node onto its own copy (the panel's own: it
+ * loads with the panel, not with the canvas). */
+const SPLIT: Record<EditorLocale, string> = {
+  en: 'Move the event to its own delivery node',
+  ru: 'Вынести событие на отдельную ноду',
+  uz: 'Hodisani alohida yetkazish qadamiga chiqarish',
+  'uz-Cyrl': 'Ҳодисани алоҳида етказиш қадамига чиқариш',
+}
 
 export interface ValidationPanelProps {
   /** Closing: it plays its leaving animation, inert (#1352). */
@@ -18,7 +27,7 @@ export interface ValidationPanelProps {
   locale: EditorLocale
   onPick(target: { id: string | null; field: string | null }): void
   /** Takes the graph with an issue's fix applied and the node it added, if any (absent: fixes are not offered, e.g. read only). */
-  onFix?(result: FixResult): void
+  onFix?(graph: AutomationGraph): void
   onRetry(): void
   onClose(): void
 }
@@ -42,8 +51,8 @@ export function ValidationPanel(props: ValidationPanelProps): JSX.Element {
             straight to the node is the author's to move). A split's label is the editor's own, in the locale. */}
         <Show when={error.fix && props.onFix && fixOf(props.graph, error.fix)}>
           {(result) => (
-            <button type="button" class="ae-btn ae-btn--secondary ae-issue__fix" data-fix={error.fix!.split ? 'split' : 'remove'} onClick={() => props.onFix?.(result())}>
-              {error.fix!.split ? t().validation.split : error.fix!.label}
+            <button type="button" class="ae-btn ae-btn--secondary ae-issue__fix" data-fix={error.fix!.split ? 'split' : 'remove'} onClick={() => props.onFix?.(result().graph)}>
+              {error.fix!.split ? (SPLIT[props.locale] ?? SPLIT.en) : error.fix!.label}
             </button>
           )}
         </Show>
