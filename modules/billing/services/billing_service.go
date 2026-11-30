@@ -33,28 +33,59 @@ type RefundTransactionCommand struct {
 }
 
 type BillingService struct {
-	repo      billing.Repository
-	providers map[billing.Gateway]billing.Provider
-	publisher eventbus.EventBus
-	callback  billing.TransactionCallback
-	mu        sync.RWMutex
+	repo        billing.Repository
+	providers   map[billing.Gateway]billing.Provider
+	publisher   eventbus.EventBus
+	credentials *billing.CredentialsResolver
+	callback    billing.TransactionCallback
+	mu          sync.RWMutex
+}
+
+// Option configures a BillingService.
+type Option func(*BillingService)
+
+// WithCredentials sets the resolver of the companies' merchant credentials: the gateway controllers verify
+// an incoming request with the credentials of the transaction it names, through it. Without one every
+// gateway callback is refused.
+func WithCredentials(resolver *billing.CredentialsResolver) Option {
+	return func(s *BillingService) {
+		s.credentials = resolver
+	}
 }
 
 func NewBillingService(
 	repo billing.Repository,
 	providers []billing.Provider,
 	publisher eventbus.EventBus,
+	opts ...Option,
 ) *BillingService {
 	providerMap := make(map[billing.Gateway]billing.Provider)
 	for _, provider := range providers {
 		providerMap[provider.Gateway()] = provider
 	}
 
-	return &BillingService{
+	s := &BillingService{
 		repo:      repo,
 		providers: providerMap,
 		publisher: publisher,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	return s
+}
+
+// Credentials is the resolver of merchant credentials; it answers ErrCredentialsNotConfigured when none
+// was set.
+func (s *BillingService) Credentials() *billing.CredentialsResolver {
+	return s.credentials
+}
+
+// Provider is the provider registered for gateway, nil when there is none.
+func (s *BillingService) Provider(gateway billing.Gateway) billing.Provider {
+	return s.providers[gateway]
 }
 
 func (s *BillingService) Count(ctx context.Context, params *billing.FindParams) (int64, error) {
@@ -77,13 +108,22 @@ func (s *BillingService) GetPaginated(ctx context.Context, params *billing.FindP
 	return s.repo.GetPaginated(ctx, params)
 }
 
+// Create opens a payment. A gateway provider binds it to the company's current merchant account
+// (billing.MerchantBinding) before it is saved; the tenant is cmd.TenantID, or the request's when that is
+// empty.
 func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionCommand) (billing.Transaction, error) {
+	tenantID := cmd.TenantID
+	if tenantID == uuid.Nil {
+		if fromCtx, err := composables.UseTenantID(ctx); err == nil {
+			tenantID = fromCtx
+		}
+	}
 	entity := billing.New(
 		cmd.Quantity,
 		cmd.Currency,
 		cmd.Gateway,
 		cmd.Details,
-		billing.WithTenantID(cmd.TenantID),
+		billing.WithTenantID(tenantID),
 	)
 
 	provider := s.providers[entity.Gateway()]

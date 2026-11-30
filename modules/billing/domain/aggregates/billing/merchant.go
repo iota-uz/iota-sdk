@@ -1,0 +1,289 @@
+package billing
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+
+	"github.com/google/uuid"
+)
+
+// MerchantBinding names the merchant account a transaction was opened under: the company's connection to a
+// gateway, the version of that connection's credentials, and the account the gateway knows the merchant by
+// (Payme merchant id, Click service id, Octo shop id).
+//
+// A transaction is bound once, when it is created, and the binding is never rewritten: a retry, a refund or
+// a gateway callback works with the credentials of this account, not with whatever the company is connected
+// to now, so a rotation or a switch to another account cannot move a payment that is already under way.
+type MerchantBinding struct {
+	// ConnectionID is the application's identifier of the connection (a row id, a secret path); opaque to
+	// the SDK.
+	ConnectionID string
+	// Version is the credentials version the transaction was created with, from 1.
+	Version int
+	// Account is the public identifier of the merchant at the gateway. It is not a secret.
+	Account string
+}
+
+// IsZero reports whether no binding is recorded (a transaction created before bindings existed, or by a
+// gateway without credentials).
+func (b MerchantBinding) IsZero() bool {
+	return b.ConnectionID == "" && b.Version == 0 && b.Account == ""
+}
+
+// PaymeCredentials are a Payme cashbox's: the merchant id put into checkout links and the key Payme signs
+// its Merchant API calls with (Basic auth, "Paycom:<key>").
+type PaymeCredentials struct {
+	MerchantID string
+	SecretKey  string
+}
+
+// String never prints the key.
+func (c PaymeCredentials) String() string { return "payme{merchant_id=" + c.MerchantID + "}" }
+
+// GoString never prints the key.
+func (c PaymeCredentials) GoString() string { return c.String() }
+
+// ClickCredentials are a Click service's: the identifiers put into checkout links and callbacks' signatures,
+// and the secret key the callbacks are signed with. MerchantUserID authenticates Merchant API calls
+// (reversal) and may be zero when those are not used.
+type ClickCredentials struct {
+	ServiceID      int64
+	MerchantID     int64
+	MerchantUserID int64
+	SecretKey      string
+}
+
+// String never prints the key.
+func (c ClickCredentials) String() string {
+	return "click{service_id=" + strconv.FormatInt(c.ServiceID, 10) + " merchant_id=" + strconv.FormatInt(c.MerchantID, 10) + "}"
+}
+
+// GoString never prints the key.
+func (c ClickCredentials) GoString() string { return c.String() }
+
+// OctoCredentials are an Octo shop's: the shop id and secret of outbound API calls (prepare, check status,
+// refund) and the hash Octo signs its notifications with.
+type OctoCredentials struct {
+	ShopID     int32
+	Secret     string
+	SecretHash string
+}
+
+// String never prints the secrets.
+func (c OctoCredentials) String() string {
+	return "octo{shop_id=" + strconv.FormatInt(int64(c.ShopID), 10) + "}"
+}
+
+// GoString never prints the secrets.
+func (c OctoCredentials) GoString() string { return c.String() }
+
+// MerchantCredentials is one version of a company's connection to a gateway, read whole: exactly one of
+// Payme, Click and Octo is set, the one of Gateway.
+type MerchantCredentials struct {
+	TenantID uuid.UUID
+	Gateway  Gateway
+	Binding  MerchantBinding
+	Payme    *PaymeCredentials
+	Click    *ClickCredentials
+	Octo     *OctoCredentials
+}
+
+// String never prints a secret.
+func (c MerchantCredentials) String() string {
+	return fmt.Sprintf("merchant{tenant=%s gateway=%s connection=%s version=%d account=%s}",
+		c.TenantID, c.Gateway, c.Binding.ConnectionID, c.Binding.Version, c.Binding.Account)
+}
+
+// GoString never prints a secret.
+func (c MerchantCredentials) GoString() string { return c.String() }
+
+// Validate checks that the credentials are complete for their gateway and that Binding.Account names the
+// account they belong to.
+func (c MerchantCredentials) Validate() error {
+	if c.Binding.Version < 1 {
+		return fmt.Errorf("%w: %s credentials have no version", ErrCredentialsInvalid, c.Gateway)
+	}
+	switch c.Gateway {
+	case Payme:
+		if c.Payme == nil || c.Payme.MerchantID == "" || c.Payme.SecretKey == "" {
+			return fmt.Errorf("%w: payme needs a merchant id and a secret key", ErrCredentialsInvalid)
+		}
+	case Click:
+		if c.Click == nil || c.Click.ServiceID == 0 || c.Click.MerchantID == 0 || c.Click.SecretKey == "" {
+			return fmt.Errorf("%w: click needs a service id, a merchant id and a secret key", ErrCredentialsInvalid)
+		}
+	case Octo:
+		if c.Octo == nil || c.Octo.ShopID == 0 || c.Octo.Secret == "" {
+			return fmt.Errorf("%w: octo needs a shop id and a secret", ErrCredentialsInvalid)
+		}
+	case Stripe, Cash, Transfer, Integrator, Uzum:
+		return fmt.Errorf("%w: gateway %s has no merchant credentials", ErrCredentialsInvalid, c.Gateway)
+	default:
+		return fmt.Errorf("%w: unknown gateway %s", ErrCredentialsInvalid, c.Gateway)
+	}
+	if account := AccountOf(c); account != c.Binding.Account {
+		return fmt.Errorf("%w: binding names account %q, credentials belong to %q", ErrCredentialsInvalid, c.Binding.Account, account)
+	}
+	return nil
+}
+
+// AccountOf is the public account identifier of credentials: Payme merchant id, Click service id, Octo shop id.
+func AccountOf(c MerchantCredentials) string {
+	switch {
+	case c.Payme != nil:
+		return c.Payme.MerchantID
+	case c.Click != nil:
+		return strconv.FormatInt(c.Click.ServiceID, 10)
+	case c.Octo != nil:
+		return strconv.FormatInt(int64(c.Octo.ShopID), 10)
+	}
+	return ""
+}
+
+var (
+	// ErrCredentialsNotConfigured is returned when the company has no connection to the gateway. A caller
+	// never substitutes credentials from the environment or another company.
+	ErrCredentialsNotConfigured = errors.New("billing: the company has no credentials for this gateway")
+	// ErrCredentialsUnavailable is returned when the credentials store cannot be read (an outage, a denied
+	// read). It is never answered with older or environment credentials.
+	ErrCredentialsUnavailable = errors.New("billing: merchant credentials are unavailable")
+	// ErrCredentialsInvalid is returned when a stored version is incomplete or contradicts its binding.
+	ErrCredentialsInvalid = errors.New("billing: merchant credentials are invalid")
+	// ErrMerchantMismatch is returned when a transaction's merchant account can no longer be resolved to
+	// credentials: the version it is bound to is gone and the connection now names another account.
+	ErrMerchantMismatch = errors.New("billing: the transaction's merchant account has no credentials")
+)
+
+// CredentialsSource reads a company's merchant credentials at run time. Implementations read the current
+// value on every call (or cache no longer than a rotation may take to apply) and never fall back to the
+// environment, a shared account or another company's connection; their errors never carry a secret.
+//
+// The tenant is always passed explicitly: gateway callbacks arrive without a session, and their tenant is
+// the transaction's.
+type CredentialsSource interface {
+	// Current is the credentials a new payment of the company opens with: the latest version of its
+	// connection to gateway. ErrCredentialsNotConfigured when there is none.
+	Current(ctx context.Context, tenantID uuid.UUID, gateway Gateway) (MerchantCredentials, error)
+	// Version is exactly version of the company's connection connectionID to gateway, 0 meaning the
+	// latest. ErrCredentialsNotConfigured when that connection or version does not exist (any more).
+	Version(ctx context.Context, tenantID uuid.UUID, gateway Gateway, connectionID string, version int) (MerchantCredentials, error)
+}
+
+// CredentialsResolver applies the binding rules on top of a CredentialsSource:
+//
+//   - a new payment takes the company's current credentials and is bound to them (ForNew);
+//   - an existing payment — a retry, a cancel, a refund, a status check, an incoming callback — is served
+//     with the credentials of the account it is bound to (ForTransaction). When the connection's latest
+//     version still names that account, the latest version is used: a gateway signs with the key the
+//     merchant has now, so after a key rotation the old key stops being accepted for in-flight payments
+//     too. When the connection has moved to another account, the payment stays with the version it was
+//     bound to: the old account still owns it and its callbacks come signed with that account's key.
+//     If that version is gone the payment cannot be served (ErrMerchantMismatch), it is never moved.
+//
+// A transaction recorded without a binding is treated as bound to the account its details name, version
+// unknown: it is served only by the connection's latest version, and only while that names the same account.
+type CredentialsResolver struct {
+	source CredentialsSource
+}
+
+// NewCredentialsResolver wraps source.
+func NewCredentialsResolver(source CredentialsSource) *CredentialsResolver {
+	return &CredentialsResolver{source: source}
+}
+
+// Source is the wrapped source.
+func (r *CredentialsResolver) Source() CredentialsSource { return r.source }
+
+// ForNew returns the company's current credentials for gateway.
+func (r *CredentialsResolver) ForNew(ctx context.Context, tenantID uuid.UUID, gateway Gateway) (MerchantCredentials, error) {
+	if r == nil || r.source == nil {
+		return MerchantCredentials{}, ErrCredentialsNotConfigured
+	}
+	creds, err := r.source.Current(ctx, tenantID, gateway)
+	if err != nil {
+		return MerchantCredentials{}, err
+	}
+	return checked(creds, tenantID, gateway)
+}
+
+// ForTransaction returns the credentials that serve t, by the rules above. The account t's details name
+// (DetailsAccount) is consulted only when t carries no binding.
+func (r *CredentialsResolver) ForTransaction(ctx context.Context, t Transaction) (MerchantCredentials, error) {
+	if r == nil || r.source == nil {
+		return MerchantCredentials{}, ErrCredentialsNotConfigured
+	}
+	binding := t.Merchant()
+	if binding.IsZero() {
+		account := DetailsAccount(t)
+		if account == "" {
+			return MerchantCredentials{}, fmt.Errorf("%w: transaction %s has neither a binding nor an account", ErrMerchantMismatch, t.ID())
+		}
+		latest, err := r.ForNew(ctx, t.TenantID(), t.Gateway())
+		if err != nil {
+			return MerchantCredentials{}, err
+		}
+		if latest.Binding.Account != account {
+			return MerchantCredentials{}, fmt.Errorf("%w: transaction %s belongs to account %q", ErrMerchantMismatch, t.ID(), account)
+		}
+		return latest, nil
+	}
+
+	latest, err := r.source.Version(ctx, t.TenantID(), t.Gateway(), binding.ConnectionID, 0)
+	switch {
+	case err == nil:
+		latest, err = checked(latest, t.TenantID(), t.Gateway())
+		if err != nil {
+			return MerchantCredentials{}, err
+		}
+		if latest.Binding.Account == binding.Account && latest.Binding.Version >= binding.Version {
+			return latest, nil
+		}
+	case !errors.Is(err, ErrCredentialsNotConfigured):
+		return MerchantCredentials{}, err
+	}
+
+	bound, err := r.source.Version(ctx, t.TenantID(), t.Gateway(), binding.ConnectionID, binding.Version)
+	if errors.Is(err, ErrCredentialsNotConfigured) {
+		return MerchantCredentials{}, fmt.Errorf("%w: transaction %s is bound to version %d of connection %q, which is gone",
+			ErrMerchantMismatch, t.ID(), binding.Version, binding.ConnectionID)
+	}
+	if err != nil {
+		return MerchantCredentials{}, err
+	}
+	bound, err = checked(bound, t.TenantID(), t.Gateway())
+	if err != nil {
+		return MerchantCredentials{}, err
+	}
+	if bound.Binding.Account != binding.Account || bound.Binding.Version != binding.Version {
+		return MerchantCredentials{}, fmt.Errorf("%w: version %d of connection %q does not name account %q",
+			ErrMerchantMismatch, binding.Version, binding.ConnectionID, binding.Account)
+	}
+	return bound, nil
+}
+
+// checked refuses credentials a source returned for another company or gateway, or incomplete ones.
+func checked(c MerchantCredentials, tenantID uuid.UUID, gateway Gateway) (MerchantCredentials, error) {
+	if c.TenantID != tenantID || c.Gateway != gateway {
+		return MerchantCredentials{}, fmt.Errorf("%w: the source answered for another company or gateway", ErrCredentialsInvalid)
+	}
+	if err := c.Validate(); err != nil {
+		return MerchantCredentials{}, err
+	}
+	return c, nil
+}
+
+// AccountDetails is implemented by gateway details that record the merchant account a payment was opened
+// under (Payme merchant id, Click service id, Octo shop id).
+type AccountDetails interface {
+	MerchantAccount() string
+}
+
+// DetailsAccount is the account t's details name, "" when they name none.
+func DetailsAccount(t Transaction) string {
+	if d, ok := t.Details().(AccountDetails); ok {
+		return d.MerchantAccount()
+	}
+	return ""
+}

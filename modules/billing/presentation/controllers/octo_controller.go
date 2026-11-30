@@ -78,11 +78,6 @@ func (c *OctoController) Handle(
 		return
 	}
 
-	if err := c.validateSignature(&notification, logger); err != nil {
-		http.Error(w, errMsgInternalServerError, http.StatusInternalServerError)
-		return
-	}
-
 	// Find transaction
 	entity, err := c.findTransaction(r.Context(), &notification, logger)
 	if err != nil {
@@ -93,6 +88,13 @@ func (c *OctoController) Handle(
 			errMsg = errMsgTransactionNotFound
 		}
 		http.Error(w, errMsg, statusCode)
+		return
+	}
+
+	// The notification is verified with the hash of the shop the payment was prepared in — the merchant
+	// account the transaction is bound to — not with the environment's or the company's newer shop.
+	if err := c.validateSignature(r.Context(), entity, &notification, logger); err != nil {
+		http.Error(w, errMsgInternalServerError, http.StatusInternalServerError)
 		return
 	}
 
@@ -160,11 +162,22 @@ func (c *OctoController) parseNotification(r *http.Request, logger *logrus.Entry
 	return notification, nil
 }
 
-// validateSignature verifies the webhook signature
-func (c *OctoController) validateSignature(notification *octoapi.NotificationRequest, logger *logrus.Entry) error {
-	if !octoauth.ValidateSignature(
+// validateSignature verifies the webhook signature with the secret hash of the shop entity is bound to.
+func (c *OctoController) validateSignature(
+	ctx context.Context,
+	entity billing.Transaction,
+	notification *octoapi.NotificationRequest,
+	logger *logrus.Entry,
+) error {
+	creds, err := c.billingService.Credentials().ForTransaction(ctx, entity)
+	if err != nil {
+		logger.WithError(err).WithField("octo_payment_uuid", notification.OctoPaymentUUID).
+			Error("Octo credentials of the transaction cannot be resolved")
+		return err
+	}
+	if creds.Octo.SecretHash == "" || !octoauth.ValidateSignature(
 		notification.Signature,
-		c.octo.SecretHash,
+		creds.Octo.SecretHash,
 		notification.OctoPaymentUUID,
 		notification.Status,
 	) {
@@ -404,13 +417,21 @@ func (c *OctoController) checkAndUpdateStatusAsync(
 	logger.WithField("shop_transaction_id", notification.ShopTransactionId).
 		Info("Checking payment status after delay")
 
+	// The status is asked of the shop the payment is bound to.
+	creds, err := c.billingService.Credentials().ForTransaction(ctx, entity)
+	if err != nil {
+		logger.WithError(err).WithField("shop_transaction_id", notification.ShopTransactionId).
+			Warn("Octo credentials of the transaction cannot be resolved")
+		return
+	}
+
 	// Create API client
 	apiClient := c.newAPIClient()
 
 	// Create check status request
 	req := octoapi.NewCheckStatusRequest(
-		c.octo.ShopID,
-		c.octo.Secret,
+		creds.Octo.ShopID,
+		creds.Octo.Secret,
 		notification.ShopTransactionId,
 	)
 

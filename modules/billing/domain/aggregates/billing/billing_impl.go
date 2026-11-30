@@ -44,6 +44,12 @@ func WithDetails(details details.Details) Option {
 	}
 }
 
+func WithMerchant(binding MerchantBinding) Option {
+	return func(t *transaction) {
+		t.merchant = binding
+	}
+}
+
 func WithCreatedAt(createdAt time.Time) Option {
 	return func(t *transaction) {
 		t.createdAt = createdAt
@@ -107,9 +113,21 @@ type transaction struct {
 	amount    Amount
 	gateway   Gateway
 	details   details.Details
+	merchant  MerchantBinding
 	createdAt time.Time
 	updatedAt time.Time
 	events    []interface{}
+}
+
+func (t *transaction) Merchant() MerchantBinding {
+	return t.merchant
+}
+
+func (t *transaction) SetMerchant(binding MerchantBinding) Transaction {
+	result := *t
+	result.merchant = binding
+	result.updatedAt = time.Now()
+	return &result
 }
 
 func (t *transaction) ID() uuid.UUID {

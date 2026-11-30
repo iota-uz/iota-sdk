@@ -59,6 +59,8 @@ type Transaction interface {
 
 	Gateway() Gateway
 	Details() details.Details
+	// Merchant is the merchant account the transaction is bound to; zero when none is recorded.
+	Merchant() MerchantBinding
 
 	CreatedAt() time.Time
 	UpdatedAt() time.Time
@@ -69,6 +71,9 @@ type Transaction interface {
 	SetStatus(status Status) Transaction
 	SetAmount(quantity float64, currency Currency) Transaction
 	SetDetails(details details.Details) Transaction
+	// SetMerchant binds the transaction to a merchant account. It is meant for the moment a payment is
+	// opened; an existing binding is never rewritten by the SDK.
+	SetMerchant(binding MerchantBinding) Transaction
 }
 
 type Amount interface {

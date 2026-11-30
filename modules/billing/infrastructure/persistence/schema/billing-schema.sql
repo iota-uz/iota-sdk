@@ -6,8 +6,15 @@ CREATE TABLE billing_transactions (
     currency varchar(3) NOT NULL CHECK (currency IN ('UZS', 'USD', 'EUR', 'RUB')),
     gateway varchar(50) NOT NULL CHECK (gateway IN ('click', 'payme', 'octo', 'stripe', 'cash', 'transfer', 'integrator', 'uzum')),
     details jsonb NOT NULL,
+    merchant_connection_id text,
+    merchant_credentials_version integer,
+    merchant_account text,
     created_at timestamptz NOT NULL DEFAULT NOW(),
-    updated_at timestamptz NOT NULL DEFAULT NOW()
+    updated_at timestamptz NOT NULL DEFAULT NOW(),
+    CONSTRAINT billing_transactions_merchant_complete CHECK (
+        (merchant_connection_id IS NULL AND merchant_credentials_version IS NULL AND merchant_account IS NULL)
+        OR (merchant_connection_id IS NOT NULL AND merchant_credentials_version >= 1 AND merchant_account IS NOT NULL)
+    )
 );
 
 CREATE INDEX idx_billing_transactions_status ON billing_transactions (status);

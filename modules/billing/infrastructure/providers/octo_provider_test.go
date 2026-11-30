@@ -2,6 +2,8 @@ package providers_test
 
 import (
 	"context"
+	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/paymentsconfig"
 	"testing"
 
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/billing"
@@ -20,7 +22,9 @@ func octoProvider(t *testing.T) billing.Provider {
 	t.Helper()
 
 	return providers.NewOctoProvider(
-		providers.OctoConfig{OctoShopID: 1, OctoSecret: "secret"},
+		providers.OctoConfig{Credentials: billing.NewCredentialsResolver(credentials.NewEnvSource(&paymentsconfig.Config{
+			Octo: paymentsconfig.OctoConfig{ShopID: 1, Secret: "secret"},
+		}))},
 		middleware.NewLogTransport(logrus.New(), nil, false, false, "octo-test"),
 	)
 }

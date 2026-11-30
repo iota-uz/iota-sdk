@@ -28,6 +28,9 @@ const (
 		    bt.currency,
 		    bt.gateway,
 		    bt.details,
+		    bt.merchant_connection_id,
+		    bt.merchant_credentials_version,
+		    bt.merchant_account,
 		    bt.created_at,
 		    bt.updated_at
 		FROM billing_transactions bt`
@@ -42,8 +45,11 @@ const (
                                   currency,
                                   gateway,
                                   details,
-                                  created_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`
+                                  created_at,
+                                  merchant_connection_id,
+                                  merchant_credentials_version,
+                                  merchant_account
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`
 
 	updateTransactionQuery = `
 		UPDATE billing_transactions SET 
@@ -53,7 +59,10 @@ const (
 			currency = $4, 
 			gateway = $5, 
 			details = $6,
-			updated_at = $7
+			updated_at = $7,
+			merchant_connection_id = COALESCE(merchant_connection_id, $9),
+			merchant_credentials_version = COALESCE(merchant_credentials_version, $10),
+			merchant_account = COALESCE(merchant_account, $11)
 		WHERE id = $8`
 
 	deleteTransactionQuery = `DELETE FROM billing_transactions WHERE id = $1`
@@ -253,6 +262,9 @@ func (r *BillingRepository) insertTransaction(ctx context.Context, transaction *
 		transaction.Gateway,
 		transaction.Details,
 		transaction.CreatedAt,
+		transaction.MerchantConnectionID,
+		transaction.MerchantCredentialsVersion,
+		transaction.MerchantAccount,
 	).Scan(&transaction.ID); err != nil {
 		return "", errors.Wrap(err, "failed to insert transaction")
 	}
@@ -276,6 +288,9 @@ func (r *BillingRepository) updateTransaction(ctx context.Context, transaction *
 		transaction.Details,
 		transaction.UpdatedAt,
 		transaction.ID,
+		transaction.MerchantConnectionID,
+		transaction.MerchantCredentialsVersion,
+		transaction.MerchantAccount,
 	); err != nil {
 		return errors.Wrap(err, "failed to update transaction")
 	}
@@ -317,6 +332,9 @@ func (r *BillingRepository) queryTransactions(ctx context.Context, query string,
 			&t.Currency,
 			&t.Gateway,
 			&t.Details,
+			&t.MerchantConnectionID,
+			&t.MerchantCredentialsVersion,
+			&t.MerchantAccount,
 			&t.CreatedAt,
 			&t.UpdatedAt,
 		); err != nil {

@@ -1,6 +1,8 @@
 // Package details provides this package.
 package details
 
+import "strconv"
+
 type OctoOption func(d *octoDetails)
 
 func OctoWithOctoShopID(octoShopID int32) OctoOption {
@@ -210,6 +212,14 @@ type octoDetails struct {
 	payedTime         string
 	error             int32
 	errMessage        string
+}
+
+// MerchantAccount is the Octo shop id the payment was prepared under, "" when none is recorded.
+func (d *octoDetails) MerchantAccount() string {
+	if d.octoShopID == 0 {
+		return ""
+	}
+	return strconv.FormatInt(int64(d.octoShopID), 10)
 }
 
 func (d *octoDetails) OctoShopID() int32 {

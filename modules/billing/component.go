@@ -7,6 +7,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/notifications"
 
 	billingdom "github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/billing"
+	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
 	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/providers"
 	"github.com/iota-uz/iota-sdk/modules/billing/ports"
@@ -65,6 +66,16 @@ func (c *component) LocaleFS() []*embed.FS {
 func (c *component) Build(builder *composition.Builder) error {
 	notifications.ContributeDefinitions(builder, eventNotifications()...)
 	composition.ProvideFuncAs[billingdom.Repository](builder, persistence.NewBillingRepository)
+	// The environment's single account is only the default: an application with per-company credentials
+	// provides its own billing.CredentialsSource (credentials.NewSecretsSource over OpenBao, say), and then
+	// PAYMENTS_* credentials are never read for a payment or a callback.
+	composition.ProvideDefault[billingdom.CredentialsSource](builder, func(c *composition.Container) (billingdom.CredentialsSource, error) {
+		cfg, err := composition.Resolve[*paymentsconfig.Config](c)
+		if err != nil && !composition.IsNotProvided(err) {
+			return nil, err
+		}
+		return credentials.NewEnvSource(cfg), nil
+	})
 	composition.ProvideFunc(builder, newBillingService)
 
 	if builder.Context().HasCapability(composition.CapabilityAPI) {
@@ -91,25 +102,21 @@ func newBillingService(
 	paymentsCfg *paymentsconfig.Config,
 	httpCfg *headers.Config,
 	logger *logrus.Logger,
+	source billingdom.CredentialsSource,
 ) *services.BillingService {
+	resolver := billingdom.NewCredentialsResolver(source)
 	logTransport := middleware.NewLogTransport(logger, httpCfg, true, true, "octo")
 	clickProvider := providers.NewClickProvider(providers.ClickConfig{
-		URL:            paymentsCfg.Click.URL,
-		ServiceID:      paymentsCfg.Click.ServiceID,
-		SecretKey:      paymentsCfg.Click.SecretKey,
-		MerchantID:     paymentsCfg.Click.MerchantID,
-		MerchantUserID: paymentsCfg.Click.MerchantUserID,
+		URL:         paymentsCfg.Click.URL,
+		Credentials: resolver,
 	})
 	paymeProvider := providers.NewPaymeProvider(providers.PaymeConfig{
-		URL:        paymentsCfg.Payme.URL,
-		SecretKey:  paymentsCfg.Payme.SecretKey,
-		MerchantID: paymentsCfg.Payme.MerchantID,
-		User:       paymentsCfg.Payme.User,
+		URL:         paymentsCfg.Payme.URL,
+		Credentials: resolver,
 	})
 	octoProvider := providers.NewOctoProvider(providers.OctoConfig{
-		OctoShopID: paymentsCfg.Octo.ShopID,
-		OctoSecret: paymentsCfg.Octo.Secret,
-		NotifyURL:  paymentsCfg.Octo.NotifyURL,
+		NotifyURL:   paymentsCfg.Octo.NotifyURL,
+		Credentials: resolver,
 	}, logTransport)
 	stripeProvider := providers.NewStripeProvider(providers.StripeConfig{
 		SecretKey: paymentsCfg.Stripe.SecretKey,
@@ -118,6 +125,7 @@ func newBillingService(
 		repo,
 		[]billingdom.Provider{clickProvider, paymeProvider, octoProvider, stripeProvider},
 		bus,
+		services.WithCredentials(resolver),
 	)
 }
 

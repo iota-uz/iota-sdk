@@ -3,6 +3,8 @@ package providers_test
 import (
 	"context"
 	"encoding/base64"
+	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/paymentsconfig"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,10 +19,10 @@ import (
 
 func paymeProvider() billing.Provider {
 	return providers.NewPaymeProvider(providers.PaymeConfig{
-		URL:        "https://checkout.test.paycom.uz",
-		MerchantID: "merchant-1",
-		User:       "Paycom",
-		SecretKey:  "secret",
+		URL: "https://checkout.test.paycom.uz",
+		Credentials: billing.NewCredentialsResolver(credentials.NewEnvSource(&paymentsconfig.Config{
+			Payme: paymentsconfig.PaymeConfig{MerchantID: "merchant-1", SecretKey: "secret"},
+		})),
 	})
 }
 

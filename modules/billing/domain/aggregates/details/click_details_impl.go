@@ -1,6 +1,8 @@
 // Package details provides this package.
 package details
 
+import "strconv"
+
 type ClickOption func(d *clickDetails)
 
 func ClickWithServiceID(serviceID int64) ClickOption {
@@ -134,6 +136,14 @@ type clickDetails struct {
 	errorNote         string
 	link              string
 	params            map[string]any
+}
+
+// MerchantAccount is the Click service id the invoice was opened under, "" when none is recorded.
+func (d *clickDetails) MerchantAccount() string {
+	if d.serviceID == 0 {
+		return ""
+	}
+	return strconv.FormatInt(d.serviceID, 10)
 }
 
 func (d *clickDetails) ServiceID() int64 {

@@ -5,6 +5,8 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
+	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/paymentsconfig"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -48,11 +50,16 @@ func clickProvider(t *testing.T, handler http.HandlerFunc) (billing.Provider, *h
 	t.Cleanup(server.Close)
 
 	return providers.NewClickProvider(providers.ClickConfig{
-		ServiceID:      testServiceID,
-		SecretKey:      testSecretKey,
-		MerchantUserID: testMerchantUserID,
-		APIURL:         server.URL,
-		HTTPClient:     server.Client(),
+		Credentials: billing.NewCredentialsResolver(credentials.NewEnvSource(&paymentsconfig.Config{
+			Click: paymentsconfig.ClickConfig{
+				ServiceID:      testServiceID,
+				MerchantID:     1,
+				SecretKey:      testSecretKey,
+				MerchantUserID: testMerchantUserID,
+			},
+		})),
+		APIURL:     server.URL,
+		HTTPClient: server.Client(),
 	}), server
 }
 

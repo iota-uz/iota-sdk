@@ -2,13 +2,14 @@
 package controllers
 
 import (
-	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"sort"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/billing"
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/details"
@@ -57,8 +58,11 @@ func (c *PaymeController) Handle(
 
 	logger.Info("Payme JSON-RPC request received")
 
-	if err := paymeauth.ValidateBasicAuth(r, c.payme.User, c.payme.SecretKey); err != nil {
-		logger.WithError(err).Error("Payme authentication failed")
+	// Which key verifies the request depends on the merchant account of the transaction it names, so the
+	// key itself is checked once that transaction is found (authenticate). A request that carries no
+	// Payme credentials at all is refused here, before anything is looked up.
+	if user, _, ok := r.BasicAuth(); !ok || user != c.payme.User {
+		logger.Error("Payme authentication failed: no Payme credentials")
 		errorResponse = &paymeapi.JSONRPCErrorResponse{
 			Error: paymeapi.InsufficientPrivilegesError(),
 		}
@@ -83,7 +87,7 @@ func (c *PaymeController) Handle(
 		case req.CancelTransactionRequestWrapper != nil:
 			logger.Info("Processing Payme CancelTransaction request")
 			cancelReq := req.CancelTransactionRequestWrapper
-			resp, errRPC := c.cancel(r.Context(), &cancelReq.Params, logger)
+			resp, errRPC := c.cancel(r, &cancelReq.Params, logger)
 			if errRPC != nil {
 				errorResponse = &paymeapi.JSONRPCErrorResponse{
 					Id:    cancelReq.Id,
@@ -100,7 +104,7 @@ func (c *PaymeController) Handle(
 		case req.CheckPerformTransactionRequestWrapper != nil:
 			logger.Info("Processing Payme CheckPerformTransaction request")
 			checkPerformReq := req.CheckPerformTransactionRequestWrapper
-			resp, errRPC := c.checkPerform(r.Context(), &checkPerformReq.Params, logger)
+			resp, errRPC := c.checkPerform(r, &checkPerformReq.Params, logger)
 			if errRPC != nil {
 				errorResponse = &paymeapi.JSONRPCErrorResponse{
 					Id:    checkPerformReq.Id,
@@ -117,7 +121,7 @@ func (c *PaymeController) Handle(
 		case req.CheckTransactionRequestWrapper != nil:
 			logger.Info("Processing Payme CheckTransaction request")
 			checkReq := req.CheckTransactionRequestWrapper
-			resp, errRPC := c.check(r.Context(), &checkReq.Params, logger)
+			resp, errRPC := c.check(r, &checkReq.Params, logger)
 			if errRPC != nil {
 				errorResponse = &paymeapi.JSONRPCErrorResponse{
 					Id:    checkReq.Id,
@@ -134,7 +138,7 @@ func (c *PaymeController) Handle(
 		case req.CreateTransactionRequestWrapper != nil:
 			logger.Info("Processing Payme CreateTransaction request")
 			createReq := req.CreateTransactionRequestWrapper
-			resp, errRPC := c.create(r.Context(), &createReq.Params, logger)
+			resp, errRPC := c.create(r, &createReq.Params, logger)
 			if errRPC != nil {
 				errorResponse = &paymeapi.JSONRPCErrorResponse{
 					Id:    createReq.Id,
@@ -151,7 +155,7 @@ func (c *PaymeController) Handle(
 		case req.PerformTransactionRequestWrapper != nil:
 			logger.Info("Processing Payme PerformTransaction request")
 			performReq := req.PerformTransactionRequestWrapper
-			resp, errRPC := c.perform(r.Context(), &performReq.Params, logger)
+			resp, errRPC := c.perform(r, &performReq.Params, logger)
 			if errRPC != nil {
 				errorResponse = &paymeapi.JSONRPCErrorResponse{
 					Id:    performReq.Id,
@@ -168,7 +172,7 @@ func (c *PaymeController) Handle(
 		case req.GetStatementRequestWrapper != nil:
 			logger.Info("Processing Payme GetStatement request")
 			getStatementReq := req.GetStatementRequestWrapper
-			resp, errRPC := c.getStatement(r.Context(), &getStatementReq.Params, logger)
+			resp, errRPC := c.getStatement(r, &getStatementReq.Params, logger)
 			if errRPC != nil {
 				errorResponse = &paymeapi.JSONRPCErrorResponse{
 					Id:    getStatementReq.Id,
@@ -210,9 +214,9 @@ func (c *PaymeController) Handle(
 	}
 }
 
-func (c *PaymeController) check(ctx context.Context, r *paymeapi.CheckTransactionRequest, logger *logrus.Entry) (*paymeapi.CheckTransactionResponse, *paymeapi.JSONRPCErrorResponseError) {
+func (c *PaymeController) check(httpReq *http.Request, r *paymeapi.CheckTransactionRequest, logger *logrus.Entry) (*paymeapi.CheckTransactionResponse, *paymeapi.JSONRPCErrorResponseError) {
 	entities, err := c.billingService.GetByDetailsFields(
-		ctx,
+		httpReq.Context(),
 		billing.Payme,
 		[]billing.DetailsFieldFilter{
 			{
@@ -222,12 +226,16 @@ func (c *PaymeController) check(ctx context.Context, r *paymeapi.CheckTransactio
 			},
 		},
 	)
-	if err != nil || len(entities) != 1 {
+	if err != nil || len(entities) == 0 {
 		logger.WithError(err).WithField("transaction_id", r.Id).Error("Transaction not found in CheckTransaction")
 		errRPC := paymeapi.CheckTransactionTransactionNotFoundError()
 		return nil, &errRPC
 	}
-	entity := entities[0]
+
+	entity, errRPC := c.authenticate(httpReq, entities, paymeapi.CheckTransactionTransactionNotFoundError(), logger)
+	if errRPC != nil {
+		return nil, errRPC
+	}
 
 	paymeDetails, ok := entity.Details().(details.PaymeDetails)
 	if !ok {
@@ -258,7 +266,7 @@ func (c *PaymeController) check(ctx context.Context, r *paymeapi.CheckTransactio
 	return &resp, nil
 }
 
-func (c *PaymeController) create(ctx context.Context, r *paymeapi.CreateTransactionRequest, logger *logrus.Entry) (*paymeapi.CreateTransactionResponse, *paymeapi.JSONRPCErrorResponseError) {
+func (c *PaymeController) create(httpReq *http.Request, r *paymeapi.CreateTransactionRequest, logger *logrus.Entry) (*paymeapi.CreateTransactionResponse, *paymeapi.JSONRPCErrorResponseError) {
 	filters := make([]billing.DetailsFieldFilter, 0, len(r.Account))
 	for k, v := range r.Account {
 		filters = append(filters, billing.DetailsFieldFilter{
@@ -268,15 +276,19 @@ func (c *PaymeController) create(ctx context.Context, r *paymeapi.CreateTransact
 		})
 	}
 	entities, err := c.billingService.GetByDetailsFields(
-		ctx,
+		httpReq.Context(),
 		billing.Payme,
 		filters,
 	)
-	entity, ok := activePaymeTransaction(entities)
-	if err != nil || !ok {
+	active := activePaymeTransactions(entities)
+	if err != nil || len(active) == 0 {
 		logger.WithError(err).WithField("transaction_id", r.Id).Error("Invalid account in CreateTransaction")
 		errRPC := paymeapi.InvalidAccountError()
 		return nil, &errRPC
+	}
+	entity, errAuth := c.authenticate(httpReq, active, paymeapi.InvalidAccountError(), logger)
+	if errAuth != nil {
+		return nil, errAuth
 	}
 
 	amount := r.Amount / 100
@@ -318,7 +330,7 @@ func (c *PaymeController) create(ctx context.Context, r *paymeapi.CreateTransact
 	entity = entity.
 		SetDetails(paymeDetails)
 
-	entity, err = c.billingService.Save(ctx, entity)
+	entity, err = c.billingService.Save(httpReq.Context(), entity)
 	if err != nil {
 		logger.WithError(err).WithField("transaction_id", r.Id).Error("Failed to save transaction in CreateTransaction")
 		errRPC := paymeapi.InternalSystemError()
@@ -357,9 +369,9 @@ func (c *PaymeController) create(ctx context.Context, r *paymeapi.CreateTransact
 	return resp, nil
 }
 
-func (c *PaymeController) cancel(ctx context.Context, r *paymeapi.CancelTransactionRequest, logger *logrus.Entry) (*paymeapi.CancelTransactionResponse, *paymeapi.JSONRPCErrorResponseError) {
+func (c *PaymeController) cancel(httpReq *http.Request, r *paymeapi.CancelTransactionRequest, logger *logrus.Entry) (*paymeapi.CancelTransactionResponse, *paymeapi.JSONRPCErrorResponseError) {
 	entities, err := c.billingService.GetByDetailsFields(
-		ctx,
+		httpReq.Context(),
 		billing.Payme,
 		[]billing.DetailsFieldFilter{
 			{
@@ -369,13 +381,16 @@ func (c *PaymeController) cancel(ctx context.Context, r *paymeapi.CancelTransact
 			},
 		},
 	)
-	if err != nil || len(entities) != 1 {
+	if err != nil || len(entities) == 0 {
 		logger.WithError(err).WithField("transaction_id", r.Id).Error("Transaction not found in CancelTransaction")
 		errRPC := paymeapi.CancelTransactionTransactionNotFoundError()
 		return nil, &errRPC
 	}
 
-	entity := entities[0]
+	entity, errRPC := c.authenticate(httpReq, entities, paymeapi.CancelTransactionTransactionNotFoundError(), logger)
+	if errRPC != nil {
+		return nil, errRPC
+	}
 
 	paymeDetails, ok := entity.Details().(details.PaymeDetails)
 	if !ok {
@@ -404,7 +419,7 @@ func (c *PaymeController) cancel(ctx context.Context, r *paymeapi.CancelTransact
 
 	entity = entity.SetDetails(paymeDetails)
 
-	entity, err = c.billingService.Save(ctx, entity)
+	entity, err = c.billingService.Save(httpReq.Context(), entity)
 	if err != nil {
 		logger.WithError(err).WithField("transaction_id", r.Id).Error("Failed to save transaction in CancelTransaction")
 		errRPC := paymeapi.InternalSystemError()
@@ -412,7 +427,7 @@ func (c *PaymeController) cancel(ctx context.Context, r *paymeapi.CancelTransact
 	}
 
 	// Invoke callback for notification (non-blocking)
-	if err := c.billingService.InvokeCallback(ctx, entity); err != nil {
+	if err := c.billingService.InvokeCallback(httpReq.Context(), entity); err != nil {
 		logger.WithError(err).WithField("transaction_id", r.Id).Warn("Callback error on status change")
 	}
 
@@ -439,7 +454,7 @@ func (c *PaymeController) cancel(ctx context.Context, r *paymeapi.CancelTransact
 	}, nil
 }
 
-func (c *PaymeController) checkPerform(ctx context.Context, r *paymeapi.CheckPerformTransactionRequest, logger *logrus.Entry) (*paymeapi.CheckPerformTransactionResponse, *paymeapi.JSONRPCErrorResponseError) {
+func (c *PaymeController) checkPerform(httpReq *http.Request, r *paymeapi.CheckPerformTransactionRequest, logger *logrus.Entry) (*paymeapi.CheckPerformTransactionResponse, *paymeapi.JSONRPCErrorResponseError) {
 	filters := make([]billing.DetailsFieldFilter, 0, len(r.Account))
 	for k, v := range r.Account {
 		filters = append(filters, billing.DetailsFieldFilter{
@@ -449,15 +464,19 @@ func (c *PaymeController) checkPerform(ctx context.Context, r *paymeapi.CheckPer
 		})
 	}
 	entities, err := c.billingService.GetByDetailsFields(
-		ctx,
+		httpReq.Context(),
 		billing.Payme,
 		filters,
 	)
-	entity, ok := activePaymeTransaction(entities)
-	if err != nil || !ok {
+	active := activePaymeTransactions(entities)
+	if err != nil || len(active) == 0 {
 		logger.WithError(err).Error("Invalid account in CheckPerformTransaction")
 		errRPC := paymeapi.CheckPerformTransactionInvalidAccountError()
 		return nil, &errRPC
+	}
+	entity, errAuth := c.authenticate(httpReq, active, paymeapi.CheckPerformTransactionInvalidAccountError(), logger)
+	if errAuth != nil {
+		return nil, errAuth
 	}
 
 	amount := r.Amount / 100
@@ -493,7 +512,7 @@ func (c *PaymeController) checkPerform(ctx context.Context, r *paymeapi.CheckPer
 				SetAccount(r.Account),
 		)
 
-	_, err = c.billingService.Save(ctx, entity)
+	_, err = c.billingService.Save(httpReq.Context(), entity)
 	if err != nil {
 		logger.WithError(err).Error("Failed to save transaction in CheckPerformTransaction")
 		errRPC := paymeapi.InternalSystemError()
@@ -507,24 +526,126 @@ func (c *PaymeController) checkPerform(ctx context.Context, r *paymeapi.CheckPer
 	}, nil
 }
 
-func activePaymeTransaction(entities []billing.Transaction) (billing.Transaction, bool) {
-	var selected billing.Transaction
-	for _, entity := range entities {
-		if !entity.Status().IsActive() {
-			continue
-		}
-		if selected != nil {
-			return nil, false
-		}
-		selected = entity
+// ownTransactions keeps, of a statement's transactions, those of the merchant account whose key the
+// request carries. Transactions are grouped by their merchant binding and each group is verified once with
+// its own credentials: a statement never lists another cashbox's or another company's payments. A
+// non-empty period none of whose accounts the key verifies is refused.
+func (c *PaymeController) ownTransactions(
+	r *http.Request,
+	entities []billing.Transaction,
+	logger *logrus.Entry,
+) ([]billing.Transaction, *paymeapi.JSONRPCErrorResponseError) {
+	type merchantKey struct {
+		tenantID uuid.UUID
+		binding  billing.MerchantBinding
+		account  string
 	}
-
-	return selected, selected != nil
+	verdicts := map[merchantKey]bool{}
+	own := make([]billing.Transaction, 0, len(entities))
+	unavailable := false
+	for _, entity := range entities {
+		key := merchantKey{tenantID: entity.TenantID(), binding: entity.Merchant()}
+		if key.binding.IsZero() {
+			key.account = billing.DetailsAccount(entity)
+		}
+		ok, seen := verdicts[key]
+		if !seen {
+			verified, err := c.verifies(r, entity)
+			if err != nil {
+				unavailable = true
+				logger.WithError(err).WithField("billing_transaction_id", entity.ID()).Error("Payme credentials of the transaction cannot be resolved")
+			}
+			ok = verified
+			verdicts[key] = ok
+		}
+		if ok {
+			own = append(own, entity)
+		}
+	}
+	if len(own) == 0 && len(entities) > 0 {
+		if unavailable {
+			errRPC := paymeapi.InternalSystemError()
+			return nil, &errRPC
+		}
+		logger.Error("Payme authentication failed in GetStatement")
+		errRPC := paymeapi.InsufficientPrivilegesError()
+		return nil, &errRPC
+	}
+	return own, nil
 }
 
-func (c *PaymeController) perform(ctx context.Context, r *paymeapi.PerformTransactionRequest, logger *logrus.Entry) (*paymeapi.PerformTransactionResponse, *paymeapi.JSONRPCErrorResponseError) {
+func activePaymeTransactions(entities []billing.Transaction) []billing.Transaction {
+	active := make([]billing.Transaction, 0, len(entities))
+	for _, entity := range entities {
+		if entity.Status().IsActive() {
+			active = append(active, entity)
+		}
+	}
+	return active
+}
+
+// authenticate picks, among candidates the request may be about, the one transaction whose merchant
+// account's key the request is signed with, and refuses the request when there is none.
+//
+// The key is never the environment's or the company's current one as such: it is the one the transaction's
+// merchant binding resolves to (billing.CredentialsResolver.ForTransaction), so a payment opened under one
+// Payme cashbox keeps being verified with that cashbox's key after the company rotates or moves to
+// another cashbox. Candidates of several companies (an account value two companies both use) are told
+// apart the same way; when more than one still matches, the request is ambiguous and refused.
+func (c *PaymeController) authenticate(
+	r *http.Request,
+	candidates []billing.Transaction,
+	ambiguous paymeapi.JSONRPCErrorResponseError,
+	logger *logrus.Entry,
+) (billing.Transaction, *paymeapi.JSONRPCErrorResponseError) {
+	var (
+		matched     []billing.Transaction
+		unavailable bool
+	)
+	for _, candidate := range candidates {
+		ok, err := c.verifies(r, candidate)
+		if err != nil {
+			unavailable = true
+			logger.WithError(err).WithField("billing_transaction_id", candidate.ID()).Error("Payme credentials of the transaction cannot be resolved")
+			continue
+		}
+		if ok {
+			matched = append(matched, candidate)
+		}
+	}
+	switch {
+	case len(matched) == 1:
+		return matched[0], nil
+	case len(matched) > 1:
+		logger.WithField("count", len(matched)).Error("Payme request matches several transactions")
+		return nil, &ambiguous
+	case unavailable:
+		errRPC := paymeapi.InternalSystemError()
+		return nil, &errRPC
+	default:
+		logger.Error("Payme authentication failed")
+		errRPC := paymeapi.InsufficientPrivilegesError()
+		return nil, &errRPC
+	}
+}
+
+// verifies reports whether r carries the Payme key of entity's merchant account. A transaction whose
+// account has no credentials any more (billing.ErrMerchantMismatch, ErrCredentialsNotConfigured) verifies
+// nothing; an unreadable store is an error, never a fallback.
+func (c *PaymeController) verifies(r *http.Request, entity billing.Transaction) (bool, error) {
+	creds, err := c.billingService.Credentials().ForTransaction(r.Context(), entity)
+	switch {
+	case errors.Is(err, billing.ErrCredentialsUnavailable):
+		return false, err
+	case err != nil:
+		return false, nil
+	}
+	return paymeauth.ValidateBasicAuth(r, c.payme.User, creds.Payme.SecretKey) == nil, nil
+}
+
+func (c *PaymeController) perform(httpReq *http.Request, r *paymeapi.PerformTransactionRequest, logger *logrus.Entry) (*paymeapi.PerformTransactionResponse, *paymeapi.JSONRPCErrorResponseError) {
 	entities, err := c.billingService.GetByDetailsFields(
-		ctx,
+		httpReq.Context(),
 		billing.Payme,
 		[]billing.DetailsFieldFilter{
 			{
@@ -534,13 +655,16 @@ func (c *PaymeController) perform(ctx context.Context, r *paymeapi.PerformTransa
 			},
 		},
 	)
-	if err != nil || len(entities) != 1 {
+	if err != nil || len(entities) == 0 {
 		logger.WithError(err).WithField("transaction_id", r.Id).Error("Transaction not found in PerformTransaction")
 		errRPC := paymeapi.PerformTransactionTransactionNotFoundError()
 		return nil, &errRPC
 	}
 
-	entity := entities[0]
+	entity, errRPC := c.authenticate(httpReq, entities, paymeapi.PerformTransactionTransactionNotFoundError(), logger)
+	if errRPC != nil {
+		return nil, errRPC
+	}
 
 	paymeDetails, ok := entity.Details().(details.PaymeDetails)
 	if !ok {
@@ -579,14 +703,14 @@ func (c *PaymeController) perform(ctx context.Context, r *paymeapi.PerformTransa
 	}
 
 	// Invoke callback to validate transaction
-	if err := c.billingService.InvokeCallback(ctx, entity); err != nil {
+	if err := c.billingService.InvokeCallback(httpReq.Context(), entity); err != nil {
 		logger.WithError(err).WithField("transaction_id", r.Id).Error("Callback error in PerformTransaction")
 		paymeDetails = paymeDetails.
 			SetReason(paymeapi.CancelReasonExecutionError).
 			SetState(paymeapi.TransactionStateCancelledBeforeCompletion).
 			SetErrorCode(paymeapi.PerformTransactionErrorOperationNotAllowed)
 		entity = entity.SetStatus(billing.Failed).SetDetails(paymeDetails)
-		if _, saveErr := c.billingService.Save(ctx, entity); saveErr != nil {
+		if _, saveErr := c.billingService.Save(httpReq.Context(), entity); saveErr != nil {
 			logger.WithError(saveErr).Error("Failed to save callback error in PerformTransaction")
 		}
 		errRPC := paymeapi.PerformTransactionOperationNotAllowedError()
@@ -604,7 +728,7 @@ func (c *PaymeController) perform(ctx context.Context, r *paymeapi.PerformTransa
 		SetStatus(billing.Completed).
 		SetDetails(paymeDetails)
 
-	entity, err = c.billingService.Save(ctx, entity)
+	entity, err = c.billingService.Save(httpReq.Context(), entity)
 	if err != nil {
 		logger.WithError(err).WithField("transaction_id", r.Id).Error("Failed to save transaction in PerformTransaction")
 		errRPC := paymeapi.InternalSystemError()
@@ -632,9 +756,9 @@ func (c *PaymeController) perform(ctx context.Context, r *paymeapi.PerformTransa
 	}, nil
 }
 
-func (c *PaymeController) getStatement(ctx context.Context, r *paymeapi.GetStatementRequest, logger *logrus.Entry) (*paymeapi.GetStatementResponse, *paymeapi.JSONRPCErrorResponseError) {
+func (c *PaymeController) getStatement(httpReq *http.Request, r *paymeapi.GetStatementRequest, logger *logrus.Entry) (*paymeapi.GetStatementResponse, *paymeapi.JSONRPCErrorResponseError) {
 	entities, err := c.billingService.GetByDetailsFields(
-		ctx,
+		httpReq.Context(),
 		billing.Payme,
 		[]billing.DetailsFieldFilter{
 			{
@@ -651,6 +775,11 @@ func (c *PaymeController) getStatement(ctx context.Context, r *paymeapi.GetState
 		}).Error("Failed to get transactions in GetStatement")
 		errRPC := paymeapi.InternalSystemError()
 		return nil, &errRPC
+	}
+
+	entities, errAuth := c.ownTransactions(httpReq, entities, logger)
+	if errAuth != nil {
+		return nil, errAuth
 	}
 
 	sts := make([]paymeapi.StatementTransaction, 0, len(entities))
