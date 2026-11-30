@@ -536,6 +536,13 @@
   "requests": [
     1513
   ],
+  "candidate": {
+    "version": "0.60.0",
+    "source": "32cf54137ef5bee79d6e7cd24cf94ef7225c0cf1",
+    "sha": "634ce0cef7401b95650e8eabaef704c47bcc0c75",
+    "phase": "testing",
+    "run_id": "46353135603"
+  },
   "ready": {
     "version": "0.59.0",
     "source": "66d3c3d5a2f01c335e08f571040ce6a55ce3ef3e",
