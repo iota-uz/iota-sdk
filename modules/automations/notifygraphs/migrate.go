@@ -173,17 +173,21 @@ func (s *Service) Migrate(ctx context.Context, tenantID uuid.UUID, opts MigrateO
 			res.Status = StatusRolledBack
 			return nil
 		}
-		owner, subject, language, err := s.owner(ctx, tx, tenantID)
+		owners, err := s.owners(ctx, tx, tenantID)
 		if err != nil {
 			return err
 		}
-		res.Owner = owner
-		if state != statePending || opts.Force {
+		creator := engine.Actor{TenantID: tenantID, Origin: engine.OriginMigration, Subject: spi.Subject{TenantID: tenantID}}
+		language := ""
+		if len(owners) > 0 {
+			creator.UserID, creator.Subject, language = owners[0].id, owners[0].subject, owners[0].language
+		}
+		// A pending migration keeps its graphs (Force included): only a first or a rolled back one plans anew.
+		if state != statePending {
 			rules, err := s.rules(tctx)
 			if err != nil {
 				return err
 			}
-			creator := engine.Actor{TenantID: tenantID, UserID: owner, Origin: engine.OriginMigration, Subject: subject}
 			graphs = nil
 			for _, module := range modulesOf(rules) {
 				g, layout, delivers := migratedGraph(fmt.Sprintf(nameIn(language), module), rulesOf(rules, module))
@@ -205,19 +209,29 @@ func (s *Service) Migrate(ctx context.Context, tenantID uuid.UUID, opts MigrateO
 		if err := setMigrationState(ctx, tx, tenantID, statePending, graphs); err != nil {
 			return err
 		}
-		if owner == 0 && len(graphs) > 0 {
-			res.Status = StatusPending
+		res.Status = StatusPending
+		if len(graphs) == 0 {
+			// Nothing delivers: the cutover alone moves the tenant to graphs.
+			done, seq, err := s.complete(tctx, tx, creator, nil)
+			if err != nil {
+				return err
+			}
+			if done {
+				res.Status, res.CutoverSeq = StatusMigrated, seq
+			}
 			return nil
 		}
-		actor := engine.Actor{TenantID: tenantID, UserID: owner, Origin: engine.OriginMigration, Subject: subject}
-		done, seq, err := s.complete(tctx, tx, actor, graphs)
-		if err != nil {
-			return err
-		}
-		res.CutoverSeq = seq
-		res.Status = StatusPending
-		if done {
-			res.Status = StatusMigrated
+		// The managers in id order: the first who may enable every graph owns them.
+		for _, o := range owners {
+			actor := engine.Actor{TenantID: tenantID, UserID: o.id, Origin: engine.OriginMigration, Subject: o.subject}
+			done, seq, err := s.complete(tctx, tx, actor, graphs)
+			if err != nil {
+				return err
+			}
+			if done {
+				res.Status, res.CutoverSeq, res.Owner = StatusMigrated, seq, o.id
+				return nil
+			}
 		}
 		return nil
 	})
@@ -249,7 +263,13 @@ func (s *Service) complete(ctx context.Context, tx pgx.Tx, owner engine.Actor, g
 				return false, 0, err
 			}
 			if deleted {
-				continue
+				// A graph of the plan is gone (deleted before the delete was refused for it): its events would
+				// lose their delivery with the cutover. The migration stays pending until rolled back.
+				if rbErr := sp.Rollback(ctx); rbErr != nil {
+					return false, 0, rbErr
+				}
+				s.cfg.Logger.Warn("notifygraphs: the migration stays pending: a graph of it was deleted", "tenant", owner.TenantID, "graph", id)
+				return false, 0, nil
 			}
 			if err := s.cfg.Migrations.Enable(hookCtx, sp, owner, id, version, seq); err != nil {
 				if rbErr := sp.Rollback(ctx); rbErr != nil {
@@ -309,6 +329,32 @@ func (s *Service) EnableHook(ctx context.Context, tx pgx.Tx, a engine.Actor, id 
 		return fmt.Errorf("%w: the notification graphs of the migration are enabled together, and one of them needs a permission you do not have", engine.ErrForbidden)
 	}
 	return nil
+}
+
+// DeleteHook refuses deleting a graph a pending migration still plans to enable (engine.Config.OnDelete):
+// its events would lose their delivery with the cutover.
+func (s *Service) DeleteHook(ctx context.Context, tx pgx.Tx, a engine.Actor, id uuid.UUID) error {
+	var pending bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM automation.notification_migrations WHERE tenant_id = $1 AND state = 'pending' AND $2 = ANY(graphs))`, a.TenantID, id).Scan(&pending); err != nil {
+		return err
+	}
+	if pending {
+		return fmt.Errorf("%w: the graph belongs to a notification migration that waits for an owner: take it over (enable it) or roll the migration back first", engine.ErrForbidden)
+	}
+	return nil
+}
+
+// RouteHook makes the engine's delivery of a graph-routed event wait for the tenant's cutover lock
+// (engine.Config.BeforeRoute): a migration or a rollback in progress commits its triggers first, so the
+// router never settles an event above a new cutover against triggers it cannot see yet.
+func (s *Service) RouteHook(ctx context.Context, tx pgx.Tx, ev events.Envelope) error {
+	if s.cfg.Routed != nil {
+		if routed, err := s.cfg.Routed.GraphRouted(ctx, ev.Event); err != nil || !routed {
+			return err
+		}
+	}
+	_, _, err := s.cfg.Cutovers.Get(composables.WithTx(composables.WithTenantID(ctx, ev.TenantID), tx), ev.TenantID)
+	return err
 }
 
 // Rollback returns a tenant to rule routing in one transaction: its cutover is deleted and the graphs the
@@ -385,37 +431,52 @@ func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, cu
 	if len(routed) == 0 {
 		return nil
 	}
+	// Bounded pages in seq order: a tenant's retained history is never held at once.
+	after := cutover
+	for {
+		envs, err := redeliverPage(ctx, tx, tenant, after, routed)
+		if err != nil {
+			return err
+		}
+		if len(envs) == 0 {
+			return nil
+		}
+		for _, ev := range envs {
+			if err := s.cfg.Redeliver(ctx, tx, ev); err != nil {
+				return fmt.Errorf("redeliver %s: %w", ev.ID, err)
+			}
+		}
+		after = envs[len(envs)-1].Seq
+	}
+}
+
+// redeliverPageSize bounds the outbox rows one page of a rollback reads.
+const redeliverPageSize = 200
+
+// redeliverPage is the next page of routed rows after seq that the router has not delivered.
+func redeliverPage(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, after int64, routed []string) ([]events.Envelope, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT id::text, seq, event, subject_entity, subject_key, payload, initiator_user_id, occurred_at
 		FROM extruntime.outbox_events o WHERE o.tenant_id = $1 AND o.seq > $2 AND o.event = ANY($3)
 		  AND NOT EXISTS (SELECT 1 FROM extruntime.subscription_receipts r WHERE r.subscription = $4 AND r.event_id = o.id AND r.status = 'done')
-		ORDER BY o.seq`, tenant, cutover, routed, engine.ConsumerID)
+		ORDER BY o.seq LIMIT $5`, tenant, after, routed, engine.ConsumerID, redeliverPageSize)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer rows.Close()
 	var envs []events.Envelope
 	for rows.Next() {
 		ev := events.Envelope{TenantID: tenant}
 		var entity, key *string
 		if err := rows.Scan(&ev.ID, &ev.Seq, &ev.Event, &entity, &key, &ev.Payload, &ev.InitiatorUserID, &ev.OccurredAt); err != nil {
-			rows.Close()
-			return err
+			return nil, err
 		}
 		if entity != nil && key != nil && *entity != "" {
 			ev.Subject = &spi.ObjectRef{Entity: *entity, Key: *key}
 		}
 		envs = append(envs, ev)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, ev := range envs {
-		if err := s.cfg.Redeliver(ctx, tx, ev); err != nil {
-			return fmt.Errorf("redeliver %s: %w", ev.ID, err)
-		}
-	}
-	return nil
+	return envs, rows.Err()
 }
 
 func nameIn(language string) string {
@@ -425,9 +486,16 @@ func nameIn(language string) string {
 	return graphNames["ru"]
 }
 
-// owner is the active user of the tenant who manages notification rules with the lowest id, with their
-// rights and language; 0 when there is none.
-func (s *Service) owner(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) (int64, spi.Subject, string, error) {
+// candidate is a user who may own a tenant's migrated graphs.
+type candidate struct {
+	id       int64
+	subject  spi.Subject
+	language string
+}
+
+// owners are the active users of the tenant who manage notification rules, in id order (at most 20), with
+// their rights and language.
+func (s *Service) owners(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) ([]candidate, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT u.id, u.ui_language FROM users u
 		WHERE u.tenant_id = $1 AND u.type = 'user' AND NOT u.is_blocked AND u.status = 'active'
@@ -438,30 +506,30 @@ func (s *Service) owner(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) (int64
 		               WHERE gu.user_id = u.id AND rp.permission_id = p.id)))
 		ORDER BY u.id LIMIT 20`, tenant, s.cfg.ManagePermission)
 	if err != nil {
-		return 0, spi.Subject{}, "", err
-	}
-	type candidate struct {
-		id       int64
-		language string
+		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (candidate, error) {
 		var c candidate
 		return c, r.Scan(&c.id, &c.language)
 	})
 	if err != nil {
-		return 0, spi.Subject{}, "", err
+		return nil, err
 	}
+	out := make([]candidate, 0, len(list))
 	for _, c := range list {
 		if s.cfg.Subjects == nil {
-			return c.id, spi.Subject{TenantID: tenant, UserID: c.id, Kind: spi.SubjectOwner, Permissions: []string{s.cfg.ManagePermission}}, c.language, nil
+			c.subject = spi.Subject{TenantID: tenant, UserID: c.id, Kind: spi.SubjectOwner, Permissions: []string{s.cfg.ManagePermission}}
+			out = append(out, c)
+			continue
 		}
 		sub, err := s.cfg.Subjects.LoadSubject(ctx, tenant, c.id, spi.SubjectOwner)
 		if err != nil || !sub.Has(s.cfg.ManagePermission) {
 			continue
 		}
-		return c.id, sub, c.language, nil
+		c.subject = sub
+		out = append(out, c)
 	}
-	return 0, spi.Subject{TenantID: tenant}, "", nil
+	return out, nil
 }
 
 // rules are the tenant's rules of events with a native event that deliver or are configured: an event that

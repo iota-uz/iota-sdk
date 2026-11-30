@@ -120,17 +120,26 @@ test('D1: Back after «Reset the search» restores the search in the field and i
 })
 
 test('K5: Enter chooses only among the results of what the field holds, never those of a query typed over', async ({ page }) => {
-  await page.goto('/?view=notifications')
+  // The recipients searches are held by the fixture and released in order, so the search of «dil» is still
+  // unanswered when Enter is pressed, whatever the runner's speed.
+  await page.goto('/?view=notifications&holdOn=automations.recipients')
+  const held = () => page.evaluate(() => (window as unknown as { __heldCalls: (m: string) => number }).__heldCalls('automations.recipients'))
+  const release = () => page.evaluate(() => (window as unknown as { __releaseCall: (m: string) => boolean }).__releaseCall('automations.recipients'))
   await catalog(page)
   await openConfigure(page, CLAIM)
   const dialog = page.getByTestId('configure-dialog')
   await dialog.getByTestId('configure-mode').getByText('Create a new graph from the template').click()
   const people = dialog.getByTestId('picker-users')
   await people.getByTestId('picker-search').click()
+  await expect.poll(held).toBeGreaterThan(0)
+  while ((await held()) > 0) await release()
   await expect(people.getByTestId('picker-count')).toHaveText('Shown: 20, there are more')
-  // Enter before the search of «dil» answered: the unfiltered list is not what was asked for.
+  // Enter while the search of «dil» is held: the unfiltered list is not what was asked for.
   await people.getByTestId('picker-search').fill('dil')
+  await expect.poll(held).toBe(1)
   await people.getByTestId('picker-search').press('Enter')
+  await expect(people.getByTestId('chip')).toHaveCount(0)
+  await release()
   await expect(people.getByTestId('picker-option')).toHaveCount(1)
   await expect(people.getByTestId('chip')).toHaveCount(0)
   await people.getByTestId('picker-search').press('Enter')

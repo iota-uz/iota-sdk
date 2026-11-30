@@ -164,6 +164,20 @@ export function triggersReaching(graph: Graph, nodeId: string): Graph['triggers'
   })
 }
 
+/** Whether `from` reaches `to` by a path that does not start with a direct edge between them. */
+function reachesOtherwise(graph: Graph, from: string, to: string): boolean {
+  const seen = new Set([from])
+  const queue = graph.edges.filter((e) => e.from.node === from && e.to !== to).map((e) => e.to)
+  while (queue.length > 0) {
+    const cur = queue.shift()!
+    if (cur === to) return true
+    if (seen.has(cur)) continue
+    seen.add(cur)
+    for (const e of graph.edges) if (e.from.node === cur) queue.push(e.to)
+  }
+  return false
+}
+
 /** The delivery steps of a graph as the section lists them: the events that reach each and the keys it names. */
 export function deliverySteps(graph: Graph): { id: string; events: string[]; recipient_keys: string[] }[] {
   return graph.nodes.filter((n) => n.type === 'notifications.deliver_rule').map((n) => ({
@@ -176,8 +190,8 @@ export function deliverySteps(graph: Graph): { id: string; events: string[]; rec
 /**
  * Validation of delivery steps as the server's (CheckNode): a recipient key that a trigger event reaching
  * the step lacks (straight or through other steps) is an error naming the event. The fix that moves the event
- * to its own step is offered only when it resolves the error: the trigger leads straight to the step, and the
- * copy without the keys still names somebody.
+ * to its own step is offered only when it resolves the error: the trigger reaches the step only by a direct
+ * edge, and the copy without the keys still names somebody.
  */
 export function checkDeliverSteps(graph: Graph, catalog: EditorCatalog): NonNullable<RPC['automations.validate']['result']['errors']> {
   const out: NonNullable<RPC['automations.validate']['result']['errors']> = []
@@ -192,11 +206,11 @@ export function checkDeliverSteps(graph: Graph, catalog: EditorCatalog): NonNull
       if (missing.length === 0) continue
       const kept = keys.filter((k) => declared.has(k))
       const somebody = kept.length + (rec.users?.length ?? 0) + (rec.groups?.length ?? 0) + (rec.roles?.length ?? 0) > 0
-      const direct = graph.edges.some((e) => e.from.node === trigger.id && e.to === node.id)
+      const direct = graph.edges.some((e) => e.from.node === trigger.id && e.to === node.id) && !reachesOtherwise(graph, trigger.id, node.id)
       out.push({
         path: `nodes[${index}].params.recipients.recipient_keys`, code: 'recipient_key_not_declared',
         message: `event "${event?.title ?? trigger.event}" (trigger ${trigger.id}) has no recipient "${missing.join('", "')}": move the event to its own delivery node`,
-        ...(somebody && direct ? { fix: { remove: '', label: 'Move the event to its own delivery node', split: { trigger: trigger.id, node: node.id, drop: { 'recipients.recipient_keys': missing } } } } : {}),
+        ...(somebody && direct ? { fix: { remove: '', label: 'Move the event to its own delivery node', split: { trigger: trigger.id, node: node.id, drop: { 'recipients.recipient_keys': missing }, require: ['recipients.users', 'recipients.groups', 'recipients.roles', 'recipients.recipient_keys'] } } } : {}),
       })
     }
   })

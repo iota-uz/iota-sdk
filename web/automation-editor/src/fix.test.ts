@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AutomationGraph } from './types'
-import { applyFix, removablePath } from './fix'
+import { applyFix, applySplit, removablePath } from './fix'
 
 const graph = {
   name: 'g', triggers: [], edges: [],
@@ -115,5 +115,26 @@ describe('a split fix', () => {
     // The author removed «buyer» from the node after the check: nothing is left to split off.
     const resolved = { ...edited, nodes: edited.nodes.map((n) => (n.id === 'deliver' ? { ...n, params: { recipients: { users: [7] }, channels: ['email'] } } : n)) } as AutomationGraph
     expect(rebaseErrors([error], shared, resolved)[0]?.fix).toBeUndefined()
+  })
+})
+
+describe('a split that would resolve nothing', () => {
+  const base = (recipients: Record<string, unknown>, extraEdges: AutomationGraph['edges'] = []): AutomationGraph => ({
+    name: 'n', triggers: [{ id: 'paid', event: 'kasko.policy.paid.v1' }],
+    nodes: [{ id: 'deliver', type: 'notifications.deliver_rule', params: { recipients } }, { id: 'vip', type: 'branch', params: { expression: 'true' } }],
+    edges: [{ from: { node: 'paid', outcome: 'fired' }, to: 'deliver' }, ...extraEdges],
+  } as unknown as AutomationGraph)
+  const split = { trigger: 'paid', node: 'deliver', drop: { 'recipients.recipient_keys': ['buyer'] }, require: ['recipients.users', 'recipients.recipient_keys'] }
+
+  it('is not applied when the copy would name nobody', () => {
+    expect(applySplit(base({ users: [], recipient_keys: ['buyer'] }), split)).toBeNull()
+    expect(applySplit(base({ users: [7], recipient_keys: ['buyer'] }), split)).not.toBeNull()
+  })
+
+  it('is not applied when the trigger also reaches the node another way', () => {
+    const g = base({ users: [7], recipient_keys: ['buyer'] }, [
+      { from: { node: 'paid', outcome: 'fired' }, to: 'vip' }, { from: { node: 'vip', outcome: 'true' }, to: 'deliver' },
+    ])
+    expect(applySplit(g, split)).toBeNull()
   })
 })

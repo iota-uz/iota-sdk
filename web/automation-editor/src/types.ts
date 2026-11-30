@@ -102,7 +102,11 @@ export type GraphError = {
  * whose recipient key one event lacks). `drop` names, by the dotted path of a list param
  * ("recipients.recipient_keys"), the values the copy leaves out; edits made after the check are kept.
  */
-export type SplitFix = { trigger: string; node: string; drop: Record<string, string[]> }
+export type SplitFix = {
+  trigger: string; node: string; drop: Record<string, string[]>
+  /** List params of which the copy keeps at least one non-empty once `drop` is applied; else the split resolves nothing. */
+  require?: string[]
+}
 /** url: the subject's page, when the host knows it (a run's «Open <subject>»). */
 export type Subject = { entity: string; key: string; label?: string; url?: string }
 

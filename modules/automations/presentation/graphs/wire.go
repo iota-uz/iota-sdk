@@ -280,6 +280,7 @@ type GraphSplit struct {
 	Trigger string              `json:"trigger"`
 	Node    string              `json:"node"`
 	Drop    map[string][]string `json:"drop"`
+	Require []string            `json:"require,omitempty"`
 }
 
 // Conflict is VERSION_CONFLICT of a save: the latest version and who saved it.

@@ -141,14 +141,25 @@ func TestNotificationManagerAuthorsOnlyNotificationGraphs(t *testing.T) {
 	var general graphs.SaveResult
 	require.Nil(t, rpc(t, author, graphs.MethodCreate, map[string]any{"graph": codeGraph("Notes", "return 1"), "layout": map[string]any{}}, &general).Error)
 	require.True(t, general.OK, "%+v", general)
+	var review graphs.ReviewResponse
+	require.Nil(t, rpc(t, author, graphs.MethodEnableReview, map[string]any{"id": general.ID, "version": general.Version}, &review).Error)
+	var enabled graphs.EnableResponse
+	require.Nil(t, rpc(t, author, graphs.MethodEnable, map[string]any{"id": general.ID, "version": general.Version, "code_digest": review.CodeDigest}, &enabled).Error)
+	require.True(t, enabled.OK, "%+v", enabled)
 	s = s.AsUser(sameTenant(s, notificationManager...))
 	r = rpc(t, s, graphs.MethodSave, map[string]any{"id": general.ID, "base": general.Version, "graph": notificationGraph(t, s), "layout": map[string]any{}}, nil)
 	require.NotNil(t, r.Error, "a scoped author never turns another graph into one of its scope")
-	var disabled graphs.DisableResponse
-	r = rpc(t, s, graphs.MethodDisable, map[string]any{"id": general.ID}, &disabled)
-	assert.True(t, r.Error != nil || !disabled.OK, "%+v", disabled)
+	r = rpc(t, s, graphs.MethodDisable, map[string]any{"id": general.ID}, nil)
+	require.NotNil(t, r.Error, "the manager may not disable another graph")
+	assert.Equal(t, "forbidden", r.Error.Code)
 	r = rpc(t, s, graphs.MethodDelete, map[string]any{"id": general.ID}, nil)
 	require.NotNil(t, r.Error)
+	assert.Equal(t, "forbidden", r.Error.Code)
+	author = s.AsUser(sameTenant(s, allAutomations...))
+	var still graphs.GetResponse
+	require.Nil(t, rpc(t, author, graphs.MethodGet, map[string]any{"id": general.ID}, &still).Error)
+	assert.True(t, still.Automation.Enabled, "the general graph still runs")
+	s = s.AsUser(sameTenant(s, notificationManager...))
 
 	// A reader sees the section and cannot act.
 	reader := s.AsUser(sameTenant(s, corePerms.NotificationRulesRead))
@@ -243,9 +254,11 @@ func TestRuleMigration(t *testing.T) {
 	ctx := tenantCtx(s)
 	router, err := composition.Resolve[*coreservices.NotificationRoutingService](container)
 	require.NoError(t, err)
-	// The owner manages notifications and reads every migrated event (the module's task events need
-	// Automations.Read).
+	// The first manager may not read the module's task events (Automations.Read): the next one, who reads
+	// every migrated event, owns the graphs.
+	weak := persistedUser(t, s, notificationManager...).ID()
 	me := persistedUser(t, s, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...).ID()
+	require.Less(t, weak, me)
 	same := notifications.Rule{Enabled: true, UserIDs: []uint{me}}
 	for key, rule := range map[string]notifications.Rule{
 		coreservices.RoleCreatedEventID:           same,
@@ -392,6 +405,11 @@ func TestRuleMigrationWithoutOwnerNeedsAttention(t *testing.T) {
 		}
 	}
 	require.NotNil(t, core, "%+v", catalog.Attention)
+
+	// The graphs of a pending migration are not deleted: their events would lose delivery with the cutover.
+	r := rpc(t, s, graphs.MethodDelete, map[string]any{"id": core.ID}, nil)
+	require.NotNil(t, r.Error)
+	assert.Equal(t, "forbidden", r.Error.Code)
 
 	var own graphs.EnableResponse
 	require.Nil(t, rpc(t, s, graphs.MethodNotificationsOwn, map[string]any{"id": core.ID}, &own).Error)

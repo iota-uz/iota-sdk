@@ -1,5 +1,6 @@
 // Maps the paths of graph errors (`nodes[2].params.expression`, `triggers[0].filter`, `edges[3]`) to
 // the canvas item and the field they are about.
+import { applySplit } from './fix'
 import type { AutomationGraph, GraphError } from './types'
 
 export type ErrorTarget = { id: string | null; field: string | null }
@@ -83,7 +84,9 @@ export function rebaseErrors(errors: readonly GraphError[], from: AutomationGrap
     if (fix?.split) {
       const split = fix.split
       const node = to.nodes.find((n) => n.id === split.node)
-      const kept = to.triggers.some((tr) => tr.id === split.trigger) && node !== undefined && holdsDropped(node.params, split.drop ?? {})
+      // Kept while the node still holds a dropped value and the split still resolves something in this graph
+      // (the same check the panel's Fix applies).
+      const kept = node !== undefined && holdsDropped(node.params, split.drop ?? {}) && applySplit(to, split) !== null
       out.push({ ...error, path, fix: kept ? fix : undefined } as GraphError)
       continue
     }

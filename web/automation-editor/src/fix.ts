@@ -23,20 +23,22 @@ export function applyFix(graph: AutomationGraph, path: string): AutomationGraph 
  * The graph with a split applied: the trigger gets its own copy of the node (the node's type, its current
  * params without the split's `drop` values, and the node's outgoing edges), and the trigger's edges to the
  * node go to the copy. `copy` is the new node's id. Null when the split no longer fits the graph: the trigger
- * or the node is gone, or the trigger does not lead straight to the node (a step between them is shared, so
- * moving it is the author's).
+ * or the node is gone, the trigger does not lead straight to the node or reaches it another way as well (a
+ * step between them is shared, so moving it is the author's), or the copy would keep none of the `require`
+ * params (it would resolve nothing).
  */
 export function applySplit(graph: AutomationGraph, split: SplitFix): { graph: AutomationGraph; copy: string } | null {
   const node = graph.nodes.find((n) => n.id === split.node)
   const trigger = graph.triggers.find((tr) => tr.id === split.trigger)
   if (!node || !trigger) return null
   const direct = graph.edges.filter((e) => e.from.node === trigger.id && e.to === node.id)
-  if (direct.length === 0) return null
+  if (direct.length === 0 || reachesOtherwise(graph, trigger.id, node.id)) return null
   const copy = uniqueId(node.id, takenIds(graph))
   const outgoing = graph.edges.filter((e) => e.from.node === node.id).map((e) => ({ from: { node: copy, outcome: e.from.outcome }, to: e.to }))
   const edges = graph.edges.map((e) => (e.from.node === trigger.id && e.to === node.id ? { from: { ...e.from }, to: copy } : e))
   const at = graph.nodes.indexOf(node)
   const params = dropValues(structuredClone((node.params ?? {}) as Record<string, unknown>), split.drop ?? {})
+  if (split.require?.length && !split.require.some((path) => nonEmptyList(params, path))) return null
   const nodes = [...graph.nodes.slice(0, at + 1), { id: copy, type: node.type, params }, ...graph.nodes.slice(at + 1)]
   return { graph: { ...graph, nodes, edges: [...edges, ...outgoing] }, copy }
 }
@@ -58,6 +60,31 @@ function dropValues(params: Record<string, unknown>, drop: Record<string, string
     else parent[last] = kept
   }
   return params
+}
+
+/** Whether `from` reaches `to` by a path that does not start with a direct edge between them. */
+function reachesOtherwise(graph: AutomationGraph, from: string, to: string): boolean {
+  const next = new Map<string, string[]>()
+  for (const e of graph.edges) {
+    if (e.from.node === from && e.to === to) continue
+    next.set(e.from.node, [...(next.get(e.from.node) ?? []), e.to])
+  }
+  const seen = new Set([from])
+  const queue = [from]
+  while (queue.length > 0) {
+    for (const n of next.get(queue.shift()!) ?? []) {
+      if (n === to) return true
+      if (!seen.has(n)) { seen.add(n); queue.push(n) }
+    }
+  }
+  return false
+}
+
+/** Whether the param at a dotted path is a non-empty list. */
+function nonEmptyList(params: Record<string, unknown>, path: string): boolean {
+  let at: unknown = params
+  for (const key of path.split('.')) at = isRecord(at) ? at[key] : undefined
+  return Array.isArray(at) && at.length > 0
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {

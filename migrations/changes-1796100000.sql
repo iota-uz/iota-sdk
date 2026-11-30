@@ -69,7 +69,10 @@ CREATE TABLE automation.notification_migrations (
 
 -- +migrate Down
 -- A graph node's dispatch job still running would lose its remaining recipients
--- with its source: wait until they are done.
+-- with its source: wait until they are done. The lock keeps a new one from
+-- being queued between the check and the delete below.
+LOCK TABLE core.notification_dispatches IN SHARE ROW EXCLUSIVE MODE;
+
 -- +migrate StatementBegin
 DO $$
 BEGIN

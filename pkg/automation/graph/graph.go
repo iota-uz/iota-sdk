@@ -164,6 +164,9 @@ type SplitFix struct {
 	Trigger string              `json:"trigger"`
 	Node    string              `json:"node"`
 	Drop    map[string][]string `json:"drop"`
+	// Require names list params ("recipients.users") of which the copy must keep at least one non-empty
+	// once Drop is applied; otherwise the split resolves nothing and is not applied. Empty: no condition.
+	Require []string `json:"require,omitempty"`
 }
 
 func (e GraphError) Error() string { return e.Path + ": " + e.Message }

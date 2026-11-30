@@ -248,6 +248,20 @@ func (c *component) buildEngine(b *composition.Builder) {
 			}
 			return svc.EnableHook(ctx, tx, a, id)
 		}
+		cfg.OnDelete = func(ctx context.Context, tx pgx.Tx, a engine.Actor, id uuid.UUID) error {
+			svc, err := c.notificationGraphs(container)
+			if err != nil || svc == nil {
+				return err
+			}
+			return svc.DeleteHook(ctx, tx, a, id)
+		}
+		cfg.BeforeRoute = func(ctx context.Context, tx pgx.Tx, ev events.Envelope) error {
+			svc, err := c.notificationGraphs(container)
+			if err != nil || svc == nil {
+				return err
+			}
+			return svc.RouteHook(ctx, tx, ev)
+		}
 		if c.links != nil {
 			cfg.Links = c.links
 		}

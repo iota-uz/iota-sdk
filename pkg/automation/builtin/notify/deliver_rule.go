@@ -399,9 +399,10 @@ func (n *deliverRuleNode) CheckNode(g graph.Graph, index int, view catalog.View)
 		// other events, so moving it is the author's), and the copy still names somebody.
 		split := p
 		split.RecipientKeys = kept
-		if !split.Empty() && directEdge(g, trigger.ID, node.ID) {
+		if !split.Empty() && onlyDirectRoute(g, trigger.ID, node.ID) {
 			e.Fix = &graph.Fix{Label: "Move the event to its own delivery node", Split: &graph.SplitFix{Trigger: trigger.ID, Node: node.ID,
-				Drop: map[string][]string{"recipients.recipient_keys": missing}}}
+				Drop:    map[string][]string{"recipients.recipient_keys": missing},
+				Require: []string{"recipients.users", "recipients.groups", "recipients.roles", "recipients.recipient_keys"}}}
 		}
 		out = append(out, e)
 	}
@@ -436,9 +437,35 @@ func asStepError(err error, target **engine.StepError) bool {
 	return ok
 }
 
-// directEdge reports whether an edge leads from one id straight to another.
-func directEdge(g graph.Graph, from, to string) bool {
-	return slices.ContainsFunc(g.Edges, func(e graph.Edge) bool { return e.From.Node == from && e.To == to })
+// onlyDirectRoute reports whether an edge leads from one id straight to another and no other path does:
+// moving the direct edges then moves every way the trigger reaches the node.
+func onlyDirectRoute(g graph.Graph, from, to string) bool {
+	if !slices.ContainsFunc(g.Edges, func(e graph.Edge) bool { return e.From.Node == from && e.To == to }) {
+		return false
+	}
+	next := map[string][]string{}
+	for _, e := range g.Edges {
+		if e.From.Node == from && e.To == to {
+			continue
+		}
+		next[e.From.Node] = append(next[e.From.Node], e.To)
+	}
+	seen := map[string]bool{from: true}
+	queue := []string{from}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, n := range next[cur] {
+			if n == to {
+				return false
+			}
+			if !seen[n] {
+				seen[n] = true
+				queue = append(queue, n)
+			}
+		}
+	}
+	return true
 }
 
 func quoteAll(keys []string) string {

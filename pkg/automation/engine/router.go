@@ -133,6 +133,11 @@ func (c *consumer) Deliver(ctx context.Context, tx pgx.Tx, ev events.Envelope) e
 			by = nil
 		}
 	}
+	if r.cfg.BeforeRoute != nil {
+		if err := r.cfg.BeforeRoute(ctx, tx, ev); err != nil {
+			return &host.InfraError{Err: err}
+		}
+	}
 	triggers, err := r.fanTriggers(ctx, tx, ev)
 	if err != nil {
 		return err

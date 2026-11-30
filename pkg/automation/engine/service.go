@@ -877,6 +877,11 @@ func (s *service) Delete(ctx context.Context, a Actor, id uuid.UUID) error {
 		if am.EnabledVersion != nil && s.authorizeScoped(a, PermEnable, am.Scope, nil) != nil {
 			return ErrForbidden
 		}
+		if s.r.cfg.OnDelete != nil {
+			if err := s.r.cfg.OnDelete(ctx, tx, a, id); err != nil {
+				return err
+			}
+		}
 		if err := disableTx(ctx, tx, a.TenantID, id); err != nil {
 			return err
 		}
