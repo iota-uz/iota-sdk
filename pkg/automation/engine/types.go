@@ -200,9 +200,9 @@ type ListFilter struct {
 	// Attention keeps graphs with runs that need attention (failed, blocked or filter_failed).
 	Attention bool
 	// Scope keeps the graphs of one AuthorScope (Automation.Scope).
-	Scope string
-	Cursor    string
-	Limit     int // ≤ 100, default 50
+	Scope  string
+	Cursor string
+	Limit  int // ≤ 100, default 50
 }
 
 // Automation is a graph: its versions, the one that runs and its layout.

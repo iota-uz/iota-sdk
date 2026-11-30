@@ -433,4 +433,3 @@ func anyStrings(in []string) []any {
 func RuleSource(automationID uuid.UUID, nodeID string) string {
 	return "automation:" + automationID.String() + ":" + nodeID
 }
-
