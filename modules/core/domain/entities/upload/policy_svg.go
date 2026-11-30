@@ -322,18 +322,23 @@ func checkSVGElement(el xml.StartElement) *svgViolation {
 	}
 	isImage := name.Space == svgNamespace && name.Local == "image"
 	isAnimation := name.Space == svgNamespace && svgAnimationElements[name.Local]
-	for i, attr := range el.Attr {
+	for _, attr := range el.Attr {
 		if v := checkSVGAttr(attr, isImage, isAnimation); v != nil {
 			return v
 		}
-		// encoding/xml does not refuse a repeated attribute, which makes the
-		// document not well-formed: browsers refuse to render it and parsers
-		// disagree on which copy wins. Names are compared after namespace
-		// resolution, so two prefixes bound to one namespace also repeat.
-		for _, prev := range el.Attr[:i] {
-			if prev.Name == attr.Name {
+	}
+	// encoding/xml does not refuse a repeated attribute, which makes the
+	// document not well-formed: browsers refuse to render it and parsers
+	// disagree on which copy wins. Every copy is checked above first, so an
+	// unsafe one is refused as unsafe wherever it is. Names are compared after
+	// namespace resolution, so two prefixes bound to one namespace also repeat.
+	if len(el.Attr) > 1 {
+		seen := make(map[xml.Name]struct{}, len(el.Attr))
+		for _, attr := range el.Attr {
+			if _, ok := seen[attr.Name]; ok {
 				return svgMalformed("repeated attribute %s", truncate(attr.Name.Local, 32))
 			}
+			seen[attr.Name] = struct{}{}
 		}
 	}
 	return nil

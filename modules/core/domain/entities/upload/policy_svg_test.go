@@ -3,6 +3,7 @@ package upload
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -43,6 +44,15 @@ func utf16WithBOM(s string) []byte {
 		_ = binary.Write(&b, binary.LittleEndian, u)
 	}
 	return b.Bytes()
+}
+
+// manyAttrs is n distinct attributes, a0="0" a1="1" ...
+func manyAttrs(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, ` a%d="%d"`, i, i)
+	}
+	return b.String()
 }
 
 func svgDoc(body string) string {
@@ -140,6 +150,7 @@ func TestValidateSVG(t *testing.T) {
 		{"animate xlink:href", []byte(svgDoc(`<use href="#a"><animate attributeName="xlink:href" values="#b;#c"/></use>`)), RejectSVGUnsafe},
 		{"unsafe copy of a repeated attribute first", []byte(svgDoc(`<use href="https://evil.example/x.svg#a" href="#a"/>`)), RejectSVGUnsafe},
 		{"unsafe copy of a repeated attribute last", []byte(svgDoc(`<use href="#a" href="https://evil.example/x.svg#a"/>`)), RejectSVGUnsafe},
+		{"unsafe attribute after a harmless repeat", []byte(svgDoc(`<use href="#a" href="#a" fill="url(https://evil.example/x.svg#p)"/>`)), RejectSVGUnsafe},
 		{"set an event handler", []byte(svgDoc(`<rect><set attributeName="onmouseover" to="alert(1)"/></rect>`)), RejectSVGUnsafe},
 
 		// Not an SVG document.
@@ -159,6 +170,7 @@ func TestValidateSVG(t *testing.T) {
 		// Resource bounds.
 		{"too deep", []byte(svgDoc(strings.Repeat("<g>", svgMaxDepth+1) + strings.Repeat("</g>", svgMaxDepth+1))), RejectSVGTooLarge},
 		{"too many tokens", []byte(svgDoc(strings.Repeat("<g/>", svgMaxTokens))), RejectSVGTooLarge},
+		{"many attributes on one element", []byte(svgDoc(`<rect` + manyAttrs(50_000) + `/>`)), ""},
 		{"too large", []byte(svgDoc(`<!--` + strings.Repeat("x", SVGMaxBytes) + `-->`)), RejectSVGTooLarge},
 		{"escaped url in fill", []byte(svgDoc(`<rect fill="u\72l(https://evil.example/p.svg#g)"/>`)), RejectSVGUnsafe},
 		{"escaped url in cursor", []byte(svgDoc(`<rect cursor="u\72l(https://evil.example/c.png),auto"/>`)), RejectSVGUnsafe},
