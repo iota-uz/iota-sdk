@@ -4,6 +4,11 @@ import { Icon } from './Icon'
 import { errorText, type RecipientKind } from './model'
 
 type Option = { id: string; label: string; hint?: string }
+/** A page of people found and the query that found them: paging and Enter use only the input's own results. */
+type Found = { query: string; items: Option[]; more: boolean }
+
+/** The most ids one `automations.recipients` call resolves (the server refuses more). */
+const IDS_PER_CALL = 200
 
 /** The label split around the query's first match, the match marked (K5). */
 function Highlight(props: { text: string; query: string }): JSX.Element {
@@ -26,6 +31,8 @@ export function RecipientPicker(props: {
   onChange(ids: string[]): void
   label: string
   readOnly?: boolean
+  /** For a while (a save running): nothing can be chosen or taken off; the search stays in place. */
+  disabled?: boolean
   testid?: string
 }): JSX.Element {
   const app = useApp()
@@ -33,9 +40,10 @@ export function RecipientPicker(props: {
   const id = createUniqueId()
   const [names, setNames] = createSignal<Record<string, string>>({})
   const [missing, setMissing] = createSignal<Set<string>>(new Set())
+  // Ids whose name lookup failed (not found is `missing`): they show as such, with a retry.
+  const [unresolved, setUnresolved] = createSignal<Set<string>>(new Set())
   const [all, setAll] = createSignal<Option[]>()
-  const [found, setFound] = createSignal<Option[]>([])
-  const [more, setMore] = createSignal(false)
+  const [found, setFound] = createSignal<Found>({ query: '', items: [], more: false })
   const [query, setQuery] = createSignal('')
   const [open, setOpen] = createSignal(false)
   const [active, setActive] = createSignal(0)
@@ -66,18 +74,20 @@ export function RecipientPicker(props: {
       if (mine === seq) setLoading(false)
     }
   }
-  /** People: a page of the search; `append` reads the next page of the same query. */
+  /** Whether the people listed are the results of what the input holds (not of a query typed over). */
+  const fresh = () => !users() || found().query === query()
+  /** People: a page of the search; `append` reads the next page of the query that found those listed. */
   const search = async (append = false) => {
     const mine = ++seq
-    const q = query()
+    const before = found()
+    const q = append ? before.query : query()
     setLoading(true)
     setFailed(undefined)
     try {
-      const res = await app.call('automations.recipients', { kind: 'users', query: q, offset: append ? found().length : 0, ids: [] })
+      const res = await app.call('automations.recipients', { kind: 'users', query: q, offset: append ? before.items.length : 0, ids: [] })
       // The answer to an older query never replaces a newer one (S6).
       if (mine !== seq) return
-      setFound(append ? [...found(), ...res.items] : res.items)
-      setMore(res.has_more)
+      setFound({ query: q, items: append ? [...before.items, ...res.items] : res.items, more: res.has_more })
       remember(res.items)
       if (!append) setActive(0)
     } catch (e) {
@@ -87,38 +97,57 @@ export function RecipientPicker(props: {
     }
   }
   const options = (): Option[] => {
-    if (users()) return found()
+    if (users()) return found().items
     const q = query().trim().toLocaleLowerCase()
     return (all() ?? []).filter((o) => !q || o.label.toLocaleLowerCase().includes(q))
   }
 
-  // Chips name what is chosen: people by their ids, groups and roles from the whole list.
+  // Chips name what is chosen: people by their ids (at most IDS_PER_CALL a call), groups and roles from the
+  // whole list. A failed lookup marks its ids so; Retry asks for them again.
+  const asking = new Set<string>()
+  const lookup = (ids: string[]) => {
+    const unknown = ids.filter((v) => !(v in names()) && !missing().has(v) && !asking.has(v))
+    if (unknown.length === 0) return
+    for (const v of unknown) asking.add(v)
+    setUnresolved((cur) => new Set([...cur].filter((v) => !unknown.includes(v))))
+    for (let at = 0; at < unknown.length; at += IDS_PER_CALL) {
+      const batch = unknown.slice(at, at + IDS_PER_CALL)
+      void app.call('automations.recipients', { kind: 'users', query: '', offset: 0, ids: batch })
+        .then((res) => {
+          remember(res.items)
+          const got = new Set(res.items.map((o) => o.id))
+          setMissing((cur) => new Set([...cur, ...batch.filter((u) => !got.has(u))]))
+        })
+        .catch((e) => {
+          console.warn('automations: recipient names did not load', e)
+          setUnresolved((cur) => new Set([...cur, ...batch]))
+        })
+        .finally(() => { for (const v of batch) asking.delete(v) })
+    }
+  }
   createEffect(on(() => props.value.join(','), () => {
     if (!users()) {
       if (props.value.length > 0) void loadAll()
       return
     }
-    const unknown = props.value.filter((v) => !(v in names()) && !missing().has(v))
-    if (unknown.length === 0) return
-    void app.call('automations.recipients', { kind: 'users', query: '', offset: 0, ids: unknown })
-      .then((res) => {
-        remember(res.items)
-        const got = new Set(res.items.map((o) => o.id))
-        setMissing((cur) => new Set([...cur, ...unknown.filter((u) => !got.has(u))]))
-      })
-      .catch((e) => console.warn('automations: recipient names did not load', e))
+    lookup(props.value.filter((v) => !unresolved().has(v)))
   }))
+  const retryNames = () => lookup(props.value.filter((v) => unresolved().has(v)))
+  const unresolvedChosen = () => users() && props.value.some((v) => unresolved().has(v) && !(v in names()))
   const nameOf = (v: string) => {
     const known = names()[v]
     if (known) return known
+    if (users() && unresolved().has(v)) return t('Recipients.NameFailed')
     const gone = users() ? missing().has(v) : Boolean(all())
     return gone ? t(`Recipients.Unknown.${props.kind}`) : t('Recipients.Resolving')
   }
 
+  // Disabled, the list closes and nothing changes what is chosen.
+  createEffect(() => { if (props.disabled) setOpen(false) })
   const show = () => {
-    if (props.readOnly) return
+    if (props.readOnly || props.disabled) return
     setOpen(true)
-    if (users()) { if (found().length === 0 && !loading()) void search() } else void loadAll()
+    if (users()) { if ((found().items.length === 0 || !fresh()) && !loading()) void search() } else void loadAll()
   }
   const onInput = (value: string) => {
     setQuery(value)
@@ -129,7 +158,7 @@ export function RecipientPicker(props: {
     timer = setTimeout(() => void search(), 250)
   }
   const toggle = (o: Option) => {
-    if (props.readOnly) return
+    if (props.readOnly || props.disabled) return
     remember([o])
     props.onChange(props.value.includes(o.id) ? props.value.filter((v) => v !== o.id) : [...props.value, o.id])
   }
@@ -140,8 +169,12 @@ export function RecipientPicker(props: {
       if (!open()) { show(); return }
       if (list.length === 0) return
       setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length)
+      // The active option stays in sight within the list; the input keeps the focus.
+      document.getElementById(`${id}-o-${active()}`)?.scrollIntoView?.({ block: 'nearest' })
     } else if (e.key === 'Enter' && open()) {
       e.preventDefault()
+      // People listed for a query typed over are not what the input asks for: Enter waits for its results.
+      if (!fresh()) return
       const o = list[active()]
       if (o) toggle(o)
     } else if (e.key === 'Escape' && open()) {
@@ -159,7 +192,7 @@ export function RecipientPicker(props: {
   })
   const counter = () => {
     const shown = options().length
-    if (users()) return more() ? t('Recipients.CountMore', { shown }) : t('Recipients.Count', { shown })
+    if (users()) return found().more ? t('Recipients.CountMore', { shown }) : t('Recipients.Count', { shown })
     return t('Recipients.CountOf', { shown, total: all()?.length ?? 0 })
   }
 
@@ -175,13 +208,19 @@ export function RecipientPicker(props: {
                 <Show when={!props.readOnly}>
                   <button
                     type="button" class="iota-press inline-flex size-7 shrink-0 items-center justify-center rounded text-300 hover:text-100"
-                    aria-label={t('Recipients.Remove', { name: nameOf(v) })} onClick={() => props.onChange(props.value.filter((x) => x !== v))}
+                    aria-label={t('Recipients.Remove', { name: nameOf(v) })} disabled={props.disabled} onClick={() => props.onChange(props.value.filter((x) => x !== v))}
                   ><Icon name="x" size={14} /></button>
                 </Show>
               </li>
             )}
           </For>
         </ul>
+      </Show>
+      <Show when={unresolvedChosen()}>
+        <p role="alert" class="flex flex-wrap items-center gap-2 text-sm" data-testid="picker-names-failed">
+          <span>{t('Recipients.NamesFailed')}</span>
+          <button type="button" class="text-brand underline" onClick={retryNames}>{t('Common.Retry')}</button>
+        </p>
       </Show>
       <Show when={!props.readOnly}>
         <div class="relative">
@@ -194,6 +233,7 @@ export function RecipientPicker(props: {
             class="form-control-input w-full outline-none"
             placeholder={t(`Recipients.Search.${props.kind}`)}
             value={query()}
+            disabled={props.disabled}
             aria-expanded={open()}
             aria-controls={`${id}-list`}
             aria-autocomplete="list"
@@ -242,8 +282,8 @@ export function RecipientPicker(props: {
                 <li class="px-2 py-2 text-sm text-300" data-testid="picker-empty">{query().trim() ? t('Recipients.NothingFor', { query: query().trim() }) : t(`Recipients.None.${props.kind}`)}</li>
               </Show>
             </ul>
-            <Show when={users() && more()}>
-              <button type="button" class="iota-press min-h-9 border-t border-subtle px-3 text-left text-sm text-brand [@media(pointer:coarse)]:min-h-11" disabled={loading()} onPointerDown={(e) => e.preventDefault()} onClick={() => { void search(true); input?.focus() }} data-testid="picker-more">
+            <Show when={users() && found().more}>
+              <button type="button" class="iota-press min-h-9 border-t border-subtle px-3 text-left text-sm text-brand [@media(pointer:coarse)]:min-h-11" disabled={loading() || !fresh()} onPointerDown={(e) => e.preventDefault()} onClick={() => { void search(true); input?.focus() }} data-testid="picker-more">
                 {loading() ? t('Common.Loading') : t('Recipients.More')}
               </button>
             </Show>

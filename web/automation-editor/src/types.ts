@@ -97,10 +97,12 @@ export type GraphError = {
   fix?: { remove: string; label: string; split?: SplitFix }
 }
 /**
- * Moves `trigger` off `node` onto a copy of it: the copy takes the node's type, `params` and outgoing edges,
- * and the trigger's edges to the node go to the copy (a delivery node whose recipient key one event lacks).
+ * Moves `trigger` off `node` onto a copy of it: the copy takes the node's type, its params as they are when the
+ * fix is applied and its outgoing edges, and the trigger's edges to the node go to the copy (a delivery node
+ * whose recipient key one event lacks). `drop` names, by the dotted path of a list param
+ * ("recipients.recipient_keys"), the values the copy leaves out; edits made after the check are kept.
  */
-export type SplitFix = { trigger: string; node: string; params: Record<string, unknown> }
+export type SplitFix = { trigger: string; node: string; drop: Record<string, string[]> }
 /** url: the subject's page, when the host knows it (a run's «Open <subject>»). */
 export type Subject = { entity: string; key: string; label?: string; url?: string }
 

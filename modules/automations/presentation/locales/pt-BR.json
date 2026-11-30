@@ -935,7 +935,10 @@
         "Remove": "Remover {name}",
         "Resolving": "Carregando…",
         "Selected": "Escolhido",
-        "Nobody": "Ninguém"
+        "Nobody": "Ninguém",
+        "NameFailed": "O nome não carregou",
+        "NamesFailed": "Alguns nomes não carregaram.",
+        "ChannelsFailed": "Não foi possível carregar os canais."
       }
     },
     "Title": "Automações",

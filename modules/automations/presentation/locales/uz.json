@@ -935,7 +935,10 @@
         "Remove": "{name}ni olib tashlash",
         "Resolving": "Yuklanmoqda…",
         "Selected": "Tanlangan",
-        "Nobody": "Hech kim"
+        "Nobody": "Hech kim",
+        "NameFailed": "Ism yuklanmadi",
+        "NamesFailed": "Ba'zi ismlar yuklanmadi.",
+        "ChannelsFailed": "Kanallarni yuklab bo'lmadi."
       }
     },
     "Title": "Avtomatlashtirishlar",

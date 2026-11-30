@@ -514,6 +514,11 @@ function reachingTriggers(graph: AutomationGraph, id: string): AutomationGraph['
   })
 }
 
+/** The events of the triggers that reach an item of a graph: whose recipient keys a delivery node may name. */
+export function reachingEvents(graph: AutomationGraph, id: string): Set<string> {
+  return new Set(reachingTriggers(graph, id).map((trigger) => trigger.event))
+}
+
 /**
  * The recipient keys a delivery node may name (NP3): those every trigger event that reaches it declares (the
  * catalog's participants). A node no trigger reaches may name none.

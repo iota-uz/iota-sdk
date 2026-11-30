@@ -4,7 +4,7 @@ import { Checkbox } from '@iota-uz/sdk/solid-ui'
 import { useApp } from './context'
 import { Icon } from './Icon'
 import { RecipientPicker } from './Recipients'
-import { commonRecipientKeys, readChannels, readRecipients, writeChannels, writeRecipients, type NotificationsResult, type Recipients } from './model'
+import { commonRecipientKeys, reachingEvents, readChannels, readRecipients, writeChannels, writeRecipients, type NotificationsResult, type Recipients } from './model'
 
 /** What the delivery step's fields know of the tenant: its channels and the names of recipient keys. */
 export type DeliverInfo = Pick<NotificationsResult, 'channels' | 'events'> | null
@@ -18,6 +18,8 @@ interface FieldProps {
   catalog: EditorCatalog
   /** undefined while it loads; null when it could not be read (keys and channels are named by their keys). */
   info: DeliverInfo | undefined
+  /** Reads the info again after it could not be read. */
+  onRetryInfo(): void
 }
 
 /**
@@ -32,8 +34,12 @@ export function DeliverRecipientsField(props: FieldProps): JSX.Element {
   const set = (patch: Partial<Recipients>) => props.onChange(writeRecipients({ ...value(), ...patch }))
   const offered = createMemo(() => commonRecipientKeys(props.graph, props.catalog, props.nodeId))
   const stray = () => value().recipient_keys.filter((k) => !offered().includes(k))
+  // A key's name comes from the events that reach this step (the same events that offer it): two events may
+  // name one key differently. The raw key when none of them names it.
+  const reaching = createMemo(() => reachingEvents(props.graph, props.nodeId))
   const keyName = (key: string) => {
     for (const e of props.info?.events ?? []) {
+      if (!reaching().has(e.key)) continue
       const k = e.recipient_keys.find((x) => x.key === key)
       if (k) return k.name
     }
@@ -87,6 +93,12 @@ export function DeliverChannelsField(props: FieldProps): JSX.Element {
     <div class="flex flex-col gap-1.5" role="group" aria-labelledby={`channels-${props.nodeId}`} data-testid="deliver-channels">
       <span id={`channels-${props.nodeId}`} class="text-sm font-medium">{t('Recipients.Channels')}</span>
       <Show when={props.info !== undefined} fallback={<p role="status" class="text-xs text-300">{t('Common.Loading')}</p>}>
+        <Show when={props.info === null}>
+          <p role="alert" class="flex flex-wrap items-center gap-2 text-xs" data-testid="deliver-channels-failed">
+            <span>{t('Recipients.ChannelsFailed')}</span>
+            <button type="button" class="text-brand underline" onClick={() => props.onRetryInfo()}>{t('Common.Retry')}</button>
+          </p>
+        </Show>
         <For each={channels()}>
           {(c) => <Checkbox label={c.label} checked={chosen().includes(c.key)} disabled={props.readOnly} onChange={(e) => toggle(e.currentTarget, c.key)} />}
         </For>

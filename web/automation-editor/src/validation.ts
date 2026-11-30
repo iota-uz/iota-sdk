@@ -77,10 +77,13 @@ export function rebaseErrors(errors: readonly GraphError[], from: AutomationGrap
     const path = rebasePath(error.path, from, to)
     if (path === null) continue
     // A removal names an item by its index too: it follows the same item, or it is dropped. A split names
-    // its trigger and node by id: it stays while both are in the graph.
+    // its trigger and node by id and applies to the node's params as they are then: it stays while both are
+    // in the graph and the node still holds a value the split drops (otherwise the edit resolved the issue).
     const fix = error.fix
     if (fix?.split) {
-      const kept = to.triggers.some((tr) => tr.id === fix.split!.trigger) && to.nodes.some((n) => n.id === fix.split!.node)
+      const split = fix.split
+      const node = to.nodes.find((n) => n.id === split.node)
+      const kept = to.triggers.some((tr) => tr.id === split.trigger) && node !== undefined && holdsDropped(node.params, split.drop ?? {})
       out.push({ ...error, path, fix: kept ? fix : undefined } as GraphError)
       continue
     }
@@ -88,6 +91,15 @@ export function rebaseErrors(errors: readonly GraphError[], from: AutomationGrap
     out.push({ ...error, path, fix: remove ? { ...fix!, remove } : undefined } as GraphError)
   }
   return out
+}
+
+/** Whether a list param named by a dotted path of `drop` still holds one of the values listed for it. */
+function holdsDropped(params: unknown, drop: Record<string, string[]>): boolean {
+  return Object.entries(drop).some(([path, values]) => {
+    let at: unknown = params
+    for (const key of path.split('.')) at = typeof at === 'object' && at !== null && !Array.isArray(at) ? (at as Record<string, unknown>)[key] : undefined
+    return Array.isArray(at) && at.some((v) => values.includes(v as string))
+  })
 }
 
 /** A path of `from` as a path of `to` (the same item, by id), or null when the item is gone. */

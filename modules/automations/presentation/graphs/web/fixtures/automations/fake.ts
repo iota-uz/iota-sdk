@@ -1,7 +1,7 @@
 import { catalog as editorCatalog } from '../../../../../../../web/automation-editor/fixture/catalog'
 import type { RPC } from '../../Automations.solid.generated'
 import { BT_GRAPH, jevNode, messageEvent, reportOf, resultsOf, routeGraph, seedBacktests } from './backtests'
-import { CRM_GRAPH, KASKO_GRAPH, checkDeliverSteps, crmGraph, kaskoGraph, notificationCatalog, recipients, seedNotifications } from './notifications'
+import { CRM_GRAPH, KASKO_GRAPH, checkDeliverSteps, crmGraph, deliverySteps, kaskoGraph, notificationCatalog, recipients, seedNotifications } from './notifications'
 
 /**
  * An in-memory stand-in for the Go RPC (modules/automations/presentation/graphs): the same JSON-RPC
@@ -264,7 +264,23 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
     notifStored(KASKO_GRAPH, 'Notifications: KASKO', kaskoGraph(opts.splitCase ?? false), true, 3),
     notifStored(CRM_GRAPH, 'Notifications: CRM', crmGraph(), false, 1),
   )
-  const isNotifGraph = (id: string) => notif.graphs.some((g) => g.id === id)
+  // The section's graphs are stored graphs: their summaries (name, on/off, version, steps and the events of
+  // each) are read from the stored graph each time, so the editor's saves, enable and disable show there.
+  const notifIds = notif.graphs.map((g) => g.id)
+  const isNotifGraph = (id: string) => notifIds.includes(id)
+  const latestGraph = (st: Stored) => st.versions[st.versions.length - 1]!.graph
+  const notifView = (): typeof notif => {
+    const graphs = notifIds.map((id) => {
+      const st = find(id)
+      return { id, name: st.item.name, enabled: st.item.enabled, version: st.item.latest_version, nodes: deliverySteps(latestGraph(st)) }
+    })
+    const events = notif.events.map((e) => ({
+      ...e,
+      graphs: graphs.filter((g) => latestGraph(find(g.id)).triggers.some((tr) => tr.event === e.key))
+        .map((g) => ({ id: g.id, name: g.name, enabled: g.enabled, delivers: g.nodes.some((n) => n.events.includes(e.key)) })),
+    }))
+    return JSON.parse(JSON.stringify({ ...notif, events, graphs })) as typeof notif
+  }
   // The message event replaces the base catalog's own (an empty payload) under the same key.
   const btCatalog = { ...catalog, events: [...catalog.events.filter((e) => e.key !== messageEvent.key), messageEvent], nodes: [...catalog.nodes, jevNode] }
   const bt = seedBacktests(opts.backtests === 'empty')
@@ -508,35 +524,39 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
       return { ok: true, run_id: run }
     },
     // #1351: the section «Notifications».
-    'automations.notifications': () => JSON.parse(JSON.stringify(notif)) as typeof notif,
+    'automations.notifications': () => notifView(),
     'automations.notifications_add': (p) => {
-      const g = notif.graphs.find((x) => x.id === p.automation_id) ?? rpcError('not_found', 'automation not found')
-      if (notifConflict || p.expected_version !== g.version) {
-        if (notifConflict) { notifConflict = false; g.version++ }
-        return { ok: false, conflict: { by: 'Aziz Rakhimov', version: g.version, at: '2026-11-20T09:10:00Z' } }
+      if (!isNotifGraph(p.automation_id)) rpcError('not_found', 'automation not found')
+      const s = find(p.automation_id)
+      if (notifConflict) {
+        // Another user saves a version meanwhile.
+        notifConflict = false
+        s.item.latest_version++
+        s.versions.push({ version: s.item.latest_version, graph: latestGraph(s), by: 'Aziz Rakhimov', origin: 'human', at: '2026-11-20T09:10:00Z' })
+        if (s.item.enabled) s.item.enabled_version = s.item.latest_version
       }
-      const node = g.nodes.find((n) => n.id === p.deliver_node_id) ?? rpcError('invalid_input', 'the graph has no such delivery node')
+      if (p.expected_version !== s.item.latest_version) {
+        const by = s.versions[s.versions.length - 1]!
+        return { ok: false, conflict: { by: by.by, version: s.item.latest_version, at: by.at } }
+      }
+      const last = latestGraph(s)
+      const node = deliverySteps(last).find((n) => n.id === p.deliver_node_id) ?? rpcError('invalid_input', 'the graph has no such delivery node')
       const event = notif.events.find((e) => e.key === p.event_key) ?? rpcError('invalid_input', 'unknown event')
       if (node.recipient_keys.some((k) => !event.recipient_keys.some((r) => r.key === k))) {
         return { ok: false, errors: [{ path: 'nodes[0].params.recipients.recipient_keys', code: 'recipient_key_not_declared', message: 'the event lacks a recipient key' }] }
       }
-      node.events.push(event.key)
-      g.version++
-      event.graphs.push({ id: g.id, name: g.name, enabled: g.enabled, delivers: true })
-      const s = find(g.id)
-      const last = s.versions[s.versions.length - 1]!.graph
+      const version = s.item.latest_version + 1
       const trigger = `t_${event.key.split('.').slice(-2, -1)[0]}`
       const graph = { ...last, triggers: [...last.triggers, { id: trigger, event: event.key }], edges: [...last.edges, { from: { node: trigger, outcome: 'fired' }, to: node.id }] }
-      s.versions.push({ version: g.version, graph, by: 'You', origin: 'human', at: now })
-      s.item.latest_version = g.version
-      if (s.item.enabled) s.item.enabled_version = g.version
-      return { ok: true, id: g.id }
+      s.versions.push({ version, graph, by: 'You', origin: 'human', at: now })
+      s.item.latest_version = version
+      if (s.item.enabled) s.item.enabled_version = version
+      return { ok: true, id: s.item.id }
     },
     'automations.notifications_create': (p) => {
       const id = `00000000-0000-4000-8000-0000000000c${++notifSeq}`
       const events = notif.events.filter((e) => p.event_keys.includes(e.key))
-      notif.graphs.push({ id, name: p.name, enabled: true, version: 1, nodes: [{ id: 'deliver', events: p.event_keys, recipient_keys: p.params.recipient_keys }] })
-      for (const e of events) e.graphs.push({ id, name: p.name, enabled: true, delivers: true })
+      notifIds.push(id)
       const recipientsParam: Record<string, unknown> = {}
       if (p.params.users.length) recipientsParam.users = p.params.users
       if (p.params.groups.length) recipientsParam.groups = p.params.groups
@@ -552,17 +572,15 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
       return { ok: true, id }
     },
     'automations.notifications_test': (p) => {
-      const event = notif.events.find((e) => e.key === p.event_key) ?? rpcError('invalid_input', 'unknown event')
+      const event = notifView().events.find((e) => e.key === p.event_key) ?? rpcError('invalid_input', 'unknown event')
       const delivered = event.graphs.some((g) => g.enabled && g.delivers)
       if (!delivered) return { recipients: 1, to_self: true, skipped_keys: [] }
       return { recipients: 3, to_self: false, skipped_keys: event.recipient_keys.some((k) => k.key === 'buyer') ? ['buyer'] : [] }
     },
     'automations.notifications_own': (p) => {
       if (!(opts.notifCan?.enable ?? true)) return { ok: false, error: 'forbidden' }
-      const g = notif.graphs.find((x) => x.id === p.id) ?? rpcError('not_found', 'automation not found')
-      g.enabled = true
+      if (!isNotifGraph(p.id)) rpcError('not_found', 'automation not found')
       notif.attention = notif.attention.filter((a) => a.id !== p.id)
-      for (const e of notif.events) for (const r of e.graphs) if (r.id === p.id) r.enabled = true
       const s = find(p.id)
       s.item.enabled = true
       s.item.enabled_version = s.item.latest_version

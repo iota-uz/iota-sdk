@@ -105,6 +105,38 @@ test('NP1: events by title and module, graphs with their state in words, «Not c
   await expect(row(page, CLAIM)).toBeVisible()
 })
 
+test('D1: Back after «Reset the search» restores the search in the field and in the catalog', async ({ page }) => {
+  await page.goto('/?view=notifications')
+  await catalog(page)
+  const search = page.getByTestId('notifications-search')
+  await search.fill('nothing')
+  await expect(page).toHaveURL(/q=nothing/)
+  await page.getByTestId('notifications-empty-filtered').getByRole('button').click()
+  await expect(search).toHaveValue('')
+  await expect(row(page, SIGNED)).toBeVisible()
+  await page.goBack()
+  await expect(search).toHaveValue('nothing')
+  await expect(page.getByTestId('notifications-empty-filtered')).toBeVisible()
+})
+
+test('K5: Enter chooses only among the results of what the field holds, never those of a query typed over', async ({ page }) => {
+  await page.goto('/?view=notifications')
+  await catalog(page)
+  await openConfigure(page, CLAIM)
+  const dialog = page.getByTestId('configure-dialog')
+  await dialog.getByTestId('configure-mode').getByText('Create a new graph from the template').click()
+  const people = dialog.getByTestId('picker-users')
+  await people.getByTestId('picker-search').click()
+  await expect(people.getByTestId('picker-count')).toHaveText('Shown: 20, there are more')
+  // Enter before the search of «dil» answered: the unfiltered list is not what was asked for.
+  await people.getByTestId('picker-search').fill('dil')
+  await people.getByTestId('picker-search').press('Enter')
+  await expect(people.getByTestId('picker-option')).toHaveCount(1)
+  await expect(people.getByTestId('chip')).toHaveCount(0)
+  await people.getByTestId('picker-search').press('Enter')
+  await expect(people.getByTestId('chip')).toHaveText('Dilnoza Karimova')
+})
+
 test('NP2: an event is added to a delivery step; a toast opens the graph and the row shows it', async ({ page }) => {
   await page.goto('/?view=notifications')
   await catalog(page)
@@ -230,6 +262,8 @@ test('NP3: the delivery step offers only the recipient keys every event of the s
   const roles = page.getByTestId('deliver-recipients').getByTestId('picker-roles')
   await roles.getByTestId('picker-search').click()
   await roles.getByTestId('picker-search').fill('man')
+  // The roles arrive by a request: Enter chooses once the filtered option is there.
+  await expect(roles.getByTestId('picker-option').filter({ hasText: 'Manager' })).toBeVisible()
   await roles.getByTestId('picker-search').press('Enter')
   // The picker stays open with its search while the step changes (the slot is not remounted).
   await expect(roles.getByTestId('chip')).toHaveText('Manager')

@@ -185,6 +185,10 @@ describe('notifications (#1351)', () => {
     const catalog = { events: [{ key: 'signed', participants: ['buyer', 'operator'] }, { key: 'paid', participants: ['operator'] }] } as never
     expect(commonRecipientKeys(graph, catalog, 'd')).toEqual(['operator'])
     expect(commonRecipientKeys(graph, catalog, 'lone')).toEqual([])
+    const { reachingEvents } = await import('./model')
+    // The events whose names label the step's keys: those that reach it, straight or through a step.
+    expect([...reachingEvents(graph, 'd')].sort()).toEqual(['paid', 'signed'])
+    expect(reachingEvents(graph, 'lone').size).toBe(0)
   })
 
   it('reads and writes the step params as the node stores them', async () => {

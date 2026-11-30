@@ -146,31 +146,57 @@ export function recipients(p: RPC['automations.recipients']['params']): RPC['aut
   return { items: all.filter((x) => !q || x.label.toLowerCase().includes(q)), has_more: false }
 }
 
+/** The triggers whose runs reach a node, following the edges through any steps between. */
+export function triggersReaching(graph: Graph, nodeId: string): Graph['triggers'] {
+  return graph.triggers.filter((trigger) => {
+    const seen = new Set([trigger.id])
+    const queue = [trigger.id]
+    while (queue.length > 0) {
+      const current = queue.shift()!
+      for (const edge of graph.edges) {
+        if (edge.from.node !== current || seen.has(edge.to)) continue
+        if (edge.to === nodeId) return true
+        seen.add(edge.to)
+        queue.push(edge.to)
+      }
+    }
+    return false
+  })
+}
+
+/** The delivery steps of a graph as the section lists them: the events that reach each and the keys it names. */
+export function deliverySteps(graph: Graph): { id: string; events: string[]; recipient_keys: string[] }[] {
+  return graph.nodes.filter((n) => n.type === 'notifications.deliver_rule').map((n) => ({
+    id: n.id,
+    events: [...new Set(triggersReaching(graph, n.id).map((tr) => tr.event))],
+    recipient_keys: [...(((n.params.recipients ?? {}) as { recipient_keys?: string[] }).recipient_keys ?? [])],
+  }))
+}
+
 /**
  * Validation of delivery steps as the server's (CheckNode): a recipient key that a trigger event reaching
- * the step lacks is an error naming the event, with the fix that moves the event to its own step.
+ * the step lacks (straight or through other steps) is an error naming the event. The fix that moves the event
+ * to its own step is offered only when it resolves the error: the trigger leads straight to the step, and the
+ * copy without the keys still names somebody.
  */
 export function checkDeliverSteps(graph: Graph, catalog: EditorCatalog): NonNullable<RPC['automations.validate']['result']['errors']> {
   const out: NonNullable<RPC['automations.validate']['result']['errors']> = []
   graph.nodes.forEach((node, index) => {
     if (node.type !== 'notifications.deliver_rule') return
-    const rec = (node.params.recipients ?? {}) as { recipient_keys?: string[] }
+    const rec = (node.params.recipients ?? {}) as { users?: unknown[]; groups?: unknown[]; roles?: unknown[]; recipient_keys?: string[] }
     const keys = rec.recipient_keys ?? []
-    for (const edge of graph.edges) {
-      if (edge.to !== node.id) continue
-      const trigger = graph.triggers.find((tr) => tr.id === edge.from.node)
-      if (!trigger) continue
+    for (const trigger of triggersReaching(graph, node.id)) {
       const event = catalog.events.find((e) => e.key === trigger.event)
       const declared = new Set(event?.participants ?? [])
       const missing = keys.filter((k) => !declared.has(k))
       if (missing.length === 0) continue
       const kept = keys.filter((k) => declared.has(k))
-      const params = { ...node.params, recipients: { ...rec, recipient_keys: kept } }
-      if (kept.length === 0) delete (params.recipients as { recipient_keys?: string[] }).recipient_keys
+      const somebody = kept.length + (rec.users?.length ?? 0) + (rec.groups?.length ?? 0) + (rec.roles?.length ?? 0) > 0
+      const direct = graph.edges.some((e) => e.from.node === trigger.id && e.to === node.id)
       out.push({
         path: `nodes[${index}].params.recipients.recipient_keys`, code: 'recipient_key_not_declared',
         message: `event "${event?.title ?? trigger.event}" (trigger ${trigger.id}) has no recipient "${missing.join('", "')}": move the event to its own delivery node`,
-        fix: { remove: '', label: 'Move the event to its own delivery node', split: { trigger: trigger.id, node: node.id, params } },
+        ...(somebody && direct ? { fix: { remove: '', label: 'Move the event to its own delivery node', split: { trigger: trigger.id, node: node.id, drop: { 'recipients.recipient_keys': missing } } } } : {}),
       })
     }
   })

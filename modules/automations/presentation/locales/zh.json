@@ -935,7 +935,10 @@
         "Remove": "移除 {name}",
         "Resolving": "正在加载…",
         "Selected": "已选择",
-        "Nobody": "无人"
+        "Nobody": "无人",
+        "NameFailed": "名称未加载",
+        "NamesFailed": "部分名称未能加载。",
+        "ChannelsFailed": "无法加载渠道。"
       }
     },
     "Title": "自动化",

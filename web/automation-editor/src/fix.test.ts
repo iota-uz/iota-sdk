@@ -55,26 +55,37 @@ const shared = {
     { from: { node: 'deliver', outcome: 'no_recipients' }, to: 'fin' },
   ],
 } as unknown as AutomationGraph
-const split = { trigger: 'paid', node: 'deliver', params: { recipients: { users: [7] }, channels: ['email'] } }
+const split = { trigger: 'paid', node: 'deliver', drop: { 'recipients.recipient_keys': ['buyer'] } }
 
 describe('a split fix', () => {
-  it('gives the trigger its own copy of the node with the fix params and the node\'s outgoing edges', async () => {
+  it('gives the trigger its own copy of the node without the dropped values, and the node\'s outgoing edges', async () => {
     const { applySplit } = await import('./fix')
     const done = applySplit(shared, split)
     expect(done?.copy).toBe('deliver_2')
     const g = done!.graph
     expect(g.nodes.map((n) => n.id)).toEqual(['deliver', 'deliver_2', 'fin'])
-    expect(g.nodes[1]).toEqual({ id: 'deliver_2', type: 'notifications.deliver_rule', params: split.params })
+    expect(g.nodes[1]).toEqual({ id: 'deliver_2', type: 'notifications.deliver_rule', params: { recipients: { users: [7] }, channels: ['email'] } })
     // The trigger's edge goes to the copy; the other trigger keeps the original.
     expect(g.edges).toContainEqual({ from: { node: 'paid', outcome: 'fired' }, to: 'deliver_2' })
     expect(g.edges).toContainEqual({ from: { node: 'signed', outcome: 'fired' }, to: 'deliver' })
     expect(g.edges).not.toContainEqual({ from: { node: 'paid', outcome: 'fired' }, to: 'deliver' })
     expect(g.edges).toContainEqual({ from: { node: 'deliver_2', outcome: 'sent' }, to: 'fin' })
     expect(g.edges).toContainEqual({ from: { node: 'deliver_2', outcome: 'no_recipients' }, to: 'fin' })
-    // The original is untouched, and the fix's params are copied, not shared.
+    // The original is untouched, and its params are copied, not shared.
     expect(g.nodes[0]).toBe(shared.nodes[0])
     expect(shared.edges).toHaveLength(4)
-    expect(g.nodes[1]!.params).not.toBe(split.params)
+    expect((g.nodes[1]!.params as { recipients: unknown }).recipients).not.toBe((shared.nodes[0]!.params as { recipients: unknown }).recipients)
+    expect((shared.nodes[0]!.params as { recipients: { recipient_keys: string[] } }).recipients.recipient_keys).toEqual(['buyer'])
+  })
+  it('copies the node\'s params as they are now: edits made after the check are kept', async () => {
+    const { applySplit } = await import('./fix')
+    // After the check the author removed user 7, added user 9 and a key «operator».
+    const edited = { ...shared, nodes: [{ ...shared.nodes[0]!, params: { recipients: { users: [9], recipient_keys: ['operator', 'buyer'] }, channels: ['email', 'in_app'] } }, shared.nodes[1]!] } as AutomationGraph
+    const copy = applySplit(edited, split)!.graph.nodes[1]!
+    expect(copy.params).toEqual({ recipients: { users: [9], recipient_keys: ['operator'] }, channels: ['email', 'in_app'] })
+    // A path that is not a list is left alone.
+    const odd = applySplit(edited, { ...split, drop: { 'recipients.users.x': ['9'], channels: ['email'] } })!.graph.nodes[1]!
+    expect(odd.params).toEqual({ recipients: { users: [9], recipient_keys: ['operator', 'buyer'] }, channels: ['in_app'] })
   })
   it('refuses a split that no longer fits the graph', async () => {
     const { applySplit } = await import('./fix')
@@ -101,5 +112,8 @@ describe('a split fix', () => {
     expect(moved?.fix?.split).toEqual(split)
     const noTrigger = { ...edited, triggers: [edited.triggers[0]!] } as AutomationGraph
     expect(rebaseErrors([error], shared, noTrigger)[0]?.fix).toBeUndefined()
+    // The author removed «buyer» from the node after the check: nothing is left to split off.
+    const resolved = { ...edited, nodes: edited.nodes.map((n) => (n.id === 'deliver' ? { ...n, params: { recipients: { users: [7] }, channels: ['email'] } } : n)) } as AutomationGraph
+    expect(rebaseErrors([error], shared, resolved)[0]?.fix).toBeUndefined()
   })
 })

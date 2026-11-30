@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onCleanup, onMount, type JSX } from 'solid-js'
+import { For, Match, Show, Switch, createMemo, createSignal, createUniqueId, onCleanup, onMount, type JSX } from 'solid-js'
 import { Button, Checkbox, Dialog, DialogBusyStatus, EmptyState, Input, Radio, RadioGroup, Select, Skeleton, createFlash } from '@iota-uz/sdk/solid-ui'
 import { useApp } from './context'
 import { Icon } from './Icon'
@@ -62,18 +62,25 @@ export default function NotificationsPage(): JSX.Element {
       if (mine === seq) setLoading(false)
     }
   }
+  let searchTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(searchTimer))
+  const [typed, setTyped] = createSignal(view().query)
   onMount(() => {
     void load()
-    const onPop = () => setView(readView(window.location.search))
+    // Back and Forward restore the entry's search and dialog; a search still waiting to be written would
+    // otherwise rewrite the restored entry with the text of the one left.
+    const onPop = () => {
+      clearTimeout(searchTimer)
+      const next = readView(window.location.search)
+      setView(next)
+      setTyped(next.query)
+    }
     const up = () => void load()
     window.addEventListener('popstate', onPop)
     window.addEventListener('online', up)
     onCleanup(() => { window.removeEventListener('popstate', onPop); window.removeEventListener('online', up) })
   })
 
-  let searchTimer: ReturnType<typeof setTimeout> | undefined
-  onCleanup(() => clearTimeout(searchTimer))
-  const [typed, setTyped] = createSignal(view().query)
   const onSearch = (value: string) => {
     setTyped(value)
     clearTimeout(searchTimer)
@@ -84,6 +91,7 @@ export default function NotificationsPage(): JSX.Element {
     }, 150)
   }
   const resetSearch = () => {
+    clearTimeout(searchTimer)
     setTyped('')
     const next = { ...view(), query: '' }
     setView(next)
@@ -145,9 +153,11 @@ export default function NotificationsPage(): JSX.Element {
     }
   }
   // F5: the dialog closes, the event's row is highlighted and the catalog is read again.
-  const saved = (event: NotificationEvent) => {
-    closeConfigure()
-    highlight.flash(event.key)
+  // A save refreshes the section and marks its event; it closes its dialog only while that dialog is the one
+  // open (Back and another «Configure» may have replaced it while the request ran).
+  const saved = (key: string, open: () => boolean) => {
+    if (open()) closeConfigure()
+    highlight.flash(key)
     void load()
   }
 
@@ -366,13 +376,17 @@ export default function NotificationsPage(): JSX.Element {
       </Switch>
       {/* Keyed by the event: a catalog read again (Reload, AS3) keeps the dialog and what is chosen in it. */}
       <Show when={configuring()?.key} keyed>
-        {(_key) => (
-          <ConfigureDialog
-            event={configuring()!} data={data()!} reload={load}
-            onSaved={() => saved(configuring()!)}
-            onClose={closeConfigure}
-          />
-        )}
+        {(key) => {
+          let open = true
+          onCleanup(() => { open = false })
+          return (
+            <ConfigureDialog
+              event={configuring()!} data={data()!} reload={load}
+              onSaved={() => saved(key, () => open)}
+              onClose={closeConfigure}
+            />
+          )
+        }}
       </Show>
     </div>
   )
@@ -424,38 +438,50 @@ function ConfigureDialog(props: {
     return key
   }
   const nobody = () => users().length + groups().length + roles().length + keys().length === 0
-  const ready = () => (mode() === 'add' ? Boolean(graph() && nodeId()) : name().trim() !== '' && !nobody())
+  // A step chosen before the catalog was read again may take the event no longer: Add needs it to.
+  const stepOk = () => {
+    const n = graph()?.nodes.find((x) => x.id === nodeId())
+    return Boolean(n && nodeChoice(props.event, n).ok)
+  }
+  const ready = () => (mode() === 'add' ? stepOk() : name().trim() !== '' && !nobody())
 
-  const done = (res: NotificationsSave, graphName: string) => {
-    const id = res.id ?? graphId()
+  /** What a request was sent with: its result is told from these, not from the form edited meanwhile. */
+  type Sent = { mode: 'add' | 'create'; graphId: string; graphName: string; event: string }
+  const done = (res: NotificationsSave, sent: Sent) => {
+    const id = res.id ?? sent.graphId
     const open = { label: t('Notifications.OpenGraph'), onAction: () => app.navigate(graphPath(app.props.basePath, id)) }
-    if (res.enable_failed) app.toast.notify({ variant: 'warning', title: t('Notifications.CreatedOff', { name: graphName }), action: open })
-    else app.toast.notify({ variant: 'success', title: mode() === 'add' ? t('Notifications.Added', { event: props.event.title, name: graphName }) : t('Notifications.Created', { name: graphName }), action: open })
+    if (res.enable_failed) app.toast.notify({ variant: 'warning', title: t('Notifications.CreatedOff', { name: sent.graphName }), action: open })
+    else app.toast.notify({ variant: 'success', title: sent.mode === 'add' ? t('Notifications.Added', { event: sent.event, name: sent.graphName }) : t('Notifications.Created', { name: sent.graphName }), action: open })
     props.onSaved(id)
   }
+  // While a request runs the form cannot be edited (the fieldset is disabled); a failure gives it back.
   const submit = async () => {
     if (busy() || !ready()) return
+    const sentMode = mode()
+    // The dialog may be replaced while the request runs (Back, another «Configure»): its event is read now.
+    const sentEvent = { key: props.event.key, title: props.event.title }
     setBusy(true)
     setNotice(undefined)
     setConflict(undefined)
     slowTimer = setTimeout(() => setSlow(true), 4000)
     try {
-      if (mode() === 'add') {
+      if (sentMode === 'add') {
         const g = graph()!
-        const res = await app.call('automations.notifications_add', { event_key: props.event.key, automation_id: g.id, deliver_node_id: nodeId(), expected_version: g.version })
-        if (res.ok) { setBusy(false); done(res, g.name); return }
+        const res = await app.call('automations.notifications_add', { event_key: sentEvent.key, automation_id: g.id, deliver_node_id: nodeId(), expected_version: g.version })
+        if (res.ok) { setBusy(false); done(res, { mode: sentMode, graphId: g.id, graphName: g.name, event: sentEvent.title }); return }
         if (res.conflict) setConflict(res.conflict)
         else setNotice(saveErrorText(t, res.errors ?? []))
       } else {
+        const graphName = name().trim()
         const res = await app.call('automations.notifications_create', {
-          name: name().trim(), event_keys: [props.event.key],
+          name: graphName, event_keys: [sentEvent.key],
           params: { users: users().map(Number), groups: groups(), roles: roles().map(Number), recipient_keys: keys(), channels: channels(), level: level() },
         })
-        if (res.ok) { setBusy(false); done(res, name().trim()); return }
+        if (res.ok) { setBusy(false); done(res, { mode: sentMode, graphId: '', graphName, event: sentEvent.title }); return }
         setNotice(res.conflict ? t('Errors.Conflict') : saveErrorText(t, res.errors ?? []))
       }
     } catch (e) {
-      setNotice(errorText(t, e, mode() === 'add' ? t('Notifications.Actions.Add') : t('Notifications.Actions.Create')))
+      setNotice(errorText(t, e, sentMode === 'add' ? t('Notifications.Actions.Add') : t('Notifications.Actions.Create')))
     } finally {
       clearTimeout(slowTimer)
       setSlow(false)
@@ -468,12 +494,15 @@ function ConfigureDialog(props: {
     setReloading(false)
     if (!res) { setNotice(t('Notifications.ReloadFailed')); return }
     setConflict(undefined)
+    setNotice(undefined)
     // The step chosen may be gone or may now take the event no longer.
     const g = res.graphs.find((x) => x.id === graphId())
     const n = g?.nodes.find((x) => x.id === nodeId())
     if (!n || !nodeChoice(props.event, n).ok) setNodeId('')
   }
   const toggle = (list: () => string[], set: (v: string[]) => void, key: string, on: boolean) => set(on ? [...new Set([...list(), key])] : list().filter((k) => k !== key))
+  // Each radio group its own name: the browser moves within a group by the arrow keys.
+  const radios = createUniqueId()
 
   return (
     <Dialog open busy={busy()} onOpenChange={(open) => { if (!open) props.onClose() }} class="md:w-full md:max-w-2xl" aria-labelledby="configure-title" data-testid="configure-dialog">
@@ -487,7 +516,8 @@ function ConfigureDialog(props: {
         class="flex max-h-[70vh] flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-3" data-dialog-body
         onSubmit={(e) => { e.preventDefault(); void submit() }} id="configure-form"
       >
-        <RadioGroup label={t('Notifications.How')} value={mode()} onValueChange={(v) => { setMode(v as 'add' | 'create'); setNotice(undefined); setConflict(undefined) }} groupClass="flex-col" data-testid="configure-mode">
+        <fieldset class="flex min-w-0 flex-col gap-4" disabled={busy()} data-testid="configure-fields">
+        <RadioGroup name={`${radios}-mode`} label={t('Notifications.How')} value={mode()} onValueChange={(v) => { setMode(v as 'add' | 'create'); setNotice(undefined); setConflict(undefined) }} groupClass="flex-col" data-testid="configure-mode">
           <Radio value="add" disabled={graphs().length === 0} label={t('Notifications.ModeAdd')} data-testid="mode-add">
             <Show when={graphs().length === 0}><span class="block text-xs font-normal text-200">{t('Notifications.NoGraphs')}</span></Show>
           </Radio>
@@ -498,9 +528,9 @@ function ConfigureDialog(props: {
             <Input label={t('Notifications.Name')} value={name()} onInput={(e) => setName(e.currentTarget.value)} required data-testid="graph-name" />
             <fieldset class="flex flex-col gap-3">
               <legend class="mb-1 text-sm font-medium">{t('Notifications.Recipients')}</legend>
-              <RecipientPicker kind="users" label={t('Recipients.Users')} value={users()} onChange={setUsers} />
-              <RecipientPicker kind="groups" label={t('Recipients.Groups')} value={groups()} onChange={setGroups} />
-              <RecipientPicker kind="roles" label={t('Recipients.Roles')} value={roles()} onChange={setRoles} />
+              <RecipientPicker kind="users" label={t('Recipients.Users')} value={users()} onChange={setUsers} disabled={busy()} />
+              <RecipientPicker kind="groups" label={t('Recipients.Groups')} value={groups()} onChange={setGroups} disabled={busy()} />
+              <RecipientPicker kind="roles" label={t('Recipients.Roles')} value={roles()} onChange={setRoles} disabled={busy()} />
               <Show when={props.event.recipient_keys.length > 0}>
                 <div class="flex flex-col gap-1.5" role="group" aria-labelledby="configure-keys" data-testid="recipient-keys">
                   <span id="configure-keys" class="text-sm font-medium">{t('Recipients.Keys')}</span>
@@ -526,7 +556,7 @@ function ConfigureDialog(props: {
           </div>
         }>
           <div class="iota-reveal flex flex-col gap-4" data-testid="add-form">
-            <RadioGroup label={t('Notifications.Graph')} value={graphId()} onValueChange={(v) => { setGraphId(v); setNodeId('') }} groupClass="flex-col" data-testid="graph-choice">
+            <RadioGroup name={`${radios}-graph`} label={t('Notifications.Graph')} value={graphId()} onValueChange={(v) => { setGraphId(v); setNodeId('') }} groupClass="flex-col" data-testid="graph-choice">
               <For each={graphs()}>
                 {(g) => (
                   <Radio value={g.id} label={g.name}>
@@ -537,7 +567,7 @@ function ConfigureDialog(props: {
             </RadioGroup>
             <Show when={graph()}>
               {(g) => (
-                <RadioGroup label={t('Notifications.Step')} value={nodeId()} onValueChange={setNodeId} groupClass="flex-col" data-testid="node-choice">
+                <RadioGroup name={`${radios}-step`} label={t('Notifications.Step')} value={nodeId()} onValueChange={setNodeId} groupClass="flex-col" data-testid="node-choice">
                   <Show when={g().nodes.length > 0} fallback={<p class="text-sm text-300">{t('Notifications.NoSteps')}</p>}>
                     <For each={g().nodes}>
                       {(n, i) => {
@@ -568,6 +598,7 @@ function ConfigureDialog(props: {
             </Show>
           </div>
         </Show>
+        </fieldset>
       </form>
       <footer class="flex flex-col gap-2 border-t border-subtle px-4 py-3">
         <Show when={conflict()}>

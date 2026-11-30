@@ -935,7 +935,10 @@
         "Remove": "Remove {name}",
         "Resolving": "Loading…",
         "Selected": "Chosen",
-        "Nobody": "Nobody"
+        "Nobody": "Nobody",
+        "NameFailed": "Name did not load",
+        "NamesFailed": "Some names did not load.",
+        "ChannelsFailed": "Could not load the channels."
       }
     },
     "Title": "Automations",

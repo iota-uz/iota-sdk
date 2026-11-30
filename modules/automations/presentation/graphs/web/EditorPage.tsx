@@ -469,16 +469,22 @@ export default function EditorPage(): JSX.Element {
     return kindsOf(nodeType).flatMap((k) => data.connections[k] ?? [])
   }
 
-  // The tenant's channels and the names of recipient keys, read once for a delivery step (#1351).
+  // The tenant's channels and the names of recipient keys, read once for a delivery step (#1351): one request
+  // at a time; a failure shows in the channel field with a retry, and what a retry reads is kept.
   const [deliverInfo, setDeliverInfo] = createSignal<DeliverInfo | undefined>()
   let deliverAsked = false
-  const askDeliverInfo = () => {
-    if (deliverAsked) return
+  let deliverPending = false
+  const loadDeliverInfo = () => {
+    if (deliverPending) return
+    deliverPending = true
     deliverAsked = true
+    setDeliverInfo(undefined)
     app.call('automations.notifications', {})
       .then((res) => setDeliverInfo({ channels: res.channels, events: res.events }))
       .catch((e) => { console.warn('automations: the notification channels did not load', e); setDeliverInfo(null) })
+      .finally(() => { deliverPending = false })
   }
+  const askDeliverInfo = () => { if (!deliverAsked) loadDeliverInfo() }
 
   // A node's connection: the tenant's working connections of the node's connector kinds. A delivery step's
   // recipients and channels: pickers and checkboxes by name (NP3).
@@ -491,7 +497,7 @@ export default function EditorPage(): JSX.Element {
       return (
         <Field
           nodeId={field.nodeId} value={field.value} onChange={field.onChange} readOnly={field.readOnly}
-          graph={field.graph} catalog={data.catalog} info={deliverInfo()}
+          graph={field.graph} catalog={data.catalog} info={deliverInfo()} onRetryInfo={loadDeliverInfo}
         />
       )
     }
