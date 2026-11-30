@@ -305,3 +305,31 @@ func TestBillingRepository_GetPaginated(t *testing.T) {
 		assert.Len(t, page, 2)
 	})
 }
+
+// A transaction keeps the merchant account it was opened under: the binding is read back as written, and
+// a later save that carries another binding (a rotation the caller saw) does not move the payment.
+func TestBillingRepository_MerchantBindingIsWrittenOnce(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t)
+	repository := persistence.NewBillingRepository()
+
+	tenant, err := composables.UseTenantID(f.Ctx)
+	require.NoError(t, err)
+
+	bound := billing.MerchantBinding{ConnectionID: "click-main", Version: 3, Account: "1001"}
+	created, err := repository.Save(f.Ctx, createTestClickTransaction("click-bound-1", tenant).SetMerchant(bound))
+	require.NoError(t, err)
+	assert.Equal(t, bound, created.Merchant())
+
+	moved := created.
+		SetStatus(billing.Pending).
+		SetMerchant(billing.MerchantBinding{ConnectionID: "click-other", Version: 1, Account: "2002"})
+	updated, err := repository.Save(f.Ctx, moved)
+	require.NoError(t, err)
+	assert.Equal(t, billing.Pending, updated.Status())
+	assert.Equal(t, bound, updated.Merchant(), "a saved binding is never rewritten")
+
+	legacy, err := repository.Save(f.Ctx, createTestClickTransaction("click-legacy-1", tenant))
+	require.NoError(t, err)
+	assert.True(t, legacy.Merchant().IsZero(), "a transaction opened without a binding reads back without one")
+}

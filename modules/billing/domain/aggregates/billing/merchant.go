@@ -178,9 +178,10 @@ type CredentialsSource interface {
 //     with the credentials of the account it is bound to (ForTransaction). When the connection's latest
 //     version still names that account, the latest version is used: a gateway signs with the key the
 //     merchant has now, so after a key rotation the old key stops being accepted for in-flight payments
-//     too. When the connection has moved to another account, the payment stays with the version it was
-//     bound to: the old account still owns it and its callbacks come signed with that account's key.
-//     If that version is gone the payment cannot be served (ErrMerchantMismatch), it is never moved.
+//     too. When the connection has moved to another account, the payment stays with its own account: the
+//     newest version that still names it, from the bound version on — the old account still owns the
+//     payment and its callbacks come signed with that account's (possibly rotated) key. When no such
+//     version is left the payment cannot be served (ErrMerchantMismatch); it is never moved.
 //
 // A transaction recorded without a binding is treated as bound to the account its details name, version
 // unknown: it is served only by the connection's latest version, and only while that names the same account.
@@ -231,36 +232,44 @@ func (r *CredentialsResolver) ForTransaction(ctx context.Context, t Transaction)
 	}
 
 	latest, err := r.source.Version(ctx, t.TenantID(), t.Gateway(), binding.ConnectionID, 0)
-	switch {
-	case err == nil:
-		latest, err = checked(latest, t.TenantID(), t.Gateway())
+	if errors.Is(err, ErrCredentialsNotConfigured) {
+		return MerchantCredentials{}, fmt.Errorf("%w: connection %q of transaction %s is gone", ErrMerchantMismatch, binding.ConnectionID, t.ID())
+	}
+	if err != nil {
+		return MerchantCredentials{}, err
+	}
+	latest, err = checked(latest, t.TenantID(), t.Gateway())
+	if err != nil {
+		return MerchantCredentials{}, err
+	}
+	if latest.Binding.Account == binding.Account && latest.Binding.Version >= binding.Version {
+		return latest, nil
+	}
+
+	// The connection has moved to another account. The payment stays with its own: the newest version
+	// that still names it (a key rotated on the old account before the move is that account's key now),
+	// down to the version the payment was bound to. A pruned version is skipped, never replaced.
+	for version := latest.Binding.Version - 1; version >= binding.Version; version-- {
+		candidate, err := r.source.Version(ctx, t.TenantID(), t.Gateway(), binding.ConnectionID, version)
+		if errors.Is(err, ErrCredentialsNotConfigured) {
+			continue
+		}
 		if err != nil {
 			return MerchantCredentials{}, err
 		}
-		if latest.Binding.Account == binding.Account && latest.Binding.Version >= binding.Version {
-			return latest, nil
+		candidate, err = checked(candidate, t.TenantID(), t.Gateway())
+		if err != nil {
+			return MerchantCredentials{}, err
 		}
-	case !errors.Is(err, ErrCredentialsNotConfigured):
-		return MerchantCredentials{}, err
+		if candidate.Binding.Version != version {
+			return MerchantCredentials{}, fmt.Errorf("%w: the source answered version %d for %d", ErrCredentialsInvalid, candidate.Binding.Version, version)
+		}
+		if candidate.Binding.Account == binding.Account {
+			return candidate, nil
+		}
 	}
-
-	bound, err := r.source.Version(ctx, t.TenantID(), t.Gateway(), binding.ConnectionID, binding.Version)
-	if errors.Is(err, ErrCredentialsNotConfigured) {
-		return MerchantCredentials{}, fmt.Errorf("%w: transaction %s is bound to version %d of connection %q, which is gone",
-			ErrMerchantMismatch, t.ID(), binding.Version, binding.ConnectionID)
-	}
-	if err != nil {
-		return MerchantCredentials{}, err
-	}
-	bound, err = checked(bound, t.TenantID(), t.Gateway())
-	if err != nil {
-		return MerchantCredentials{}, err
-	}
-	if bound.Binding.Account != binding.Account || bound.Binding.Version != binding.Version {
-		return MerchantCredentials{}, fmt.Errorf("%w: version %d of connection %q does not name account %q",
-			ErrMerchantMismatch, binding.Version, binding.ConnectionID, binding.Account)
-	}
-	return bound, nil
+	return MerchantCredentials{}, fmt.Errorf("%w: no version of connection %q from %d on names account %q",
+		ErrMerchantMismatch, binding.ConnectionID, binding.Version, binding.Account)
 }
 
 // checked refuses credentials a source returned for another company or gateway, or incomplete ones.
