@@ -190,6 +190,9 @@ func graphErrors(list []graph.GraphError) []GraphError {
 		ge := GraphError{Path: e.Path, Message: e.Message, Code: e.Code}
 		if e.Fix != nil {
 			ge.Fix = &GraphFix{Remove: e.Fix.Remove, Label: e.Fix.Label}
+			if sp := e.Fix.Split; sp != nil {
+				ge.Fix.Split = &GraphSplit{Trigger: sp.Trigger, Node: sp.Node, Params: sp.Params}
+			}
 		}
 		out = append(out, ge)
 	}

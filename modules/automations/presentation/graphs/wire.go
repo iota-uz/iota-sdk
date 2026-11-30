@@ -271,6 +271,15 @@ type GraphError struct {
 type GraphFix struct {
 	Remove string `json:"remove"`
 	Label  string `json:"label"`
+	// Split, instead of Remove, gives a trigger its own copy of a node (graph.SplitFix).
+	Split *GraphSplit `json:"split,omitempty"`
+}
+
+// GraphSplit moves a trigger off a node onto a copy of it with Params.
+type GraphSplit struct {
+	Trigger string         `json:"trigger"`
+	Node    string         `json:"node"`
+	Params  map[string]any `json:"params"`
 }
 
 // Conflict is VERSION_CONFLICT of a save: the latest version and who saved it.

@@ -151,6 +151,16 @@ type GraphError struct {
 type Fix struct {
 	Remove string `json:"remove"`
 	Label  string `json:"label"`
+	// Split, instead of Remove, gives a trigger its own copy of a node: the copy takes the node's type,
+	// Params and outgoing edges, and the trigger's edges to the node go to the copy.
+	Split *SplitFix `json:"split,omitempty"`
+}
+
+// SplitFix moves Trigger off Node onto a copy of it whose params are Params.
+type SplitFix struct {
+	Trigger string         `json:"trigger"`
+	Node    string         `json:"node"`
+	Params  map[string]any `json:"params"`
 }
 
 func (e GraphError) Error() string { return e.Path + ": " + e.Message }

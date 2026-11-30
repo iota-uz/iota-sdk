@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -377,12 +378,23 @@ func (n *deliverRuleNode) CheckNode(g graph.Graph, index int, view catalog.View)
 		for _, r := range def.RecipientKeys {
 			declared[r.Key] = true
 		}
+		var missing, kept []string
 		for _, key := range p.RecipientKeys {
-			if !declared[key] {
-				out = append(out, graph.GraphError{Path: at + ".recipients.recipient_keys", Code: CodeRecipientKeyNotDeclared,
-					Message: fmt.Sprintf("event %q (trigger %s) has no recipient %q: move the event to its own delivery node", eventTitle(view, trigger.Event), trigger.ID, key)})
+			if declared[key] {
+				kept = append(kept, key)
+			} else {
+				missing = append(missing, key)
 			}
 		}
+		if len(missing) == 0 {
+			continue
+		}
+		// The fix gives the event its own delivery node, without the keys it lacks.
+		split := p
+		split.RecipientKeys = kept
+		out = append(out, graph.GraphError{Path: at + ".recipients.recipient_keys", Code: CodeRecipientKeyNotDeclared,
+			Message: fmt.Sprintf("event %q (trigger %s) has no recipient %s: move the event to its own delivery node", eventTitle(view, trigger.Event), trigger.ID, quoteAll(missing)),
+			Fix:     &graph.Fix{Label: "Move the event to its own delivery node", Split: &graph.SplitFix{Trigger: trigger.ID, Node: node.ID, Params: split.Params()}}})
 	}
 	return out
 }
@@ -413,6 +425,14 @@ func asStepError(err error, target **engine.StepError) bool {
 		*target = se
 	}
 	return ok
+}
+
+func quoteAll(keys []string) string {
+	q := make([]string, 0, len(keys))
+	for _, k := range keys {
+		q = append(q, strconv.Quote(k))
+	}
+	return strings.Join(q, ", ")
 }
 
 func sortedUints(in []uint) []uint {
