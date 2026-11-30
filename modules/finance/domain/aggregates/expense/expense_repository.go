@@ -23,6 +23,9 @@ type SortBy = repo.SortBy[Field]
 type Filter = repo.FieldFilter[Field]
 
 type FindParams struct {
+	CategoryID         uuid.UUID
+	IncludeDescendants bool
+
 	ID      uuid.UUID
 	Limit   int
 	Offset  int

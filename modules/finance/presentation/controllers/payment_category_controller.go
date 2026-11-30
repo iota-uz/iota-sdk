@@ -13,7 +13,9 @@ import (
 	"github.com/iota-uz/iota-sdk/components/scaffold/table"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/mappers"
+	financecomponents "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/components"
 	paymentcategories "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/pages/payment_categories"
+	"github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
 
 	paymentcategory "github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/payment_category"
 	"github.com/iota-uz/iota-sdk/modules/finance/services"
@@ -96,8 +98,9 @@ func (c *PaymentCategoriesController) List(w http.ResponseWriter, r *http.Reques
 
 	paginationParams := composables.UsePaginated(r)
 	params := &paymentcategory.FindParams{
-		Limit:  paginationParams.Limit,
-		Offset: paginationParams.Offset,
+		GroupByParent: true,
+		Limit:         paginationParams.Limit,
+		Offset:        paginationParams.Offset,
 		SortBy: paymentcategory.SortBy{
 			Fields: []repo.SortByField[paymentcategory.Field]{
 				{
@@ -112,9 +115,7 @@ func (c *PaymentCategoriesController) List(w http.ResponseWriter, r *http.Reques
 		params.Search = search
 	}
 
-	// Chips: the created-at date. Categories carry no parent or active flag,
-	// so nothing else narrows the list. Links made by the former created-at
-	// drawer filter still work.
+	// Chips: the created-at date. Links made by the former created-at drawer filter still work.
 	registry := filterbuilder.NewRegistry(filterbuilder.FieldDef{
 		Key: "created_at", Type: filterq.FieldTypeDate, Label: pageCtx.T("CreatedAt"),
 	})
@@ -186,8 +187,8 @@ func (c *PaymentCategoriesController) List(w http.ResponseWriter, r *http.Reques
 		}
 
 		cells := []table.TableCell{
-			table.Cell(templ.Raw(cat.Name), cat.Name),
-			table.Cell(templ.Raw(cat.Description), cat.Description),
+			table.Cell(financecomponents.CategoryName(cat.Name, cat.ParentName, cat.ParentID != ""), cat.Name),
+			table.Cell(templ.Raw(templ.EscapeString(cat.Description)), cat.Description),
 			table.Cell(table.DateTime(createdAt), cat.CreatedAt),
 		}
 
@@ -225,11 +226,7 @@ func (c *PaymentCategoriesController) GetEditDrawer(w http.ResponseWriter, r *ht
 		http.Error(w, "Error retrieving payment category", http.StatusInternalServerError)
 		return
 	}
-	props := &paymentcategories.DrawerEditProps{
-		Category: mappers.PaymentCategoryToViewModel(entity),
-		Errors:   map[string]string{},
-	}
-	templ.Handler(paymentcategories.EditDrawer(props), templ.WithStreaming()).ServeHTTP(w, r)
+	c.renderEditDrawer(w, r, mappers.PaymentCategoryToViewModel(entity), nil)
 }
 
 func (c *PaymentCategoriesController) Delete(w http.ResponseWriter, r *http.Request) {
@@ -240,6 +237,10 @@ func (c *PaymentCategoriesController) Delete(w http.ResponseWriter, r *http.Requ
 	}
 
 	if _, err := c.paymentCategoryService.Delete(r.Context(), id); err != nil {
+		if message := categoryConflictMessage(r, err); message != "" {
+			writeCategoryConflict(w, r, message)
+			return
+		}
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
@@ -259,52 +260,47 @@ func (c *PaymentCategoriesController) Update(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	isDrawer := htmx.Target(r) != "" && htmx.Target(r) != "edit-content"
+	existing, err := c.paymentCategoryService.GetByID(r.Context(), id)
+	if err != nil {
+		http.Error(w, "Error retrieving payment category", http.StatusInternalServerError)
+		return
+	}
 
-	if errorsMap, ok := dto.Ok(r.Context()); ok {
-		existing, err := c.paymentCategoryService.GetByID(r.Context(), id)
-		if err != nil {
-			http.Error(w, "Error retrieving payment category", http.StatusInternalServerError)
-			return
-		}
-
+	errorsMap, valid := dto.Ok(r.Context())
+	if valid {
 		entity, err := dto.Apply(existing)
 		if err != nil {
-			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusBadRequest, nil)
 			return
 		}
-		if _, err := c.paymentCategoryService.Update(r.Context(), entity); err != nil {
-			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+		if _, err := c.paymentCategoryService.Update(r.Context(), entity); err == nil {
+			shared.Redirect(w, r, c.basePath)
 			return
-		}
-
-		// Always redirect to refresh the table
-		shared.Redirect(w, r, c.basePath)
-	} else {
-		entity, err := c.paymentCategoryService.GetByID(r.Context(), id)
-		if err != nil {
-			http.Error(w, "Error retrieving payment category", http.StatusInternalServerError)
-			return
-		}
-
-		if isDrawer {
-			props := &paymentcategories.DrawerEditProps{
-				Category: mappers.PaymentCategoryToViewModel(entity),
-				Errors:   errorsMap,
-			}
-			templ.Handler(paymentcategories.EditDrawer(props), templ.WithStreaming()).ServeHTTP(w, r)
+		} else if message := categoryConflictMessage(r, err); message != "" {
+			errorsMap["ParentID"] = message
 		} else {
-			http.Error(w, "Edit form not supported - use drawer", http.StatusBadRequest)
+			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+			return
 		}
 	}
+
+	if htmx.Target(r) == "" || htmx.Target(r) == "edit-content" {
+		message := errorsMap["ParentID"]
+		if message != "" {
+			writeCategoryConflict(w, r, message)
+		} else {
+			http.Error(w, "Invalid category", http.StatusBadRequest)
+		}
+		return
+	}
+	vm := mappers.PaymentCategoryToViewModel(existing)
+	vm.Name, vm.Description, vm.ParentID = dto.Name, dto.Description, dto.ParentID
+
+	c.renderEditDrawer(w, r, vm, errorsMap)
 }
 
 func (c *PaymentCategoriesController) GetNewDrawer(w http.ResponseWriter, r *http.Request) {
-	props := &paymentcategories.DrawerCreateProps{
-		Errors:   map[string]string{},
-		Category: dtos.PaymentCategoryCreateDTO{},
-	}
-	templ.Handler(paymentcategories.CreateDrawer(props), templ.WithStreaming()).ServeHTTP(w, r)
+	c.renderCreateDrawer(w, r, dtos.PaymentCategoryCreateDTO{}, nil)
 }
 
 func (c *PaymentCategoriesController) Create(w http.ResponseWriter, r *http.Request) {
@@ -314,31 +310,54 @@ func (c *PaymentCategoriesController) Create(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	isDrawer := htmx.IsHxRequest(r) && htmx.Target(r) == "payment-category-create-drawer"
-
-	if errorsMap, ok := dto.Ok(r.Context()); !ok {
-		if isDrawer {
-			props := &paymentcategories.DrawerCreateProps{
-				Errors:   errorsMap,
-				Category: *dto,
-			}
-			templ.Handler(paymentcategories.CreateDrawer(props), templ.WithStreaming()).ServeHTTP(w, r)
+	errorsMap, valid := dto.Ok(r.Context())
+	if valid {
+		entity, err := dto.ToEntity()
+		if err != nil {
+			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusBadRequest, nil)
+			return
+		}
+		if _, err := c.paymentCategoryService.Create(r.Context(), entity); err == nil {
+			shared.Redirect(w, r, c.basePath)
+			return
+		} else if message := categoryConflictMessage(r, err); message != "" {
+			errorsMap["ParentID"] = message
 		} else {
-			http.Error(w, "Create form not supported - use drawer", http.StatusBadRequest)
+			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+			return
+		}
+	}
+
+	if htmx.Target(r) != "payment-category-create-drawer" {
+		message := errorsMap["ParentID"]
+		if message != "" {
+			writeCategoryConflict(w, r, message)
+		} else {
+			http.Error(w, "Invalid category", http.StatusBadRequest)
 		}
 		return
 	}
+	c.renderCreateDrawer(w, r, *dto, errorsMap)
+}
 
-	entity, err := dto.ToEntity()
+func (c *PaymentCategoriesController) renderCreateDrawer(w http.ResponseWriter, r *http.Request, dto dtos.PaymentCategoryCreateDTO, errorsMap map[string]string) {
+	categories, err := c.paymentCategoryService.GetAll(r.Context())
 	if err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
+	options := viewmodels.CategoryOptions(mapping.MapViewModels(categories, mappers.PaymentCategoryToViewModel))
+	props := &paymentcategories.DrawerCreateProps{Category: dto, Errors: errorsMap, Parents: options}
+	templ.Handler(paymentcategories.CreateDrawer(props), templ.WithStreaming()).ServeHTTP(w, r)
+}
 
-	if _, err := c.paymentCategoryService.Create(r.Context(), entity); err != nil {
+func (c *PaymentCategoriesController) renderEditDrawer(w http.ResponseWriter, r *http.Request, category *viewmodels.PaymentCategory, errorsMap map[string]string) {
+	categories, err := c.paymentCategoryService.GetAll(r.Context())
+	if err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
-
-	shared.Redirect(w, r, c.basePath)
+	options := viewmodels.CategoryOptions(mapping.MapViewModels(categories, mappers.PaymentCategoryToViewModel))
+	props := &paymentcategories.DrawerEditProps{Category: category, Errors: errorsMap, Parents: options}
+	templ.Handler(paymentcategories.EditDrawer(props), templ.WithStreaming()).ServeHTTP(w, r)
 }

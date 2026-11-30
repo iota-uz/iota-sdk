@@ -1,0 +1,65 @@
+package components
+
+import (
+	"github.com/iota-uz/iota-sdk/components/base"
+	"github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+)
+
+templ GroupedCategoryOptions(options []viewmodels.CategoryOption, selected string) {
+	for _, group := range viewmodels.GroupCategoryOptions(options) {
+		if len(group.Children) > 0 {
+			<optgroup label={ group.Root.Name }>
+				@categoryOption(group.Root, selected)
+				for _, child := range group.Children {
+					@categoryOption(child, selected)
+				}
+			</optgroup>
+		} else {
+			@categoryOption(group.Root, selected)
+		}
+	}
+}
+
+templ categoryOption(option viewmodels.CategoryOption, selected string) {
+	<option value={ option.ID } selected?={ option.ID == selected }>{ option.Name }</option>
+}
+
+templ ParentCategorySelect(options []viewmodels.CategoryOption, selected, ownID, fieldError string, hasChildren bool) {
+	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	@base.Select(&base.SelectProps{
+		Label: pageCtx.T("CategoryHierarchy.Parent"),
+		Error: fieldError,
+		Attrs: templ.Attributes{"name": "ParentID", "disabled": hasChildren},
+	}) {
+		<option value="">{ pageCtx.T("CategoryHierarchy.TopLevel") }</option>
+		if !hasChildren {
+			for _, group := range viewmodels.GroupCategoryOptions(options) {
+				if group.Root.ID != ownID {
+					@categoryOption(group.Root, selected)
+				}
+			}
+		}
+	}
+}
+
+templ CategoryFilter(name, label string, options []viewmodels.CategoryOption, selected string) {
+	@base.Select(&base.SelectProps{
+		Label: label,
+		Attrs: templ.Attributes{"name": name},
+	}) {
+		<option value="">{ composables.UsePageCtx(ctx).T("CategoryHierarchy.AllCategories") }</option>
+		@GroupedCategoryOptions(options, selected)
+	}
+}
+
+templ CategoryName(name, parentName string, child bool) {
+	if child {
+		<span class="inline-flex items-center gap-2 pl-4" title={ parentName }>
+			<span aria-hidden="true" class="text-tertiary">↳</span>
+			{ name }
+		</span>
+	} else {
+		{ name }
+	}
+}

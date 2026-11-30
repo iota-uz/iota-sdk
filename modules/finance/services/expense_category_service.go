@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	category "github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/expense_category"
+	"github.com/iota-uz/iota-sdk/modules/finance/domain/categorytree"
 	"github.com/iota-uz/iota-sdk/modules/logging/history"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
@@ -110,6 +111,9 @@ func (s *ExpenseCategoryService) Delete(ctx context.Context, id uuid.UUID) (cate
 		return nil, err
 	}
 	err = composables.InTx(ctx, func(txCtx context.Context) error {
+		if err := categorytree.ValidateDelete(entity); err != nil {
+			return err
+		}
 		if err := s.repo.Delete(txCtx, id); err != nil {
 			return err
 		}

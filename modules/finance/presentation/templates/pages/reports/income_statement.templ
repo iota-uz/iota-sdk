@@ -73,6 +73,7 @@ templ IncomeStatementPage(formData map[string]interface{}) {
 								}
 							</div>
 						</div>
+						@reportCategoryFilters(formData)
 					</form>
 				</div>
 				<!-- Loading Indicator -->
@@ -165,6 +166,7 @@ templ IncomeStatementPageWithReport(formData map[string]interface{}, report *vie
 								}
 							</div>
 						</div>
+						@reportCategoryFilters(formData)
 					</form>
 				</div>
 				<!-- Loading Indicator -->
@@ -213,7 +215,7 @@ templ IncomeStatementReport(report *viewmodels.IncomeStatement) {
 templ IncomeStatementTable(report *viewmodels.IncomeStatement) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	<div class="w-full">
-		<table class="min-w-full table-auto border-collapse">
+		<table class="min-w-full table-auto border-collapse" x-data="{ expanded: {} }">
 			<!-- Table Header -->
 			<thead>
 				<tr class="border-b-2 border-strong">
@@ -239,7 +241,7 @@ templ IncomeStatementTable(report *viewmodels.IncomeStatement) {
 						{ report.RevenueSection.Title }
 					</td>
 				</tr>
-				@IncomeStatementTableSection(report.RevenueSection, report.Months)
+				@IncomeStatementTableSection(report.RevenueSection, report.Months, "revenue")
 				<!-- Revenue Subtotal -->
 				<tr class="bg-green-100 border-b border-default font-semibold">
 					<td class="py-3 px-4 sticky left-0 bg-green-100 z-10">
@@ -304,7 +306,7 @@ templ IncomeStatementTable(report *viewmodels.IncomeStatement) {
 						{ report.ExpenseSection.Title }
 					</td>
 				</tr>
-				@IncomeStatementTableSection(report.ExpenseSection, report.Months)
+				@IncomeStatementTableSection(report.ExpenseSection, report.Months, "expense")
 				<!-- Expense Subtotal -->
 				<tr class="bg-gray-200 border-b border-default font-semibold">
 					<td class="py-3 px-4 sticky left-0 bg-gray-200 z-10">
@@ -366,32 +368,39 @@ templ IncomeStatementTable(report *viewmodels.IncomeStatement) {
 	</div>
 }
 
-templ IncomeStatementTableSection(section viewmodels.IncomeStatementSection, months []string) {
-	if len(section.LineItems) > 0 {
-		for _, item := range section.LineItems {
-			<tr class="border-b border-subtle hover:bg-gray-50">
-				<td class="py-2 px-4 text-gray-700 sticky left-0 bg-white z-10">
-					{ item.Name }
-				</td>
-				if len(item.MonthlyAmounts) > 0 {
-					for _, monthlyAmount := range item.MonthlyAmounts {
-						<td class="text-right py-2 px-4 font-medium">
-							{ monthlyAmount.AmountWithCurrency }
-						</td>
-					}
-				} else {
-					for range months {
-						<td class="text-right py-2 px-4 text-gray-400">
-							-
-						</td>
-					}
-				}
-				<td class="text-right py-2 px-4 bg-gray-50 font-semibold">
-					{ item.AmountWithCurrency }
-				</td>
-			</tr>
+templ IncomeStatementTableSection(section viewmodels.IncomeStatementSection, months []string, sectionKey string) {
+	for i, item := range section.LineItems {
+		{{ key := fmt.Sprintf("%s-%d", sectionKey, i) }}
+		@incomeCategoryRow(item, months, key, false)
+		for _, child := range item.Children {
+			@incomeCategoryRow(child, months, key, true)
 		}
 	}
+}
+
+templ incomeCategoryRow(item viewmodels.IncomeStatementLineItem, months []string, key string, nested bool) {
+	{{ visible := fmt.Sprintf("expanded[%q]", key) }}
+	<tr
+		class="border-b border-subtle hover:bg-gray-50"
+		if nested {
+			x-cloak
+			x-show={ visible }
+		}
+	>
+		<td class={ "py-2 px-4 text-gray-700 sticky left-0 bg-white z-10", templ.KV("pl-10", nested) }>
+			@reportCategoryLabel(item.Name, item.Direct, len(item.Children) > 0, visible)
+		</td>
+		if len(item.MonthlyAmounts) > 0 {
+			for _, monthlyAmount := range item.MonthlyAmounts {
+				<td class="text-right py-2 px-4 font-medium">{ monthlyAmount.AmountWithCurrency }</td>
+			}
+		} else {
+			for range months {
+				<td class="text-right py-2 px-4 text-gray-400">-</td>
+			}
+		}
+		<td class="text-right py-2 px-4 bg-gray-50 font-semibold">{ item.AmountWithCurrency }</td>
+	</tr>
 }
 
 templ IncomeStatementSection(section viewmodels.IncomeStatementSection) {

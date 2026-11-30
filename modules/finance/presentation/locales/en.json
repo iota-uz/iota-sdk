@@ -1,4 +1,15 @@
 {
+  "CategoryHierarchy": {
+    "CategoryNetCashFlow": "Net cash flow by category",
+    "ExpenseCategory": "Expense category",
+    "PaymentCategory": "Payment category",
+    "Parent": "Parent category",
+    "TopLevel": "Top level",
+    "AllCategories": "All categories",
+    "NoSubcategory": "No subcategory",
+    "InvalidParent": "Select a top-level category from this company.",
+    "HasSubcategories": "This category has subcategories. Move or remove them first."
+  },
   "Resources": {
     "payment": "Payments",
     "expense": "Expenses",

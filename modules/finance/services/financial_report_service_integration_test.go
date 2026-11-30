@@ -13,8 +13,10 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/payment"
 	paymentcategory "github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/payment_category"
 	"github.com/iota-uz/iota-sdk/modules/finance/domain/entities/counterparty"
+	"github.com/iota-uz/iota-sdk/modules/finance/domain/entities/transaction"
 	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/query"
 	"github.com/iota-uz/iota-sdk/modules/finance/permissions"
+	"github.com/iota-uz/iota-sdk/modules/finance/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/finance/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
@@ -153,63 +155,22 @@ func TestFinancialReportService_CashflowStatement_Integration(t *testing.T) {
 		_, err = paymentService.Create(ctx, payment2)
 		require.NoError(t, err)
 
-		// Additional transaction to debug the $6,000 discrepancy
-		// Current balance should be: $5,000 - $3,000 + $13,200 = $15,200
-		// But we're seeing $21,200, which is $6,000 more
-
-		// Log current account balance for debugging
 		currentAccount, err := moneyAccountService.GetByID(ctx, account.ID())
 		require.NoError(t, err)
-		t.Logf("Current account balance (after all transactions): %s", currentAccount.Balance().Display())
+		require.EqualValues(t, 1520000, currentAccount.Balance().Amount())
 
-		// Debug: List all transactions for this account
 		queryRepo := query.NewPgFinancialReportsQueryRepository()
-
-		// Generate cashflow statement
 		stmt, err := reportService.GenerateCashflowStatement(ctx, account.ID(), startDate, endDate)
 		require.NoError(t, err)
-		require.NotNil(t, stmt)
+		require.EqualValues(t, 0, stmt.StartingBalance.Amount())
+		require.EqualValues(t, 500000, stmt.TotalInflows.Amount())
+		require.EqualValues(t, -300000, stmt.TotalOutflows.Amount())
+		require.EqualValues(t, 200000, stmt.NetCashFlow.Amount())
+		require.EqualValues(t, 200000, stmt.EndingBalance.Amount())
 
-		// Additional debug: check the actual balance calculation
-		// Starting balance at June 1 should be $0
-		// After June payment (+$5,000): balance = $5,000
-		// After July expense (-$3,000): balance = $2,000
-		// This should be the ending balance at July 31
-		balanceAtStart, err := queryRepo.GetAccountBalanceAtDate(ctx, account.ID(), startDate)
-		require.NoError(t, err)
 		balanceAtEnd, err := queryRepo.GetAccountBalanceAtDate(ctx, account.ID(), endDate)
 		require.NoError(t, err)
-		t.Logf("DEBUG: Balance at start date (June 1): %s", balanceAtStart.Display())
-		t.Logf("DEBUG: Balance at end date (July 31): %s", balanceAtEnd.Display())
-
-		// Debug: Check if ending balance calculation is correct
-		expectedEndingBalance := stmt.StartingBalance.Amount() + stmt.NetCashFlow.Amount()
-		t.Logf("DEBUG: Expected ending balance calculation: %d + %d = %d",
-			stmt.StartingBalance.Amount(), stmt.NetCashFlow.Amount(), expectedEndingBalance)
-		t.Logf("DEBUG: Actual ending balance from DB: %d", stmt.EndingBalance.Amount())
-
-		// Log for debugging
-		t.Logf("Period: %s to %s", startDate.Format("2006-01-02"), endDate.Format("2006-01-02"))
-		t.Logf("Starting Balance: %s", stmt.StartingBalance.Display())
-		t.Logf("Total Inflows: %s", stmt.TotalInflows.Display())
-		t.Logf("Total Outflows: %s", stmt.TotalOutflows.Display())
-		t.Logf("Net Cash Flow: %s", stmt.NetCashFlow.Display())
-		t.Logf("Ending Balance: %s", stmt.EndingBalance.Display())
-
-		// Verify calculations
-		assert.Equal(t, int64(0), stmt.StartingBalance.Amount(), "Starting balance should be $0")
-		assert.Equal(t, int64(500000), stmt.TotalInflows.Amount(), "Total inflows should be $5,000")
-		assert.Equal(t, int64(-300000), stmt.TotalOutflows.Amount(), "Total outflows should be -$3,000")
-		assert.Equal(t, stmt.TotalInflows.Amount()+stmt.TotalOutflows.Amount(), stmt.NetCashFlow.Amount(), "Net cash flow should be inflows + outflows")
-
-		// The ending balance is calculated directly from the database at the end date
-		// It represents the actual account balance at July 31, not starting + net
-		// This is the correct approach for financial reporting
-		assert.Equal(t, int64(200000), stmt.NetCashFlow.Amount(), "Net cash flow should be $2,000")
-
-		// For this test, we'll verify that the ending balance makes sense
-		// but not enforce the starting + net = ending formula
-		assert.Positive(t, stmt.EndingBalance.Amount(), "Ending balance should be positive")
+		require.Equal(t, stmt.EndingBalance.Amount(), balanceAtEnd.Amount())
 
 		// Verify categories appear correctly
 		assert.Len(t, stmt.OperatingActivities.Inflows, 1)
@@ -223,6 +184,116 @@ func TestFinancialReportService_CashflowStatement_Integration(t *testing.T) {
 			assert.Equal(t, "Office Expenses", stmt.OperatingActivities.Outflows[0].CategoryName)
 			assert.Equal(t, int64(-300000), stmt.OperatingActivities.Outflows[0].Amount.Amount())
 		}
+
+		filteredExpenseFlow := query.WithReportCategoryFilters(ctx, query.ReportCategoryFilters{
+			Payment: query.ReportCategoryFilter{CategoryID: paymentCat.ID(), IncludeDescendants: true},
+		})
+		filteredStatement, err := reportService.GenerateCashflowStatement(filteredExpenseFlow, account.ID(), startDate, endDate)
+		require.NoError(t, err)
+		require.EqualValues(t, 500000, filteredStatement.TotalInflows.Amount())
+		require.EqualValues(t, -300000, filteredStatement.TotalOutflows.Amount())
+		require.EqualValues(t, 200000, filteredStatement.NetCashFlow.Amount())
+
+		monthlyInflows, monthlyOutflows, err := queryRepo.GetMonthlyCashflowByCategory(ctx, account.ID(), startDate, endDate)
+		require.NoError(t, err)
+		require.Len(t, monthlyOutflows, 1)
+		require.EqualValues(t, -300000, monthlyOutflows[0].MonthlyAmounts["2024-07"].Amount())
+		monthly := mappers.ToCashflowStatementViewModelWithMonthlyData(stmt, account.Name(), monthlyInflows, monthlyOutflows)
+		require.Equal(t, "5000.00", monthly.MonthlyNetCashFlow[0].Amount)
+		require.Equal(t, "-3000.00", monthly.MonthlyNetCashFlow[1].Amount)
+
+		filteredAccount, err := moneyAccountService.Create(ctx, moneyaccount.New("Filtered cash account", money.New(0, "USD"), moneyaccount.WithAccountNumber("filtered-cash")))
+		require.NoError(t, err)
+		child, err := paymentCategoryService.Create(ctx, paymentcategory.New("Support",
+			paymentcategory.WithTenantID(tenantID), paymentcategory.WithParentID(paymentCat.ID()),
+		))
+		require.NoError(t, err)
+		excluded, err := paymentCategoryService.Create(ctx, paymentcategory.New("Other", paymentcategory.WithTenantID(tenantID)))
+		require.NoError(t, err)
+
+		previousDay := startDate.AddDate(0, 0, -1)
+		_, err = paymentService.Create(ctx, payment.New(money.New(100000, "USD"), paymentCat,
+			payment.WithTenantID(tenantID), payment.WithAccount(filteredAccount), payment.WithCounterpartyID(testCounterparty.ID()),
+			payment.WithTransactionDate(previousDay), payment.WithAccountingPeriod(previousDay),
+		))
+		require.NoError(t, err)
+
+		date := startDate.AddDate(0, 0, 5)
+		for _, deposit := range []struct {
+			category paymentcategory.PaymentCategory
+			amount   int64
+			date     time.Time
+		}{
+			{child, 10000, startDate},
+			{child, 20000, date},
+			{excluded, 30000, date},
+		} {
+			_, err = paymentService.Create(ctx, payment.New(money.New(deposit.amount, "USD"), deposit.category,
+				payment.WithTenantID(tenantID), payment.WithAccount(filteredAccount), payment.WithCounterpartyID(testCounterparty.ID()),
+				payment.WithTransactionDate(deposit.date), payment.WithAccountingPeriod(deposit.date),
+			))
+			require.NoError(t, err)
+		}
+
+		expenseChild, err := expenseCategoryService.Create(ctx, expensecategory.New("Rent",
+			expensecategory.WithTenantID(tenantID), expensecategory.WithParentID(expenseCat.ID()),
+		))
+		require.NoError(t, err)
+		firstDayExpense, err := expenseService.Create(ctx, expense.New(money.New(5000, "USD"), filteredAccount, expenseChild, startDate,
+			expense.WithTenantID(tenantID), expense.WithAccountingPeriod(startDate),
+		))
+		require.NoError(t, err)
+		transfers := itf.GetService[services.TransactionService](env)
+		_, err = transfers.Create(ctx, transaction.New(money.New(7500, "USD"), transaction.Transfer,
+			transaction.WithOriginAccountID(account.ID()), transaction.WithDestinationAccountID(filteredAccount.ID()),
+			transaction.WithTransactionDate(date), transaction.WithAccountingPeriod(date),
+		))
+		require.NoError(t, err)
+		require.NoError(t, moneyAccountService.RecalculateBalance(ctx, account.ID()))
+		require.NoError(t, moneyAccountService.RecalculateBalance(ctx, filteredAccount.ID()))
+
+		filtered := query.WithReportCategoryFilters(ctx, query.ReportCategoryFilters{
+			Expense: query.ReportCategoryFilter{CategoryID: expenseCat.ID(), IncludeDescendants: true},
+			Payment: query.ReportCategoryFilter{CategoryID: paymentCat.ID(), IncludeDescendants: true},
+		})
+		checkCashflow := func(t *testing.T) {
+			t.Helper()
+			stmt, err := reportService.GenerateCashflowStatement(filtered, filteredAccount.ID(), startDate, endDate)
+			require.NoError(t, err)
+			require.EqualValues(t, 100000, stmt.StartingBalance.Amount())
+			require.EqualValues(t, 162500, stmt.EndingBalance.Amount())
+			require.EqualValues(t, 67500, stmt.TotalInflows.Amount())
+			require.EqualValues(t, -5000, stmt.TotalOutflows.Amount())
+			require.EqualValues(t, 62500, stmt.NetCashFlow.Amount())
+			require.Equal(t, stmt.EndingBalance.Amount(), stmt.StartingBalance.Amount()+stmt.NetCashFlow.Amount())
+			require.EqualValues(t, 25000, stmt.OperatingActivities.NetCashFlow.Amount())
+			require.Len(t, stmt.OperatingActivities.Inflows, 1)
+			require.Len(t, stmt.OperatingActivities.Inflows[0].Children, 1)
+			require.Equal(t, child.ID(), stmt.OperatingActivities.Inflows[0].Children[0].CategoryID)
+
+			inflows, outflows, err := queryRepo.GetMonthlyCashflowByCategory(filtered, filteredAccount.ID(), startDate, endDate)
+			require.NoError(t, err)
+			require.Len(t, stmt.OperatingActivities.Outflows, 1)
+			require.EqualValues(t, -5000, stmt.OperatingActivities.Outflows[0].Amount.Amount())
+			require.Len(t, stmt.OperatingActivities.Outflows[0].Children, 1)
+			require.EqualValues(t, -5000, stmt.OperatingActivities.Outflows[0].Children[0].Amount.Amount())
+			_, periodOutflows, err := queryRepo.GetCashflowByCategory(filtered, filteredAccount.ID(), startDate, endDate)
+			require.NoError(t, err)
+			require.Len(t, periodOutflows, 1)
+			require.InDelta(t, 100.0, periodOutflows[0].Percentage, 1e-9)
+			require.Len(t, outflows, 1)
+			require.EqualValues(t, -5000, outflows[0].MonthlyAmounts["2024-06"].Amount())
+			vm := mappers.ToCashflowStatementViewModelWithMonthlyData(stmt, filteredAccount.Name(), inflows, outflows)
+			require.Equal(t, "250.00", vm.MonthlyNetCashFlow[0].Amount)
+		}
+		t.Run("signed withdrawal", checkCashflow)
+		t.Run("legacy positive withdrawal", func(t *testing.T) {
+			_, err := env.Pool.Exec(ctx, "UPDATE transactions SET amount = ABS(amount) WHERE id = $1 AND tenant_id = $2",
+				firstDayExpense.TransactionID(), tenantID)
+			require.NoError(t, err)
+			require.NoError(t, moneyAccountService.RecalculateBalance(ctx, filteredAccount.ID()))
+			checkCashflow(t)
+		})
 	})
 
 	t.Run("Historical balance calculation", func(t *testing.T) {
@@ -703,6 +774,37 @@ func TestFinancialReportService_IncomeStatement_COGS_Separation(t *testing.T) {
 
 	// Assert operating expense totals (negative as expenses)
 	assert.Equal(t, int64(-2000000), stmt.OperatingExpenseSection.Subtotal.Amount(), "Operating expense subtotal should be -$20,000")
+
+	child, err := expenseCategoryService.Create(ctx, expensecategory.New("Internet",
+		expensecategory.WithTenantID(tenantID), expensecategory.WithParentID(operatingCategory.ID()),
+	))
+	require.NoError(t, err)
+	_, err = expenseService.Create(ctx, expense.New(money.New(300000, "USD"), account, child, period,
+		expense.WithTenantID(tenantID), expense.WithAccountingPeriod(period),
+	))
+	require.NoError(t, err)
+
+	filtered := query.WithReportCategoryFilters(ctx, query.ReportCategoryFilters{
+		Expense: query.ReportCategoryFilter{CategoryID: operatingCategory.ID(), IncludeDescendants: true},
+	})
+	rolledUp, err := reportService.GenerateIncomeStatement(filtered, startDate, endDate)
+	require.NoError(t, err)
+	require.Empty(t, rolledUp.COGSSection.LineItems)
+	require.Len(t, rolledUp.ExpenseSection.LineItems, 1)
+	row := rolledUp.ExpenseSection.LineItems[0]
+	require.Equal(t, operatingCategory.ID(), row.ID)
+	require.EqualValues(t, -2300000, row.Amount.Amount())
+	require.Len(t, row.Children, 2)
+	require.True(t, row.Children[0].Direct)
+	require.EqualValues(t, -2000000, row.Children[0].Amount.Amount())
+	require.Equal(t, child.ID(), row.Children[1].ID)
+
+	monthly, err := query.NewPgFinancialReportsQueryRepository().GetMonthlyExpensesByCategory(filtered, startDate, endDate)
+	require.NoError(t, err)
+	view := mappers.ToIncomeStatementViewModelWithMonthlyData(rolledUp, nil, monthly)
+	require.Equal(t, "-23000.00", view.ExpenseSection.LineItems[0].MonthlyAmounts[0].Amount)
+	require.Equal(t, "-20000.00", view.ExpenseSection.LineItems[0].Children[0].MonthlyAmounts[0].Amount)
+	require.Equal(t, "-3000.00", view.ExpenseSection.LineItems[0].Children[1].MonthlyAmounts[0].Amount)
 }
 
 // TestFinancialReportService_IncomeStatement_GrossProfit tests gross profit calculation

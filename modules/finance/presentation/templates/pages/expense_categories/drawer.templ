@@ -5,16 +5,19 @@ import (
 	"github.com/iota-uz/iota-sdk/components/base/dialog"
 	"github.com/iota-uz/iota-sdk/components/base/input"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/controllers/dtos"
+	financecomponents "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/components"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
 
 type DrawerEditProps struct {
+	Parents  []viewmodels.CategoryOption
 	Category *viewmodels.ExpenseCategory
 	Errors   map[string]string
 }
 
 type DrawerCreateProps struct {
+	Parents  []viewmodels.CategoryOption
 	Category dtos.ExpenseCategoryCreateDTO
 	Errors   map[string]string
 }
@@ -49,6 +52,7 @@ templ EditDrawer(props *DrawerEditProps) {
 						},
 						Error: props.Errors["Name"],
 					})
+					@financecomponents.ParentCategorySelect(props.Parents, props.Category.ParentID, props.Category.ID, props.Errors["ParentID"], props.Category.HasChildren)
 					@input.TextArea(&input.TextAreaProps{
 						Label: pageCtx.T("ExpenseCategories.Single._Description"),
 						Attrs: templ.Attributes{
@@ -113,6 +117,7 @@ templ CreateDrawer(props *DrawerCreateProps) {
 						},
 						Error: props.Errors["Name"],
 					})
+					@financecomponents.ParentCategorySelect(props.Parents, props.Category.ParentID, "", props.Errors["ParentID"], false)
 					@input.TextArea(&input.TextAreaProps{
 						Label: pageCtx.T("ExpenseCategories.Single._Description"),
 						Attrs: templ.Attributes{

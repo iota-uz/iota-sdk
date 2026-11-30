@@ -96,6 +96,7 @@ templ CashflowStatementPage(formData map[string]interface{}) {
 								})
 							</div>
 						</div>
+						@reportCategoryFilters(formData)
 						<!-- Generate Button -->
 						<div class="mt-4">
 							@button.Primary(button.Props{
@@ -222,6 +223,7 @@ templ CashflowStatementPageWithReport(formData map[string]interface{}, report *v
 								})
 							</div>
 						</div>
+						@reportCategoryFilters(formData)
 						<!-- Generate Button -->
 						<div class="mt-4">
 							@button.Primary(button.Props{
@@ -300,7 +302,7 @@ templ CashflowStatementReport(report *viewmodels.CashflowStatement) {
 
 templ CashflowStatementTable(report *viewmodels.CashflowStatement) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
-	<table class="min-w-full divide-y divide-subtle">
+	<table class="min-w-full divide-y divide-subtle" x-data="{ expanded: {} }">
 		<thead>
 			<tr class="bg-gray-50 dark:bg-gray-700">
 				<th class="px-6 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
@@ -338,7 +340,7 @@ templ CashflowStatementTable(report *viewmodels.CashflowStatement) {
 			<!-- Summary Row -->
 			<tr class="bg-gray-100 dark:bg-gray-700 font-semibold">
 				<td class="px-6 py-4 text-sm text-gray-900 dark:text-white">
-					{ pageCtx.T("Reports.CashflowStatement.NetCashFlow") }
+					{ pageCtx.T("CategoryHierarchy.CategoryNetCashFlow") }
 				</td>
 				if len(report.MonthlyNetCashFlow) > 0 {
 					for _, monthlyAmount := range report.MonthlyNetCashFlow {
@@ -351,8 +353,8 @@ templ CashflowStatementTable(report *viewmodels.CashflowStatement) {
 						<td class="px-4 py-4 text-sm text-right text-gray-300 dark:text-gray-400">-</td>
 					}
 				}
-				<td class={ "px-6 py-4 text-sm text-right whitespace-nowrap", templ.KV("text-green-600 dark:text-green-400", report.IsPositive), templ.KV("text-red-600 dark:text-red-400", !report.IsPositive) }>
-					{ report.NetCashFlowWithCurrency }
+				<td class={ "px-6 py-4 text-sm text-right whitespace-nowrap", templ.KV("text-green-600 dark:text-green-400", report.OperatingActivities.IsPositive), templ.KV("text-red-600 dark:text-red-400", !report.OperatingActivities.IsPositive) }>
+					{ report.OperatingActivities.NetCashFlowWithCurrency }
 				</td>
 				<td colspan="2" class="px-4 py-4"></td>
 			</tr>
@@ -376,8 +378,12 @@ templ cashflowSection(section viewmodels.CashflowSection, months []string, secti
 			</td>
 			<td colspan={ fmt.Sprintf("%d", len(months)+3) }></td>
 		</tr>
-		for _, item := range section.Inflows {
-			@cashflowLineItem(item, months, "inflow")
+		for i, item := range section.Inflows {
+			{{ key := fmt.Sprintf("%s-inflow-%d", sectionType, i) }}
+			@cashflowLineItem(item, months, "inflow", key, false)
+			for _, child := range item.Children {
+				@cashflowLineItem(child, months, "inflow", key, true)
+			}
 		}
 	}
 	<!-- Outflows -->
@@ -388,8 +394,12 @@ templ cashflowSection(section viewmodels.CashflowSection, months []string, secti
 			</td>
 			<td colspan={ fmt.Sprintf("%d", len(months)+3) }></td>
 		</tr>
-		for _, item := range section.Outflows {
-			@cashflowLineItem(item, months, "outflow")
+		for i, item := range section.Outflows {
+			{{ key := fmt.Sprintf("%s-outflow-%d", sectionType, i) }}
+			@cashflowLineItem(item, months, "outflow", key, false)
+			for _, child := range item.Children {
+				@cashflowLineItem(child, months, "outflow", key, true)
+			}
 		}
 	}
 	<!-- Section Net Cashflow -->
@@ -415,10 +425,17 @@ templ cashflowSection(section viewmodels.CashflowSection, months []string, secti
 	</tr>
 }
 
-templ cashflowLineItem(item viewmodels.CashflowLineItem, months []string, flowType string) {
-	<tr class="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-		<td class="px-6 py-3 text-sm text-gray-900 dark:text-white pl-10">
-			{ item.Name }
+templ cashflowLineItem(item viewmodels.CashflowLineItem, months []string, flowType, key string, nested bool) {
+	{{ visible := fmt.Sprintf("expanded[%q]", key) }}
+	<tr
+		class="hover:bg-gray-50 dark:hover:bg-gray-700/50"
+		if nested {
+			x-cloak
+			x-show={ visible }
+		}
+	>
+		<td class={ "px-6 py-3 text-sm text-gray-900 dark:text-white pl-10", templ.KV("pl-16", nested) }>
+			@reportCategoryLabel(item.Name, item.Direct, len(item.Children) > 0, visible)
 		</td>
 		if len(item.MonthlyAmounts) > 0 {
 			for _, monthlyAmount := range item.MonthlyAmounts {

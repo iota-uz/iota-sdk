@@ -23,6 +23,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/finance/permissions"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/mappers"
+	financecomponents "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/components"
 	expensesui "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/pages/expenses"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/modules/finance/services"
@@ -86,11 +87,19 @@ func (c *ExpenseController) List(
 	w http.ResponseWriter,
 	logger *logrus.Entry,
 	expenseService *services.ExpenseService,
+	categoryService *services.ExpenseCategoryService,
 ) {
 	params := composables.UsePaginated(r)
+	categoryID, err := categoryFilterID(r)
+	if err != nil {
+		http.Error(w, "Invalid category", http.StatusBadRequest)
+		return
+	}
 	findParams := &expense.FindParams{
-		Offset: params.Offset,
-		Limit:  params.Limit,
+		CategoryID:         categoryID,
+		IncludeDescendants: true,
+		Offset:             params.Offset,
+		Limit:              params.Limit,
 		SortBy: expense.SortBy{
 			Fields: []repo.SortByField[expense.Field]{
 				{
@@ -142,7 +151,13 @@ func (c *ExpenseController) List(
 		return
 	}
 
-	cfg := c.tableConfig(r, params, int(total))
+	categories, err := categoryService.GetAll(r.Context())
+	if err != nil {
+		http.Error(w, "Error retrieving expense categories", http.StatusInternalServerError)
+		return
+	}
+	options := viewmodels.CategoryOptions(mapping.MapViewModels(categories, mappers.ExpenseCategoryToViewModel))
+	cfg := c.tableConfig(r, params, int(total), options)
 	for _, e := range mapping.MapViewModels(expenseEntities, mappers.ExpenseToViewModel) {
 		cfg.AddRows(table.Row(
 			table.Cell(templ.Raw(templ.EscapeString(e.Category.Name)), e.Category.Name),
@@ -162,7 +177,7 @@ func (c *ExpenseController) List(
 	templ.Handler(table.ContentHTMX(cfg), templ.WithStreaming()).ServeHTTP(w, r)
 }
 
-func (c *ExpenseController) tableConfig(r *http.Request, params composables.PaginationParams, total int) *table.TableConfig {
+func (c *ExpenseController) tableConfig(r *http.Request, params composables.PaginationParams, total int, categories []viewmodels.CategoryOption) *table.TableConfig {
 	pageCtx := composables.UsePageCtx(r.Context())
 	cfg := table.NewTableConfig(
 		pageCtx.T("NavigationLinks.Expenses"),
@@ -180,7 +195,9 @@ func (c *ExpenseController) tableConfig(r *http.Request, params composables.Pagi
 		table.Column("date", pageCtx.T("Expenses.List.Date")),
 		table.Column("actions", pageCtx.T("Actions"), table.WithClass("w-16")),
 	)
-	cfg.AddFilters(filters.CreatedAt())
+	cfg.AddFilters(filters.CreatedAt(), financecomponents.CategoryFilter(
+		"CategoryID", pageCtx.T("Expenses.Single.CategoryID"), categories, composables.GetLastQueryParam(r, "CategoryID"),
+	))
 	cfg.AddActions(
 		export.ExportDropdown(export.ExportDropdownProps{
 			Formats:   []export.ExportFormat{export.ExportFormatExcel, export.ExportFormatCSV, export.ExportFormatJSON},

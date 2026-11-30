@@ -29,7 +29,14 @@ import (
 )
 
 func ExpenseCategoryToViewModel(entity category.ExpenseCategory) *viewmodels.ExpenseCategory {
+	var parentID string
+	if id, ok := entity.ParentID(); ok {
+		parentID = id.String()
+	}
 	return &viewmodels.ExpenseCategory{
+		ParentID:    parentID,
+		ParentName:  entity.ParentName(),
+		HasChildren: entity.HasChildren(),
 		ID:          entity.ID().String(),
 		Name:        entity.Name(),
 		Description: entity.Description(),
@@ -40,7 +47,14 @@ func ExpenseCategoryToViewModel(entity category.ExpenseCategory) *viewmodels.Exp
 }
 
 func PaymentCategoryToViewModel(entity paymentcategory.PaymentCategory) *viewmodels.PaymentCategory {
+	var parentID string
+	if id, ok := entity.ParentID(); ok {
+		parentID = id.String()
+	}
 	return &viewmodels.PaymentCategory{
+		ParentID:    parentID,
+		ParentName:  entity.ParentName(),
+		HasChildren: entity.HasChildren(),
 		ID:          entity.ID().String(),
 		Name:        entity.Name(),
 		Description: entity.Description(),
@@ -269,12 +283,12 @@ func ToIncomeStatementViewModelWithMonthlyData(
 	// Create maps for quick lookup of monthly data by category
 	incomeMonthlyMap := make(map[string]map[string]*money.Money)
 	for _, item := range monthlyIncomeData {
-		incomeMonthlyMap[item.CategoryName] = item.MonthlyAmounts
+		incomeMonthlyMap[monthlyCategoryKey(item.CategoryID, item.TotalAmount)] = item.MonthlyAmounts
 	}
 
 	expenseMonthlyMap := make(map[string]map[string]*money.Money)
 	for _, item := range monthlyExpenseData {
-		expenseMonthlyMap[item.CategoryName] = item.MonthlyAmounts
+		expenseMonthlyMap[monthlyCategoryKey(item.CategoryID, item.TotalAmount)] = item.MonthlyAmounts
 	}
 
 	return &viewmodels.IncomeStatement{
@@ -322,18 +336,7 @@ func ToIncomeStatementResponseDTO(vm *viewmodels.IncomeStatement) *dtos.IncomeSt
 
 // toIncomeStatementSectionViewModel converts domain section to viewmodel
 func toIncomeStatementSectionViewModel(section valueobjects.IncomeStatementSection) viewmodels.IncomeStatementSection {
-	lineItems := make([]viewmodels.IncomeStatementLineItem, 0, len(section.LineItems))
-
-	for _, item := range section.LineItems {
-		lineItems = append(lineItems, viewmodels.IncomeStatementLineItem{
-			ID:                 item.ID.String(),
-			Name:               item.Name,
-			Amount:             fmt.Sprintf("%.2f", item.Amount.AsMajorUnits()),
-			AmountWithCurrency: item.Amount.Display(),
-			Percentage:         item.Percentage,
-			MonthlyAmounts:     nil,
-		})
-	}
+	lineItems := incomeLineItems(section.LineItems, nil, time.Time{}, time.Time{})
 
 	return viewmodels.IncomeStatementSection{
 		Title:                section.Title,
@@ -351,24 +354,7 @@ func toIncomeStatementSectionViewModelWithMonthlyData(
 	monthlyDataMap map[string]map[string]*money.Money,
 	startDate, endDate time.Time,
 ) viewmodels.IncomeStatementSection {
-	lineItems := make([]viewmodels.IncomeStatementLineItem, 0, len(section.LineItems))
-
-	for _, item := range section.LineItems {
-		// Get monthly data for this category if available
-		monthlyData := monthlyDataMap[item.Name]
-		if monthlyData == nil {
-			monthlyData = make(map[string]*money.Money)
-		}
-
-		lineItems = append(lineItems, viewmodels.IncomeStatementLineItem{
-			ID:                 item.ID.String(),
-			Name:               item.Name,
-			Amount:             fmt.Sprintf("%.2f", item.Amount.AsMajorUnits()),
-			AmountWithCurrency: item.Amount.Display(),
-			Percentage:         item.Percentage,
-			MonthlyAmounts:     generateMonthlyAmountsFromData(monthlyData, startDate, endDate, item.Amount.Currency().Code),
-		})
-	}
+	lineItems := incomeLineItems(section.LineItems, monthlyDataMap, startDate, endDate)
 
 	// Calculate monthly subtotals by summing all line items for each month
 	months := generateMonthlyHeaders(startDate, endDate)
@@ -380,7 +366,7 @@ func toIncomeStatementSectionViewModelWithMonthlyData(
 
 		// Sum all category amounts for this month
 		for _, categoryData := range monthlyDataMap {
-			if amount, exists := categoryData[monthKey]; exists {
+			if amount, exists := categoryData[monthKey]; exists && amount.Currency().Code == total.Currency().Code {
 				total, _ = total.Add(amount)
 			}
 		}
@@ -404,17 +390,7 @@ func toIncomeStatementSectionViewModelWithMonthlyData(
 
 // toIncomeStatementSectionDTO converts viewmodel section to DTO
 func toIncomeStatementSectionDTO(section viewmodels.IncomeStatementSection) dtos.IncomeStatementSectionDTO {
-	lineItems := make([]dtos.IncomeStatementLineItemDTO, 0, len(section.LineItems))
-
-	for _, item := range section.LineItems {
-		lineItems = append(lineItems, dtos.IncomeStatementLineItemDTO{
-			ID:                 item.ID,
-			Name:               item.Name,
-			Amount:             item.Amount,
-			AmountWithCurrency: item.AmountWithCurrency,
-			Percentage:         item.Percentage,
-		})
-	}
+	lineItems := incomeLineItemsDTO(section.LineItems)
 
 	return dtos.IncomeStatementSectionDTO{
 		Title:                section.Title,
@@ -517,7 +493,7 @@ func calculateMonthlyGrossProfit(
 		// Sum all income for this month
 		totalIncome := money.New(0, currency)
 		for _, categoryData := range incomeMap {
-			if amount, exists := categoryData[monthKey]; exists {
+			if amount, exists := categoryData[monthKey]; exists && amount.Currency().Code == totalIncome.Currency().Code {
 				totalIncome, _ = totalIncome.Add(amount)
 			}
 		}
@@ -525,7 +501,7 @@ func calculateMonthlyGrossProfit(
 		// Sum all expenses for this month
 		totalExpenses := money.New(0, currency)
 		for _, categoryData := range expenseMap {
-			if amount, exists := categoryData[monthKey]; exists {
+			if amount, exists := categoryData[monthKey]; exists && amount.Currency().Code == totalExpenses.Currency().Code {
 				totalExpenses, _ = totalExpenses.Add(amount)
 			}
 		}
@@ -591,15 +567,15 @@ func ToCashflowStatementViewModelWithMonthlyData(
 	inflowMonthlyMap := make(map[string]map[string]*money.Money)
 	inflowCountMap := make(map[string]map[string]int)
 	for _, item := range monthlyInflows {
-		inflowMonthlyMap[item.CategoryName] = item.MonthlyAmounts
-		inflowCountMap[item.CategoryName] = item.MonthlyCounts
+		inflowMonthlyMap[monthlyCategoryKey(item.CategoryID, item.TotalAmount)] = item.MonthlyAmounts
+		inflowCountMap[monthlyCategoryKey(item.CategoryID, item.TotalAmount)] = item.MonthlyCounts
 	}
 
 	outflowMonthlyMap := make(map[string]map[string]*money.Money)
 	outflowCountMap := make(map[string]map[string]int)
 	for _, item := range monthlyOutflows {
-		outflowMonthlyMap[item.CategoryName] = item.MonthlyAmounts
-		outflowCountMap[item.CategoryName] = item.MonthlyCounts
+		outflowMonthlyMap[monthlyCategoryKey(item.CategoryID, item.TotalAmount)] = item.MonthlyAmounts
+		outflowCountMap[monthlyCategoryKey(item.CategoryID, item.TotalAmount)] = item.MonthlyCounts
 	}
 
 	// Get base viewmodel
@@ -630,35 +606,11 @@ func ToCashflowStatementViewModelWithMonthlyData(
 
 // toCashflowSectionViewModel converts domain cashflow section to viewmodel
 func toCashflowSectionViewModel(section valueobjects.CashflowSection) viewmodels.CashflowSection {
-	inflowItems := make([]viewmodels.CashflowLineItem, 0, len(section.Inflows))
-	for _, item := range section.Inflows {
-		inflowItems = append(inflowItems, viewmodels.CashflowLineItem{
-			ID:                 item.CategoryID.String(),
-			Name:               item.CategoryName,
-			Amount:             fmt.Sprintf("%.2f", item.Amount.AsMajorUnits()),
-			AmountWithCurrency: item.Amount.Display(),
-			Percentage:         item.Percentage,
-			Count:              item.Count,
-			MonthlyAmounts:     nil,
-			MonthlyCounts:      nil,
-		})
-	}
-
-	outflowItems := make([]viewmodels.CashflowLineItem, 0, len(section.Outflows))
-	for _, item := range section.Outflows {
-		outflowItems = append(outflowItems, viewmodels.CashflowLineItem{
-			ID:                 item.CategoryID.String(),
-			Name:               item.CategoryName,
-			Amount:             fmt.Sprintf("%.2f", item.Amount.AsMajorUnits()),
-			AmountWithCurrency: item.Amount.Display(),
-			Percentage:         item.Percentage,
-			Count:              item.Count,
-			MonthlyAmounts:     nil,
-			MonthlyCounts:      nil,
-		})
-	}
+	inflowItems := cashflowLineItems(section.Inflows, nil, nil, time.Time{}, time.Time{})
+	outflowItems := cashflowLineItems(section.Outflows, nil, nil, time.Time{}, time.Time{})
 
 	return viewmodels.CashflowSection{
+		IsPositive:              section.NetCashFlow.Amount() >= 0,
 		Name:                    section.Name,
 		Inflows:                 inflowItems,
 		Outflows:                outflowItems,
@@ -680,34 +632,11 @@ func toCashflowSectionViewModelWithMonthlyData(
 	// Convert basic section
 	vm := toCashflowSectionViewModel(section)
 
-	// Add monthly data to inflow items
-	for i := range vm.Inflows {
-		if monthlyData, exists := inflowMonthlyMap[section.Inflows[i].CategoryName]; exists {
-			vm.Inflows[i].MonthlyAmounts = toMonthlyAmounts(monthlyData, startDate, endDate)
-		}
-		if countData, exists := inflowCountMap[section.Inflows[i].CategoryName]; exists {
-			vm.Inflows[i].MonthlyCounts = toMonthlyCounts(countData, startDate, endDate)
-		}
-	}
+	vm.Inflows = cashflowLineItems(section.Inflows, inflowMonthlyMap, inflowCountMap, startDate, endDate)
+	vm.Outflows = cashflowLineItems(section.Outflows, outflowMonthlyMap, outflowCountMap, startDate, endDate)
 
-	// Add monthly data to outflow items
-	for i := range vm.Outflows {
-		if monthlyData, exists := outflowMonthlyMap[section.Outflows[i].CategoryName]; exists {
-			vm.Outflows[i].MonthlyAmounts = toMonthlyAmounts(monthlyData, startDate, endDate)
-		}
-		if countData, exists := outflowCountMap[section.Outflows[i].CategoryName]; exists {
-			vm.Outflows[i].MonthlyCounts = toMonthlyCounts(countData, startDate, endDate)
-		}
-	}
-
-	// Calculate monthly net cashflow for the section
-	vm.MonthlyNetCashFlow = calculateSectionMonthlyNetCashflow(
-		inflowMonthlyMap,
-		outflowMonthlyMap,
-		section,
-		startDate,
-		endDate,
-	)
+	currency := section.NetCashFlow.Currency().Code
+	vm.MonthlyNetCashFlow = calculateMonthlyNetCashflow(inflowMonthlyMap, outflowMonthlyMap, startDate, endDate, currency)
 
 	return vm
 }
@@ -748,7 +677,7 @@ func calculateMonthlyNetCashflow(
 		// Sum all inflows for this month
 		totalInflows := money.New(0, currency)
 		for _, categoryData := range inflowMap {
-			if amount, exists := categoryData[monthKey]; exists {
+			if amount, exists := categoryData[monthKey]; exists && amount.Currency().Code == totalInflows.Currency().Code {
 				totalInflows, _ = totalInflows.Add(amount)
 			}
 		}
@@ -756,69 +685,13 @@ func calculateMonthlyNetCashflow(
 		// Sum all outflows for this month
 		totalOutflows := money.New(0, currency)
 		for _, categoryData := range outflowMap {
-			if amount, exists := categoryData[monthKey]; exists {
+			if amount, exists := categoryData[monthKey]; exists && amount.Currency().Code == totalOutflows.Currency().Code {
 				totalOutflows, _ = totalOutflows.Add(amount)
 			}
 		}
 
 		// Calculate net cashflow
-		netCashflow, _ := totalInflows.Subtract(totalOutflows)
-
-		monthlyNetCashflow[i] = viewmodels.MonthlyAmount{
-			Month:              month,
-			Amount:             fmt.Sprintf("%.2f", netCashflow.AsMajorUnits()),
-			AmountWithCurrency: netCashflow.Display(),
-		}
-	}
-
-	return monthlyNetCashflow
-}
-
-// calculateSectionMonthlyNetCashflow calculates net cashflow for each month in a section
-func calculateSectionMonthlyNetCashflow(
-	inflowMap map[string]map[string]*money.Money,
-	outflowMap map[string]map[string]*money.Money,
-	section valueobjects.CashflowSection,
-	startDate, endDate time.Time,
-) []viewmodels.MonthlyAmount {
-	months := generateMonthlyHeaders(startDate, endDate)
-	monthlyNetCashflow := make([]viewmodels.MonthlyAmount, len(months))
-
-	// Assuming all amounts are in the same currency, get it from the first non-nil amount
-	var currency string
-	if len(section.Inflows) > 0 {
-		currency = section.Inflows[0].Amount.Currency().Code
-	} else if len(section.Outflows) > 0 {
-		currency = section.Outflows[0].Amount.Currency().Code
-	} else {
-		currency = "USD" // Default fallback
-	}
-
-	for i, month := range months {
-		monthKey := getMonthKeyFromName(month, startDate, endDate)
-
-		// Sum inflows for this section and month
-		totalInflows := money.New(0, currency)
-		for _, item := range section.Inflows {
-			if categoryData, exists := inflowMap[item.CategoryName]; exists {
-				if amount, exists := categoryData[monthKey]; exists {
-					totalInflows, _ = totalInflows.Add(amount)
-				}
-			}
-		}
-
-		// Sum outflows for this section and month
-		totalOutflows := money.New(0, currency)
-		for _, item := range section.Outflows {
-			if categoryData, exists := outflowMap[item.CategoryName]; exists {
-				if amount, exists := categoryData[monthKey]; exists {
-					totalOutflows, _ = totalOutflows.Add(amount)
-				}
-			}
-		}
-
-		// Calculate net cashflow
-		netCashflow, _ := totalInflows.Subtract(totalOutflows)
+		netCashflow, _ := totalInflows.Add(totalOutflows)
 
 		monthlyNetCashflow[i] = viewmodels.MonthlyAmount{
 			Month:              month,
@@ -836,43 +709,6 @@ func formatPeriod(startDate, endDate time.Time) string {
 		return startDate.Format("January 2006")
 	}
 	return fmt.Sprintf("%s - %s", startDate.Format("Jan 2006"), endDate.Format("Jan 2006"))
-}
-
-// toMonthlyAmounts converts monthly amount data to viewmodel format
-func toMonthlyAmounts(monthlyData map[string]*money.Money, startDate, endDate time.Time) []viewmodels.MonthlyAmount {
-	months := generateMonthlyHeaders(startDate, endDate)
-	monthlyAmounts := make([]viewmodels.MonthlyAmount, len(months))
-
-	for i, month := range months {
-		monthKey := getMonthKeyFromName(month, startDate, endDate)
-		if amount, exists := monthlyData[monthKey]; exists {
-			monthlyAmounts[i] = viewmodels.MonthlyAmount{
-				Month:              month,
-				Amount:             fmt.Sprintf("%.2f", amount.AsMajorUnits()),
-				AmountWithCurrency: amount.Display(),
-			}
-		} else {
-			// No data for this month, use zero with the currency from any existing amount
-			var currency string
-			for _, amt := range monthlyData {
-				if amt != nil {
-					currency = amt.Currency().Code
-					break
-				}
-			}
-			if currency == "" {
-				currency = "USD" // Default fallback
-			}
-			zeroAmount := money.New(0, currency)
-			monthlyAmounts[i] = viewmodels.MonthlyAmount{
-				Month:              month,
-				Amount:             "0.00",
-				AmountWithCurrency: zeroAmount.Display(),
-			}
-		}
-	}
-
-	return monthlyAmounts
 }
 
 // ToCashflowStatementResponseDTO converts cashflow statement to response DTO for JSON API
@@ -905,29 +741,8 @@ func ToCashflowStatementResponseDTO(cashflowStatement *valueobjects.CashflowStat
 
 // toCashflowSectionDTO converts cashflow section to DTO
 func toCashflowSectionDTO(section valueobjects.CashflowSection) dtos.CashflowSectionDTO {
-	inflowItems := make([]dtos.CashflowLineItemDTO, 0, len(section.Inflows))
-	for _, item := range section.Inflows {
-		inflowItems = append(inflowItems, dtos.CashflowLineItemDTO{
-			ID:                 item.CategoryID.String(),
-			Name:               item.CategoryName,
-			Amount:             fmt.Sprintf("%.2f", item.Amount.AsMajorUnits()),
-			AmountWithCurrency: item.Amount.Display(),
-			Percentage:         item.Percentage,
-			Count:              item.Count,
-		})
-	}
-
-	outflowItems := make([]dtos.CashflowLineItemDTO, 0, len(section.Outflows))
-	for _, item := range section.Outflows {
-		outflowItems = append(outflowItems, dtos.CashflowLineItemDTO{
-			ID:                 item.CategoryID.String(),
-			Name:               item.CategoryName,
-			Amount:             fmt.Sprintf("%.2f", item.Amount.AsMajorUnits()),
-			AmountWithCurrency: item.Amount.Display(),
-			Percentage:         item.Percentage,
-			Count:              item.Count,
-		})
-	}
+	inflowItems := cashflowLineItemsDTO(section.Inflows)
+	outflowItems := cashflowLineItemsDTO(section.Outflows)
 
 	return dtos.CashflowSectionDTO{
 		Name:                    section.Name,

@@ -13,6 +13,7 @@ import (
 	reports "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/pages/reports"
 	"github.com/iota-uz/iota-sdk/modules/finance/services"
 	"github.com/iota-uz/iota-sdk/pkg/application"
+	"github.com/iota-uz/iota-sdk/pkg/di"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/iota-uz/iota-sdk/pkg/serrors/serrorhttp"
 )
@@ -64,14 +65,18 @@ func (c *FinancialReportController) Register(r *mux.Router) {
 	router.Use(commonMiddleware...)
 
 	// Income statement routes
-	router.HandleFunc("/income-statement", c.GetIncomeStatementPage).Methods(http.MethodGet)
+	router.HandleFunc("/income-statement", di.H(c.GetIncomeStatementPage)).Methods(http.MethodGet)
 	router.HandleFunc("/income-statement/generate", c.GenerateIncomeStatement).Methods(http.MethodPost)
 	router.HandleFunc("/income-statement/data", c.GetIncomeStatementData).Methods(http.MethodGet)
 }
 
 // GetIncomeStatementPage renders the income statement page
-func (c *FinancialReportController) GetIncomeStatementPage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+func (c *FinancialReportController) GetIncomeStatementPage(w http.ResponseWriter, r *http.Request, expenseCategories *services.ExpenseCategoryService, paymentCategories *services.PaymentCategoryService) {
+	ctx, err := reportCategoryContext(r)
+	if err != nil {
+		http.Error(w, "Invalid category", http.StatusBadRequest)
+		return
+	}
 
 	// Set default date range (current fiscal year - Jan 1 to Dec 31)
 	now := time.Now()
@@ -82,6 +87,10 @@ func (c *FinancialReportController) GetIncomeStatementPage(w http.ResponseWriter
 	formData := map[string]interface{}{
 		"startDate": startOfYear.Format("2006-01-02"),
 		"endDate":   endOfYear.Format("2006-01-02"),
+	}
+	if err := addReportCategoryOptions(ctx, formData, expenseCategories, paymentCategories); err != nil {
+		serrorhttp.WriteTextContext(ctx, w, err, http.StatusInternalServerError, nil)
+		return
 	}
 
 	// Automatically generate the current fiscal year income statement
@@ -121,11 +130,9 @@ func (c *FinancialReportController) GetIncomeStatementPage(w http.ResponseWriter
 
 // GenerateIncomeStatement handles form submission for income statement generation
 func (c *FinancialReportController) GenerateIncomeStatement(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
-	// Parse form data
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form data", http.StatusBadRequest)
+	ctx, err := reportCategoryContext(r)
+	if err != nil {
+		http.Error(w, "Invalid category", http.StatusBadRequest)
 		return
 	}
 
@@ -189,7 +196,11 @@ func (c *FinancialReportController) GenerateIncomeStatement(w http.ResponseWrite
 
 // GetIncomeStatementData returns income statement data as JSON for AJAX requests
 func (c *FinancialReportController) GetIncomeStatementData(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx, err := reportCategoryContext(r)
+	if err != nil {
+		http.Error(w, "Invalid category", http.StatusBadRequest)
+		return
+	}
 
 	// Parse query parameters
 	startDateStr := r.URL.Query().Get("start_date")

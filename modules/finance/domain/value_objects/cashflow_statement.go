@@ -38,6 +38,8 @@ type CashflowSection struct {
 
 // CashflowLineItem represents a single line item in a cashflow section
 type CashflowLineItem struct {
+	Direct       bool               `json:"direct,omitempty"`
+	Children     []CashflowLineItem `json:"children,omitempty"`
 	CategoryID   uuid.UUID
 	CategoryName string
 	Amount       *money.Money
@@ -146,15 +148,18 @@ func (cs *CashflowStatement) CalculatePercentages() {
 func (cs *CashflowStatement) calculateSectionPercentages(section *CashflowSection, totalInflows, totalOutflows *money.Money) {
 	// Calculate inflow percentages
 	if totalInflows.Amount() > 0 {
-		for i := range section.Inflows {
-			section.Inflows[i].Percentage = float64(section.Inflows[i].Amount.Amount()) / float64(totalInflows.Amount()) * 100
-		}
+		calculateLinePercentages(section.Inflows, totalInflows.Amount())
 	}
 
 	// Calculate outflow percentages
-	if totalOutflows.Amount() > 0 {
-		for i := range section.Outflows {
-			section.Outflows[i].Percentage = float64(section.Outflows[i].Amount.Amount()) / float64(totalOutflows.Amount()) * 100
-		}
+	if totalOutflows.Amount() != 0 {
+		calculateLinePercentages(section.Outflows, totalOutflows.Amount())
+	}
+}
+
+func calculateLinePercentages(items []CashflowLineItem, total int64) {
+	for i := range items {
+		items[i].Percentage = float64(items[i].Amount.Amount()) / float64(total) * 100
+		calculateLinePercentages(items[i].Children, total)
 	}
 }

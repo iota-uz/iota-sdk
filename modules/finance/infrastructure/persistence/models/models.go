@@ -7,6 +7,9 @@ import (
 )
 
 type ExpenseCategory struct {
+	ParentID    sql.NullString
+	ParentName  string
+	HasChildren bool
 	ID          string
 	TenantID    string
 	Name        string
@@ -75,6 +78,9 @@ type Inventory struct {
 }
 
 type PaymentCategory struct {
+	ParentID    sql.NullString
+	ParentName  string
+	HasChildren bool
 	ID          string
 	TenantID    string
 	Name        string

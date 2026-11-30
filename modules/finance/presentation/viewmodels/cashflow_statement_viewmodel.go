@@ -3,6 +3,8 @@ package viewmodels
 
 // CashflowLineItem represents a single line item in the cashflow statement
 type CashflowLineItem struct {
+	Direct             bool
+	Children           []CashflowLineItem
 	ID                 string
 	Name               string
 	Amount             string
@@ -21,6 +23,7 @@ type MonthlyCount struct {
 
 // CashflowSection represents a section of the cashflow statement
 type CashflowSection struct {
+	IsPositive              bool
 	Name                    string
 	Inflows                 []CashflowLineItem
 	Outflows                []CashflowLineItem

@@ -1,4 +1,15 @@
 {
+  "CategoryHierarchy": {
+    "CategoryNetCashFlow": "Fluxo de caixa líquido por categoria",
+    "ExpenseCategory": "Categoria de despesa",
+    "PaymentCategory": "Categoria de pagamento",
+    "Parent": "Categoria superior",
+    "TopLevel": "Nível superior",
+    "AllCategories": "Todas as categorias",
+    "NoSubcategory": "Sem subcategoria",
+    "InvalidParent": "Selecione uma categoria de nível superior desta empresa.",
+    "HasSubcategories": "Esta categoria tem subcategorias. Mova ou exclua-as primeiro."
+  },
   "Resources": {
     "payment": "Pagamentos",
     "expense": "Despesas",

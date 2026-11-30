@@ -7,6 +7,17 @@ import (
 	"github.com/google/uuid"
 )
 
+func WithParentID(id uuid.UUID) Option {
+	return func(e *expenseCategory) { e.parentID = id }
+}
+
+func WithHierarchyDetails(parentName string, hasChildren bool) Option {
+	return func(e *expenseCategory) {
+		e.parentName = parentName
+		e.hasChildren = hasChildren
+	}
+}
+
 type Option func(e *expenseCategory)
 
 // WithID adds the expense category identifier option.
@@ -56,6 +67,9 @@ func WithIsCOGS(isCOGS bool) Option {
 type ExpenseCategory interface {
 	ID() uuid.UUID
 	TenantID() uuid.UUID
+	ParentID() (uuid.UUID, bool)
+	ParentName() string
+	HasChildren() bool
 	Name() string
 	Description() string
 	IsCOGS() bool
@@ -73,6 +87,9 @@ func New(
 	e := &expenseCategory{
 		id:          uuid.New(),
 		tenantID:    uuid.Nil,
+		parentID:    uuid.Nil,
+		parentName:  "",
+		hasChildren: false,
 		name:        name,
 		description: "", // description is optional
 		isCogs:      false,
@@ -88,6 +105,9 @@ func New(
 type expenseCategory struct {
 	id          uuid.UUID
 	tenantID    uuid.UUID
+	parentID    uuid.UUID
+	parentName  string
+	hasChildren bool
 	name        string
 	description string
 	isCogs      bool
@@ -136,4 +156,16 @@ func (e *expenseCategory) UpdateDescription(description string) ExpenseCategory 
 	result.description = description
 	result.updatedAt = time.Now()
 	return &result
+}
+
+func (e *expenseCategory) ParentID() (uuid.UUID, bool) {
+	return e.parentID, e.parentID != uuid.Nil
+}
+
+func (e *expenseCategory) ParentName() string {
+	return e.parentName
+}
+
+func (e *expenseCategory) HasChildren() bool {
+	return e.hasChildren
 }

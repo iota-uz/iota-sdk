@@ -1,4 +1,15 @@
 {
+  "CategoryHierarchy": {
+    "CategoryNetCashFlow": "按类别统计的净现金流",
+    "ExpenseCategory": "支出类别",
+    "PaymentCategory": "付款类别",
+    "Parent": "父类别",
+    "TopLevel": "顶级类别",
+    "AllCategories": "所有类别",
+    "NoSubcategory": "无子类别",
+    "InvalidParent": "请选择本公司的顶级类别。",
+    "HasSubcategories": "此类别包含子类别。请先移动或删除这些子类别。"
+  },
   "Resources": {
     "payment": "付款",
     "expense": "支出",

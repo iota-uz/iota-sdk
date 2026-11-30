@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Support two-level expense and payment categories, descendant filters, category breakdowns in financial reports, and parent metadata in analytics views."
+}

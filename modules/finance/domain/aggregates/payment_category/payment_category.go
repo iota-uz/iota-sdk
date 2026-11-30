@@ -7,6 +7,17 @@ import (
 	"github.com/google/uuid"
 )
 
+func WithParentID(id uuid.UUID) Option {
+	return func(p *paymentCategory) { p.parentID = id }
+}
+
+func WithHierarchyDetails(parentName string, hasChildren bool) Option {
+	return func(p *paymentCategory) {
+		p.parentName = parentName
+		p.hasChildren = hasChildren
+	}
+}
+
 type Option func(p *paymentCategory)
 
 // WithID adds the payment category identifier option.
@@ -50,6 +61,9 @@ func WithTenantID(tenantID uuid.UUID) Option {
 type PaymentCategory interface {
 	ID() uuid.UUID
 	TenantID() uuid.UUID
+	ParentID() (uuid.UUID, bool)
+	ParentName() string
+	HasChildren() bool
 	Name() string
 	Description() string
 	CreatedAt() time.Time
@@ -67,6 +81,9 @@ func New(
 	p := &paymentCategory{
 		id:          uuid.New(),
 		tenantID:    uuid.Nil,
+		parentID:    uuid.Nil,
+		parentName:  "",
+		hasChildren: false,
 		name:        name,
 		description: "", // description is optional
 		createdAt:   time.Now(),
@@ -81,6 +98,9 @@ func New(
 type paymentCategory struct {
 	id          uuid.UUID
 	tenantID    uuid.UUID
+	parentID    uuid.UUID
+	parentName  string
+	hasChildren bool
 	name        string
 	description string
 	createdAt   time.Time
@@ -123,4 +143,16 @@ func (p *paymentCategory) UpdateDescription(description string) PaymentCategory 
 	result.description = description
 	result.updatedAt = time.Now()
 	return &result
+}
+
+func (p *paymentCategory) ParentID() (uuid.UUID, bool) {
+	return p.parentID, p.parentID != uuid.Nil
+}
+
+func (p *paymentCategory) ParentName() string {
+	return p.parentName
+}
+
+func (p *paymentCategory) HasChildren() bool {
+	return p.hasChildren
 }

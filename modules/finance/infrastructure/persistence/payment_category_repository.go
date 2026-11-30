@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	paymentcategory "github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/payment_category"
+	"github.com/iota-uz/iota-sdk/modules/finance/domain/categorytree"
 	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/persistence/models"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
@@ -25,18 +26,23 @@ const (
 			pc.name,
 			pc.description,
 			pc.created_at,
-			pc.updated_at
-		FROM payment_categories pc
+			pc.updated_at,
+            pc.parent_id,
+            COALESCE(parent.name, ''),
+            EXISTS (SELECT 1 FROM payment_categories child WHERE child.tenant_id = pc.tenant_id AND child.parent_id = pc.id)
+        FROM payment_categories pc
+        LEFT JOIN payment_categories parent ON parent.id = pc.parent_id AND parent.tenant_id = pc.tenant_id
 	`
 	countPaymentCategoryQuery  = `SELECT COUNT(*) as count FROM payment_categories pc`
 	insertPaymentCategoryQuery = `
 	INSERT INTO payment_categories (
 		tenant_id,
 		name,
-		description
+		description,
+ parent_id
 	)
-	VALUES ($1, $2, $3) RETURNING id`
-	updatePaymentCategoryQuery = `UPDATE payment_categories SET name = $1, description = $2 WHERE id = $3 AND tenant_id = $4`
+	VALUES ($1, $2, $3, $4) RETURNING id`
+	updatePaymentCategoryQuery = `UPDATE payment_categories SET name = $1, description = $2, parent_id = $3 WHERE id = $4 AND tenant_id = $5`
 	deletePaymentCategoryQuery = `DELETE FROM payment_categories WHERE id = $1 AND tenant_id = $2`
 )
 
@@ -112,6 +118,9 @@ func (g *GormPaymentCategoryRepository) queryCategories(ctx context.Context, que
 			&pc.Description,
 			&pc.CreatedAt,
 			&pc.UpdatedAt,
+			&pc.ParentID,
+			&pc.ParentName,
+			&pc.HasChildren,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan payment category row: %w", err)
 		}
@@ -136,10 +145,15 @@ func (g *GormPaymentCategoryRepository) GetPaginated(
 		return nil, fmt.Errorf("failed to build filters: %w", err)
 	}
 
+	order := params.SortBy.ToSQL(g.fieldMap)
+	if params.GroupByParent {
+		order = "ORDER BY COALESCE(parent.created_at, pc.created_at) DESC, COALESCE(pc.parent_id, pc.id), (pc.parent_id IS NOT NULL), pc.name, pc.id"
+	}
+
 	query := repo.Join(
 		selectPaymentCategoryQuery,
 		repo.JoinWhere(where...),
-		params.SortBy.ToSQL(g.fieldMap),
+		order,
 		repo.FormatLimitOffset(params.Limit, params.Offset),
 	)
 
@@ -200,7 +214,7 @@ func (g *GormPaymentCategoryRepository) GetByID(ctx context.Context, id uuid.UUI
 		return nil, fmt.Errorf("failed to get payment category with ID: %s: %w", id, err)
 	}
 	if len(categories) == 0 {
-		return nil, fmt.Errorf("%s: id: %s", ErrPaymentCategoryNotFound.Error(), id)
+		return nil, fmt.Errorf("%w: id: %s", ErrPaymentCategoryNotFound, id)
 	}
 	return categories[0], nil
 }
@@ -216,6 +230,18 @@ func (g *GormPaymentCategoryRepository) Create(ctx context.Context, data payment
 		return nil, fmt.Errorf("failed to get tenant from context: %w", err)
 	}
 
+	if parentID, hasParent := data.ParentID(); hasParent {
+		parent, err := g.GetByID(ctx, parentID)
+		if errors.Is(err, ErrPaymentCategoryNotFound) {
+			return nil, categorytree.ErrInvalidParent
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := categorytree.ValidateParent(data.ID(), tenantID, false, parent); err != nil {
+			return nil, err
+		}
+	}
 	dbRow := ToDBPaymentCategory(data)
 	dbRow.TenantID = tenantID.String()
 
@@ -226,8 +252,9 @@ func (g *GormPaymentCategoryRepository) Create(ctx context.Context, data payment
 		dbRow.TenantID,
 		dbRow.Name,
 		dbRow.Description,
+		dbRow.ParentID,
 	).Scan(&id); err != nil {
-		return nil, fmt.Errorf("failed to create payment category: %w", err)
+		return nil, fmt.Errorf("failed to create payment category: %w", categoryParentConstraint(err, "payment_categories", categorytree.ErrInvalidParent))
 	}
 	return g.GetByID(ctx, id)
 }
@@ -243,6 +270,22 @@ func (g *GormPaymentCategoryRepository) Update(ctx context.Context, data payment
 		return nil, fmt.Errorf("failed to get tenant from context: %w", err)
 	}
 
+	if parentID, hasParent := data.ParentID(); hasParent {
+		current, err := g.GetByID(ctx, data.ID())
+		if err != nil {
+			return nil, err
+		}
+		parent, err := g.GetByID(ctx, parentID)
+		if errors.Is(err, ErrPaymentCategoryNotFound) {
+			return nil, categorytree.ErrInvalidParent
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := categorytree.ValidateParent(data.ID(), tenantID, current.HasChildren(), parent); err != nil {
+			return nil, err
+		}
+	}
 	dbRow := ToDBPaymentCategory(data)
 	dbRow.TenantID = tenantID.String()
 
@@ -251,10 +294,11 @@ func (g *GormPaymentCategoryRepository) Update(ctx context.Context, data payment
 		updatePaymentCategoryQuery,
 		dbRow.Name,
 		dbRow.Description,
+		dbRow.ParentID,
 		data.ID(),
 		dbRow.TenantID,
 	); err != nil {
-		return nil, fmt.Errorf("failed to update payment category with ID: %s: %w", data.ID(), err)
+		return nil, fmt.Errorf("failed to update payment category with ID: %s: %w", data.ID(), categoryParentConstraint(err, "payment_categories", categorytree.ErrInvalidParent))
 	}
 	return g.GetByID(ctx, data.ID())
 }
@@ -271,7 +315,7 @@ func (g *GormPaymentCategoryRepository) Delete(ctx context.Context, id uuid.UUID
 	}
 
 	if _, err := tx.Exec(ctx, deletePaymentCategoryQuery, id, tenantID.String()); err != nil {
-		return fmt.Errorf("failed to delete payment category with ID: %s: %w", id, err)
+		return fmt.Errorf("failed to delete payment category with ID: %s: %w", id, categoryParentConstraint(err, "payment_categories", categorytree.ErrHasChildren))
 	}
 	return nil
 }

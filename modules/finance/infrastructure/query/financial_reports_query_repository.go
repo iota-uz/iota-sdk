@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/accountmovement"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/money"
 	"github.com/pkg/errors"
@@ -18,19 +19,23 @@ const (
 		SELECT 
 			COALESCE(pc.id, '00000000-0000-0000-0000-000000000000'::uuid) as category_id,
 			COALESCE(pc.name, 'Uncategorized') as category_name,
+			pc.parent_id, COALESCE(parent.name, '') AS parent_name,
+			EXISTS (SELECT 1 FROM payment_categories child WHERE child.tenant_id = pc.tenant_id AND child.parent_id = pc.id) AS has_children,
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			t.origin_account_id,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN payments p ON t.id = p.transaction_id
-		LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id
-		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id
+		INNER JOIN payments p ON t.id = p.transaction_id AND p.tenant_id = t.tenant_id
+		LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id AND pc.tenant_id = t.tenant_id
+		LEFT JOIN payment_categories parent ON parent.id = pc.parent_id AND parent.tenant_id = pc.tenant_id
+		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'DEPOSIT'
 			AND t.accounting_period >= $2
 			AND t.accounting_period <= $3
+			AND ($4::uuid IS NULL OR pc.id = $4 OR ($5 AND pc.parent_id = $4))
 		GROUP BY COALESCE(pc.id, '00000000-0000-0000-0000-000000000000'::uuid), 
-		         COALESCE(pc.name, 'Uncategorized'), 
+		         COALESCE(pc.name, 'Uncategorized'), pc.id, parent.name,
 		         t.origin_account_id, 
 		         ma.balance_currency_id
 		ORDER BY COALESCE(pc.name, 'Uncategorized')`
@@ -40,18 +45,22 @@ const (
 		SELECT
 			ec.id as category_id,
 			ec.name as category_name,
+			ec.parent_id, COALESCE(parent.name, '') AS parent_name,
+			EXISTS (SELECT 1 FROM expense_categories child WHERE child.tenant_id = ec.tenant_id AND child.parent_id = ec.id) AS has_children,
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			t.destination_account_id,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN expenses e ON t.id = e.transaction_id
-		INNER JOIN expense_categories ec ON e.category_id = ec.id
-		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+		INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
+		INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
+		LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
+		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'WITHDRAWAL'
 			AND t.accounting_period >= $2
 			AND t.accounting_period <= $3
-		GROUP BY ec.id, ec.name, t.destination_account_id, ma.balance_currency_id
+			AND ($4::uuid IS NULL OR ec.id = $4 OR ($5 AND ec.parent_id = $4))
+		GROUP BY ec.id, ec.name, parent.name, t.destination_account_id, ma.balance_currency_id
 		ORDER BY ec.name`
 
 	// Query to get COGS (Cost of Goods Sold) by category for a period
@@ -59,19 +68,23 @@ const (
 		SELECT
 			ec.id as category_id,
 			ec.name as category_name,
+			ec.parent_id, COALESCE(parent.name, '') AS parent_name,
+			EXISTS (SELECT 1 FROM expense_categories child WHERE child.tenant_id = ec.tenant_id AND child.parent_id = ec.id) AS has_children,
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			t.destination_account_id,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN expenses e ON t.id = e.transaction_id
-		INNER JOIN expense_categories ec ON e.category_id = ec.id
-		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+		INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
+		INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
+		LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
+		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'WITHDRAWAL'
 			AND t.accounting_period >= $2
 			AND t.accounting_period <= $3
+			AND ($4::uuid IS NULL OR ec.id = $4 OR ($5 AND ec.parent_id = $4))
 			AND ec.is_cogs = TRUE
-		GROUP BY ec.id, ec.name, t.destination_account_id, ma.balance_currency_id
+		GROUP BY ec.id, ec.name, parent.name, t.destination_account_id, ma.balance_currency_id
 		ORDER BY ec.name`
 
 	// Query to get operating expenses by category for a period
@@ -79,19 +92,23 @@ const (
 		SELECT
 			ec.id as category_id,
 			ec.name as category_name,
+			ec.parent_id, COALESCE(parent.name, '') AS parent_name,
+			EXISTS (SELECT 1 FROM expense_categories child WHERE child.tenant_id = ec.tenant_id AND child.parent_id = ec.id) AS has_children,
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			t.destination_account_id,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN expenses e ON t.id = e.transaction_id
-		INNER JOIN expense_categories ec ON e.category_id = ec.id
-		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+		INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
+		INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
+		LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
+		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'WITHDRAWAL'
 			AND t.accounting_period >= $2
 			AND t.accounting_period <= $3
+			AND ($4::uuid IS NULL OR ec.id = $4 OR ($5 AND ec.parent_id = $4))
 			AND ec.is_cogs = FALSE
-		GROUP BY ec.id, ec.name, t.destination_account_id, ma.balance_currency_id
+		GROUP BY ec.id, ec.name, parent.name, t.destination_account_id, ma.balance_currency_id
 		ORDER BY ec.name`
 
 	// Query to get total income for a period
@@ -100,12 +117,14 @@ const (
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN payments p ON t.id = p.transaction_id
-		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id
+		INNER JOIN payments p ON t.id = p.transaction_id AND p.tenant_id = t.tenant_id
+		LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id AND pc.tenant_id = t.tenant_id
+		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'DEPOSIT'
 			AND t.accounting_period >= $2
 			AND t.accounting_period <= $3
+			AND ($4::uuid IS NULL OR pc.id = $4 OR ($5 AND pc.parent_id = $4))
 		GROUP BY ma.balance_currency_id`
 
 	// Query to get total expenses for a period
@@ -114,12 +133,14 @@ const (
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN expenses e ON t.id = e.transaction_id
-		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+		INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
+		LEFT JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
+		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'WITHDRAWAL'
 			AND t.accounting_period >= $2
 			AND t.accounting_period <= $3
+			AND ($4::uuid IS NULL OR ec.id = $4 OR ($5 AND ec.parent_id = $4))
 		GROUP BY ma.balance_currency_id`
 
 	// Query to get monthly income by category
@@ -127,20 +148,24 @@ const (
 		SELECT 
 			COALESCE(pc.id, '00000000-0000-0000-0000-000000000000'::uuid) as category_id,
 			COALESCE(pc.name, 'Uncategorized') as category_name,
+			pc.parent_id, COALESCE(parent.name, '') AS parent_name,
+			EXISTS (SELECT 1 FROM payment_categories child WHERE child.tenant_id = pc.tenant_id AND child.parent_id = pc.id) AS has_children,
 			EXTRACT(YEAR FROM t.accounting_period) as year,
 			EXTRACT(MONTH FROM t.accounting_period) as month,
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN payments p ON t.id = p.transaction_id
-		LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id
-		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id
+		INNER JOIN payments p ON t.id = p.transaction_id AND p.tenant_id = t.tenant_id
+		LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id AND pc.tenant_id = t.tenant_id
+		LEFT JOIN payment_categories parent ON parent.id = pc.parent_id AND parent.tenant_id = pc.tenant_id
+		LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'DEPOSIT'
 			AND t.accounting_period >= $2
 			AND t.accounting_period <= $3
+			AND ($4::uuid IS NULL OR pc.id = $4 OR ($5 AND pc.parent_id = $4))
 		GROUP BY COALESCE(pc.id, '00000000-0000-0000-0000-000000000000'::uuid), 
-		         COALESCE(pc.name, 'Uncategorized'), 
+		         COALESCE(pc.name, 'Uncategorized'), pc.id, parent.name,
 		         EXTRACT(YEAR FROM t.accounting_period),
 		         EXTRACT(MONTH FROM t.accounting_period),
 		         ma.balance_currency_id
@@ -151,19 +176,23 @@ const (
 		SELECT
 			ec.id as category_id,
 			ec.name as category_name,
+			ec.parent_id, COALESCE(parent.name, '') AS parent_name,
+			EXISTS (SELECT 1 FROM expense_categories child WHERE child.tenant_id = ec.tenant_id AND child.parent_id = ec.id) AS has_children,
 			EXTRACT(YEAR FROM t.accounting_period) as year,
 			EXTRACT(MONTH FROM t.accounting_period) as month,
 			COALESCE(SUM(t.amount), 0) as total_amount,
 			ma.balance_currency_id as currency
 		FROM transactions t
-		INNER JOIN expenses e ON t.id = e.transaction_id
-		INNER JOIN expense_categories ec ON e.category_id = ec.id
-		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+		INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
+		INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
+		LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
+		LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 		WHERE t.tenant_id = $1
 			AND t.transaction_type = 'WITHDRAWAL'
 			AND t.accounting_period >= $2
 			AND t.accounting_period <= $3
-		GROUP BY ec.id, ec.name,
+			AND ($4::uuid IS NULL OR ec.id = $4 OR ($5 AND ec.parent_id = $4))
+		GROUP BY ec.id, ec.name, parent.name,
 		         EXTRACT(YEAR FROM t.accounting_period),
 		         EXTRACT(MONTH FROM t.accounting_period),
 		         ma.balance_currency_id
@@ -177,20 +206,24 @@ const (
 				'inflow' as flow_type,
 				COALESCE(pc.id, '00000000-0000-0000-0000-000000000000'::uuid) as category_id,
 				COALESCE(pc.name, 'Uncategorized') as category_name,
+				pc.parent_id, COALESCE(parent.name, '') AS parent_name,
+				EXISTS (SELECT 1 FROM payment_categories child WHERE child.tenant_id = pc.tenant_id AND child.parent_id = pc.id) AS has_children,
 				COALESCE(SUM(t.amount), 0) as total_amount,
 				COUNT(t.id) as transaction_count,
 				ma.balance_currency_id as currency
 			FROM transactions t
-			INNER JOIN payments p ON t.id = p.transaction_id
-			LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id
-			LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+			INNER JOIN payments p ON t.id = p.transaction_id AND p.tenant_id = t.tenant_id
+			LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id AND pc.tenant_id = t.tenant_id
+			LEFT JOIN payment_categories parent ON parent.id = pc.parent_id AND parent.tenant_id = pc.tenant_id
+			LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 			WHERE t.tenant_id = $1
 				AND t.transaction_type = 'DEPOSIT'
 				AND t.accounting_period >= $2
 				AND t.accounting_period <= $3
 				AND t.destination_account_id = $4
+				AND ($5::uuid IS NULL OR pc.id = $5 OR ($6 AND pc.parent_id = $5))
 			GROUP BY COALESCE(pc.id, '00000000-0000-0000-0000-000000000000'::uuid), 
-			         COALESCE(pc.name, 'Uncategorized'), 
+			         COALESCE(pc.name, 'Uncategorized'), pc.id, parent.name,
 			         ma.balance_currency_id
 			
 			UNION ALL
@@ -200,19 +233,23 @@ const (
 				'outflow' as flow_type,
 				ec.id as category_id,
 				ec.name as category_name,
-				COALESCE(SUM(t.amount), 0) as total_amount,
+				ec.parent_id, COALESCE(parent.name, '') AS parent_name,
+				EXISTS (SELECT 1 FROM expense_categories child WHERE child.tenant_id = ec.tenant_id AND child.parent_id = ec.id) AS has_children,
+				COALESCE(SUM(` + accountmovement.WithdrawalSQL + `), 0) as total_amount,
 				COUNT(t.id) as transaction_count,
 				ma.balance_currency_id as currency
 			FROM transactions t
-			INNER JOIN expenses e ON t.id = e.transaction_id
-			INNER JOIN expense_categories ec ON e.category_id = ec.id
-			LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id
+			INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
+			INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
+			LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
+			LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id AND ma.tenant_id = t.tenant_id
 			WHERE t.tenant_id = $1
 				AND t.transaction_type = 'WITHDRAWAL'
 				AND t.accounting_period >= $2
 				AND t.accounting_period <= $3
 				AND t.origin_account_id = $4
-			GROUP BY ec.id, ec.name, ma.balance_currency_id
+				AND ($7::uuid IS NULL OR ec.id = $7 OR ($8 AND ec.parent_id = $7))
+			GROUP BY ec.id, ec.name, parent.name, ma.balance_currency_id
 		)
 		SELECT * FROM cashflow_data
 		ORDER BY flow_type DESC, category_name`
@@ -225,22 +262,26 @@ const (
 				'inflow' as flow_type,
 				COALESCE(pc.id, '00000000-0000-0000-0000-000000000000'::uuid) as category_id,
 				COALESCE(pc.name, 'Uncategorized') as category_name,
+				pc.parent_id, COALESCE(parent.name, '') AS parent_name,
+				EXISTS (SELECT 1 FROM payment_categories child WHERE child.tenant_id = pc.tenant_id AND child.parent_id = pc.id) AS has_children,
 				EXTRACT(YEAR FROM t.accounting_period) as year,
 				EXTRACT(MONTH FROM t.accounting_period) as month,
 				COALESCE(SUM(t.amount), 0) as total_amount,
 				COUNT(t.id) as transaction_count,
 				ma.balance_currency_id as currency
 			FROM transactions t
-			INNER JOIN payments p ON t.id = p.transaction_id
-			LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id
-			LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id
+			INNER JOIN payments p ON t.id = p.transaction_id AND p.tenant_id = t.tenant_id
+			LEFT JOIN payment_categories pc ON p.payment_category_id = pc.id AND pc.tenant_id = t.tenant_id
+			LEFT JOIN payment_categories parent ON parent.id = pc.parent_id AND parent.tenant_id = pc.tenant_id
+			LEFT JOIN money_accounts ma ON t.destination_account_id = ma.id AND ma.tenant_id = t.tenant_id
 			WHERE t.tenant_id = $1
 				AND t.transaction_type = 'DEPOSIT'
 				AND t.accounting_period >= $2
 				AND t.accounting_period <= $3
 				AND t.destination_account_id = $4
+				AND ($5::uuid IS NULL OR pc.id = $5 OR ($6 AND pc.parent_id = $5))
 			GROUP BY COALESCE(pc.id, '00000000-0000-0000-0000-000000000000'::uuid), 
-			         COALESCE(pc.name, 'Uncategorized'),
+			         COALESCE(pc.name, 'Uncategorized'), pc.id, parent.name,
 			         EXTRACT(YEAR FROM t.accounting_period),
 			         EXTRACT(MONTH FROM t.accounting_period),
 			         ma.balance_currency_id
@@ -252,21 +293,25 @@ const (
 				'outflow' as flow_type,
 				ec.id as category_id,
 				ec.name as category_name,
+				ec.parent_id, COALESCE(parent.name, '') AS parent_name,
+				EXISTS (SELECT 1 FROM expense_categories child WHERE child.tenant_id = ec.tenant_id AND child.parent_id = ec.id) AS has_children,
 				EXTRACT(YEAR FROM t.accounting_period) as year,
 				EXTRACT(MONTH FROM t.accounting_period) as month,
-				COALESCE(SUM(t.amount), 0) as total_amount,
+				COALESCE(SUM(` + accountmovement.WithdrawalSQL + `), 0) as total_amount,
 				COUNT(t.id) as transaction_count,
 				ma.balance_currency_id as currency
 			FROM transactions t
-			INNER JOIN expenses e ON t.id = e.transaction_id
-			INNER JOIN expense_categories ec ON e.category_id = ec.id
-			LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id
+			INNER JOIN expenses e ON t.id = e.transaction_id AND e.tenant_id = t.tenant_id
+			INNER JOIN expense_categories ec ON e.category_id = ec.id AND ec.tenant_id = t.tenant_id
+			LEFT JOIN expense_categories parent ON parent.id = ec.parent_id AND parent.tenant_id = ec.tenant_id
+			LEFT JOIN money_accounts ma ON t.origin_account_id = ma.id AND ma.tenant_id = t.tenant_id
 			WHERE t.tenant_id = $1
 				AND t.transaction_type = 'WITHDRAWAL'
 				AND t.accounting_period >= $2
 				AND t.accounting_period <= $3
 				AND t.origin_account_id = $4
-			GROUP BY ec.id, ec.name,
+				AND ($7::uuid IS NULL OR ec.id = $7 OR ($8 AND ec.parent_id = $7))
+			GROUP BY ec.id, ec.name, parent.name,
 			         EXTRACT(YEAR FROM t.accounting_period),
 			         EXTRACT(MONTH FROM t.accounting_period),
 			         ma.balance_currency_id
@@ -291,13 +336,7 @@ const (
 				ma.balance_currency_id as currency,
 				-- Calculate net changes after the given date
 				COALESCE((
-					SELECT SUM(
-						CASE 
-							WHEN t.destination_account_id = $1 THEN t.amount  -- Inflow
-							WHEN t.origin_account_id = $1 THEN -t.amount      -- Outflow
-							ELSE 0
-						END
-					)
+					SELECT SUM(` + accountmovement.AmountSQL + `)
 					FROM transactions t
 					WHERE t.tenant_id = $2
 						AND (t.destination_account_id = $1 OR t.origin_account_id = $1)
@@ -311,12 +350,40 @@ const (
 			current_balance - changes_after_date as balance,
 			currency
 		FROM balance_calculation`
+
+	selectAccountCashflow = `
+		WITH movements AS (
+			SELECT t.accounting_period, ` + accountmovement.AmountSQL + ` AS amount
+			FROM transactions t
+			WHERE t.tenant_id = $2
+				AND (t.origin_account_id = $1 OR t.destination_account_id = $1)
+				AND t.accounting_period >= $3
+		)
+		SELECT
+			ma.balance - totals.since_start,
+			ma.balance - totals.after_end,
+			totals.inflows,
+			totals.outflows,
+			ma.balance_currency_id
+		FROM money_accounts ma
+		CROSS JOIN (
+			SELECT
+				COALESCE(SUM(amount), 0) AS since_start,
+				COALESCE(SUM(amount) FILTER (WHERE accounting_period > $4), 0) AS after_end,
+				COALESCE(SUM(amount) FILTER (WHERE accounting_period <= $4 AND amount > 0), 0) AS inflows,
+				COALESCE(SUM(amount) FILTER (WHERE accounting_period <= $4 AND amount < 0), 0) AS outflows
+			FROM movements
+		) totals
+		WHERE ma.id = $1 AND ma.tenant_id = $2`
 )
 
 // ReportLineItem represents a single line item in the income statement
 type ReportLineItem struct {
 	CategoryID   uuid.UUID
 	CategoryName string
+	ParentID     uuid.NullUUID
+	ParentName   string
+	HasChildren  bool
 	Amount       *money.Money
 	Percentage   float64 // Percentage of total
 }
@@ -325,6 +392,9 @@ type ReportLineItem struct {
 type MonthlyReportLineItem struct {
 	CategoryID     uuid.UUID
 	CategoryName   string
+	ParentID       uuid.NullUUID
+	ParentName     string
+	HasChildren    bool
 	MonthlyAmounts map[string]*money.Money // Key: "YYYY-MM", Value: Amount
 	TotalAmount    *money.Money
 	Percentage     float64
@@ -348,6 +418,9 @@ type IncomeStatementData struct {
 type CashflowLineItem struct {
 	CategoryID   uuid.UUID
 	CategoryName string
+	ParentID     uuid.NullUUID
+	ParentName   string
+	HasChildren  bool
 	Amount       *money.Money
 	Count        int
 	Percentage   float64
@@ -370,6 +443,9 @@ type CashflowData struct {
 type MonthlyCashflowLineItem struct {
 	CategoryID     uuid.UUID
 	CategoryName   string
+	ParentID       uuid.NullUUID
+	ParentName     string
+	HasChildren    bool
 	MonthlyAmounts map[string]*money.Money // Key: "YYYY-MM", Value: Amount
 	MonthlyCounts  map[string]int          // Key: "YYYY-MM", Value: Transaction count
 	TotalAmount    *money.Money
@@ -450,7 +526,8 @@ func (r *pgFinancialReportsQueryRepository) GetIncomeByCategory(ctx context.Cont
 		return nil, nil, errors.Wrap(err, "failed to get tenant ID")
 	}
 
-	rows, err := tx.Query(ctx, selectIncomeByCategory, tenantID, startDate, endDate)
+	filters := ReportCategoryFiltersFromContext(ctx).Payment
+	rows, err := tx.Query(ctx, selectIncomeByCategory, tenantID, startDate, endDate, filters.nullableID(), filters.IncludeDescendants)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "failed to query income by category")
 	}
@@ -462,12 +539,14 @@ func (r *pgFinancialReportsQueryRepository) GetIncomeByCategory(ctx context.Cont
 
 	for rows.Next() {
 		var categoryID uuid.UUID
-		var categoryName string
+		var categoryName, parentName string
+		var parentID uuid.NullUUID
+		var hasChildren bool
 		var amount int64
 		var accountID *string
 		var currency *string
 
-		err := rows.Scan(&categoryID, &categoryName, &amount, &accountID, &currency)
+		err := rows.Scan(&categoryID, &categoryName, &parentID, &parentName, &hasChildren, &amount, &accountID, &currency)
 		if err != nil {
 			return nil, nil, errors.Wrap(err, "failed to scan income row")
 		}
@@ -481,6 +560,9 @@ func (r *pgFinancialReportsQueryRepository) GetIncomeByCategory(ctx context.Cont
 		items = append(items, ReportLineItem{
 			CategoryID:   categoryID,
 			CategoryName: categoryName,
+			ParentID:     parentID,
+			ParentName:   parentName,
+			HasChildren:  hasChildren,
 			Amount:       money.New(amount, itemCurrency),
 		})
 
@@ -488,7 +570,7 @@ func (r *pgFinancialReportsQueryRepository) GetIncomeByCategory(ctx context.Cont
 	}
 
 	// Get total income for percentage calculations
-	totalRow := tx.QueryRow(ctx, selectTotalIncome, tenantID, startDate, endDate)
+	totalRow := tx.QueryRow(ctx, selectTotalIncome, tenantID, startDate, endDate, filters.nullableID(), filters.IncludeDescendants)
 	var totalCurrency *string
 	err = totalRow.Scan(&totalAmount, &totalCurrency)
 	if err != nil {
@@ -527,7 +609,8 @@ func (r *pgFinancialReportsQueryRepository) GetExpensesByCategory(ctx context.Co
 		return nil, nil, errors.Wrap(err, "failed to get tenant ID")
 	}
 
-	rows, err := tx.Query(ctx, selectExpensesByCategory, tenantID, startDate, endDate)
+	filters := ReportCategoryFiltersFromContext(ctx).Expense
+	rows, err := tx.Query(ctx, selectExpensesByCategory, tenantID, startDate, endDate, filters.nullableID(), filters.IncludeDescendants)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "failed to query expenses by category")
 	}
@@ -539,12 +622,14 @@ func (r *pgFinancialReportsQueryRepository) GetExpensesByCategory(ctx context.Co
 
 	for rows.Next() {
 		var categoryID uuid.UUID
-		var categoryName string
+		var categoryName, parentName string
+		var parentID uuid.NullUUID
+		var hasChildren bool
 		var amount int64
 		var accountID *string
 		var currency *string
 
-		err := rows.Scan(&categoryID, &categoryName, &amount, &accountID, &currency)
+		err := rows.Scan(&categoryID, &categoryName, &parentID, &parentName, &hasChildren, &amount, &accountID, &currency)
 		if err != nil {
 			return nil, nil, errors.Wrap(err, "failed to scan expense row")
 		}
@@ -558,6 +643,9 @@ func (r *pgFinancialReportsQueryRepository) GetExpensesByCategory(ctx context.Co
 		items = append(items, ReportLineItem{
 			CategoryID:   categoryID,
 			CategoryName: categoryName,
+			ParentID:     parentID,
+			ParentName:   parentName,
+			HasChildren:  hasChildren,
 			Amount:       money.New(amount, itemCurrency),
 		})
 
@@ -565,7 +653,7 @@ func (r *pgFinancialReportsQueryRepository) GetExpensesByCategory(ctx context.Co
 	}
 
 	// Get total expenses for percentage calculations
-	totalRow := tx.QueryRow(ctx, selectTotalExpenses, tenantID, startDate, endDate)
+	totalRow := tx.QueryRow(ctx, selectTotalExpenses, tenantID, startDate, endDate, filters.nullableID(), filters.IncludeDescendants)
 	var totalCurrency *string
 	err = totalRow.Scan(&totalAmount, &totalCurrency)
 	if err != nil {
@@ -604,7 +692,8 @@ func (r *pgFinancialReportsQueryRepository) GetCOGSByCategory(ctx context.Contex
 		return nil, nil, errors.Wrap(err, "failed to get tenant ID")
 	}
 
-	rows, err := tx.Query(ctx, selectCOGSByCategory, tenantID, startDate, endDate)
+	filters := ReportCategoryFiltersFromContext(ctx).Expense
+	rows, err := tx.Query(ctx, selectCOGSByCategory, tenantID, startDate, endDate, filters.nullableID(), filters.IncludeDescendants)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "failed to query COGS by category")
 	}
@@ -616,12 +705,14 @@ func (r *pgFinancialReportsQueryRepository) GetCOGSByCategory(ctx context.Contex
 
 	for rows.Next() {
 		var categoryID uuid.UUID
-		var categoryName string
+		var categoryName, parentName string
+		var parentID uuid.NullUUID
+		var hasChildren bool
 		var amount int64
 		var accountID *string
 		var currency *string
 
-		err := rows.Scan(&categoryID, &categoryName, &amount, &accountID, &currency)
+		err := rows.Scan(&categoryID, &categoryName, &parentID, &parentName, &hasChildren, &amount, &accountID, &currency)
 		if err != nil {
 			return nil, nil, errors.Wrap(err, "failed to scan COGS row")
 		}
@@ -635,6 +726,9 @@ func (r *pgFinancialReportsQueryRepository) GetCOGSByCategory(ctx context.Contex
 		items = append(items, ReportLineItem{
 			CategoryID:   categoryID,
 			CategoryName: categoryName,
+			ParentID:     parentID,
+			ParentName:   parentName,
+			HasChildren:  hasChildren,
 			Amount:       money.New(amount, itemCurrency),
 		})
 
@@ -671,7 +765,8 @@ func (r *pgFinancialReportsQueryRepository) GetOperatingExpensesByCategory(ctx c
 		return nil, nil, errors.Wrap(err, "failed to get tenant ID")
 	}
 
-	rows, err := tx.Query(ctx, selectOperatingExpensesByCategory, tenantID, startDate, endDate)
+	filters := ReportCategoryFiltersFromContext(ctx).Expense
+	rows, err := tx.Query(ctx, selectOperatingExpensesByCategory, tenantID, startDate, endDate, filters.nullableID(), filters.IncludeDescendants)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "failed to query operating expenses by category")
 	}
@@ -683,12 +778,14 @@ func (r *pgFinancialReportsQueryRepository) GetOperatingExpensesByCategory(ctx c
 
 	for rows.Next() {
 		var categoryID uuid.UUID
-		var categoryName string
+		var categoryName, parentName string
+		var parentID uuid.NullUUID
+		var hasChildren bool
 		var amount int64
 		var accountID *string
 		var currency *string
 
-		err := rows.Scan(&categoryID, &categoryName, &amount, &accountID, &currency)
+		err := rows.Scan(&categoryID, &categoryName, &parentID, &parentName, &hasChildren, &amount, &accountID, &currency)
 		if err != nil {
 			return nil, nil, errors.Wrap(err, "failed to scan operating expense row")
 		}
@@ -702,6 +799,9 @@ func (r *pgFinancialReportsQueryRepository) GetOperatingExpensesByCategory(ctx c
 		items = append(items, ReportLineItem{
 			CategoryID:   categoryID,
 			CategoryName: categoryName,
+			ParentID:     parentID,
+			ParentName:   parentName,
+			HasChildren:  hasChildren,
 			Amount:       money.New(amount, itemCurrency),
 		})
 
@@ -726,6 +826,11 @@ func (r *pgFinancialReportsQueryRepository) GetOperatingExpensesByCategory(ctx c
 }
 
 // GetMonthlyIncomeByCategory retrieves income with monthly breakdown by payment category
+type monthlyCategoryKey struct {
+	categoryID uuid.UUID
+	currency   string
+}
+
 func (r *pgFinancialReportsQueryRepository) GetMonthlyIncomeByCategory(ctx context.Context, startDate, endDate time.Time) ([]MonthlyReportLineItem, error) {
 	tx, err := composables.UseTx(ctx)
 	if err != nil {
@@ -737,23 +842,26 @@ func (r *pgFinancialReportsQueryRepository) GetMonthlyIncomeByCategory(ctx conte
 		return nil, errors.Wrap(err, "failed to get tenant ID")
 	}
 
-	rows, err := tx.Query(ctx, selectMonthlyIncomeByCategory, tenantID, startDate, endDate)
+	filters := ReportCategoryFiltersFromContext(ctx).Payment
+	rows, err := tx.Query(ctx, selectMonthlyIncomeByCategory, tenantID, startDate, endDate, filters.nullableID(), filters.IncludeDescendants)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to query monthly income by category")
 	}
 	defer rows.Close()
 
-	categoryMap := make(map[uuid.UUID]*MonthlyReportLineItem)
+	categoryMap := make(map[monthlyCategoryKey]*MonthlyReportLineItem)
 	defaultCurrency := "USD"
 
 	for rows.Next() {
 		var categoryID uuid.UUID
-		var categoryName string
+		var categoryName, parentName string
+		var parentID uuid.NullUUID
+		var hasChildren bool
 		var year, month int
 		var amount int64
 		var currency *string
 
-		err := rows.Scan(&categoryID, &categoryName, &year, &month, &amount, &currency)
+		err := rows.Scan(&categoryID, &categoryName, &parentID, &parentName, &hasChildren, &year, &month, &amount, &currency)
 		if err != nil {
 			return nil, errors.Wrap(err, "failed to scan monthly income row")
 		}
@@ -765,16 +873,20 @@ func (r *pgFinancialReportsQueryRepository) GetMonthlyIncomeByCategory(ctx conte
 
 		monthKey := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC).Format("2006-01")
 
-		if item, exists := categoryMap[categoryID]; exists {
+		key := monthlyCategoryKey{categoryID, itemCurrency}
+		if item, exists := categoryMap[key]; exists {
 			// Add to existing category
 			item.MonthlyAmounts[monthKey] = money.New(amount, itemCurrency)
 			totalAmount, _ := item.TotalAmount.Add(money.New(amount, itemCurrency))
 			item.TotalAmount = totalAmount
 		} else {
 			// Create new category
-			categoryMap[categoryID] = &MonthlyReportLineItem{
+			categoryMap[key] = &MonthlyReportLineItem{
 				CategoryID:     categoryID,
 				CategoryName:   categoryName,
+				ParentID:       parentID,
+				ParentName:     parentName,
+				HasChildren:    hasChildren,
 				MonthlyAmounts: map[string]*money.Money{monthKey: money.New(amount, itemCurrency)},
 				TotalAmount:    money.New(amount, itemCurrency),
 			}
@@ -802,23 +914,26 @@ func (r *pgFinancialReportsQueryRepository) GetMonthlyExpensesByCategory(ctx con
 		return nil, errors.Wrap(err, "failed to get tenant ID")
 	}
 
-	rows, err := tx.Query(ctx, selectMonthlyExpensesByCategory, tenantID, startDate, endDate)
+	filters := ReportCategoryFiltersFromContext(ctx).Expense
+	rows, err := tx.Query(ctx, selectMonthlyExpensesByCategory, tenantID, startDate, endDate, filters.nullableID(), filters.IncludeDescendants)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to query monthly expenses by category")
 	}
 	defer rows.Close()
 
-	categoryMap := make(map[uuid.UUID]*MonthlyReportLineItem)
+	categoryMap := make(map[monthlyCategoryKey]*MonthlyReportLineItem)
 	defaultCurrency := "USD"
 
 	for rows.Next() {
 		var categoryID uuid.UUID
-		var categoryName string
+		var categoryName, parentName string
+		var parentID uuid.NullUUID
+		var hasChildren bool
 		var year, month int
 		var amount int64
 		var currency *string
 
-		err := rows.Scan(&categoryID, &categoryName, &year, &month, &amount, &currency)
+		err := rows.Scan(&categoryID, &categoryName, &parentID, &parentName, &hasChildren, &year, &month, &amount, &currency)
 		if err != nil {
 			return nil, errors.Wrap(err, "failed to scan monthly expense row")
 		}
@@ -830,16 +945,20 @@ func (r *pgFinancialReportsQueryRepository) GetMonthlyExpensesByCategory(ctx con
 
 		monthKey := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC).Format("2006-01")
 
-		if item, exists := categoryMap[categoryID]; exists {
+		key := monthlyCategoryKey{categoryID, itemCurrency}
+		if item, exists := categoryMap[key]; exists {
 			// Add to existing category
 			item.MonthlyAmounts[monthKey] = money.New(amount, itemCurrency)
 			totalAmount, _ := item.TotalAmount.Add(money.New(amount, itemCurrency))
 			item.TotalAmount = totalAmount
 		} else {
 			// Create new category
-			categoryMap[categoryID] = &MonthlyReportLineItem{
+			categoryMap[key] = &MonthlyReportLineItem{
 				CategoryID:     categoryID,
 				CategoryName:   categoryName,
+				ParentID:       parentID,
+				ParentName:     parentName,
+				HasChildren:    hasChildren,
 				MonthlyAmounts: map[string]*money.Money{monthKey: money.New(amount, itemCurrency)},
 				TotalAmount:    money.New(amount, itemCurrency),
 			}
@@ -857,45 +976,38 @@ func (r *pgFinancialReportsQueryRepository) GetMonthlyExpensesByCategory(ctx con
 
 // GetCashflowData retrieves all data needed for cashflow statement generation
 func (r *pgFinancialReportsQueryRepository) GetCashflowData(ctx context.Context, accountID uuid.UUID, startDate, endDate time.Time) (*CashflowData, error) {
-	// Get historical balance at start date
-	startingBalance, err := r.GetAccountBalanceAtDate(ctx, accountID, startDate)
+	tx, err := composables.UseTx(ctx)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to get starting balance")
+		return nil, errors.Wrap(err, "failed to get transaction")
+	}
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get tenant ID")
 	}
 
-	// Get balance at end date (not current balance)
-	endingBalance, err := r.GetAccountBalanceAtDate(ctx, accountID, endDate)
+	var opening, closing, totalInflows, totalOutflows int64
+	var currency string
+	err = tx.QueryRow(ctx, selectAccountCashflow, accountID, tenantID, startDate, endDate).
+		Scan(&opening, &closing, &totalInflows, &totalOutflows, &currency)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to get ending balance")
+		return nil, errors.Wrap(err, "failed to get account cashflow")
 	}
 
-	// Get cashflow by category
 	inflows, outflows, err := r.GetCashflowByCategory(ctx, accountID, startDate, endDate)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to get cashflow data")
-	}
-
-	// Calculate totals
-	totalInflows := money.New(0, startingBalance.Currency().Code)
-	for _, item := range inflows {
-		totalInflows, _ = totalInflows.Add(item.Amount)
-	}
-
-	totalOutflows := money.New(0, startingBalance.Currency().Code)
-	for _, item := range outflows {
-		totalOutflows, _ = totalOutflows.Add(item.Amount)
+		return nil, errors.Wrap(err, "failed to get category cashflow")
 	}
 
 	return &CashflowData{
 		AccountID:       accountID,
 		StartDate:       startDate,
 		EndDate:         endDate,
-		StartingBalance: startingBalance,
-		EndingBalance:   endingBalance,
+		StartingBalance: money.New(opening, currency),
+		EndingBalance:   money.New(closing, currency),
 		Inflows:         inflows,
 		Outflows:        outflows,
-		TotalInflows:    totalInflows,
-		TotalOutflows:   totalOutflows,
+		TotalInflows:    money.New(totalInflows, currency),
+		TotalOutflows:   money.New(totalOutflows, currency),
 	}, nil
 }
 
@@ -911,7 +1023,10 @@ func (r *pgFinancialReportsQueryRepository) GetCashflowByCategory(ctx context.Co
 		return nil, nil, errors.Wrap(err, "failed to get tenant ID")
 	}
 
-	rows, err := tx.Query(ctx, selectCashflowByCategory, tenantID, startDate, endDate, accountID)
+	filters := ReportCategoryFiltersFromContext(ctx)
+	rows, err := tx.Query(ctx, selectCashflowByCategory, tenantID, startDate, endDate, accountID,
+		filters.Payment.nullableID(), filters.Payment.IncludeDescendants, filters.Expense.nullableID(), filters.Expense.IncludeDescendants,
+	)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "failed to query cashflow by category")
 	}
@@ -924,12 +1039,14 @@ func (r *pgFinancialReportsQueryRepository) GetCashflowByCategory(ctx context.Co
 	for rows.Next() {
 		var flowType string
 		var categoryID uuid.UUID
-		var categoryName string
+		var categoryName, parentName string
+		var parentID uuid.NullUUID
+		var hasChildren bool
 		var amount int64
 		var count int
 		var currency *string
 
-		err := rows.Scan(&flowType, &categoryID, &categoryName, &amount, &count, &currency)
+		err := rows.Scan(&flowType, &categoryID, &categoryName, &parentID, &parentName, &hasChildren, &amount, &count, &currency)
 		if err != nil {
 			return nil, nil, errors.Wrap(err, "failed to scan cashflow row")
 		}
@@ -942,6 +1059,9 @@ func (r *pgFinancialReportsQueryRepository) GetCashflowByCategory(ctx context.Co
 		item := CashflowLineItem{
 			CategoryID:   categoryID,
 			CategoryName: categoryName,
+			ParentID:     parentID,
+			ParentName:   parentName,
+			HasChildren:  hasChildren,
 			Amount:       money.New(amount, itemCurrency),
 			Count:        count,
 		}
@@ -969,7 +1089,7 @@ func (r *pgFinancialReportsQueryRepository) GetCashflowByCategory(ctx context.Co
 		totalOutflows += item.Amount.Amount()
 	}
 	for i := range outflows {
-		if totalOutflows > 0 {
+		if totalOutflows != 0 {
 			outflows[i].Percentage = float64(outflows[i].Amount.Amount()) / float64(totalOutflows) * 100
 		}
 	}
@@ -989,7 +1109,10 @@ func (r *pgFinancialReportsQueryRepository) GetMonthlyCashflowByCategory(ctx con
 		return nil, nil, errors.Wrap(err, "failed to get tenant ID")
 	}
 
-	rows, err := tx.Query(ctx, selectMonthlyCashflowByCategory, tenantID, startDate, endDate, accountID)
+	filters := ReportCategoryFiltersFromContext(ctx)
+	rows, err := tx.Query(ctx, selectMonthlyCashflowByCategory, tenantID, startDate, endDate, accountID,
+		filters.Payment.nullableID(), filters.Payment.IncludeDescendants, filters.Expense.nullableID(), filters.Expense.IncludeDescendants,
+	)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "failed to query monthly cashflow by category")
 	}
@@ -1002,13 +1125,15 @@ func (r *pgFinancialReportsQueryRepository) GetMonthlyCashflowByCategory(ctx con
 	for rows.Next() {
 		var flowType string
 		var categoryID uuid.UUID
-		var categoryName string
+		var categoryName, parentName string
+		var parentID uuid.NullUUID
+		var hasChildren bool
 		var year, month int
 		var amount int64
 		var count int
 		var currency *string
 
-		err := rows.Scan(&flowType, &categoryID, &categoryName, &year, &month, &amount, &count, &currency)
+		err := rows.Scan(&flowType, &categoryID, &categoryName, &parentID, &parentName, &hasChildren, &year, &month, &amount, &count, &currency)
 		if err != nil {
 			return nil, nil, errors.Wrap(err, "failed to scan monthly cashflow row")
 		}
@@ -1031,6 +1156,9 @@ func (r *pgFinancialReportsQueryRepository) GetMonthlyCashflowByCategory(ctx con
 				inflowMap[categoryID] = &MonthlyCashflowLineItem{
 					CategoryID:     categoryID,
 					CategoryName:   categoryName,
+					ParentID:       parentID,
+					ParentName:     parentName,
+					HasChildren:    hasChildren,
 					MonthlyAmounts: map[string]*money.Money{monthKey: money.New(amount, itemCurrency)},
 					MonthlyCounts:  map[string]int{monthKey: count},
 					TotalAmount:    money.New(amount, itemCurrency),
@@ -1048,6 +1176,9 @@ func (r *pgFinancialReportsQueryRepository) GetMonthlyCashflowByCategory(ctx con
 				outflowMap[categoryID] = &MonthlyCashflowLineItem{
 					CategoryID:     categoryID,
 					CategoryName:   categoryName,
+					ParentID:       parentID,
+					ParentName:     parentName,
+					HasChildren:    hasChildren,
 					MonthlyAmounts: map[string]*money.Money{monthKey: money.New(amount, itemCurrency)},
 					MonthlyCounts:  map[string]int{monthKey: count},
 					TotalAmount:    money.New(amount, itemCurrency),

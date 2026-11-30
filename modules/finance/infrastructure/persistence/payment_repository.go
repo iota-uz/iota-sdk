@@ -107,8 +107,12 @@ func paymentFilters(ctx context.Context, params *payment.FindParams) ([]string, 
 		return nil, nil, fmt.Errorf("failed to get tenant from context: %w", err)
 	}
 
-	where := []string{"t.tenant_id = $1"}
+	where := []string{"t.tenant_id = $1", "p.tenant_id = $1"}
 	args := []interface{}{tenantID}
+	if params.CategoryID != uuid.Nil {
+		where = append(where, categoryCondition("p.payment_category_id", "payment_categories", len(args)+1, params.IncludeDescendants))
+		args = append(args, params.CategoryID)
+	}
 
 	if params.CreatedAt.From != "" {
 		where = append(where, fmt.Sprintf("p.created_at >= $%d", len(args)+1))

@@ -15,8 +15,11 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/query"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/mappers"
 	reports "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/pages/reports"
+	"github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/modules/finance/services"
 	"github.com/iota-uz/iota-sdk/pkg/application"
+	"github.com/iota-uz/iota-sdk/pkg/di"
+	"github.com/iota-uz/iota-sdk/pkg/htmx"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/iota-uz/iota-sdk/pkg/serrors/serrorhttp"
@@ -74,14 +77,18 @@ func (c *CashflowController) Register(r *mux.Router) {
 	router.Use(commonMiddleware...)
 
 	// Cashflow statement routes
-	router.HandleFunc("/cashflow", c.GetCashflowStatementPage).Methods(http.MethodGet)
-	router.HandleFunc("/cashflow/generate", c.GenerateCashflowStatement).Methods(http.MethodPost)
+	router.HandleFunc("/cashflow", di.H(c.GetCashflowStatementPage)).Methods(http.MethodGet)
+	router.HandleFunc("/cashflow/generate", di.H(c.GenerateCashflowStatement)).Methods(http.MethodPost)
 	router.HandleFunc("/cashflow/data", c.GetCashflowStatementData).Methods(http.MethodGet)
 }
 
 // GetCashflowStatementPage renders the cashflow statement page
-func (c *CashflowController) GetCashflowStatementPage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+func (c *CashflowController) GetCashflowStatementPage(w http.ResponseWriter, r *http.Request, expenseCategories *services.ExpenseCategoryService, paymentCategories *services.PaymentCategoryService) {
+	ctx, err := reportCategoryContext(r)
+	if err != nil {
+		http.Error(w, "Invalid category", http.StatusBadRequest)
+		return
+	}
 
 	// Get all money accounts for the dropdown
 	accounts, err := c.moneyAccountService.GetAll(ctx)
@@ -102,6 +109,10 @@ func (c *CashflowController) GetCashflowStatementPage(w http.ResponseWriter, r *
 		"startDate": startOfYear.Format("2006-01-02"),
 		"endDate":   endOfYear.Format("2006-01-02"),
 		"accountId": "all", // Default to all accounts
+	}
+	if err := addReportCategoryOptions(ctx, formData, expenseCategories, paymentCategories); err != nil {
+		serrorhttp.WriteTextContext(ctx, w, err, http.StatusInternalServerError, nil)
+		return
 	}
 
 	// Get account ID from query params if provided
@@ -154,47 +165,39 @@ func (c *CashflowController) generateAndRenderReport(w http.ResponseWriter, r *h
 		return err
 	}
 
-	// Get monthly data for breakdown
-	monthlyInflows, monthlyOutflows, err := c.queryRepo.GetMonthlyCashflowByCategory(ctx, accountID, startDate, endDate)
-	if err != nil {
-		// Fall back to basic view
-		viewModel := mappers.ToCashflowStatementViewModel(cashflowStatement, nil)
-		component := reports.CashflowStatementPageWithReport(formData, viewModel)
-		templ.Handler(component, templ.WithStreaming()).ServeHTTP(w, r)
-		return err
+	monthlyInflows, monthlyOutflows, monthlyErr := c.queryRepo.GetMonthlyCashflowByCategory(ctx, accountID, startDate, endDate)
+	var viewModel *viewmodels.CashflowStatement
+	if monthlyErr == nil {
+		accountName := "All Accounts"
+		if formData["accountId"] != "all" {
+			account, err := c.moneyAccountService.GetByID(ctx, accountID)
+			if err == nil && account != nil {
+				accountName = account.Name()
+			}
+		}
+		viewModel = mappers.ToCashflowStatementViewModelWithMonthlyData(cashflowStatement, accountName, monthlyInflows, monthlyOutflows)
+	} else {
+		viewModel = mappers.ToCashflowStatementViewModel(cashflowStatement, nil)
 	}
-
-	// Get account name
-	account, err := c.moneyAccountService.GetByID(ctx, accountID)
-	accountName := "All Accounts"
-	if err == nil && account != nil {
-		accountName = account.Name()
-	}
-
-	// Override name if showing all accounts
-	if formData["accountId"] == "all" {
-		accountName = "All Accounts"
-	}
-
-	// Convert to view model with monthly breakdown
-	viewModel := mappers.ToCashflowStatementViewModelWithMonthlyData(
-		cashflowStatement,
-		accountName,
-		monthlyInflows,
-		monthlyOutflows,
-	)
-	component := reports.CashflowStatementPageWithReport(formData, viewModel)
-	templ.Handler(component, templ.WithStreaming()).ServeHTTP(w, r)
+	renderCashflowReport(w, r, formData, viewModel)
 	return nil
 }
 
-// GenerateCashflowStatement handles form submission for cashflow statement generation
-func (c *CashflowController) GenerateCashflowStatement(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+func renderCashflowReport(w http.ResponseWriter, r *http.Request, formData map[string]interface{}, report *viewmodels.CashflowStatement) {
+	var component templ.Component
+	if htmx.Target(r) == "cashflow-report-content" {
+		component = reports.CashflowStatementReport(report)
+	} else {
+		component = reports.CashflowStatementPageWithReport(formData, report)
+	}
+	templ.Handler(component, templ.WithStreaming()).ServeHTTP(w, r)
+}
 
-	// Parse form data
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form data", http.StatusBadRequest)
+// GenerateCashflowStatement handles form submission for cashflow statement generation
+func (c *CashflowController) GenerateCashflowStatement(w http.ResponseWriter, r *http.Request, expenseCategories *services.ExpenseCategoryService, paymentCategories *services.PaymentCategoryService) {
+	ctx, err := reportCategoryContext(r)
+	if err != nil {
+		http.Error(w, "Invalid category", http.StatusBadRequest)
 		return
 	}
 
@@ -225,6 +228,10 @@ func (c *CashflowController) GenerateCashflowStatement(w http.ResponseWriter, r 
 		"endDate":   endDate.Format("2006-01-02"),
 		"accountId": r.FormValue("account_id"),
 	}
+	if err := addReportCategoryOptions(ctx, formData, expenseCategories, paymentCategories); err != nil {
+		serrorhttp.WriteTextContext(ctx, w, err, http.StatusInternalServerError, nil)
+		return
+	}
 
 	// Generate and render the report
 	if err := c.generateAndRenderReport(w, r, ctx, formData, startDate, endDate); err != nil {
@@ -238,7 +245,11 @@ func (c *CashflowController) GenerateCashflowStatement(w http.ResponseWriter, r 
 
 // GetCashflowStatementData returns cashflow statement data as JSON
 func (c *CashflowController) GetCashflowStatementData(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx, err := reportCategoryContext(r)
+	if err != nil {
+		http.Error(w, "Invalid category", http.StatusBadRequest)
+		return
+	}
 
 	// Parse query parameters
 	accountIDStr := r.URL.Query().Get("account_id")

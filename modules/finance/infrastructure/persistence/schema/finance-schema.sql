@@ -43,7 +43,14 @@ CREATE TABLE expense_categories (
     description text,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
-    UNIQUE (tenant_id, name)
+    UNIQUE (tenant_id, name),
+    parent_id uuid,
+    root_id uuid GENERATED ALWAYS AS ( CASE WHEN parent_id IS NULL THEN
+        id
+    END) STORED,
+    CONSTRAINT expense_categories_root_key UNIQUE (tenant_id, root_id),
+    CONSTRAINT expense_categories_parent_not_self CHECK (parent_id <> id),
+    CONSTRAINT expense_categories_parent_fkey FOREIGN KEY (tenant_id, parent_id) REFERENCES expense_categories (tenant_id, root_id) ON DELETE RESTRICT
 );
 
 CREATE TABLE money_accounts (
@@ -91,7 +98,14 @@ CREATE TABLE payment_categories (
     description text,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
-    UNIQUE (tenant_id, name)
+    UNIQUE (tenant_id, name),
+    parent_id uuid,
+    root_id uuid GENERATED ALWAYS AS ( CASE WHEN parent_id IS NULL THEN
+        id
+    END) STORED,
+    CONSTRAINT payment_categories_root_key UNIQUE (tenant_id, root_id),
+    CONSTRAINT payment_categories_parent_not_self CHECK (parent_id <> id),
+    CONSTRAINT payment_categories_parent_fkey FOREIGN KEY (tenant_id, parent_id) REFERENCES payment_categories (tenant_id, root_id) ON DELETE RESTRICT
 );
 
 CREATE TABLE payments (
@@ -135,6 +149,10 @@ CREATE INDEX payments_payment_category_id_idx ON payments (payment_category_id);
 
 CREATE INDEX payment_categories_tenant_id_idx ON payment_categories (tenant_id);
 
+CREATE INDEX payment_categories_parent_idx ON payment_categories (tenant_id, parent_id)
+WHERE
+    parent_id IS NOT NULL;
+
 CREATE INDEX transactions_tenant_id_idx ON transactions (tenant_id);
 
 CREATE INDEX transactions_destination_account_id_idx ON transactions (destination_account_id);
@@ -152,6 +170,10 @@ CREATE INDEX inventory_tenant_id_idx ON inventory (tenant_id);
 CREATE INDEX inventory_currency_id_idx ON inventory (currency_id);
 
 CREATE INDEX expense_categories_tenant_id_idx ON expense_categories (tenant_id);
+
+CREATE INDEX expense_categories_parent_idx ON expense_categories (tenant_id, parent_id)
+WHERE
+    parent_id IS NOT NULL;
 
 CREATE INDEX money_accounts_tenant_id_idx ON money_accounts (tenant_id);
 

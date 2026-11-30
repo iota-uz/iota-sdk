@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-faster/errors"
 	"github.com/google/uuid"
+	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/accountmovement"
 	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/persistence/models"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -37,19 +38,10 @@ const (
 	recalculateBalanceQuery = `
 		UPDATE money_accounts
 		SET balance = (
-			SELECT COALESCE(SUM(
-				CASE 
-					WHEN destination_account_id = $1 THEN 
-						CASE 
-							WHEN t.transaction_type = 'EXCHANGE' AND t.destination_amount IS NOT NULL THEN t.destination_amount
-							ELSE t.amount
-						END
-					WHEN origin_account_id = $1 THEN -t.amount
-					ELSE 0
-				END
-			), 0)
-			FROM transactions t 
-			WHERE origin_account_id = $1 OR destination_account_id = $1
+			SELECT COALESCE(SUM(` + accountmovement.AmountSQL + `), 0)
+			FROM transactions t
+			WHERE t.tenant_id = $2
+				AND (t.origin_account_id = $1 OR t.destination_account_id = $1)
 		)
 		WHERE id = $1 AND tenant_id = $2`
 	insertQuery = `
