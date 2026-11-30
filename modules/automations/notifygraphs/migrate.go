@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/notification"
 	"github.com/iota-uz/iota-sdk/modules/core/notifications"
 	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/notify"
 	"github.com/iota-uz/iota-sdk/pkg/automation/engine"
@@ -23,7 +22,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
 
-var pgxNoRows = pgx.ErrNoRows
+var errNoRows = pgx.ErrNoRows
 
 // MigrationStatus is what Migrate did for a tenant.
 type MigrationStatus string
@@ -78,7 +77,7 @@ func (s *Service) MigrateAll(ctx context.Context) ([]MigrationResult, error) {
 	if err != nil {
 		return nil, serrors.Wrap("notifygraphs.MigrateAll", err)
 	}
-	var out []MigrationResult
+	out := make([]MigrationResult, 0, len(tenants))
 	var failed []error
 	for _, t := range tenants {
 		res, err := s.Migrate(ctx, t, MigrateOptions{})
@@ -282,7 +281,7 @@ func (s *Service) owner(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) (int64
 // rules are the tenant's rules of events with a native event that deliver or are configured: an event that
 // was never configured and has no default recipients delivers nothing and migrates to nothing.
 func (s *Service) rules(ctx context.Context) ([]rule, error) {
-	var out []rule
+	out := make([]rule, 0, len(s.cfg.Definitions.Definitions()))
 	for _, d := range s.cfg.Definitions.Definitions() {
 		if !listed(d) {
 			continue
@@ -339,7 +338,7 @@ func rulesOf(rules []rule, module string) []rule {
 func paramsOf(r notifications.Rule) notify.DeliverRuleParams {
 	p := notify.DeliverRuleParams{UserIDs: r.UserIDs, GroupIDs: r.GroupIDs, RoleIDs: r.RoleIDs, RecipientKeys: r.RecipientKeys, Channels: r.EffectiveChannels()}
 	if r.Level != "" {
-		l := notification.Level(r.Level)
+		l := r.Level
 		p.Level = &l
 	}
 	return p

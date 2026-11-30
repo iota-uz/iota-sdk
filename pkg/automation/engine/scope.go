@@ -142,6 +142,12 @@ func (s *service) authorizeScoped(a Actor, base string, stored string, g *graph.
 	return fmt.Errorf("%w: %s is required", ErrForbidden, base)
 }
 
+// mayEnable reports whether a enables g in the graph's stored scope (Automations.Enable or the scope's
+// permission for a version it admits).
+func (s *service) mayEnable(a Actor, stored string, g graph.Graph) bool {
+	return s.authorizeScoped(a, PermEnable, stored, &g) == nil
+}
+
 // authorizeRead admits an actor that holds Automations.Read or Author, else one that reads the graph's
 // stored scope.
 func (s *service) authorizeRead(a Actor, stored string) error {

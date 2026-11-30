@@ -120,7 +120,7 @@ func (p DeliverRuleParams) Params() map[string]any {
 		channels = append(channels, string(c))
 	}
 	slices.Sort(channels)
-	if len(channels) > 0 && !(len(channels) == 1 && channels[0] == string(notifications.ChannelInApp)) {
+	if len(channels) > 1 || (len(channels) == 1 && channels[0] != string(notifications.ChannelInApp)) {
 		out["channels"] = anyStrings(channels)
 	}
 	if p.Level != nil && *p.Level != "" {
@@ -357,8 +357,7 @@ func (n *deliverRuleNode) PreviewEffect(ctx context.Context, run engine.StepCont
 func (n *deliverRuleNode) CheckNode(g graph.Graph, index int, view catalog.View) []graph.GraphError {
 	node := g.Nodes[index]
 	at := fmt.Sprintf("nodes[%d].params", index)
-	var out []graph.GraphError
-	out = append(out, n.checkChannels(node.Params, at)...)
+	out := n.checkChannels(node.Params, at)
 	p, err := ParseDeliverRuleParams(node.Params)
 	if err != nil {
 		var se *engine.StepError

@@ -60,11 +60,12 @@ type Notifications struct {
 	ChannelsPath string
 }
 
-func (c *Controller) notifPerms() (manage, read string) {
+func (c *Controller) notifPerms() (string, string) {
 	n := c.cfg.Notifications
 	if n == nil {
 		return "", ""
 	}
+	manage, read := "", ""
 	if n.Manage != nil {
 		manage = n.Manage.Name()
 	}
@@ -94,7 +95,7 @@ func actorAny(ctx context.Context, sets ...[]string) (engine.Actor, error) {
 	if err != nil {
 		return engine.Actor{}, solid.NewRPCError(solid.CodeUnauthenticated, "sign in required", nil)
 	}
-	var wanted []string
+	wanted := make([]string, 0, len(sets))
 	for _, set := range sets {
 		ok := len(set) > 0
 		for _, p := range set {

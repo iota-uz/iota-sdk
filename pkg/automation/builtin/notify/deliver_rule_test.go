@@ -3,7 +3,6 @@ package notify_test
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -267,5 +266,5 @@ func TestDeliverRuleQueuesTheEventsOwnNoticeInTheStep(t *testing.T) {
 	_, err = apply(t, s.node(t), run, notify.DeliverRuleParams{UserIDs: []uint{3}}.Params())
 	require.ErrorAs(t, err, &se)
 	assert.Equal(t, notify.CodeNoNotificationDefinition, se.Code, "a key without a native event stays on rule routing")
-	assert.True(t, strings.Contains(se.Message, "acme.legacy.v1"))
+	assert.Contains(t, se.Message, "acme.legacy.v1")
 }

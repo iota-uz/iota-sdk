@@ -197,21 +197,17 @@ func New(cfg Config) (*Service, error) {
 // ErrForbidden refuses an actor without the permission a method needs.
 var ErrForbidden = engine.ErrForbidden
 
-// ErrNotNative: the event has no native event, so no graph can start on it.
+// ErrNotNative is returned for an event without a native event: no graph can start on it.
 var ErrNotNative = errors.New("notifygraphs: the event is delivered by its rule: a graph cannot start on it")
 
-// ErrUnknownEvent: no notification definition has the key.
+// ErrUnknownEvent is returned for a key no notification definition has.
 var ErrUnknownEvent = errors.New("notifygraphs: unknown notification event")
 
-// ErrNoDeliverNode: the graph has no notifications.deliver_rule node with the id.
+// ErrNoDeliverNode is returned when the graph has no notifications.deliver_rule node with the id.
 var ErrNoDeliverNode = errors.New("notifygraphs: the graph has no such delivery node")
 
 func (s *Service) canRead(a engine.Actor) bool {
 	return a.Subject.Has(engine.PermRead) || a.Subject.Has(s.cfg.ReadPermission) || a.Subject.Has(s.cfg.ManagePermission)
-}
-
-func (s *Service) canManage(a engine.Actor) bool {
-	return a.Subject.Has(engine.PermAuthor) || a.Subject.Has(s.cfg.ManagePermission)
 }
 
 // listed reports whether a definition belongs to the catalog: an event's notification, not the test notice
@@ -288,7 +284,7 @@ func reaches(g graph.Graph) map[string]map[string]bool {
 // deliverNodes are the delivery nodes of g with the trigger events that reach each.
 func deliverNodes(g graph.Graph) []DeliverNode {
 	r := reaches(g)
-	var out []DeliverNode
+	out := make([]DeliverNode, 0, len(g.Nodes))
 	for _, n := range g.Nodes {
 		if n.Type != notify.NodeDeliverRule {
 			continue
@@ -715,7 +711,7 @@ func (s *Service) ownerCanManage(ctx context.Context, tenant uuid.UUID, owner in
 	err := s.cfg.DB.QueryRow(ctx, `SELECT trim(first_name || ' ' || last_name), type = 'user' AND NOT is_blocked AND status = 'active'
 		FROM users WHERE tenant_id = $1 AND id = $2`, tenant, owner).Scan(&name, &active)
 	if err != nil {
-		if errors.Is(err, pgxNoRows) {
+		if errors.Is(err, errNoRows) {
 			return "", false, nil
 		}
 		return "", false, err

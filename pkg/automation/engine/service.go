@@ -225,7 +225,7 @@ func (s *service) SaveVersion(ctx context.Context, a Actor, id uuid.UUID, in Sav
 		}
 		// A human who may enable switches a running graph to the new version when neither its code nor
 		// its run-as changed; an agent's version waits for a human's Enable.
-		if am.EnabledVersion == nil || a.Origin != OriginHuman || s.authorizeScoped(a, PermEnable, am.Scope, &v.g) != nil {
+		if am.EnabledVersion == nil || a.Origin != OriginHuman || !s.mayEnable(a, am.Scope, v.g) {
 			return nil
 		}
 		enabled, err := loadVersion(ctx, tx, a.TenantID, id, *am.EnabledVersion)
