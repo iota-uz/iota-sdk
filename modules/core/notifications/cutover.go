@@ -9,14 +9,27 @@ import (
 
 // Cutover is the outbox position at which a tenant's event notifications
 // (the definitions built with FromEvent) moved from rule routing to
-// notification graphs (#1351). The outbox bridge delivers the tenant's rows
-// with Seq <= the cutover by the tenant's rules and leaves later ones to the
-// graphs, whose triggers start after it: each outbox row is delivered by
-// exactly one path, whatever the order in which the two read it.
+// notification graphs (#1351).
+//
+// Events are the events handed to the graphs, each with the outbox position
+// after which the graphs deliver it: the outbox bridge delivers an event's rows
+// up to its position by the tenant's rules and leaves later ones to the
+// graphs, whose triggers start after it, so each outbox row is delivered by
+// exactly one path whatever the order in which the two read it. An event not
+// listed (one no graph could start on at the migration) stays on rule routing
+// until a trigger delivering it is enabled, which hands it over (HandOff) at
+// that trigger's position in the same transaction.
 type Cutover struct {
 	TenantID   uuid.UUID
 	Seq        int64
 	MigratedAt time.Time
+	Events     map[string]int64
+}
+
+// GraphsDeliver reports whether the graphs deliver the outbox row of an event at seq.
+func (c Cutover) GraphsDeliver(event string, seq int64) bool {
+	at, ok := c.Events[event]
+	return ok && seq > at
 }
 
 // CutoverRepository stores the cutovers. Every method joins the transaction
@@ -34,9 +47,13 @@ type CutoverRepository interface {
 	// Get returns the tenant's cutover; found is false while the tenant is on
 	// rule routing. It takes the tenant's cutover lock shared.
 	Get(ctx context.Context, tenantID uuid.UUID) (cutover Cutover, found bool, err error)
-	// Create stores a cutover; created is false when the tenant already has
-	// one (it is left unchanged).
+	// Create stores a cutover with its events; created is false when the
+	// tenant already has one (it is left unchanged).
 	Create(ctx context.Context, c Cutover) (created bool, err error)
+	// HandOff adds events to the tenant's cutover at the given positions; an
+	// event already handed over keeps its position. The caller holds Lock and
+	// the tenant has a cutover.
+	HandOff(ctx context.Context, tenantID uuid.UUID, events map[string]int64) error
 	// Delete removes the tenant's cutover, which returns every outbox row of
 	// the tenant to rule routing; deleted is false when there was none.
 	Delete(ctx context.Context, tenantID uuid.UUID) (deleted bool, err error)

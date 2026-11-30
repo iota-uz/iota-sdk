@@ -118,7 +118,7 @@ Dependency rule:
 
 ### Format
 
-A graph version (`graph.Graph`) has a name, `run_as`, 1–40 triggers, up to 200 nodes
+A graph version (`graph.Graph`) has a name, `run_as`, 1–200 triggers, up to 200 nodes
 and 500 edges. A node has an `id`, a `type` (a `NodeSpec` key of the catalog) and
 `params`. An edge goes from `{node, outcome}` to a node id or `ignore`; a trigger's only
 outcome is `fired`. The version is immutable. Id, version number, enabled flag and
@@ -195,7 +195,7 @@ and task decisions follow the same order.
 
 ### Limits
 
-Per graph: ≤ 200 nodes, ≤ 500 edges, ≤ 40 triggers; expression limits on AST nodes,
+Per graph: ≤ 200 nodes, ≤ 500 edges, ≤ 200 triggers; expression limits on AST nodes,
 depth, literal size and CEL cost; 1 MiB for an event payload or a node output. Per
 contract: concurrency (default 4 runs per process, its own slot pool) and a per-run
 timeout (default 5 minutes until the next suspension).

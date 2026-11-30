@@ -222,11 +222,14 @@ type Migrations interface {
 	Disable(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) error
 }
 
-// EnableHook runs in the transaction of every enable of a graph, before its triggers are written, with the
-// graph's row locked; its error refuses the enable. A product uses it to keep its own state consistent with
-// an enable (the notification rule migration completes when a person enables one of its graphs). A context
-// passed to Migrations.Enable by the hook carries InHook, so the hook does not run again for it.
-type EnableHook func(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID) error
+// EnableHook runs in the transaction of every enable of a graph's version, before its triggers are written,
+// with the graph's row locked; its error refuses the enable. A product uses it to keep its own state
+// consistent with an enable (the notification rule migration completes when a person enables one of its
+// graphs; an event handed from the rules to the graphs starts where the trigger does). A non-nil afterSeq is
+// the outbox position the version's new triggers start after, unless the enable names its own (a migration's
+// cutover); the hook reads it in tx, so it is the position the hook records. A context passed to
+// Migrations.Enable by the hook carries InHook, so the hook does not run again for it.
+type EnableHook func(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID, version int) (afterSeq *int64, err error)
 
 type inHookKey struct{}
 

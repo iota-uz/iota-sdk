@@ -3,9 +3,12 @@ package automations_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,10 +25,14 @@ import (
 	corePerms "github.com/iota-uz/iota-sdk/modules/core/permissions"
 	coreservices "github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/notify"
+	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
 	"github.com/iota-uz/iota-sdk/pkg/automation/engine"
 	"github.com/iota-uz/iota-sdk/pkg/automation/graph"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/events"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/manifest"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/spi"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 )
 
@@ -421,6 +428,123 @@ func TestRuleMigration(t *testing.T) {
 	back, err := svc.Migrate(context.Background(), tenant, notifygraphs.MigrateOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, notifygraphs.StatusRolledBack, back.Status, "a rolled back tenant stays on rule routing")
+}
+
+// claimEvent is an event a deployment adds to the automation catalog after the tenant migrated: its
+// notification definition (a copy of the role event's) delivered by its rule until then.
+type claimEvent struct {
+	key string
+	res notifications.EventRef
+}
+
+func (e claimEvent) ID() string { return e.key }
+
+func (e claimEvent) Resource() manifest.Resource { return e.res.Resource() }
+
+type claimTriggers struct{ key string }
+
+func (c claimTriggers) Events() []graph.EventSpec {
+	return []graph.EventSpec{{Key: c.key, Title: "Claim filed", Group: "acme", Subject: "core.role"}}
+}
+
+func (claimTriggers) Requires() []catalog.ConnectorKind { return nil }
+
+// An event a graph cannot start on is left to its rule by the migration. When a later catalog makes it one a
+// graph can start on, the rule keeps delivering it under the tenant's old cutover (nothing is lost) until a
+// trigger delivering it is turned on: the event is handed over in that enable's transaction, at the position
+// the trigger starts after, and the rule delivers its rows up to there only (none twice).
+func TestRuleMigrationHandsOverAnEventThatBecomesNative(t *testing.T) {
+	s, container := app(t, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...)
+	ctx := tenantCtx(s)
+	pool, tenant := s.Env().Pool, s.Env().Tenant.ID
+	router, err := composition.Resolve[*coreservices.NotificationRoutingService](container)
+	require.NoError(t, err)
+	dispatch, err := composition.Resolve[*coreservices.NotificationDispatchService](container)
+	require.NoError(t, err)
+	cutovers, err := composition.Resolve[notifications.CutoverRepository](container)
+	require.NoError(t, err)
+	routed, err := composition.Resolve[notifications.GraphRoutedEvents](container)
+	require.NoError(t, err)
+	reg, err := composition.Resolve[catalog.Registry](container)
+	require.NoError(t, err)
+	me := persistedUser(t, s, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...).ID()
+
+	// The first catalog: the claim event has a notification definition and a rule, and no graph can start on it.
+	key := fmt.Sprintf("acme.claim%d.filed.v1", time.Now().UnixNano())
+	role, ok := router.Catalog().Get(coreservices.RoleCreatedEventID)
+	require.True(t, ok)
+	def := role
+	def.Key, def.Event, def.Module = key, claimEvent{key: key, res: role.Event}, "acme"
+	require.NoError(t, router.Catalog().Register(def))
+	require.NoError(t, router.SaveRule(ctx, notifications.Rule{EventKey: key, Enabled: true, UserIDs: []uint{me}}))
+	native, err := routed.GraphRouted(ctx, key)
+	require.NoError(t, err)
+	require.False(t, native)
+
+	svc := notificationGraphsOf(t, container)
+	res, err := svc.Migrate(context.Background(), tenant, notifygraphs.MigrateOptions{})
+	require.NoError(t, err)
+	require.Equal(t, notifygraphs.StatusMigrated, res.Status)
+	cutover := func() notifications.Cutover {
+		c, found, err := cutovers.Get(composables.WithPool(context.Background(), pool), tenant)
+		require.NoError(t, err)
+		require.True(t, found)
+		return c
+	}
+	assert.Contains(t, cutover().Events, coreservices.RoleCreatedEventID, "the migration hands over the events a graph can start on")
+	assert.NotContains(t, cutover().Events, key, "and leaves the others to their rules")
+
+	// The second catalog: a graph can start on the claim event now.
+	require.NoError(t, reg.RegisterTriggers(claimTriggers{key: key}))
+	native, err = routed.GraphRouted(ctx, key)
+	require.NoError(t, err)
+	require.True(t, native, "the registration is seen at once")
+	again, err := svc.Migrate(context.Background(), tenant, notifygraphs.MigrateOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, notifygraphs.StatusAlreadyMigrated, again.Status)
+
+	bridge := coreservices.NewNotificationOutboxBridge(router.Catalog(), dispatch, coreservices.WithNotificationCutovers(cutovers, routed))
+	deliver := func(roleID string) string {
+		var id string
+		var seq int64
+		require.NoError(t, pool.QueryRow(context.Background(), `
+			INSERT INTO extruntime.outbox_events (id, tenant_id, event, subject_entity, subject_key, payload)
+			VALUES (gen_random_uuid(), $1, $2, 'core.role', $3, $4) RETURNING id::text, seq`,
+			tenant, key, roleID, `{"roleId":"`+roleID+`","name":"Claims"}`).Scan(&id, &seq))
+		dctx := composables.WithTenantID(composables.WithPool(context.Background(), pool), tenant)
+		require.NoError(t, composables.InTx(dctx, func(txCtx context.Context) error {
+			tx, err := composables.UseTx(txCtx)
+			require.NoError(t, err)
+			return bridge.Deliver(txCtx, tx.(pgx.Tx), events.Envelope{ID: id, Seq: seq, TenantID: tenant, Event: key,
+				Payload: json.RawMessage(`{"roleId":"` + roleID + `","name":"Claims"}`), OccurredAt: time.Now(), Subject: &spi.ObjectRef{Entity: "core.role", Key: roleID}})
+		}))
+		return id
+	}
+	ruleJobs := func(id string) int {
+		var n int
+		require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_dispatches WHERE tenant_id = $1 AND event_key = $2 AND event_id = $3 AND source = ''`,
+			tenant, key, id).Scan(&n))
+		return n
+	}
+	before := deliver("91")
+	assert.Equal(t, 1, ruleJobs(before), "the tenant's old cutover does not take the event from its rule")
+
+	// A person turns on a graph delivering the event: it is handed over at the trigger's position.
+	var created graphs.NotificationsSaveResult
+	require.Nil(t, rpc(t, s, graphs.MethodNotificationsCreate, map[string]any{"name": "Claims", "event_keys": []string{key},
+		"params": map[string]any{"users": []int64{int64(me)}, "groups": []string{}, "roles": []int64{}, "recipient_keys": []string{}, "channels": []string{}, "level": ""}}, &created).Error)
+	require.True(t, created.OK, "%+v", created)
+	require.False(t, created.EnableFailed)
+	var afterSeq int64
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT after_seq FROM automation.triggers WHERE tenant_id = $1 AND automation_id = $2::uuid AND event_kind = $3`,
+		tenant, created.ID, key).Scan(&afterSeq))
+	handed, ok := cutover().Events[key]
+	require.True(t, ok, "enabling the trigger hands the event over")
+	assert.Equal(t, afterSeq, handed, "at the position the trigger starts after, in the same transaction")
+	assert.Equal(t, res.CutoverSeq, cutover().Events[coreservices.RoleCreatedEventID], "the other events keep theirs")
+
+	later := deliver("92")
+	assert.Zero(t, ruleJobs(later), "after the hand-over the graph delivers the event, not the rule as well")
 }
 
 // Without anybody who manages notification rules the graphs are created disabled and wait in «Needs

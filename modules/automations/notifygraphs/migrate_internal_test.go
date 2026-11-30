@@ -12,27 +12,38 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/automation/graph"
 )
 
-// A module with more rules than a graph has triggers is split into graphs within the limit, the same way on
-// every run.
-func TestPlanGraphsSplitsAModuleAtTheTriggerLimit(t *testing.T) {
+// A module is one graph, however many of its events have rules: up to graph.MaxTriggers, its events' count.
+func TestPlanGraphsKeepsAModuleInOneGraph(t *testing.T) {
 	rules := make([]rule, 0, 42)
 	for i := range 41 {
 		rules = append(rules, rule{def: notifications.Definition{Module: "kasko", Key: fmt.Sprintf("kasko.event%02d.v1", i)}, rule: notifications.Rule{Enabled: true, UserIDs: []uint{1}}})
 	}
 	rules = append(rules, rule{def: notifications.Definition{Module: "core", Key: "core.role.created.v1"}, rule: notifications.Rule{Enabled: true, UserIDs: []uint{1}}})
 	plan := planGraphs(rules)
-	require.Len(t, plan, 3)
+	require.Len(t, plan, 2, "one graph per module")
 	assert.Equal(t, "core", plan[0].name)
 	assert.Equal(t, "kasko", plan[1].name)
-	assert.Equal(t, "kasko (2)", plan[2].name)
-	assert.Len(t, plan[1].rules, maxTriggers)
-	assert.Len(t, plan[2].rules, 1)
-	assert.Equal(t, "kasko.event40.v1", plan[2].rules[0].def.Key, "parts follow the event keys")
-	for _, p := range plan {
-		g, _, _ := migratedGraph("Notifications: "+p.name, p.rules)
-		_, errs := graph.Decode(mustJSON(t, g))
-		assert.Empty(t, errs, "every part is a valid graph")
+	assert.Len(t, plan[1].rules, 41)
+	g, _, _ := migratedGraph("Notifications: kasko", plan[1].rules)
+	assert.Len(t, g.Triggers, 41)
+	deliver := 0
+	for _, n := range g.Nodes {
+		if n.Type == "notifications.deliver_rule" {
+			deliver++
+		}
 	}
+	assert.Equal(t, 1, deliver, "equal rules share one delivery node")
+	_, errs := graph.Decode(mustJSON(t, g))
+	assert.Empty(t, errs, "the module's graph is valid")
+
+	// The most triggers a graph holds.
+	most := make([]rule, 0, graph.MaxTriggers)
+	for i := range graph.MaxTriggers {
+		most = append(most, rule{def: notifications.Definition{Module: "big", Key: fmt.Sprintf("big.event%03d.v1", i)}, rule: notifications.Rule{Enabled: true, UserIDs: []uint{1}}})
+	}
+	g, _, _ = migratedGraph("Notifications: big", planGraphs(most)[0].rules)
+	_, errs = graph.Decode(mustJSON(t, g))
+	assert.Empty(t, errs, "a module with as many events as a graph has triggers is one valid graph")
 }
 
 func mustJSON(t *testing.T, g graph.Graph) []byte {

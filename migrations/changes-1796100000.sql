@@ -2,9 +2,15 @@
 --
 -- core.notification_cutovers: the outbox position at which a tenant's event
 -- notifications moved from rule routing (the outbox bridge) to notification
--- graphs. The bridge delivers the tenant's rows with seq <= cutover_seq, the
--- migrated graphs' triggers start after it, so each outbox row is delivered by
--- exactly one path. Deleting the row returns the tenant to rule routing.
+-- graphs. Deleting the row returns the tenant to rule routing.
+--
+-- core.notification_cutover_events: the events the cutover handed to the
+-- graphs, each with the outbox position after which the graphs deliver it. The
+-- bridge delivers an event's rows up to its position (every row of an event
+-- not listed), the graphs' triggers start after it, so each outbox row is
+-- delivered by exactly one path. The migration hands over every event a graph
+-- can start on then; an event that becomes one later is handed over in the
+-- transaction that enables a trigger delivering it, at that trigger's position.
 --
 -- core.notification_dispatches.source: who queued a rule-mode job. The outbox
 -- bridge and explicit sends keep '' (one job per event identity, as before); a
@@ -29,6 +35,13 @@ CREATE TABLE core.notification_cutovers (
     tenant_id uuid PRIMARY KEY REFERENCES tenants (id) ON DELETE CASCADE,
     cutover_seq bigint NOT NULL CHECK (cutover_seq >= 0),
     migrated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE core.notification_cutover_events (
+    tenant_id uuid NOT NULL REFERENCES core.notification_cutovers (tenant_id) ON DELETE CASCADE,
+    event_key text NOT NULL,
+    cutover_seq bigint NOT NULL CHECK (cutover_seq >= 0),
+    PRIMARY KEY (tenant_id, event_key)
 );
 
 ALTER TABLE core.notification_dispatches
@@ -142,5 +155,7 @@ ALTER TABLE core.notification_dispatches
 
 ALTER TABLE core.notification_dispatches
     DROP COLUMN source;
+
+DROP TABLE core.notification_cutover_events;
 
 DROP TABLE core.notification_cutovers;

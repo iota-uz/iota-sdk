@@ -608,10 +608,16 @@ one graph serves any number of events (each run starts on one of them).
   disabled rule is a trigger that leads to the end node only. The graphs that
   deliver are enabled together, running as the active user with
   `NotificationRules.Manage` with the lowest id, and in the same transaction the
-  tenant's outbox position is stored in `core.notification_cutovers`: the outbox
-  bridge delivers the tenant's rows up to it by the rules and leaves later rows of
-  graph-routed events (`notifications.GraphRoutedEvents`: events a graph can start
-  on) to the graphs, whose triggers start after it. When they cannot all be
+  tenant's outbox position is stored in `core.notification_cutovers`, with every
+  graph-routed event (`notifications.GraphRoutedEvents`: events a graph can start
+  on) handed over at it in `core.notification_cutover_events`: the outbox bridge
+  delivers a handed-over event's rows up to its position by the rules and leaves
+  later ones to the graphs, whose triggers start after it. A module's events fit
+  one graph (`graph.MaxTriggers`, 200). An event that becomes graph-routed after
+  the migration (a later deployment adds it to the automation catalog) stays on
+  its rule, shown as **Prior setup** next to its graphs, until a person turns on
+  a trigger delivering it: that enable hands it over at the position the trigger
+  starts after, in the same transaction. When they cannot all be
   enabled (nobody may own them) the migration stays **pending**
   (`automation.notification_migrations`): nothing is enabled, no cutover is
   written, the rules keep delivering, and the graphs wait under **Needs

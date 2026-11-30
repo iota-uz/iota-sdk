@@ -27,7 +27,7 @@ type Graph struct {
 	Name        string    `json:"name"`                  // 1..120 after trim
 	Description string    `json:"description,omitempty"` // ≤ 2000
 	RunAs       RunAs     `json:"run_as"`                // owner (default) | initiator
-	Triggers    []Trigger `json:"triggers"`              // 1..40
+	Triggers    []Trigger `json:"triggers"`              // 1..MaxTriggers
 	Nodes       []Node    `json:"nodes"`                 // ≤ 200
 	Edges       []Edge    `json:"edges"`                 // ≤ 500
 	// OutputSchema is the JSON Schema (an object) of the run's output: what each end node's output gives,
@@ -126,8 +126,11 @@ const (
 	Ignore = "ignore"
 	// TriggerOutcome is the one outcome of a trigger.
 	TriggerOutcome = "fired"
-	// MaxLayoutPlaces is the most places a layout holds: one per node (200) and trigger (40).
-	MaxLayoutPlaces = 240
+	// MaxTriggers is the most triggers a graph holds: as many as nodes, so a module's events fit one graph
+	// (a notification graph starts on each event of its module, #1351).
+	MaxTriggers = 200
+	// MaxLayoutPlaces is the most places a layout holds: one per node (200) and trigger (MaxTriggers).
+	MaxLayoutPlaces = 200 + MaxTriggers
 )
 
 var idRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
@@ -202,7 +205,7 @@ const graphSchema = `{
     "description": {"type": "string", "maxLength": 2000},
     "run_as": {"enum": ["owner", "initiator"], "default": "owner"},
     "triggers": {
-      "type": "array", "minItems": 1, "maxItems": 40,
+      "type": "array", "minItems": 1, "maxItems": 200,
       "items": {
         "type": "object",
         "properties": {

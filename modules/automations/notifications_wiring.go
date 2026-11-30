@@ -46,12 +46,14 @@ type NotificationGraphs struct {
 }
 
 // routedEvents is notifications.GraphRoutedEvents over the automation catalog: an event a graph can start on
-// (in the catalog and not a signal for waiting nodes). The set is read from the system view at most once a
-// minute: the native events are registered when the application starts.
+// (in the catalog and not a signal for waiting nodes). The set is read from the system view again when a
+// registration changed the catalog (catalog.Revisioned), else at most once a minute: the native events are
+// registered when the application starts.
 type routedEvents struct {
 	reg catalog.Registry
 	mu  sync.Mutex
 	at  time.Time
+	rev uint64
 	set map[string]bool
 }
 
@@ -60,7 +62,12 @@ const routedEventsTTL = time.Minute
 func (r *routedEvents) GraphRouted(ctx context.Context, eventKey string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.set == nil || time.Since(r.at) > routedEventsTTL {
+	var rev uint64
+	rv, revisioned := r.reg.(catalog.Revisioned)
+	if revisioned {
+		rev = rv.Revision()
+	}
+	if r.set == nil || (revisioned && rev != r.rev) || (!revisioned && time.Since(r.at) > routedEventsTTL) {
 		view, err := r.reg.ForTenant(ctx, uuid.Nil)
 		if err != nil {
 			return false, err
@@ -71,7 +78,7 @@ func (r *routedEvents) GraphRouted(ctx context.Context, eventKey string) (bool, 
 				set[key] = true
 			}
 		}
-		r.set, r.at = set, time.Now()
+		r.set, r.at, r.rev = set, time.Now(), rev
 	}
 	return r.set[eventKey], nil
 }

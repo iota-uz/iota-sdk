@@ -299,7 +299,17 @@ func (s *Service) complete(ctx context.Context, tx pgx.Tx, owner engine.Actor, g
 			return false, 0, err
 		}
 	}
-	if _, err := s.cfg.Cutovers.Create(ctx, notifications.Cutover{TenantID: owner.TenantID, Seq: seq}); err != nil {
+	// Every event a graph can start on now is handed over at the cutover; one that becomes such an event
+	// later stays on the rules until a trigger delivering it is enabled (EnableHook).
+	keys, err := s.routedKeys(ctx)
+	if err != nil {
+		return false, 0, err
+	}
+	handed := make(map[string]int64, len(keys))
+	for _, k := range keys {
+		handed[k] = seq
+	}
+	if _, err := s.cfg.Cutovers.Create(ctx, notifications.Cutover{TenantID: owner.TenantID, Seq: seq, Events: handed}); err != nil {
 		return false, 0, err
 	}
 	if err := setMigrationState(ctx, tx, owner.TenantID, stateMigrated, graphs); err != nil {
@@ -308,39 +318,126 @@ func (s *Service) complete(ctx context.Context, tx pgx.Tx, owner engine.Actor, g
 	return true, seq, nil
 }
 
-// EnableHook completes a pending migration when a person enables one of its graphs (engine.Config.OnEnable):
-// every graph of the migration is enabled with that person as the owner and the cutover is written in the
-// enable's transaction. Enabling one alone would deliver its events by the graph and by the rules at once.
-// When the person may not enable them all, the enable is refused.
-func (s *Service) EnableHook(ctx context.Context, tx pgx.Tx, a engine.Actor, id uuid.UUID) error {
+// EnableHook runs in every enable's transaction (engine.Config.OnEnable).
+//
+// It completes a pending migration when a person enables one of its graphs: every graph of the migration is
+// enabled with that person as the owner and the cutover is written in the enable's transaction. Enabling one
+// alone would deliver its events by the graph and by the rules at once. When the person may not enable them
+// all, the enable is refused.
+//
+// For a tenant with a cutover it hands over the events the version delivers (a trigger of it reaches a
+// notifications.deliver_rule node) that the cutover has not: events that became ones a graph can start on
+// after the migration, which the rules deliver until then. They are handed over at the outbox position the
+// version's new triggers start after, returned to the engine: the rules deliver the event's rows up to it,
+// the trigger the ones after, so none is lost or delivered twice.
+func (s *Service) EnableHook(ctx context.Context, tx pgx.Tx, a engine.Actor, id uuid.UUID, version int) (*int64, error) {
 	var pending bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM automation.notification_migrations WHERE tenant_id = $1 AND state = 'pending' AND $2 = ANY(graphs))`, a.TenantID, id).Scan(&pending); err != nil {
-		return err
-	}
-	if !pending {
-		return nil
+		return nil, err
 	}
 	tctx := composables.WithTx(composables.WithTenantID(composables.WithPool(ctx, s.cfg.DB), a.TenantID), tx)
+	if !pending {
+		return s.handOff(ctx, tctx, tx, a.TenantID, id, version)
+	}
 	if err := s.cfg.Cutovers.Lock(tctx, a.TenantID); err != nil {
-		return err
+		return nil, err
 	}
 	if _, found, err := s.cfg.Cutovers.Get(tctx, a.TenantID); err != nil || found {
-		return err
+		return nil, err
 	}
 	state, graphs, err := migrationState(ctx, tx, a.TenantID)
 	if err != nil || state != statePending {
-		return err
+		return nil, err
 	}
 	owner := a
 	owner.Origin = engine.OriginMigration
 	done, _, err := s.complete(tctx, tx, owner, graphs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !done {
-		return fmt.Errorf("%w: the notification graphs of the migration are enabled together, and one of them needs a permission you do not have", engine.ErrForbidden)
+		return nil, fmt.Errorf("%w: the notification graphs of the migration are enabled together, and one of them needs a permission you do not have", engine.ErrForbidden)
 	}
-	return nil
+	return nil, nil //nolint:nilnil // no position: the triggers start where the engine puts them
+}
+
+// handOff hands over to the graphs, at the current outbox position, the events version `version` of graph id
+// delivers that the tenant's cutover has not (EnableHook). It returns that position, or nil when the tenant
+// has no cutover or there is nothing to hand over.
+func (s *Service) handOff(ctx, tctx context.Context, tx pgx.Tx, tenant, id uuid.UUID, version int) (*int64, error) {
+	var cut bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM core.notification_cutovers WHERE tenant_id = $1)`, tenant).Scan(&cut); err != nil || !cut {
+		return nil, err
+	}
+	g, err := versionGraph(ctx, tx, tenant, id, version)
+	if err != nil {
+		return nil, err
+	}
+	delivered := deliveredEvents(g)
+	if len(delivered) == 0 {
+		return nil, nil //nolint:nilnil // nothing to hand over: no position
+	}
+	// The lock first: the position read below is then at or above every row the bridge delivered by the rules
+	// in a transaction still open, and a row the bridge reads after this commits sees the hand-over.
+	if err := s.cfg.Cutovers.Lock(tctx, tenant); err != nil {
+		return nil, err
+	}
+	cutover, found, err := s.cfg.Cutovers.Get(tctx, tenant)
+	if err != nil || !found {
+		return nil, err
+	}
+	var keys []string
+	for _, key := range delivered {
+		if _, ok := cutover.Events[key]; ok {
+			continue
+		}
+		if routed, err := s.routed(ctx, key); err != nil {
+			return nil, err
+		} else if routed {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, nil //nolint:nilnil // nothing to hand over: no position
+	}
+	seq, err := events.Watermark(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	handed := make(map[string]int64, len(keys))
+	for _, key := range keys {
+		handed[key] = seq
+	}
+	if err := s.cfg.Cutovers.HandOff(tctx, tenant, handed); err != nil {
+		return nil, err
+	}
+	return &seq, nil
+}
+
+// versionGraph is the graph of a version of an automation.
+func versionGraph(ctx context.Context, tx pgx.Tx, tenant, id uuid.UUID, version int) (graph.Graph, error) {
+	var raw []byte
+	if err := tx.QueryRow(ctx, `SELECT graph FROM automation.versions WHERE tenant_id = $1 AND automation_id = $2 AND version = $3`, tenant, id, version).Scan(&raw); err != nil {
+		return graph.Graph{}, err
+	}
+	var g graph.Graph
+	return g, json.Unmarshal(raw, &g)
+}
+
+// deliveredEvents are the events of the graph's triggers that reach a notifications.deliver_rule node, sorted.
+func deliveredEvents(g graph.Graph) []string {
+	r := reaches(g)
+	var out []string
+	for _, t := range g.Triggers {
+		if t.Event == "" || slices.Contains(out, t.Event) {
+			continue
+		}
+		if slices.ContainsFunc(g.Nodes, func(n graph.Node) bool { return n.Type == notify.NodeDeliverRule && r[t.ID][n.ID] }) {
+			out = append(out, t.Event)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // DeleteHook refuses deleting a graph a pending migration still plans to enable (engine.Config.OnDelete):
@@ -410,7 +507,7 @@ func (s *Service) Rollback(ctx context.Context, tenantID uuid.UUID) (bool, error
 			}
 		}
 		if found {
-			if err := s.redeliver(tctx, tx, tenantID, cutover.Seq); err != nil {
+			if err := s.redeliver(tctx, tx, tenantID, cutover.Events); err != nil {
 				return err
 			}
 			if deleted, err = s.cfg.Cutovers.Delete(tctx, tenantID); err != nil {
@@ -434,20 +531,19 @@ func (s *Service) Rollback(ctx context.Context, tenantID uuid.UUID) (bool, error
 // other graphs and waits it concerns, and the migrated graphs, disabled before this runs (and the router
 // waiting for the cutover lock this transaction holds), start nothing for it. The rules' delivery shares the
 // outbox bridge's identity, so the bridge delivering the row again is a no-op.
-func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, cutover int64) error {
-	if s.cfg.Redeliver == nil {
+func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, handed map[string]int64) error {
+	if s.cfg.Redeliver == nil || len(handed) == 0 {
 		return nil
 	}
-	var routed []string
-	for _, d := range s.cfg.Definitions.Definitions() {
-		if ok, err := s.isNative(ctx, d); err != nil {
-			return err
-		} else if ok {
-			routed = append(routed, d.Key)
+	// The events the cutover handed over, each after its own position.
+	keys := make([]string, 0, len(handed))
+	seqs := make([]int64, 0, len(handed))
+	cutover := int64(-1)
+	for key, seq := range handed {
+		keys, seqs = append(keys, key), append(seqs, seq)
+		if cutover < 0 || seq < cutover {
+			cutover = seq
 		}
-	}
-	if len(routed) == 0 {
-		return nil
 	}
 	// The rows a migrated graph's run took are settled for the outbox bridge: without the cutover it would
 	// deliver them by the rules as well. A row the bridge already settled keeps its receipt.
@@ -455,15 +551,15 @@ func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, cu
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO extruntime.subscription_receipts (subscription, event_id, tenant_id, status, attempts)
 			SELECT $5, o.id, o.tenant_id, 'done', 1 FROM extruntime.outbox_events o
-			WHERE o.tenant_id = $1 AND o.seq > $2 AND o.event = ANY($3) AND `+takenByGraph+`
-			ON CONFLICT (subscription, event_id) DO NOTHING`, tenant, cutover, routed, notify.ScopeName, s.cfg.BridgeConsumerID); err != nil {
+			WHERE o.tenant_id = $1 AND `+handedOver+` AND `+takenByGraph+`
+			ON CONFLICT (subscription, event_id) DO NOTHING`, tenant, keys, seqs, notify.ScopeName, s.cfg.BridgeConsumerID); err != nil {
 			return err
 		}
 	}
 	// Bounded pages in seq order: a tenant's retained history is never held at once.
 	after := cutover
 	for {
-		envs, err := redeliverPage(ctx, tx, tenant, after, routed)
+		envs, err := redeliverPage(ctx, tx, tenant, after, keys, seqs)
 		if err != nil {
 			return err
 		}
@@ -479,6 +575,10 @@ func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, cu
 	}
 }
 
+// handedOver is true for an outbox row o of an event the cutover handed over ($2: the events, $3: their
+// positions) after its event's position.
+const handedOver = `EXISTS (SELECT 1 FROM unnest($2::text[], $3::bigint[]) AS h(event, seq) WHERE h.event = o.event AND o.seq > h.seq)`
+
 // takenByGraph is true for an outbox row o that a run of a migrated notification graph took ($4: the scope):
 // the run started or waits in its subject's queue.
 const takenByGraph = `EXISTS (
@@ -490,13 +590,13 @@ const takenByGraph = `EXISTS (
 // redeliverPageSize bounds the outbox rows one page of a rollback reads.
 const redeliverPageSize = 200
 
-// redeliverPage is the next page of routed rows after seq that the router has not delivered.
-func redeliverPage(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, after int64, routed []string) ([]events.Envelope, error) {
+// redeliverPage is the next page, after seq `after`, of the handed over rows no migrated graph took.
+func redeliverPage(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, after int64, keys []string, seqs []int64) ([]events.Envelope, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT id::text, seq, event, subject_entity, subject_key, payload, initiator_user_id, occurred_at
-		FROM extruntime.outbox_events o WHERE o.tenant_id = $1 AND o.seq > $2 AND o.event = ANY($3)
+		FROM extruntime.outbox_events o WHERE o.tenant_id = $1 AND o.seq > $5 AND `+handedOver+`
 		  AND NOT `+takenByGraph+`
-		ORDER BY o.seq LIMIT $5`, tenant, after, routed, notify.ScopeName, redeliverPageSize)
+		ORDER BY o.seq LIMIT $6`, tenant, keys, seqs, notify.ScopeName, after, redeliverPageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -594,28 +694,19 @@ func (s *Service) ownersPage(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, a
 	return out, last, nil
 }
 
-// maxTriggers is the most triggers one graph holds (graph.Graph): a module with more rules gets more graphs.
-const maxTriggers = 40
-
 // graphPlan is one migrated graph: its module, its name's part, and its rules.
 type graphPlan struct {
 	module, name string
 	rules        []rule
 }
 
-// planGraphs splits the rules into graphs: one per module, in parts of at most maxTriggers rules (sorted by
-// event key, so a rerun plans the same parts), named «<module>», «<module> (2)», ...
+// planGraphs puts the rules into graphs: one per module, named after it. A module's rules fit one graph:
+// a graph holds as many triggers as nodes (graph.MaxTriggers), one per event of the module.
 func planGraphs(rules []rule) []graphPlan {
-	var out []graphPlan
-	for _, module := range modulesOf(rules) {
-		list := rulesOf(rules, module)
-		for i := 0; i < len(list); i += maxTriggers {
-			name := module
-			if i > 0 {
-				name = fmt.Sprintf("%s (%d)", module, i/maxTriggers+1)
-			}
-			out = append(out, graphPlan{module: module, name: name, rules: list[i:min(i+maxTriggers, len(list))]})
-		}
+	modules := modulesOf(rules)
+	out := make([]graphPlan, 0, len(modules))
+	for _, module := range modules {
+		out = append(out, graphPlan{module: module, name: module, rules: rulesOf(rules, module)})
 	}
 	return out
 }
@@ -773,4 +864,25 @@ func nodeID(i int, taken map[string]bool) string {
 	}
 	taken[id] = true
 	return strings.ToLower(id)
+}
+
+// routed reports whether graphs can deliver an event key (Config.Routed; every key without it).
+func (s *Service) routed(ctx context.Context, key string) (bool, error) {
+	if s.cfg.Routed == nil {
+		return true, nil
+	}
+	return s.cfg.Routed.GraphRouted(ctx, key)
+}
+
+// routedKeys are the keys of the definitions graphs deliver now: built from a native event a graph can start on.
+func (s *Service) routedKeys(ctx context.Context) ([]string, error) {
+	var keys []string
+	for _, d := range s.cfg.Definitions.Definitions() {
+		if ok, err := s.isNative(ctx, d); err != nil {
+			return nil, err
+		} else if ok {
+			keys = append(keys, d.Key)
+		}
+	}
+	return keys, nil
 }

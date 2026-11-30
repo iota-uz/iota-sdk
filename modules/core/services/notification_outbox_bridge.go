@@ -43,9 +43,10 @@ type NotificationOutboxBridgeOption func(*notificationOutboxBridge)
 
 // WithNotificationCutovers makes the bridge leave a tenant's rows after its
 // cutover (notifications.Cutover) to the tenant's notification graphs: a row
-// of an event the graphs deliver (routed) with seq <= cutover_seq is delivered
-// by the rules, a later one is skipped. Rows of other events, and every row
-// without this option, are delivered by the rules.
+// of an event the graphs deliver (routed) that the cutover handed over is
+// delivered by the rules up to the event's position and skipped after it.
+// Rows of other events, and every row without this option, are delivered by
+// the rules.
 func WithNotificationCutovers(cutovers notifications.CutoverRepository, routed notifications.GraphRoutedEvents) NotificationOutboxBridgeOption {
 	return func(b *notificationOutboxBridge) { b.cutovers, b.routed = cutovers, routed }
 }
@@ -98,7 +99,9 @@ func (b *notificationOutboxBridge) Deliver(ctx context.Context, _ pgx.Tx, ev eve
 		if err != nil {
 			return serrors.Wrap(op, err)
 		}
-		if found && ev.Seq > cutover.Seq {
+		// An event the cutover has not handed over (it became one a graph can start on after the migration)
+		// stays on the rules until a trigger delivering it is enabled.
+		if found && cutover.GraphsDeliver(ev.Event, ev.Seq) {
 			return nil // the tenant's notification graphs deliver it
 		}
 	}

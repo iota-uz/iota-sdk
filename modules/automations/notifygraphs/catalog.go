@@ -66,6 +66,9 @@ type EventEntry struct {
 	// False: the prior rule routing delivers it (Legacy).
 	Native bool
 	Graphs []GraphRef
+	// Legacy is the rule that delivers the event: an event that is not native, and a native one of a migrated
+	// tenant that the cutover has not handed over yet (it became native after the migration) while its rule
+	// delivers: the rule keeps delivering it until a graph's trigger delivering it is turned on.
 	Legacy *LegacyRule
 	// RecipientKeys are the recipients the event declares (key and localized name).
 	RecipientKeys []RecipientKey
@@ -454,6 +457,10 @@ func (s *Service) List(ctx context.Context, a engine.Actor, locale string) ([]Ev
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
+	cutover, cut, err := s.cutover(ctx, a.TenantID)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
 	var names *recipientNames
 	out := []EventEntry{}
 	for _, d := range s.cfg.Definitions.Definitions() {
@@ -478,10 +485,15 @@ func (s *Service) List(ctx context.Context, a engine.Actor, locale string) ([]Ev
 		for _, rk := range d.RecipientKeys {
 			e.RecipientKeys = append(e.RecipientKeys, RecipientKey{Key: rk.Key, Name: notifications.Localized(rk.Name, locale)})
 		}
-		if !e.Native {
+		_, handed := cutover.Events[d.Key]
+		if !e.Native || (cut && !handed) {
 			rule, err := s.cfg.Rules.Rule(tctx, d.Key)
 			if err != nil {
 				return nil, serrors.Wrap(op, err)
+			}
+			if e.Native && !rule.Configured && !rule.Enabled {
+				out = append(out, e) // the rule delivers nothing: there is no prior setup to show
+				continue
 			}
 			if names == nil {
 				if names, err = s.names(tctx); err != nil {
@@ -891,11 +903,13 @@ func (s *Service) TestSend(ctx context.Context, a engine.Actor, eventKey string)
 	if err != nil {
 		return TestResult{}, serrors.Wrap(op, err)
 	}
-	// Until the tenant's cutover the rules deliver every event (a pending migration's graphs are off).
+	// Until the tenant's cutover hands the event over the rules deliver it (a pending migration's graphs are
+	// off; an event that became native after the migration stays on its rule until a trigger delivering it is
+	// turned on).
 	if native {
-		if _, cut, err := s.cfg.Cutovers.Get(tctx, a.TenantID); err != nil {
+		if c, cut, err := s.cutover(ctx, a.TenantID); err != nil {
 			return TestResult{}, serrors.Wrap(op, err)
-		} else if !cut {
+		} else if _, handed := c.Events[eventKey]; !cut || !handed {
 			native = false
 		}
 	}
@@ -968,4 +982,18 @@ func (s *Service) TestSend(ctx context.Context, a engine.Actor, eventKey string)
 		return TestResult{}, serrors.Wrap(op, err)
 	}
 	return res, nil
+}
+
+// cutover reads the tenant's cutover for display, in a transaction of its own: the shared cutover lock Get
+// takes is released at once, not held by the caller's transaction (a request's) while a migration or an
+// enable that hands an event over waits for it.
+func (s *Service) cutover(ctx context.Context, tenant uuid.UUID) (notifications.Cutover, bool, error) {
+	var c notifications.Cutover
+	var found bool
+	err := pgx.BeginFunc(ctx, s.cfg.DB, func(tx pgx.Tx) error {
+		var err error
+		c, found, err = s.cfg.Cutovers.Get(composables.WithTx(composables.WithTenantID(composables.WithPool(ctx, s.cfg.DB), tenant), tx), tenant)
+		return err
+	})
+	return c, found, err
 }

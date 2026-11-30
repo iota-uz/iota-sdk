@@ -168,9 +168,9 @@ export default function NotificationsPage(): JSX.Element {
       <Show when={e.description}><span class="text-xs text-300 line-clamp-2">{e.description}</span></Show>
     </div>
   )
-  const delivery = (e: NotificationEvent) => (
-    <Switch>
-      <Match when={!e.native}>
+  // The rule that delivers the event: an event no graph can start on, or one handed to graphs only once a
+  // trigger delivering it is turned on (it became one after the migration).
+  const legacy = (e: NotificationEvent) => (
         <div class="flex flex-col gap-1 text-sm" data-testid="legacy">
           <span class="flex items-center gap-1.5 text-200"><Icon name="clock" class="text-300" />{t('Notifications.Legacy.Title')}</span>
           <Show when={e.legacy} fallback={<span class="text-300">{t('Notifications.NotConfigured')}</span>}>
@@ -188,11 +188,15 @@ export default function NotificationsPage(): JSX.Element {
             )}
           </Show>
         </div>
-      </Match>
+  )
+  const delivery = (e: NotificationEvent) => (
+    <Switch>
+      <Match when={!e.native || (e.legacy && e.graphs.length === 0)}>{legacy(e)}</Match>
       <Match when={e.graphs.length === 0}>
         <span class="flex items-center gap-1.5 text-sm text-300" data-testid="not-configured"><Icon name="dot" />{t('Notifications.NotConfigured')}</span>
       </Match>
       <Match when={e.graphs.length > 0}>
+        <Show when={e.legacy}>{legacy(e)}</Show>
         <ul class="flex flex-col gap-1 text-sm" data-testid="event-graphs">
           <For each={e.graphs}>
             {(g) => (

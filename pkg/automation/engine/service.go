@@ -340,8 +340,12 @@ func lockConnections(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, v validat
 func (r *Runtime) enableTx(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID, version int, v validated, afterSeq *int64) error {
 	view, g := v.view, v.g
 	if r.cfg.OnEnable != nil && !InHook(ctx) {
-		if err := r.cfg.OnEnable(ctx, tx, a, id); err != nil {
+		seq, err := r.cfg.OnEnable(ctx, tx, a, id, version)
+		if err != nil {
 			return err
+		}
+		if afterSeq == nil {
+			afterSeq = seq
 		}
 	}
 	if err := lockConnections(ctx, tx, a.TenantID, v); err != nil {
