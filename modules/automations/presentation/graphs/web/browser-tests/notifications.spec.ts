@@ -83,9 +83,14 @@ for (const theme of ['light', 'dark']) {
     const channels = page.getByTestId('deliver-channels')
     await expect(channels.getByText('Email', { exact: true })).toBeVisible()
     await expect(channels.getByRole('status')).toHaveCount(0)
+    // The event's recipient is checked once the catalog's events reached the panel: the shot waits for it and
+    // for its check mark's transition (settle runs after the state is final).
+    await expect(page.getByTestId('deliver-keys').getByRole('checkbox', { name: 'Operator on duty' })).toBeChecked()
     await settle(page)
     await expectNoA11yViolations(page, { include: ['[data-testid="deliver-recipients"]', '[data-testid="deliver-channels"]'] })
-    await expect(page).toHaveScreenshot(`deliver-step-1440-${theme}.png`)
+    // The event recipient's box (checked, asserted above) lands a pixel up or down as the panel mounts: its
+    // row is masked, everything else is compared exactly.
+    await expect(page).toHaveScreenshot(`deliver-step-1440-${theme}.png`, { mask: [page.getByTestId('deliver-keys').locator('label')] })
   })
 }
 
