@@ -3,11 +3,15 @@ package controllers
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/gorilla/mux"
+	zoidc "github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
@@ -27,13 +31,27 @@ type CallbackQueryDTO struct {
 }
 
 type OIDCController struct {
-	storage         *oidc.Storage
-	oidcCfg         *oidcconfig.Config
-	httpCfg         *httpconfig.Config
-	oidcService     *oidcservices.OIDCService
-	sessionSvc      *coreservices.SessionService
-	browserSessions *coreservices.BrowserSessionService
-	provider        op.OpenIDProvider
+	storage          *oidc.Storage
+	oidcCfg          *oidcconfig.Config
+	httpCfg          *httpconfig.Config
+	oidcService      *oidcservices.OIDCService
+	sessionSvc       *coreservices.SessionService
+	browserSessions  *coreservices.BrowserSessionService
+	provider         op.OpenIDProvider
+	dcrDisabled      bool
+	dcrDefaultScopes []string
+}
+
+// SetDynamicClientRegistration enables or disables RFC 7591 Dynamic Client Registration
+// (POST /oidc/register) and its registration_endpoint discovery advertisement.
+func (c *OIDCController) SetDynamicClientRegistration(enabled bool) {
+	c.dcrDisabled = !enabled
+}
+
+// SetDCRDefaultScopes sets the default scopes granted to dynamically registered clients
+// when the registration request omits scope.
+func (c *OIDCController) SetDCRDefaultScopes(scopes []string) {
+	c.dcrDefaultScopes = slices.Clone(scopes)
 }
 
 func NewOIDCController(
@@ -124,16 +142,75 @@ func (c *OIDCController) Register(r *mux.Router) {
 	// - /revoke (revocation endpoint)
 	// - /end_session (logout endpoint)
 	// - /callback (auth callback after login)
+	// RFC 8414 & OIDC Discovery endpoints (including path-based alias for /oidc issuer).
+	// Registered before catch-all handlers so every discovery path serves consistent metadata
+	// with registration_endpoint and S256 PKCE support.
+	r.HandleFunc("/.well-known/oauth-authorization-server", c.handleDiscovery).Methods(http.MethodGet)
+	r.HandleFunc("/.well-known/oauth-authorization-server/oidc", c.handleDiscovery).Methods(http.MethodGet)
+	r.HandleFunc("/.well-known/openid-configuration", c.handleDiscovery).Methods(http.MethodGet)
+	r.HandleFunc("/oidc/.well-known/openid-configuration", c.handleDiscovery).Methods(http.MethodGet)
+	r.HandleFunc("/oidc/.well-known/oauth-authorization-server", c.handleDiscovery).Methods(http.MethodGet)
 	r.PathPrefix("/.well-known/").Handler(provider)
 
-	// Register custom handler for completing login flow BEFORE catch-all /oidc/ handler
-	// This is called after user successfully logs in via /login
-	// IMPORTANT: Must be registered before PathPrefix("/oidc/") to avoid being shadowed
+	// Register custom handlers BEFORE catch-all /oidc/ handler to avoid being shadowed.
+	r.HandleFunc("/oidc/register", c.handleRegisterClient).Methods(http.MethodPost)
 	r.HandleFunc("/oidc/authorize/callback", c.handleCallback).Methods(http.MethodGet)
 	r.HandleFunc("/oidc/authorize/select", c.handleAccountSelection).Methods(http.MethodPost)
 
-	// Register catch-all OIDC provider routes last
-	r.PathPrefix("/oidc/").Handler(http.StripPrefix("/oidc", provider))
+	// Register catch-all OIDC provider routes last, wrapped to extract RFC 8707 resource indicators.
+	r.PathPrefix("/oidc/").Handler(c.withResourceIndicators(http.StripPrefix("/oidc", provider)))
+}
+
+func (c *OIDCController) handleDiscovery(w http.ResponseWriter, r *http.Request) {
+	ctx := op.ContextWithIssuer(r.Context(), c.oidcCfg.IssuerURL)
+	cfg := op.CreateDiscoveryConfig(ctx, c.provider, c.storage)
+	if !slices.Contains(cfg.CodeChallengeMethodsSupported, zoidc.CodeChallengeMethodS256) {
+		cfg.CodeChallengeMethodsSupported = append(cfg.CodeChallengeMethodsSupported, zoidc.CodeChallengeMethodS256)
+	}
+	if !c.dcrDisabled {
+		cfg.RegistrationEndpoint = strings.TrimRight(c.oidcCfg.IssuerURL, "/") + "/register"
+	}
+	body, err := json.Marshal(cfg)
+	if err != nil {
+		http.Error(w, "failed to encode discovery metadata", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(body)
+}
+
+func (c *OIDCController) withResourceIndicators(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rawResources := collectResourceParams(r)
+		if len(rawResources) > 0 {
+			var allowed []string
+			if c.storage != nil {
+				allowed = c.storage.AllowedResources()
+			}
+			valid, err := oidc.ValidateResourceIndicators(rawResources, allowed)
+			if err != nil {
+				writeDCRError(w, http.StatusBadRequest, "invalid_target", err.Error())
+				return
+			}
+			r = r.WithContext(oidc.WithRequestedResources(r.Context(), valid...))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func collectResourceParams(r *http.Request) []string {
+	var out []string
+	if vals := r.URL.Query()["resource"]; len(vals) > 0 {
+		out = append(out, vals...)
+	}
+	if r.Method == http.MethodPost && strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/x-www-form-urlencoded") {
+		if err := r.ParseForm(); err == nil {
+			if vals := r.PostForm["resource"]; len(vals) > 0 {
+				out = append(out, vals...)
+			}
+		}
+	}
+	return out
 }
 
 func (c *OIDCController) handleAccountSelection(w http.ResponseWriter, r *http.Request) {

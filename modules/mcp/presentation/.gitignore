@@ -1,0 +1,4 @@
+# The embedded bundle (assets.go) is committed: the root ignores every dist/.
+!dist/
+.dist-build-*/
+dist.old/

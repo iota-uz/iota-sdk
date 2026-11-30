@@ -66,6 +66,8 @@ export { default as DateGroupHeader } from './components/DateGroupHeader';
 export { default as SessionSkeleton } from './components/SessionSkeleton';
 // Layout component
 export { BiChatLayout, type BiChatLayoutProps, type SidebarDrawerProps } from './components/BiChatLayout';
+// MCP inline cards (approval of an agent plan, undo of an applied operation)
+export { MCPApprovalCard, MCPUndoBanner, mcpCardMessages, mcpCardTranslator, type MCPApprovalCardProps, type MCPApprovalPlan, type MCPApproveResult, type MCPUndoBannerProps, type MCPCardLabels, type MCPCardLink, type MCPFetch, } from './components/mcp';
 // Specialized message components
 export { SystemMessage } from './components/SystemMessage';
 export { DebugPanel, type DebugPanelProps } from './components/DebugPanel';

@@ -17,6 +17,13 @@ type Principal struct {
 	Service  string
 	ClientID string
 	Scopes   Scopes
+	// Locale is the authenticated user's UI language (e.g. "ru", "en", "uz"),
+	// used to project localized UI labels, glossary, and error guidance.
+	Locale string
+	// TokenID identifies a scoped personal/contractor token when applicable.
+	TokenID string
+	// Channel records the trusted entry channel ("mcp", "chat", etc.).
+	Channel string
 }
 
 func (p Principal) Valid() bool {

@@ -24,6 +24,7 @@ package mcpwiring
 import (
 	"context"
 	"embed"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -33,13 +34,24 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/mcp"
 	"github.com/iota-uz/iota-sdk/pkg/mcp/changes"
+	"github.com/iota-uz/iota-sdk/pkg/mcp/execute"
+	"github.com/iota-uz/iota-sdk/pkg/mcp/glossary"
+	"github.com/iota-uz/iota-sdk/pkg/mcp/lookup"
+	"github.com/iota-uz/iota-sdk/pkg/mcp/problems"
+	"github.com/iota-uz/iota-sdk/pkg/mcp/reports"
+	"github.com/iota-uz/iota-sdk/pkg/mcp/spec"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
 
-// Defaults of the dispatch loop.
+// Defaults of the dispatch loop and default Kafig execute limits.
 const (
-	DefaultDispatchInterval = 5 * time.Second
-	DefaultDispatchLimit    = 100
+	DefaultDispatchInterval    = 5 * time.Second
+	DefaultDispatchLimit       = 100
+	defaultKafigTimeout        = 30 * time.Second
+	defaultKafigMaxTimeout     = 120 * time.Second
+	defaultKafigOutputBytes    = 256 * 1024
+	defaultKafigMaxOutputBytes = 1024 * 1024
+	defaultKafigMaxCodeBytes   = 128 * 1024
 )
 
 // Options are the Go values of the composition; there are no environment variables.
@@ -58,6 +70,34 @@ type Options struct {
 	Store changes.Store
 	// Effects deliver the external effects of applied changes by kind.
 	Effects map[string]changes.EffectHandler
+	// PolicyEngine evaluates autonomy rules and standing grants for guarded changes.
+	PolicyEngine *changes.PolicyEngine
+	// Notifier wakes WaitPlan listeners when a plan transitions state.
+	Notifier *changes.PlanNotifier
+	// Problems observes MCP tool calls and enables the report_problem entry-point tool when set.
+	Problems *problems.Journal
+	// Reports registers reports_list, reports_run, and reports_drill tools when set.
+	Reports *reports.Registry
+	// ReportsOptions optionally customizes reports.Tools (WithAuthorizer defaults to Authorizer).
+	ReportsOptions []reports.ToolsOption
+	// Glossary provides localized terminology for help search and app://glossary resources.
+	Glossary *glossary.Registry
+	// GlossaryLocalizer localizes glossary label/nav keys when Glossary is set.
+	GlossaryLocalizer glossary.LocalizeFunc
+	// SpecCatalog stores declarative EntitySpecs for PlanPresenter and glossary projection.
+	SpecCatalog *spec.Catalog
+	// HelpConfig enables the progressive 4-tier "help" discovery tool when set.
+	HelpConfig *lookup.HelpConfig
+	// Engine is optionally reused when building lookup.Help or execute.Runner; when nil a default
+	// mcp.Engine over Registry, Authorizer, Auditor, and Problems is constructed automatically.
+	Engine *mcp.Engine
+	// Kafig enables the in-process kafig JS/TS execute tool when true (or when ExecuteConfig /
+	// KafigOptions is configured).
+	Kafig bool
+	// KafigOptions tunes the kafig WASM runtime when Kafig is enabled.
+	KafigOptions []execute.KafigOption
+	// ExecuteConfig overrides limits, artifacts, workspace, or policy for the execute tool.
+	ExecuteConfig *execute.Config
 	// Tune adjusts the changes configuration (TTLs, limits, the tool policy) before the service is built.
 	Tune func(cfg *changes.Config)
 	// DispatchInterval is how often DispatchEffects runs (default DefaultDispatchInterval).
@@ -163,6 +203,31 @@ func (c *component) Build(b *composition.Builder) error {
 	const op = serrors.Op("mcpwiring.Build")
 	holder := &Changes{}
 	composition.Provide[*Changes](b, func() *Changes { return holder })
+	if c.opts.PolicyEngine != nil {
+		pe := c.opts.PolicyEngine
+		composition.Provide[*changes.PolicyEngine](b, func() *changes.PolicyEngine { return pe })
+	}
+	if c.opts.Notifier != nil {
+		n := c.opts.Notifier
+		composition.Provide[*changes.PlanNotifier](b, func() *changes.PlanNotifier { return n })
+	}
+	if c.opts.Problems != nil {
+		p := c.opts.Problems
+		composition.Provide[*problems.Journal](b, func() *problems.Journal { return p })
+	}
+	if c.opts.Reports != nil {
+		r := c.opts.Reports
+		composition.Provide[*reports.Registry](b, func() *reports.Registry { return r })
+	}
+	if c.opts.Glossary != nil {
+		g := c.opts.Glossary
+		composition.Provide[*glossary.Registry](b, func() *glossary.Registry { return g })
+	}
+	if c.opts.SpecCatalog != nil {
+		sc := c.opts.SpecCatalog
+		composition.Provide[*spec.Catalog](b, func() *spec.Catalog { return sc })
+	}
+
 	if !c.opts.Enabled() {
 		if logger := b.Context().Logger(); logger != nil {
 			logger.Info("mcp operations are off: no MCP registry (mcpwiring.Options.Registry)")
@@ -189,30 +254,44 @@ func (c *component) Build(b *composition.Builder) error {
 			store = changes.NewPostgresStore(pool)
 		}
 		return []composition.Hook{{Name: "mcp.wiring", Start: func(ctx context.Context) (composition.StopFn, error) {
-			svc, err := c.register(container, store)
+			svc, runner, err := c.register(container, store)
 			if err != nil {
 				return nil, serrors.Wrap(op, err)
 			}
 			holder.set(svc)
-			if !background {
-				return func(context.Context) error { return nil }, nil
+			var stopDispatch composition.StopFn
+			if background {
+				stopDispatch = c.dispatch(composition.LifecycleContext(ctx), svc, log)
 			}
-			return c.dispatch(composition.LifecycleContext(ctx), svc, log), nil
+			return func(stopCtx context.Context) error {
+				var errs []error
+				if stopDispatch != nil {
+					if err := stopDispatch(stopCtx); err != nil {
+						errs = append(errs, err)
+					}
+				}
+				if runner != nil {
+					if err := runner.Close(stopCtx); err != nil {
+						errs = append(errs, err)
+					}
+				}
+				return errors.Join(errs...)
+			}, nil
 		}}}, nil
 	})
 	return nil
 }
 
-// register builds the changes service over the contributed kinds and registers the contributed tools
-// and the changes tools in the registry.
-func (c *component) register(container *composition.Container, store changes.Store) (*changes.Service, error) {
+// register builds the changes service over the contributed kinds and registers the contributed tools,
+// changes tools, and optional v2 tools (report_problem, reports_*, help, execute) in the registry.
+func (c *component) register(container *composition.Container, store changes.Store) (*changes.Service, *execute.Runner, error) {
 	toolSets, err := composition.Contributions[toolSet](container)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	kindSets, err := composition.Contributions[kindSet](container)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var tools []mcp.Tool
 	for _, set := range toolSets {
@@ -223,20 +302,127 @@ func (c *component) register(container *composition.Container, store changes.Sto
 		kinds = append(kinds, set...)
 	}
 	cfg := changes.Config{
-		Store: store, Authorizer: c.opts.Authorizer, Kinds: kinds, Effects: c.opts.Effects,
-		ApprovalURL: c.opts.ApprovalURL, Auditor: c.opts.Auditor,
+		Store:        store,
+		Authorizer:   c.opts.Authorizer,
+		Kinds:        kinds,
+		Effects:      c.opts.Effects,
+		ApprovalURL:  c.opts.ApprovalURL,
+		Auditor:      c.opts.Auditor,
+		PolicyEngine: c.opts.PolicyEngine,
+		Notifier:     c.opts.Notifier,
 	}
 	if c.opts.Tune != nil {
 		c.opts.Tune(&cfg)
 	}
 	svc, err := changes.NewService(cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := c.opts.Registry.Register(append(tools, svc.Tools()...)...); err != nil {
-		return nil, err
+
+	allTools := make([]mcp.Tool, 0, len(tools)+len(svc.Tools())+6)
+	allTools = append(allTools, tools...)
+	allTools = append(allTools, svc.Tools()...)
+
+	if c.opts.Problems != nil {
+		allTools = append(allTools, problems.ReportTool(c.opts.Problems))
 	}
-	return svc, nil
+
+	if c.opts.Reports != nil {
+		repOpts := make([]reports.ToolsOption, 0, len(c.opts.ReportsOptions)+1)
+		repOpts = append(repOpts, reports.WithAuthorizer(c.opts.Authorizer))
+		repOpts = append(repOpts, c.opts.ReportsOptions...)
+		repTools, err := reports.Tools(c.opts.Reports, repOpts...)
+		if err != nil {
+			return nil, nil, err
+		}
+		allTools = append(allTools, repTools...)
+	}
+
+	var engine *mcp.Engine
+	ensureEngine := func() (*mcp.Engine, error) {
+		if engine != nil {
+			return engine, nil
+		}
+		if c.opts.Engine != nil {
+			engine = c.opts.Engine
+			return engine, nil
+		}
+		engOpts := []mcp.EngineOption{mcp.WithAuditor(c.opts.Auditor)}
+		if c.opts.Problems != nil {
+			engOpts = append(engOpts, mcp.WithCallObserver(c.opts.Problems))
+		}
+		var err error
+		engine, err = mcp.NewEngine(c.opts.Registry, c.opts.Authorizer, engOpts...)
+		return engine, err
+	}
+
+	if c.opts.HelpConfig != nil {
+		eng, err := ensureEngine()
+		if err != nil {
+			return nil, nil, err
+		}
+		helpCfg := *c.opts.HelpConfig
+		if helpCfg.Glossary == nil && c.opts.Glossary != nil {
+			helpCfg.Glossary = glossary.NewTermLookup(c.opts.Glossary, c.opts.GlossaryLocalizer)
+		}
+		helpTool, err := lookup.Help(eng, helpCfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		allTools = append(allTools, helpTool)
+	}
+
+	var runner *execute.Runner
+	if c.opts.Kafig || c.opts.ExecuteConfig != nil || len(c.opts.KafigOptions) > 0 {
+		eng, err := ensureEngine()
+		if err != nil {
+			return nil, nil, err
+		}
+		var execCfg execute.Config
+		if c.opts.ExecuteConfig != nil {
+			execCfg = *c.opts.ExecuteConfig
+		}
+		if execCfg.Engine == nil {
+			execCfg.Engine = eng
+		}
+		execCfg.Limits = defaultExecuteLimits(execCfg.Limits)
+		if execCfg.Runtime == nil && execCfg.Manager == nil {
+			runner, err = execute.NewKafigRunner(execCfg, c.opts.KafigOptions...)
+		} else {
+			runner, err = execute.NewRunner(execCfg)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		allTools = append(allTools, runner.Tool())
+	}
+
+	if err := c.opts.Registry.Register(allTools...); err != nil {
+		if runner != nil {
+			_ = runner.Close(context.Background())
+		}
+		return nil, nil, err
+	}
+	return svc, runner, nil
+}
+
+func defaultExecuteLimits(l execute.Limits) execute.Limits {
+	if l.DefaultTimeout <= 0 {
+		l.DefaultTimeout = defaultKafigTimeout
+	}
+	if l.MaxTimeout < l.DefaultTimeout {
+		l.MaxTimeout = max(defaultKafigMaxTimeout, l.DefaultTimeout)
+	}
+	if l.DefaultOutputBytes <= 0 {
+		l.DefaultOutputBytes = defaultKafigOutputBytes
+	}
+	if l.MaxOutputBytes < l.DefaultOutputBytes {
+		l.MaxOutputBytes = max(defaultKafigMaxOutputBytes, l.DefaultOutputBytes)
+	}
+	if l.MaxCodeBytes <= 0 {
+		l.MaxCodeBytes = defaultKafigMaxCodeBytes
+	}
+	return l
 }
 
 // logger is what the dispatch loop logs with (the build context's logger).

@@ -34,11 +34,13 @@ const (
 	StatusCancelled = "cancelled"
 	StatusTimedOut  = "timed_out"
 
-	ErrorPython        = "python_error"
-	ErrorCancelled     = "cancelled"
-	ErrorTimeout       = "timeout"
-	ErrorLimitExceeded = "limit_exceeded"
-	ErrorRuntimeLost   = "runtime_lost"
+	ErrorPython               = "python_error"
+	ErrorJS                   = "js_error"
+	ErrorUnsupportedInExecute = "unsupported_in_execute"
+	ErrorCancelled            = "cancelled"
+	ErrorTimeout              = "timeout"
+	ErrorLimitExceeded        = "limit_exceeded"
+	ErrorRuntimeLost          = "runtime_lost"
 
 	busyRetryAfter = time.Second
 	outputDir      = "out"
@@ -59,8 +61,14 @@ type Limits struct {
 
 type Config struct {
 	Engine *mcp.Engine
-	// Manager is the local Python runtime. Nil means the runtime is disabled:
-	// execute answers dependency_unavailable and never falls back elsewhere.
+	// Runtime is a pluggable script runtime (e.g. NewKafigRuntime). When set,
+	// Execute delegates to Runtime instead of the legacy Python Manager.
+	Runtime Runtime
+	// UseDefaultKafig creates a default kafig JS/TS runtime inside NewRunner
+	// when both Runtime and Manager are nil.
+	UseDefaultKafig bool
+	// Manager is the legacy local Python runtime. When both Runtime and Manager
+	// are nil (and UseDefaultKafig is false), execute answers dependency_unavailable.
 	Manager  pykernel.Manager
 	WorkRoot string
 	Limits   Limits
@@ -174,10 +182,10 @@ func NewRunner(cfg Config) (*Runner, error) {
 	if cfg.Engine == nil {
 		return nil, serrors.New(serrors.Invalid, "engine is required").WithOp(op)
 	}
-	if cfg.Manager != nil && cfg.WorkRoot == "" {
+	if cfg.Runtime == nil && cfg.Manager != nil && cfg.WorkRoot == "" {
 		return nil, serrors.New(serrors.Invalid, "work root is required with a runtime").WithOp(op)
 	}
-	if cfg.Manager != nil && !cfg.InsecureAllowUnconfinedRuntime {
+	if cfg.Runtime == nil && cfg.Manager != nil && !cfg.InsecureAllowUnconfinedRuntime {
 		rep, ok := cfg.Manager.(isolationReporter)
 		if !ok {
 			return nil, serrors.New(serrors.Invalid, "the Python runtime does not report its sandbox").WithOp(op)
@@ -191,21 +199,57 @@ func NewRunner(cfg Config) (*Runner, error) {
 		l.MaxOutputBytes < l.DefaultOutputBytes || l.MaxCodeBytes <= 0 {
 		return nil, serrors.New(serrors.Invalid, "runtime limits need positive defaults not above their maxima").WithOp(op)
 	}
+	if cfg.Runtime == nil && cfg.Manager == nil && cfg.UseDefaultKafig {
+		rt, err := NewKafigRuntime()
+		if err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
+		cfg.Runtime = rt
+	}
 	return &Runner{cfg: cfg, generations: make(map[string]generation), gates: make(map[string]*gate)}, nil
+}
+
+// NewKafigRunner builds a Runner backed by the in-process kafig JS/TS runtime.
+// If cfg.Runtime is nil, NewKafigRuntime(opts...) is created automatically.
+func NewKafigRunner(cfg Config, opts ...KafigOption) (*Runner, error) {
+	const op serrors.Op = "execute.NewKafigRunner"
+	if cfg.Runtime == nil {
+		rt, err := NewKafigRuntime(opts...)
+		if err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
+		cfg.Runtime = rt
+	}
+	return NewRunner(cfg)
+}
+
+// Close releases resources held by a pluggable Runtime, if configured.
+func (r *Runner) Close(ctx context.Context) error {
+	if r.cfg.Runtime != nil {
+		return r.cfg.Runtime.Close(ctx)
+	}
+	return nil
 }
 
 // Tool registers execute itself as an entry point: transports publish it, and
 // it is host-only so isolated code cannot call execute recursively.
 func (r *Runner) Tool() mcp.Tool {
 	l := r.cfg.Limits
+	desc := "Run Python with a typed `tools` namespace generated from the same tools you can call directly. " +
+		"Top-level await is supported: `r = await tools.<name>(...)` returns {ok, data} or {ok: false, error}. " +
+		"Only values passed to emit(value) reach you as data; stdout and stderr are returned truncated. " +
+		"Files written to ./out are returned as artifacts. Writes inside the script are separate operations, not one transaction. " +
+		"r = await tools.describe() lists the operations available to you when the application registers describe. " +
+		"Pass an argument named after a Python keyword with **, e.g. **{\"from\": \"2026-01-01\"}."
+	if r.cfg.Runtime != nil {
+		desc = "Run JavaScript/TypeScript in an isolated WASM sandbox with a `tools` namespace generated from the tools you can call directly. " +
+			"Top-level await is supported: `const r = await tools.<name>(input)` (and dotted namespaces like `tools.automation.list(input)` when unambiguous) returns {ok, data} or {ok: false, error}. " +
+			"Only values passed to emit(value) reach you as data; console.log/console.error output is returned truncated. " +
+			"Imports and require are disabled; use tools.* instead. Writes inside the script are separate operations, not one transaction."
+	}
 	return &tool{runner: r, spec: mcp.Spec{
-		Name: ToolName,
-		Description: "Run Python with a typed `tools` namespace generated from the same tools you can call directly. " +
-			"Top-level await is supported: `r = await tools.<name>(...)` returns {ok, data} or {ok: false, error}. " +
-			"Only values passed to emit(value) reach you as data; stdout and stderr are returned truncated. " +
-			"Files written to ./out are returned as artifacts. Writes inside the script are separate operations, not one transaction. " +
-			"r = await tools.describe() lists the operations available to you when the application registers describe. " +
-			"Pass an argument named after a Python keyword with **, e.g. **{\"from\": \"2026-01-01\"}.",
+		Name:        ToolName,
+		Description: desc,
 		Input: &jsonschema.Schema{
 			Type:                 "object",
 			AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}},
@@ -253,8 +297,8 @@ func (t *tool) Call(ctx context.Context, input json.RawMessage) (any, error) {
 // cancellation and timeouts never undo commits already made by the script,
 // whose operation ids are returned so they can be checked instead of rerun.
 func (r *Runner) Execute(ctx context.Context, in Input) (Result, error) {
-	if r.cfg.Manager == nil {
-		return Result{}, mcp.Fail(mcp.CodeDependencyUnavailable, mcp.RecoveryRetryLater, "the Python runtime is not available")
+	if r.cfg.Runtime == nil && r.cfg.Manager == nil {
+		return Result{}, mcp.Fail(mcp.CodeDependencyUnavailable, mcp.RecoveryRetryLater, "the script runtime is not available")
 	}
 	p, ok := mcp.PrincipalFrom(ctx)
 	if !ok {
@@ -274,6 +318,32 @@ func (r *Runner) Execute(ctx context.Context, in Input) (Result, error) {
 	key := p.TenantID.String() + "/" + p.Subject() + "/" + workspace
 	sum := sha256.Sum256([]byte(key))
 	nsID := hex.EncodeToString(sum[:16])
+
+	if r.cfg.Runtime != nil {
+		res, err := r.cfg.Runtime.Run(ctx, RunRequest{
+			RunID:          uuid.NewString(),
+			NamespaceID:    nsID,
+			Code:           in.Code,
+			Timeout:        timeout,
+			MaxOutputBytes: outputCap,
+			Engine:         r.cfg.Engine,
+			Operations:     r.cfg.Engine.Operations(ctx),
+		})
+		if err != nil {
+			return Result{}, err
+		}
+		if res.Emitted == nil {
+			res.Emitted = []json.RawMessage{}
+		}
+		if res.Artifacts == nil {
+			res.Artifacts = []Artifact{}
+		}
+		if res.OperationIDs == nil {
+			res.OperationIDs = []string{}
+		}
+		return res, nil
+	}
+
 	workdir := filepath.Join(r.cfg.WorkRoot, nsID)
 	outDir := filepath.Join(workdir, outputDir)
 	release, ok := r.enter(key)

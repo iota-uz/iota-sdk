@@ -550,3 +550,281 @@ func TestService_OperationGetNeedsExactlyOneSelector(t *testing.T) {
 		assert.Equal(t, mcp.CodeInvalidInput, f.Code)
 	}
 }
+
+func TestApplyDirect_DryRunAutoAndEscalation(t *testing.T) {
+	t.Parallel()
+	h := newMemHarness(t, true)
+
+	// 1. Dry-run returns preview without committing any business data.
+	preview, f := call[changes.ApplyDirectResult](t, h.engine, h.ctx, changes.ToolApply, map[string]any{
+		"changes": []any{
+			map[string]any{"op": "create", "entity": "payment", "fields": map[string]any{"body": "dry", "amount": 5000, "currency": "UZS"}},
+		},
+		"reason":  "preview only",
+		"dry_run": true,
+	})
+	require.Nil(t, f)
+	assert.Equal(t, changes.DirectStatusPreview, preview.Status)
+	assert.Equal(t, changes.ModeAuto, preview.ExecutionMode)
+	assert.NotEmpty(t, preview.PlanID)
+	assert.NotEmpty(t, preview.PlanHash)
+	assert.Equal(t, 0, h.domain.count(), "dry_run must not write business data")
+
+	// 2. Safe change auto-applies in one step and is idempotent on replay.
+	applyInput := map[string]any{
+		"changes": []any{
+			map[string]any{"op": "create", "entity": "payment", "fields": map[string]any{"body": "auto", "amount": 5000, "currency": "UZS"}},
+		},
+		"reason":          "small payment",
+		"idempotency_key": "direct-auto-1",
+	}
+	applied, f := call[changes.ApplyDirectResult](t, h.engine, h.ctx, changes.ToolApply, applyInput)
+	require.Nil(t, f)
+	assert.Equal(t, changes.DirectStatusApplied, applied.Status)
+	assert.Equal(t, changes.ModeAuto, applied.ExecutionMode)
+	assert.True(t, applied.Undoable)
+	require.NotNil(t, applied.Receipt)
+	assert.Equal(t, 1, h.domain.count())
+
+	replayed, f := call[changes.ApplyDirectResult](t, h.engine, h.ctx, changes.ToolApply, applyInput)
+	require.Nil(t, f)
+	assert.Equal(t, applied.OperationID, replayed.OperationID)
+	assert.Equal(t, 1, h.domain.count(), "replaying idempotency_key must not write twice")
+
+	// 3. High amount escalates to approval_required with policy_reasons and Next hint.
+	esc, f := call[changes.ApplyDirectResult](t, h.engine, h.ctx, changes.ToolApply, map[string]any{
+		"changes": []any{
+			map[string]any{"op": "create", "entity": "payment", "fields": map[string]any{
+				"body": "large", "amount": changes.DefaultAutoGuardedMaxUZSMinor + 100, "currency": "UZS",
+			}},
+		},
+		"reason":          "vendor payout",
+		"idempotency_key": "direct-esc-1",
+	})
+	require.Nil(t, f)
+	assert.Equal(t, changes.DirectStatusApprovalRequired, esc.Status)
+	assert.Equal(t, changes.ModeApprove, esc.ExecutionMode)
+	assert.NotEmpty(t, esc.PlanID)
+	assert.NotEmpty(t, esc.PlanHash)
+	assert.Equal(t, "https://erp.test/mcp/plans/"+esc.PlanID, esc.ApprovalURL)
+	require.NotEmpty(t, esc.PolicyReasons)
+	assert.Contains(t, esc.Next, "plans_wait")
+	assert.Equal(t, 1, h.domain.count(), "escalated plan must not commit before approval")
+
+	stored, err := h.svc.ReviewPlan(h.ctx, esc.PlanID)
+	require.NoError(t, err)
+	assert.Equal(t, changes.PlanStatusPendingApproval, stored.Status)
+	assert.Equal(t, "direct-esc-1", stored.IdempotencyKey)
+	assert.Equal(t, esc.PolicyReasons, stored.PolicyReasons)
+}
+
+func TestApproveAndApply_PartialExclusionsAndRememberGrant(t *testing.T) {
+	t.Parallel()
+	h := newMemHarness(t, true)
+
+	// Seed an existing record so we can include a destructive delete alongside two creates.
+	seed, f := call[changes.ApplyDirectResult](t, h.engine, h.ctx, changes.ToolApply, map[string]any{
+		"changes":         []any{map[string]any{"op": "create", "entity": "payment", "fields": map[string]any{"body": "seed", "amount": 100, "currency": "UZS"}}},
+		"idempotency_key": "seed-1",
+	})
+	require.Nil(t, f)
+	seedID := seed.Receipt.Items[0].ID
+
+	// Batch with a large create (index 0), a delete (index 1), and a small create (index 2).
+	esc, f := call[changes.ApplyDirectResult](t, h.engine, h.ctx, changes.ToolApply, map[string]any{
+		"changes": []any{
+			map[string]any{"op": "create", "entity": "payment", "fields": map[string]any{"body": "keep-big", "amount": 20_000_000_00, "currency": "UZS"}},
+			map[string]any{"op": "delete", "entity": "payment", "id": seedID, "expected_revision": "1", "fields": map[string]any{}},
+			map[string]any{"op": "create", "entity": "payment", "fields": map[string]any{"body": "keep-small", "amount": 500, "currency": "UZS"}},
+		},
+		"idempotency_key": "partial-1",
+	})
+	require.Nil(t, f)
+	require.Equal(t, changes.DirectStatusApprovalRequired, esc.Status)
+
+	// Approver lacks Payment.Delete, so approving everything is forbidden.
+	h.mu.Lock()
+	h.denied["Payment.Delete"] = true
+	h.mu.Unlock()
+	_, err := h.svc.ApproveAndApply(h.ctx, esc.PlanID, esc.PlanHash, changes.ApproveOptions{})
+	require.Error(t, err)
+	assert.Equal(t, mcp.CodeForbidden, mcp.FailureFrom(err).Code)
+
+	// Excluding all items is invalid.
+	_, err = h.svc.ApproveAndApply(h.ctx, esc.PlanID, esc.PlanHash, changes.ApproveOptions{
+		ExcludedIndices: []int{0, 1, 2},
+	})
+	require.Error(t, err)
+	assert.Equal(t, mcp.CodeInvalidInput, mcp.FailureFrom(err).Code)
+
+	// Excluding index 1 (the delete) succeeds, records excluded_indices, recomputes hash,
+	// commits only the 2 creates, and creates a RememberGrant for payment.create up to 30M UZS.
+	capAmt := int64(30_000_000_00)
+	op, err := h.svc.ApproveAndApply(h.ctx, esc.PlanID, esc.PlanHash, changes.ApproveOptions{
+		ExcludedIndices: []int{1},
+		RememberGrant: &changes.PolicyGrantInput{
+			Entity:         "payment",
+			Op:             "create",
+			MaxAmountMinor: &capAmt,
+			Currency:       "UZS",
+			MaxBatch:       5,
+			TTL:            24 * time.Hour,
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, changes.OperationSucceeded, op.Status)
+	require.NotNil(t, op.Receipt)
+	require.Len(t, op.Receipt.Items, 2)
+	_, seedStillExists := h.domain.get(seedID)
+	assert.True(t, seedStillExists, "excluded delete must not execute")
+	assert.Equal(t, 3, h.domain.count())
+
+	updatedPlan, err := h.svc.ReviewPlan(h.ctx, esc.PlanID)
+	require.NoError(t, err)
+	assert.Equal(t, changes.PlanStatusApplied, updatedPlan.Status)
+	assert.Equal(t, op.ID, updatedPlan.AppliedOperationID)
+	assert.Equal(t, []int{1}, updatedPlan.ExcludedIndices)
+	assert.NotEqual(t, esc.PlanHash, updatedPlan.Hash, "hash must be recomputed after excluding items")
+
+	// Next large payment within the RememberGrant cap auto-applies immediately!
+	nextRes, f := call[changes.ApplyDirectResult](t, h.engine, h.ctx, changes.ToolApply, map[string]any{
+		"changes": []any{
+			map[string]any{"op": "create", "entity": "payment", "fields": map[string]any{"body": "covered-by-grant", "amount": 25_000_000_00, "currency": "UZS"}},
+		},
+		"idempotency_key": "grant-auto-1",
+	})
+	require.Nil(t, f)
+	assert.Equal(t, changes.DirectStatusApplied, nextRes.Status)
+	assert.Equal(t, changes.ModeAuto, nextRes.ExecutionMode)
+	assert.Equal(t, 4, h.domain.count())
+}
+
+func TestReject_BlocksApplyWithHumanNote(t *testing.T) {
+	t.Parallel()
+	h := newMemHarness(t, true)
+
+	esc, f := call[changes.ApplyDirectResult](t, h.engine, h.ctx, changes.ToolApply, map[string]any{
+		"changes": []any{
+			map[string]any{"op": "create", "entity": "payment", "fields": map[string]any{"body": "nope", "amount": 99_000_000_00, "currency": "UZS"}},
+		},
+		"idempotency_key": "rej-1",
+	})
+	require.Nil(t, f)
+	require.Equal(t, changes.DirectStatusApprovalRequired, esc.Status)
+
+	// Note over 1000 runes is rejected.
+	tooLong := make([]rune, 1001)
+	for i := range tooLong {
+		tooLong[i] = 'я'
+	}
+	_, err := h.svc.Reject(h.ctx, esc.PlanID, string(tooLong))
+	require.Error(t, err)
+	assert.Equal(t, mcp.CodeInvalidInput, mcp.FailureFrom(err).Code)
+
+	rejected, err := h.svc.Reject(h.ctx, esc.PlanID, "duplicate invoice, do not pay")
+	require.NoError(t, err)
+	assert.Equal(t, changes.PlanStatusRejected, rejected.Status)
+	assert.Equal(t, "user:42", rejected.RejectedBy)
+	assert.NotNil(t, rejected.RejectedAt)
+	assert.Equal(t, "duplicate invoice, do not pay", rejected.RejectionNote)
+
+	// Applying the rejected plan via 2-step Apply fails with CodePlanRejected containing the note.
+	_, f = call[operationView](t, h.engine, h.ctx, changes.ToolApply, map[string]any{
+		"plan_id":         esc.PlanID,
+		"plan_hash":       esc.PlanHash,
+		"idempotency_key": "rej-apply-1",
+	})
+	require.NotNil(t, f)
+	assert.Equal(t, mcp.CodePlanRejected, f.Code)
+	assert.Contains(t, f.Message, "duplicate invoice, do not pay")
+
+	// ApproveAndApply on a rejected plan also fails with CodePlanRejected.
+	_, err = h.svc.ApproveAndApply(h.ctx, esc.PlanID, esc.PlanHash, changes.ApproveOptions{})
+	require.Error(t, err)
+	assert.Equal(t, mcp.CodePlanRejected, mcp.FailureFrom(err).Code)
+}
+
+func TestService_ManagementQueriesAndCompactSchemas(t *testing.T) {
+	t.Parallel()
+	h := newMemHarness(t, true)
+	tid := h.tenant.String()
+
+	// Verify schemas stay compact (no monolithic allOf branches).
+	prepSpec, ok := h.engine.Registry().Spec(changes.ToolPrepare)
+	require.True(t, ok)
+	assert.Empty(t, prepSpec.Input.Defs)
+	assert.Empty(t, prepSpec.Input.Properties["changes"].Items.AllOf)
+
+	applySpec, ok := h.engine.Registry().Spec(changes.ToolApply)
+	require.True(t, ok)
+	assert.Empty(t, applySpec.Input.Defs)
+
+	// Unknown fields in changes are still rejected as CodeInvalidInput.
+	_, f := call[changes.ApplyDirectResult](t, h.engine, h.ctx, changes.ToolApply, map[string]any{
+		"changes": []any{
+			map[string]any{"op": "create", "entity": "payment", "fields": map[string]any{"body": "x", "rogue_field": true}},
+		},
+	})
+	require.NotNil(t, f)
+	assert.Equal(t, mcp.CodeInvalidInput, f.Code)
+	assert.NotEmpty(t, f.Issues)
+
+	// Policy rules CRUD + CEL validation.
+	_, err := h.svc.UpsertPolicyRule(h.ctx, changes.PolicyRule{
+		TenantID: tid, Entity: "payment", Op: "create", Mode: changes.ModeApprove, Expression: "not_valid((", Enabled: true,
+	})
+	require.Error(t, err)
+	assert.Equal(t, mcp.CodeInvalidInput, mcp.FailureFrom(err).Code)
+
+	savedRule, err := h.svc.UpsertPolicyRule(h.ctx, changes.PolicyRule{
+		TenantID: tid, Entity: "payment", Op: "create", Mode: changes.ModeApprove,
+		Expression: `amount_minor > 100`, Priority: 5, Description: "low cap", Enabled: true,
+	})
+	require.NoError(t, err)
+	rules, err := h.svc.ListPolicyRules(h.ctx, tid)
+	require.NoError(t, err)
+	require.Len(t, rules, 1)
+	assert.Equal(t, savedRule.ID, rules[0].ID)
+
+	// The new rule forces approval on a 200 minor-unit payment.
+	esc, f := call[changes.ApplyDirectResult](t, h.engine, h.ctx, changes.ToolApply, map[string]any{
+		"changes": []any{map[string]any{"op": "create", "entity": "payment", "fields": map[string]any{"body": "ruled", "amount": 200, "currency": "UZS"}}},
+	})
+	require.Nil(t, f)
+	assert.Equal(t, changes.DirectStatusApprovalRequired, esc.Status)
+	assert.Equal(t, []string{"low cap"}, esc.PolicyReasons)
+
+	require.NoError(t, h.svc.DeletePolicyRule(h.ctx, tid, savedRule.ID))
+	rules, err = h.svc.ListPolicyRules(h.ctx, tid)
+	require.NoError(t, err)
+	assert.Empty(t, rules)
+
+	// Policy grants CRUD.
+	grant, err := h.svc.CreatePolicyGrant(h.ctx, changes.PolicyGrant{
+		TenantID: tid, Entity: "payment", Op: "create", Currency: "UZS", MaxBatch: 3,
+	})
+	require.NoError(t, err)
+	grants, err := h.svc.ListPolicyGrants(h.ctx, tid, true)
+	require.NoError(t, err)
+	require.Len(t, grants, 1)
+	require.NoError(t, h.svc.RevokePolicyGrant(h.ctx, tid, grant.ID))
+	grants, err = h.svc.ListPolicyGrants(h.ctx, tid, true)
+	require.NoError(t, err)
+	assert.Empty(t, grants)
+
+	// ListPlans and ListOperations.
+	plans, err := h.svc.ListPlans(h.ctx, tid, changes.PlanFilter{Status: changes.PlanStatusPendingApproval})
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+
+	_, f = call[changes.ApplyDirectResult](t, h.engine, h.ctx, changes.ToolApply, map[string]any{
+		"changes":         []any{map[string]any{"op": "create", "entity": "payment", "fields": map[string]any{"body": "listed", "amount": 50, "currency": "UZS"}}},
+		"idempotency_key": "list-op-1",
+	})
+	require.Nil(t, f)
+	onlyUndoable := true
+	ops, err := h.svc.ListOperations(h.ctx, tid, changes.OperationFilter{Undoable: &onlyUndoable})
+	require.NoError(t, err)
+	require.Len(t, ops, 1)
+	assert.True(t, ops[0].Undoable)
+}

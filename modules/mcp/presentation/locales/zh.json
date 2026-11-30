@@ -1,0 +1,55 @@
+{
+  "Modules": {
+    "MCP": "AI 与 MCP"
+  },
+  "NavigationLinks": {
+    "MCP": {
+      "Title": "AI 与 MCP",
+      "Connections": "连接",
+      "Approvals": "审批",
+      "Activity": "活动",
+      "Policies": "策略",
+      "Problems": "问题"
+    }
+  },
+  "Permissions": {
+    "MCP.Manage": "管理 AI 与 MCP",
+    "MCP.Approvals.Read": "查看 MCP 审批",
+    "MCP.Approvals.Decide": "批准或拒绝 MCP 计划",
+    "MCP.Activity.Read": "查看 MCP 活动",
+    "MCP.Activity.Undo": "撤销 MCP 操作",
+    "MCP.Policies.Manage": "管理 MCP 策略",
+    "MCP.Problems.Read": "查看 MCP 问题",
+    "MCP.Problems.Resolve": "解决 MCP 问题",
+    "MCP.Tokens.Manage": "管理 MCP 令牌与连接"
+  },
+  "Resources": {
+    "mcp": "AI 与 MCP",
+    "mcp_approval": "MCP 审批",
+    "mcp_activity": "MCP 活动",
+    "mcp_policy": "MCP 策略",
+    "mcp_problem": "MCP 问题",
+    "mcp_token": "MCP 令牌"
+  },
+  "Settings": {
+    "Hub": {
+      "Pages": {
+        "MCP": {
+          "Name": "AI 与 MCP",
+          "Summary": "连接 AI 助手，管理访问令牌、审批和自主策略"
+        }
+      }
+    }
+  },
+  "MCP": {
+    "Meta": {
+      "Title": "AI 与 MCP",
+      "ConnectionsTitle": "AI 与 MCP 连接",
+      "ApprovalsTitle": "MCP 审批",
+      "PlanTitle": "审核变更计划",
+      "ActivityTitle": "MCP 活动",
+      "PoliciesTitle": "MCP 策略",
+      "ProblemsTitle": "MCP 问题"
+    }
+  }
+}

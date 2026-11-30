@@ -1,11 +1,14 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
@@ -52,10 +55,40 @@ type ConfirmingAuditor interface {
 	RecordConfirmed(ctx context.Context, e AuditEntry) error
 }
 
+// CallEvent captures non-secret telemetry about a single Engine.Call invocation
+// for observers such as problem journals and metrics collectors.
+type CallEvent struct {
+	RequestID   string
+	Tool        string
+	Subject     string
+	TenantID    uuid.UUID
+	ClientID    string
+	Channel     string
+	Nested      bool
+	Duration    time.Duration
+	OK          bool
+	ErrorCode   Code
+	ErrorMsg    string
+	OperationID string
+	Input       json.RawMessage
+}
+
+// CallObserver receives a CallEvent after every Engine.Call completes.
+type CallObserver interface {
+	Observe(ctx context.Context, ev CallEvent)
+}
+
+// CallObserverFunc adapts a function to CallObserver.
+type CallObserverFunc func(ctx context.Context, ev CallEvent)
+
+func (f CallObserverFunc) Observe(ctx context.Context, ev CallEvent) { f(ctx, ev) }
+
 type Engine struct {
-	registry *Registry
-	authz    Authorizer
-	audit    Auditor
+	registry  *Registry
+	authz     Authorizer
+	audit     Auditor
+	forgiver  InputForgiver
+	observers []CallObserver
 }
 
 type EngineOption func(*Engine)
@@ -64,12 +97,28 @@ func WithAuditor(a Auditor) EngineOption {
 	return func(e *Engine) { e.audit = a }
 }
 
+func WithInputForgiver(f InputForgiver) EngineOption {
+	return func(e *Engine) { e.forgiver = f }
+}
+
+func WithCallObserver(o CallObserver) EngineOption {
+	return func(e *Engine) {
+		if o != nil {
+			e.observers = append(e.observers, o)
+		}
+	}
+}
+
 func NewEngine(registry *Registry, authz Authorizer, opts ...EngineOption) (*Engine, error) {
 	const op serrors.Op = "mcp.NewEngine"
 	if registry == nil || authz == nil {
 		return nil, serrors.New(serrors.Invalid, "registry and authorizer are required").WithOp(op)
 	}
-	e := &Engine{registry: registry, authz: authz}
+	e := &Engine{
+		registry: registry,
+		authz:    authz,
+		forgiver: DefaultForgiver(),
+	}
 	for _, o := range opts {
 		o(e)
 	}
@@ -166,21 +215,45 @@ func (e *Engine) Call(ctx context.Context, name string, input json.RawMessage) R
 		RequestID: RequestIDFrom(ctx), Subject: p.Subject(), TenantID: p.TenantID.String(), ClientID: p.ClientID, Nested: isNested(ctx),
 	}})
 	res := e.call(ctx, p, ok, name, input)
+	duration := time.Since(started)
+	opID := OperationIDOf(res)
 	if e.audit != nil {
 		entry := AuditEntry{
-			RequestID: RequestIDFrom(ctx),
-			Tool:      name,
-			Subject:   p.Subject(),
-			TenantID:  p.TenantID.String(),
-			ClientID:  p.ClientID,
-			Nested:    isNested(ctx),
-			Duration:  time.Since(started),
+			RequestID:   RequestIDFrom(ctx),
+			Tool:        name,
+			Subject:     p.Subject(),
+			TenantID:    p.TenantID.String(),
+			ClientID:    p.ClientID,
+			Nested:      isNested(ctx),
+			Duration:    duration,
+			OperationID: opID,
 		}
 		if res.Error != nil {
 			entry.Outcome = res.Error.Code
 		}
-		entry.OperationID = OperationIDOf(res)
 		e.audit.Record(ctx, entry)
+	}
+	if len(e.observers) > 0 {
+		ev := CallEvent{
+			RequestID:   RequestIDFrom(ctx),
+			Tool:        name,
+			Subject:     p.Subject(),
+			TenantID:    p.TenantID,
+			ClientID:    p.ClientID,
+			Channel:     p.Channel,
+			Nested:      isNested(ctx),
+			Duration:    duration,
+			OK:          res.OK,
+			OperationID: opID,
+			Input:       sanitizeCallInput(input),
+		}
+		if res.Error != nil {
+			ev.ErrorCode = res.Error.Code
+			ev.ErrorMsg = res.Error.Message
+		}
+		for _, obs := range e.observers {
+			obs.Observe(ctx, ev)
+		}
 	}
 	return res
 }
@@ -197,12 +270,17 @@ func (e *Engine) call(ctx context.Context, p Principal, authenticated bool, name
 	if err != nil {
 		return Failed(FailureFrom(err))
 	}
-	if issues := ent.input.validate(input); len(issues) > 0 {
-		return Failed(Fail(CodeInvalidInput, RecoveryFixInput, "input does not match the tool schema", issues...))
-	}
-	if len(input) == 0 {
+	if len(bytes.TrimSpace(input)) == 0 {
 		input = json.RawMessage("{}")
 	}
+	if e.forgiver != nil {
+		input = e.forgiver.Forgive(name, ent.spec.Input, input)
+	}
+	if issues := ent.input.validate(input); len(issues) > 0 {
+		issues = enrichValidationIssues(ent.spec.Input, input, issues)
+		return Failed(Fail(CodeInvalidInput, RecoveryFixInput, "input does not match the tool schema", issues...))
+	}
+	authCtx = EnsureHistoryExecution(authCtx, p)
 	out, err := ent.tool.Call(authCtx, input)
 	if err != nil {
 		return Failed(FailureFrom(err))

@@ -1,0 +1,55 @@
+{
+  "Modules": {
+    "MCP": "IA e MCP"
+  },
+  "NavigationLinks": {
+    "MCP": {
+      "Title": "IA e MCP",
+      "Connections": "Conexões",
+      "Approvals": "Aprovações",
+      "Activity": "Atividade",
+      "Policies": "Políticas",
+      "Problems": "Problemas"
+    }
+  },
+  "Permissions": {
+    "MCP.Manage": "Gerenciar IA e MCP",
+    "MCP.Approvals.Read": "Ver aprovações MCP",
+    "MCP.Approvals.Decide": "Aprovar ou rejeitar planos MCP",
+    "MCP.Activity.Read": "Ver atividade MCP",
+    "MCP.Activity.Undo": "Desfazer operações MCP",
+    "MCP.Policies.Manage": "Gerenciar políticas MCP",
+    "MCP.Problems.Read": "Ver problemas MCP",
+    "MCP.Problems.Resolve": "Resolver problemas MCP",
+    "MCP.Tokens.Manage": "Gerenciar tokens e conexões MCP"
+  },
+  "Resources": {
+    "mcp": "IA e MCP",
+    "mcp_approval": "Aprovações MCP",
+    "mcp_activity": "Atividade MCP",
+    "mcp_policy": "Políticas MCP",
+    "mcp_problem": "Problemas MCP",
+    "mcp_token": "Tokens MCP"
+  },
+  "Settings": {
+    "Hub": {
+      "Pages": {
+        "MCP": {
+          "Name": "IA e MCP",
+          "Summary": "Conecte assistentes de IA, gerencie tokens de acesso, aprovações e políticas de autonomia"
+        }
+      }
+    }
+  },
+  "MCP": {
+    "Meta": {
+      "Title": "IA e MCP",
+      "ConnectionsTitle": "Conexões de IA e MCP",
+      "ApprovalsTitle": "Aprovações MCP",
+      "PlanTitle": "Revisar plano de alterações",
+      "ActivityTitle": "Atividade MCP",
+      "PoliciesTitle": "Políticas MCP",
+      "ProblemsTitle": "Problemas MCP"
+    }
+  }
+}
