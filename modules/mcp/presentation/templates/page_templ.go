@@ -8,9 +8,7 @@ package templates
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import (
-	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
-)
+import "github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 
 // PageProps configures the authenticated MCP control-plane HTML shell.
 type PageProps struct {
