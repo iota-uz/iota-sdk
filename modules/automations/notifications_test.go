@@ -379,6 +379,10 @@ func TestRuleMigration(t *testing.T) {
 	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM extruntime.subscription_receipts WHERE subscription = $1 AND event_id = $2::uuid`,
 		engine.ConsumerID, eventID).Scan(&receipts))
 	assert.Zero(t, receipts, "the router's receipt is left alone: other graphs and waits still get the row")
+	var bridge int
+	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM extruntime.subscription_receipts WHERE subscription = $1 AND event_id = $2::uuid AND status = 'done'`,
+		coreservices.NotificationOutboxConsumerID, doneID).Scan(&bridge))
+	assert.Equal(t, 1, bridge, "a row a graph took is settled for the outbox bridge: it never reaches the rules as well")
 	back, err := svc.Migrate(context.Background(), tenant, notifygraphs.MigrateOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, notifygraphs.StatusRolledBack, back.Status, "a rolled back tenant stays on rule routing")

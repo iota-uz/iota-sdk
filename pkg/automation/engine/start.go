@@ -100,6 +100,24 @@ func eligible(ctx context.Context, tx pgx.Tx, req startRequest) error {
 	return nil
 }
 
+// stillEnabled returns a retryable error when the graph is now enabled on a version other than the one the
+// router selected (a save switched it): the selection's verdict does not hold for the new version. A disabled
+// or deleted graph, or the same version, is no error.
+func stillEnabled(ctx context.Context, tx pgx.Tx, tenant, id uuid.UUID, version int) error {
+	var enabled *int
+	err := tx.QueryRow(ctx, `SELECT enabled_version FROM automation.automations WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL FOR SHARE`, tenant, id).Scan(&enabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return &host.InfraError{Err: serrors.FromDB(opStart, err)}
+	}
+	if enabled != nil && *enabled != version {
+		return &host.InfraError{Err: fmt.Errorf("%w: version %d of %s is enabled instead of %d", errVersionMoved, *enabled, id, version)}
+	}
+	return nil
+}
+
 // errVersionMoved: the graph is enabled on another version than the one selected for the start.
 var errVersionMoved = errors.New("automation engine: the enabled version changed")
 

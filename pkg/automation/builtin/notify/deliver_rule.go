@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -399,7 +400,7 @@ func (n *deliverRuleNode) CheckNode(g graph.Graph, index int, view catalog.View)
 		// other events, so moving it is the author's), and the copy still names somebody.
 		split := p
 		split.RecipientKeys = kept
-		if !split.Empty() && onlyDirectRoute(g, trigger.ID, node.ID) {
+		if !split.Empty() && onlyDirectRoute(g, trigger.ID, node.ID) && !outputRead(g, node.ID) {
 			e.Fix = &graph.Fix{Label: "Move the event to its own delivery node", Split: &graph.SplitFix{Trigger: trigger.ID, Node: node.ID,
 				Drop:    map[string][]string{"recipients.recipient_keys": missing},
 				Require: []string{"recipients.users", "recipients.groups", "recipients.roles", "recipients.recipient_keys"}}}
@@ -435,6 +436,31 @@ func asStepError(err error, target **engine.StepError) bool {
 		*target = se
 	}
 	return ok
+}
+
+// outputRead reports whether a step or a trigger filter of the graph reads the node's output: a copy would
+// not produce it on the moved event's path, so such a split is the author's to make.
+func outputRead(g graph.Graph, nodeID string) bool {
+	refs := []string{"nodes." + nodeID + ".", `nodes["` + nodeID + `"]`, "nodes['" + nodeID + "']"}
+	reads := func(s string) bool {
+		for _, ref := range refs {
+			if strings.Contains(s, ref) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, t := range g.Triggers {
+		if reads(t.Filter) {
+			return true
+		}
+	}
+	for _, n := range g.Nodes {
+		if raw, err := json.Marshal(n.Params); err == nil && reads(string(raw)) {
+			return true
+		}
+	}
+	return false
 }
 
 // onlyDirectRoute reports whether an edge leads from one id straight to another and no other path does:

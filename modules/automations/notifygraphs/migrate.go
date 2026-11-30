@@ -189,8 +189,9 @@ func (s *Service) Migrate(ctx context.Context, tenantID uuid.UUID, opts MigrateO
 				return err
 			}
 			graphs = nil
-			for _, module := range modulesOf(rules) {
-				g, layout, delivers := migratedGraph(fmt.Sprintf(nameIn(language), module), rulesOf(rules, module))
+			for _, part := range planGraphs(rules) {
+				module := part.module
+				g, layout, delivers := migratedGraph(fmt.Sprintf(nameIn(language), part.name), part.rules)
 				raw, err := json.Marshal(g)
 				if err != nil {
 					return err
@@ -269,6 +270,17 @@ func (s *Service) complete(ctx context.Context, tx pgx.Tx, owner engine.Actor, g
 					return false, 0, rbErr
 				}
 				s.cfg.Logger.Warn("notifygraphs: the migration stays pending: a graph of it was deleted", "tenant", owner.TenantID, "graph", id)
+				return false, 0, nil
+			}
+			if missing, err := missingPlanned(ctx, sp, owner.TenantID, id, version); err != nil {
+				_ = sp.Rollback(ctx)
+				return false, 0, err
+			} else if missing != "" {
+				// An edit removed an event the migration planned: with the cutover it would lose its delivery.
+				if rbErr := sp.Rollback(ctx); rbErr != nil {
+					return false, 0, rbErr
+				}
+				s.cfg.Logger.Warn("notifygraphs: the migration stays pending: a graph of it no longer starts on a planned event", "tenant", owner.TenantID, "graph", id, "event", missing)
 				return false, 0, nil
 			}
 			if err := s.cfg.Migrations.Enable(hookCtx, sp, owner, id, version, seq); err != nil {
@@ -377,6 +389,10 @@ func (s *Service) Rollback(ctx context.Context, tenantID uuid.UUID) (bool, error
 		if err != nil {
 			return err
 		}
+		if found && s.cfg.Redeliver == nil {
+			// The rows after the cutover the graphs did not take would have no delivery left.
+			return serrors.New(serrors.FailedPrecondition, "rollback needs the rules' redelivery (Config.Redeliver)")
+		}
 		// The graphs are disabled first: their rows are locked for update, so a start of the router that
 		// selected one of them waits for this transaction and then finds it disabled (it starts nothing).
 		rows, err := tx.Query(ctx, `SELECT id FROM automation.automations WHERE tenant_id = $1 AND created_origin = 'migration' AND scope = $2 AND deleted_at IS NULL AND enabled_version IS NOT NULL ORDER BY id`,
@@ -433,6 +449,17 @@ func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, cu
 	if len(routed) == 0 {
 		return nil
 	}
+	// The rows a migrated graph's run took are settled for the outbox bridge: without the cutover it would
+	// deliver them by the rules as well. A row the bridge already settled keeps its receipt.
+	if s.cfg.BridgeConsumerID != "" {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO extruntime.subscription_receipts (subscription, event_id, tenant_id, status, attempts)
+			SELECT $5, o.id, o.tenant_id, 'done', 1 FROM extruntime.outbox_events o
+			WHERE o.tenant_id = $1 AND o.seq > $2 AND o.event = ANY($3) AND `+takenByGraph+`
+			ON CONFLICT (subscription, event_id) DO NOTHING`, tenant, cutover, routed, notify.ScopeName, s.cfg.BridgeConsumerID); err != nil {
+			return err
+		}
+	}
 	// Bounded pages in seq order: a tenant's retained history is never held at once.
 	after := cutover
 	for {
@@ -452,6 +479,14 @@ func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, cu
 	}
 }
 
+// takenByGraph is true for an outbox row o that a run of a migrated notification graph took ($4: the scope):
+// the run started or waits in its subject's queue.
+const takenByGraph = `EXISTS (
+		    SELECT 1 FROM automation.runs r JOIN automation.automations a ON a.tenant_id = r.tenant_id AND a.id = r.automation_id
+		    WHERE r.tenant_id = o.tenant_id AND r.trigger_event_id = o.id::text
+		      AND a.created_origin = 'migration' AND a.scope = $4
+		      AND (r.instance_id IS NOT NULL OR r.start_state = 'queued'))`
+
 // redeliverPageSize bounds the outbox rows one page of a rollback reads.
 const redeliverPageSize = 200
 
@@ -460,11 +495,7 @@ func redeliverPage(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, after int64
 	rows, err := tx.Query(ctx, `
 		SELECT id::text, seq, event, subject_entity, subject_key, payload, initiator_user_id, occurred_at
 		FROM extruntime.outbox_events o WHERE o.tenant_id = $1 AND o.seq > $2 AND o.event = ANY($3)
-		  AND NOT EXISTS (
-		    SELECT 1 FROM automation.runs r JOIN automation.automations a ON a.tenant_id = r.tenant_id AND a.id = r.automation_id
-		    WHERE r.tenant_id = o.tenant_id AND r.trigger_event_id = o.id::text
-		      AND a.created_origin = 'migration' AND a.scope = $4
-		      AND (r.instance_id IS NOT NULL OR r.start_state = 'queued'))
+		  AND NOT `+takenByGraph+`
 		ORDER BY o.seq LIMIT $5`, tenant, after, routed, notify.ScopeName, redeliverPageSize)
 	if err != nil {
 		return nil, err
@@ -499,9 +530,29 @@ type candidate struct {
 	language string
 }
 
-// owners are the active users of the tenant who manage notification rules, in id order (at most 20), with
-// their rights and language.
+// owners are the active users of the tenant who manage notification rules, in id order, with their rights and
+// language. They are read in pages, so every manager is a candidate.
 func (s *Service) owners(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) ([]candidate, error) {
+	var out []candidate
+	after := int64(0)
+	for {
+		page, last, err := s.ownersPage(ctx, tx, tenant, after)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page...)
+		if last == 0 {
+			return out, nil
+		}
+		after = last
+	}
+}
+
+// ownersPageSize bounds the managers one page reads.
+const ownersPageSize = 50
+
+// ownersPage is the eligible managers among the next page after id; last is the page's last id (0: no more).
+func (s *Service) ownersPage(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, after int64) ([]candidate, int64, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT u.id, u.ui_language FROM users u
 		WHERE u.tenant_id = $1 AND u.type = 'user' AND NOT u.is_blocked AND u.status = 'active'
@@ -510,16 +561,21 @@ func (s *Service) owners(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) ([]ca
 		    OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id WHERE ur.user_id = u.id AND rp.permission_id = p.id)
 		    OR EXISTS (SELECT 1 FROM group_users gu JOIN group_roles gr ON gr.group_id = gu.group_id JOIN role_permissions rp ON rp.role_id = gr.role_id
 		               WHERE gu.user_id = u.id AND rp.permission_id = p.id)))
-		ORDER BY u.id LIMIT 20`, tenant, s.cfg.ManagePermission)
+		  AND u.id > $3
+		ORDER BY u.id LIMIT $4`, tenant, s.cfg.ManagePermission, after, ownersPageSize)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (candidate, error) {
 		var c candidate
 		return c, r.Scan(&c.id, &c.language)
 	})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	var last int64
+	if len(list) == ownersPageSize {
+		last = list[len(list)-1].id
 	}
 	out := make([]candidate, 0, len(list))
 	for _, c := range list {
@@ -535,7 +591,63 @@ func (s *Service) owners(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) ([]ca
 		c.subject = sub
 		out = append(out, c)
 	}
-	return out, nil
+	return out, last, nil
+}
+
+// maxTriggers is the most triggers one graph holds (graph.Graph): a module with more rules gets more graphs.
+const maxTriggers = 40
+
+// graphPlan is one migrated graph: its module, its name's part, and its rules.
+type graphPlan struct {
+	module, name string
+	rules        []rule
+}
+
+// planGraphs splits the rules into graphs: one per module, in parts of at most maxTriggers rules (sorted by
+// event key, so a rerun plans the same parts), named «<module>», «<module> (2)», ...
+func planGraphs(rules []rule) []graphPlan {
+	var out []graphPlan
+	for _, module := range modulesOf(rules) {
+		list := rulesOf(rules, module)
+		for i := 0; i < len(list); i += maxTriggers {
+			name := module
+			if i > 0 {
+				name = fmt.Sprintf("%s (%d)", module, i/maxTriggers+1)
+			}
+			out = append(out, graphPlan{module: module, name: name, rules: list[i:min(i+maxTriggers, len(list))]})
+		}
+	}
+	return out
+}
+
+// missingPlanned is an event the first version of a migrated graph starts on that its version `version` does
+// not ("" when it starts on every one).
+func missingPlanned(ctx context.Context, tx pgx.Tx, tenant, id uuid.UUID, version int) (string, error) {
+	if version == 1 {
+		return "", nil
+	}
+	read := func(v int) (graph.Graph, error) {
+		var raw []byte
+		if err := tx.QueryRow(ctx, `SELECT graph FROM automation.versions WHERE tenant_id = $1 AND automation_id = $2 AND version = $3`, tenant, id, v).Scan(&raw); err != nil {
+			return graph.Graph{}, err
+		}
+		var g graph.Graph
+		return g, json.Unmarshal(raw, &g)
+	}
+	planned, err := read(1)
+	if err != nil {
+		return "", err
+	}
+	now, err := read(version)
+	if err != nil {
+		return "", err
+	}
+	for _, t := range planned.Triggers {
+		if !slices.ContainsFunc(now.Triggers, func(n graph.Trigger) bool { return n.Event == t.Event }) {
+			return t.Event, nil
+		}
+	}
+	return "", nil
 }
 
 // rules are the tenant's rules of events with a native event that deliver or are configured: an event that

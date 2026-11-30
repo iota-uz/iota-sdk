@@ -33,7 +33,8 @@ export function applySplit(graph: AutomationGraph, split: SplitFix): { graph: Au
   if (!node || !trigger) return null
   const direct = graph.edges.filter((e) => e.from.node === trigger.id && e.to === node.id)
   if (direct.length === 0 || reachesOtherwise(graph, trigger.id, node.id)) return null
-  const copy = uniqueId(node.id, takenIds(graph))
+  // An id holds at most 40 characters: room is kept for the copy's «_N».
+  const copy = uniqueId(node.id.length > 36 ? node.id.slice(0, 36).replace(/_+$/, '') : node.id, takenIds(graph))
   const outgoing = graph.edges.filter((e) => e.from.node === node.id).map((e) => ({ from: { node: copy, outcome: e.from.outcome }, to: e.to }))
   const edges = graph.edges.map((e) => (e.from.node === trigger.id && e.to === node.id ? { from: { ...e.from }, to: copy } : e))
   const at = graph.nodes.indexOf(node)

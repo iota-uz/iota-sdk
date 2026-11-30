@@ -160,7 +160,7 @@ func (c *component) buildNotificationGraphs(container *composition.Container) (*
 		}
 	}
 	return notifygraphs.New(notifygraphs.Config{
-		Routed: routed, Redeliver: redeliver,
+		Routed: routed, Redeliver: redeliver, BridgeConsumerID: coreservices.NotificationOutboxConsumerID,
 		DB: db, Engine: rt.Service(), Migrations: rt.Migrations(), Definitions: definitions, Rules: router, Names: router,
 		Cutovers: cutovers, Subjects: subjects, Sender: sender, Logger: slog.Default(),
 		ManagePermission: corePerms.NotificationRulesManage.Name(), ReadPermission: corePerms.NotificationRulesRead.Name(),

@@ -813,7 +813,11 @@ func (s *service) Disable(ctx context.Context, a Actor, id uuid.UUID) (Automatio
 			}
 			return s.hideScoped(a, err)
 		}
-		if err := s.authorizeScoped(a, PermEnable, locked.Scope, nil); err != nil {
+		running, err := s.r.enabledScope(ctx, tx, a.TenantID, locked)
+		if err != nil {
+			return err
+		}
+		if err := s.authorizeScoped(a, PermEnable, running, nil); err != nil {
 			return err
 		}
 		if err := disableTx(ctx, tx, a.TenantID, id); err != nil {
@@ -874,8 +878,14 @@ func (s *service) Delete(ctx context.Context, a Actor, id uuid.UUID) error {
 		if err := s.authorizeScoped(a, PermAuthor, am.Scope, nil); err != nil {
 			return err
 		}
-		if am.EnabledVersion != nil && s.authorizeScoped(a, PermEnable, am.Scope, nil) != nil {
-			return ErrForbidden
+		if am.EnabledVersion != nil {
+			running, err := s.r.enabledScope(ctx, tx, a.TenantID, am)
+			if err != nil {
+				return err
+			}
+			if s.authorizeScoped(a, PermEnable, running, nil) != nil {
+				return ErrForbidden
+			}
 		}
 		if s.r.cfg.OnDelete != nil {
 			if err := s.r.cfg.OnDelete(ctx, tx, a, id); err != nil {

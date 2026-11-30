@@ -134,3 +134,19 @@ describe('a split that would resolve nothing', () => {
     expect(applySplit(g, split)).toBeNull()
   })
 })
+
+describe('the copy of a split', () => {
+  it('keeps its id within the 40 characters of an id', () => {
+    const id = 'deliver_to_the_operators_of_the_branches'
+    expect(id.length).toBe(40)
+    const g = {
+      name: 'n', triggers: [{ id: 'paid', event: 'e' }],
+      nodes: [{ id, type: 'notifications.deliver_rule', params: { recipients: { users: [7], recipient_keys: ['buyer'] } } }],
+      edges: [{ from: { node: 'paid', outcome: 'fired' }, to: id }],
+    } as unknown as AutomationGraph
+    const done = applySplit(g, { trigger: 'paid', node: id, drop: { 'recipients.recipient_keys': ['buyer'] } })
+    expect(done).not.toBeNull()
+    expect(done!.copy.length).toBeLessThanOrEqual(40)
+    expect(/^[a-z][a-z0-9_]{0,39}$/.test(done!.copy)).toBe(true)
+  })
+})

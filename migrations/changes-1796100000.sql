@@ -85,6 +85,15 @@ BEGIN
             source <> '' AND completed_at IS NULL) THEN
     RAISE EXCEPTION 'notification dispatch jobs of graphs are still running: retry the downgrade once they complete';
 END IF;
+    -- A tenant on notification graphs has outbox rows the bridge skipped: only a rollback
+    -- (notifygraphs.Service.Rollback) hands them back to the rules before its cutover goes.
+    IF EXISTS (
+        SELECT
+            1
+        FROM
+            core.notification_cutovers) THEN
+    RAISE EXCEPTION 'tenants are on notification graphs: roll each back (notifygraphs.Service.Rollback) before the downgrade';
+END IF;
 END
 $$;
 -- +migrate StatementEnd

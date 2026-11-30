@@ -237,6 +237,13 @@ func TestDeliverRuleRecipientKeyMustBeDeclaredByEveryEvent(t *testing.T) {
 	errs = s.check(t, both)
 	require.Len(t, errs, 1)
 	assert.Nil(t, errs[0].Fix)
+
+	// A step that reads the delivery step's output: the copy would not produce it on the event's path.
+	reads := kaskoGraph(params, policyIssued.ID(), policyPaid.ID(), claimFiled.ID())
+	reads.Nodes = append(reads.Nodes, graph.Node{ID: "many", Type: "branch", Params: map[string]any{"expression": "nodes.deliver.output.recipients > 3"}})
+	errs = s.check(t, reads)
+	require.NotEmpty(t, errs)
+	assert.Nil(t, errs[0].Fix)
 }
 
 func TestDeliverRuleNeedsRecipientsAndNotificationEvents(t *testing.T) {

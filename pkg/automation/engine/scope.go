@@ -156,6 +156,24 @@ func (s *service) authorizeIn(a Actor, base string, candidates []AuthorScope, g 
 	return fmt.Errorf("%w: %s is required", ErrForbidden, base)
 }
 
+// enabledScope is the scope of the version a graph runs: the stored scope follows the latest version, and a
+// draft of another scope saved over a running graph must not change who may stop it. A graph that is not
+// enabled answers its stored scope.
+func (r *Runtime) enabledScope(ctx context.Context, q querier, tenant uuid.UUID, am automationRow) (string, error) {
+	if am.EnabledVersion == nil || *am.EnabledVersion == am.LatestVersion {
+		return am.Scope, nil
+	}
+	v, err := loadVersion(ctx, q, tenant, am.ID, *am.EnabledVersion)
+	if err != nil {
+		return "", err
+	}
+	g, errs := graph.Decode(v.Graph)
+	if len(errs) > 0 {
+		return "", nil
+	}
+	return r.scopeOf(g), nil
+}
+
 // mayEnable reports whether a enables g in the graph's stored scope (Automations.Enable or the scope's
 // permission for a version it admits).
 func (s *service) mayEnable(a Actor, stored string, g graph.Graph) bool {

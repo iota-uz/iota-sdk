@@ -177,9 +177,11 @@ type Config struct {
 	// «Prior setup», never migrated). Nil: every event-backed definition.
 	Routed notifications.GraphRoutedEvents
 	// Redeliver delivers an outbox row by the rules in tx (the outbox bridge's Deliver): a rollback hands back
-	// the rows the graphs have not routed. Nil: a rollback hands back nothing.
+	// the rows the graphs have not routed. Nil: a tenant with a cutover is not rolled back.
 	Redeliver func(ctx context.Context, tx pgx.Tx, ev events.Envelope) error
-	Logger    *slog.Logger
+	// BridgeConsumerID is the outbox bridge's receipt key: a rollback settles for it the rows the graphs took.
+	BridgeConsumerID string
+	Logger           *slog.Logger
 }
 
 // Service implements NotificationCatalog and the migration.
@@ -231,6 +233,28 @@ func listed(d notifications.Definition) bool {
 type graphOf struct {
 	am engine.Automation
 	g  graph.Graph
+	// live is the enabled version when it is not the latest (nil: the latest runs, or nothing does).
+	live *graph.Graph
+}
+
+// eventsOf are the events a graph starts on, each with whether a delivery node is reachable from it.
+func eventsOf(g graph.Graph) map[string]bool {
+	r := reaches(g)
+	deliver := map[string]bool{}
+	for _, n := range g.Nodes {
+		if n.Type == notify.NodeDeliverRule {
+			deliver[n.ID] = true
+		}
+	}
+	out := map[string]bool{}
+	for _, t := range g.Triggers {
+		delivers := out[t.Event]
+		for id := range r[t.ID] {
+			delivers = delivers || deliver[id]
+		}
+		out[t.Event] = delivers
+	}
+	return out
 }
 
 // graphCache keeps the graphs of one request: the section reads them once for its catalog, its Configure
@@ -319,7 +343,15 @@ func (s *Service) loadGraphs(ctx context.Context, a engine.Actor) ([]graphOf, er
 				continue
 			}
 			if am.Scope == notify.ScopeName || slices.ContainsFunc(g.Nodes, func(n graph.Node) bool { return n.Type == notify.NodeDeliverRule }) {
-				out = append(out, graphOf{am: am, g: g})
+				gr := graphOf{am: am, g: g}
+				if am.EnabledVersion != nil && *am.EnabledVersion != am.LatestVersion {
+					if lv, err := s.cfg.Engine.GetVersion(ctx, a, am.ID, *am.EnabledVersion); err == nil {
+						if live, errs := graph.Decode(lv.Graph); len(errs) == 0 {
+							gr.live = &live
+						}
+					}
+				}
+				out = append(out, gr)
 			}
 		}
 		if page.Next == "" {
@@ -386,35 +418,36 @@ func (s *Service) List(ctx context.Context, a engine.Actor, locale string) ([]Ev
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
+	// The associations of the latest version (what Configure edits) and of the running one: an event is
+	// delivered «on» only when the running version starts on it.
 	byEvent := map[string][]GraphRef{}
 	for _, gr := range gs {
-		r := reaches(gr.g)
-		deliver := map[string]bool{}
-		for _, n := range gr.g.Nodes {
-			if n.Type == notify.NodeDeliverRule {
-				deliver[n.ID] = true
+		latest := eventsOf(gr.g)
+		running := map[string]bool{}
+		if gr.am.EnabledVersion != nil {
+			running = latest
+			if gr.live != nil {
+				running = eventsOf(*gr.live)
 			}
 		}
 		scoped := gr.am.Scope == notify.ScopeName
-		seen := map[string]int{}
-		for _, t := range gr.g.Triggers {
-			delivers := false
-			for id := range r[t.ID] {
-				if deliver[id] {
-					delivers = true
-					break
-				}
+		keys := make([]string, 0, len(latest)+len(running))
+		for e := range latest {
+			keys = append(keys, e)
+		}
+		for e := range running {
+			if _, ok := latest[e]; !ok {
+				keys = append(keys, e)
 			}
+		}
+		sort.Strings(keys)
+		for _, e := range keys {
+			delivers := latest[e] || running[e]
 			if !delivers && !scoped {
 				continue
 			}
-			if i, ok := seen[t.Event]; ok {
-				refs := byEvent[t.Event]
-				refs[i].Delivers = refs[i].Delivers || delivers
-				continue
-			}
-			seen[t.Event] = len(byEvent[t.Event])
-			byEvent[t.Event] = append(byEvent[t.Event], GraphRef{ID: gr.am.ID, Name: gr.am.Name, Enabled: gr.am.EnabledVersion != nil, Delivers: delivers, Scoped: scoped})
+			_, live := running[e]
+			byEvent[e] = append(byEvent[e], GraphRef{ID: gr.am.ID, Name: gr.am.Name, Enabled: live, Delivers: delivers, Scoped: scoped})
 		}
 	}
 	tctx, err := s.tenantCtx(ctx, a)
@@ -748,11 +781,14 @@ func (s *Service) CreateGraph(ctx context.Context, a engine.Actor, name string, 
 	if err != nil {
 		return uuid.Nil, serrors.Wrap(op, err)
 	}
-	// A person who may enable it turns it on: a notification graph delivers nothing while it is off.
-	if a.Origin == engine.OriginHuman {
-		if _, err := s.cfg.Engine.Enable(ctx, a, am.ID, engine.EnableInput{Version: v.Version, Latest: true}); err != nil && !errors.Is(err, engine.ErrForbidden) {
-			return am.ID, serrors.Wrap(op, err)
-		}
+	// A person who may enable it turns it on: a notification graph delivers nothing while it is off. When it
+	// stays off (an agent, or a person who may not enable it) the error goes back with its id, so the caller
+	// says it was created and is off.
+	if a.Origin != engine.OriginHuman {
+		return am.ID, serrors.Wrap(op, engine.ErrHumanRequired)
+	}
+	if _, err := s.cfg.Engine.Enable(ctx, a, am.ID, engine.EnableInput{Version: v.Version, Latest: true}); err != nil {
+		return am.ID, serrors.Wrap(op, err)
 	}
 	return am.ID, nil
 }
@@ -854,6 +890,14 @@ func (s *Service) TestSend(ctx context.Context, a engine.Actor, eventKey string)
 	native, err := s.isNative(ctx, d)
 	if err != nil {
 		return TestResult{}, serrors.Wrap(op, err)
+	}
+	// Until the tenant's cutover the rules deliver every event (a pending migration's graphs are off).
+	if native {
+		if _, cut, err := s.cfg.Cutovers.Get(tctx, a.TenantID); err != nil {
+			return TestResult{}, serrors.Wrap(op, err)
+		} else if !cut {
+			native = false
+		}
 	}
 	if native {
 		live, err := s.liveGraphs(ctx, a)

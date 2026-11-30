@@ -265,8 +265,13 @@ func (r *Runtime) fanOut(ctx context.Context, tx pgx.Tx, ev events.Envelope, sub
 		}
 		req.startState, req.reason = startFilterFailed, "invalid_graph: "+err.Error()
 		req.key = diagnosticKey(req.key, t.triggerID)
-		if _, err := r.startRun(ctx, tx, req); err != nil && !notEligible(err) {
-			return infra(err)
+		if _, err := r.startRun(ctx, tx, req); err != nil {
+			if errors.Is(err, errVersionMoved) {
+				return &host.InfraError{Err: err}
+			}
+			if !notEligible(err) {
+				return infra(err)
+			}
 		}
 		return nil
 	}
@@ -325,6 +330,11 @@ func (r *Runtime) fanOut(ctx context.Context, tx pgx.Tx, ev events.Envelope, sub
 			req.reason = CodeLimitExceeded + ": " + e.Message
 		}
 	case mismatch != "":
+		// The filter of the version selected: when another version was enabled since, the event is that
+		// version's to judge, so the delivery is retried instead of acknowledged.
+		if err := stillEnabled(ctx, tx, ev.TenantID, t.automationID, t.version); err != nil {
+			return err
+		}
 		return nil
 	case as == nil:
 		req.startState, req.reason = startBlocked, "no_owner"
