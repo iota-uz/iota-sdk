@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "MCP v2 DX \u0026 UX: kafig JS/TS sandbox default execute runtime, CEL auto_guarded autonomy policies with one-step apply, Apply-on-Approve, plans_wait long-poll, 1-click Undo, 4-tier progressive help, locale-aware glossary \u0026 single-computation reports engine, report_problem journal, RFC 8707/8414/7591 OIDC \u0026 scoped tokens, reusable modules/mcp Solid UI, and BiChat inline approval/undo cards."
+    }
+  ],
+  "source": "0158a840da000f1f1b2cdf1c924d0defca9a0da4",
+  "version": "0.61.0"
+}
