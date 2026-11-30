@@ -49,14 +49,30 @@ type OAuth struct {
 	// RequiredScopes are needed to connect at all; tools add their own.
 	RequiredScopes []string
 	ClockSkew      time.Duration
+	// RevocationChecker optionally rejects revoked OAuth tokens using verified
+	// TokenMeta so consumers never need to re-parse JWTs.
+	RevocationChecker func(ctx context.Context, p mcp.Principal, meta TokenMeta) error
+	// PersonalTokens optionally authenticates scoped opaque tokens (such as
+	// iota_ / iotac_ keys) alongside OAuth 2.1 JWTs on the same /mcp endpoint.
+	PersonalTokens PersonalTokenVerifier
+	// PersonalTokenPrefixes overrides the default ["iota_", "iotac_"] prefixes
+	// routed to PersonalTokens.
+	PersonalTokenPrefixes []string
 }
 
 var signingMethods = []string{"RS256", "RS384", "RS512", "ES256", "ES384", "PS256"}
 
 // Verify checks signature, issuer, audience/resource and expiry, then binds
 // the account and tenant from trusted server state, never from the token's
-// free-form claims.
+// free-form claims. When PersonalTokens is configured, opaque tokens matching
+// PersonalTokenPrefixes (default iota_ / iotac_) are verified through it.
 func (o OAuth) Verify(ctx context.Context, raw string, _ *http.Request) (*auth.TokenInfo, error) {
+	if o.PersonalTokens != nil && IsPersonalToken(raw, o.PersonalTokenPrefixes...) {
+		return o.verifyPersonalToken(ctx, raw)
+	}
+	if o.KeySet == nil {
+		return nil, fmt.Errorf("%w: signing keys are not configured", auth.ErrInvalidToken)
+	}
 	keys, err := o.KeySet(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load signing keys: %w", err)
@@ -100,9 +116,52 @@ func (o OAuth) Verify(ctx context.Context, raw string, _ *http.Request) (*auth.T
 		p.ClientID = azp
 	}
 	expires, _ := claims.GetExpirationTime()
+	issuedAt, _ := claims.GetIssuedAt()
+	jti, _ := claims["jti"].(string)
+	meta := TokenMeta{
+		ClientID:  p.ClientID,
+		Subject:   subject,
+		ExpiresAt: expires.Time,
+		JTI:       jti,
+		Scopes:    slices.Clone(scopes),
+	}
+	if issuedAt != nil {
+		meta.IssuedAt = issuedAt.Time
+	}
+	if o.RevocationChecker != nil {
+		if err := o.RevocationChecker(ctx, p, meta); err != nil {
+			return nil, fmt.Errorf("%w: token revoked", auth.ErrInvalidToken)
+		}
+	}
 	return &auth.TokenInfo{
 		Scopes:     scopes,
 		Expiration: expires.Time,
+		UserID:     p.TenantID.String() + "/" + p.Subject(),
+		Extra:      map[string]any{principalKey: p, tokenMetaKey: meta},
+	}, nil
+}
+
+func (o OAuth) verifyPersonalToken(ctx context.Context, raw string) (*auth.TokenInfo, error) {
+	p, exp, err := o.PersonalTokens.VerifyPersonalToken(ctx, raw)
+	if err != nil || !p.Valid() {
+		return nil, fmt.Errorf("%w: invalid personal token", auth.ErrInvalidToken)
+	}
+	if !exp.IsZero() && time.Now().After(exp.Add(o.ClockSkew)) {
+		return nil, fmt.Errorf("%w: personal token expired", auth.ErrInvalidToken)
+	}
+	// go-sdk's RequireBearerToken treats a zero Expiration as expired; assign a
+	// short sliding window for non-expiring personal tokens (revocation is still
+	// checked live on every request by VerifyPersonalToken).
+	if exp.IsZero() {
+		exp = time.Now().Add(time.Hour)
+	}
+	scopes := p.Scopes.Granted()
+	if p.Scopes.All() && len(scopes) == 0 && len(o.RequiredScopes) > 0 {
+		scopes = slices.Clone(o.RequiredScopes)
+	}
+	return &auth.TokenInfo{
+		Scopes:     scopes,
+		Expiration: exp,
 		UserID:     p.TenantID.String() + "/" + p.Subject(),
 		Extra:      map[string]any{principalKey: p},
 	}, nil

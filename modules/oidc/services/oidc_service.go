@@ -95,3 +95,16 @@ func (s *OIDCService) ValidateAuthorizationRequest(ctx context.Context, authRequ
 	}
 	return nil
 }
+
+// CreateClient persists a new OIDC client via the configured ClientRepository.
+func (s *OIDCService) CreateClient(ctx context.Context, c client.Client) (client.Client, error) {
+	const op serrors.Op = "OIDCService.CreateClient"
+	if s.clientRepo == nil {
+		return nil, serrors.New(serrors.Internal, "client repository is not configured").WithOp(op)
+	}
+	created, err := s.clientRepo.Create(ctx, c)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	return created, nil
+}

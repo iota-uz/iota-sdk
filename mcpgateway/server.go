@@ -6,6 +6,8 @@ package mcpgateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/google/uuid"
@@ -17,19 +19,59 @@ import (
 
 const principalKey = "iota.principal"
 
+// ServerConfig configures an MCP server with optional instructions and
+// VM-free MCP resources in addition to the shared engine tools.
+type ServerConfig struct {
+	Implementation *sdk.Implementation
+	Options        *sdk.ServerOptions
+	Instructions   string
+	Resources      ResourceProvider
+}
+
 // NewServer publishes the registry's entry points (lookup and execute) when it
 // has any, otherwise every registered tool; a call to an unpublished tool is
 // an unknown-tool protocol error. Tool failures travel as structuredContent
 // with isError; only protocol problems become MCP errors.
 func NewServer(engine *mcp.Engine, impl *sdk.Implementation, opts *sdk.ServerOptions) (*sdk.Server, error) {
-	const op serrors.Op = "mcpgateway.NewServer"
-	server := sdk.NewServer(impl, opts)
+	return NewServerWithConfig(engine, ServerConfig{
+		Implementation: impl,
+		Options:        opts,
+	})
+}
+
+// NewServerWithConfig creates an MCP server with optional server instructions
+// (strictly capped at MaxInstructionsChars) and VM-free MCP resources.
+func NewServerWithConfig(engine *mcp.Engine, cfg ServerConfig) (*sdk.Server, error) {
+	const op serrors.Op = "mcpgateway.NewServerWithConfig"
+	if engine == nil {
+		return nil, serrors.New(serrors.Invalid, "engine is required").WithOp(op)
+	}
+	var opts *sdk.ServerOptions
+	if cfg.Options != nil {
+		cloned := *cfg.Options
+		opts = &cloned
+	}
+	if cfg.Instructions != "" {
+		if n := utf8.RuneCountInString(cfg.Instructions); n > MaxInstructionsChars {
+			return nil, serrors.New(serrors.Invalid,
+				fmt.Sprintf("server instructions length %d exceeds max %d chars", n, MaxInstructionsChars)).WithOp(op)
+		}
+		if opts == nil {
+			opts = &sdk.ServerOptions{}
+		}
+		opts.Instructions = cfg.Instructions
+	}
+
+	server := sdk.NewServer(cfg.Implementation, opts)
 	failure, err := jsonschema.For[mcp.Failure](nil)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
 	for _, spec := range engine.Registry().Published() {
 		server.AddTool(toolOf(spec, failure), handler(engine, spec.Name))
+	}
+	if cfg.Resources != nil {
+		RegisterResources(server, cfg.Resources)
 	}
 	return server, nil
 }
@@ -50,7 +92,7 @@ func toolOf(spec mcp.Spec, failure *jsonschema.Schema) *sdk.Tool {
 		Meta: spec.Meta,
 	}
 	if spec.Output != nil {
-		t.OutputSchema = ResultSchema(spec.Output, failure)
+		t.OutputSchema = OpenOutputSchema(ResultSchema(spec.Output, failure))
 	}
 	return t
 }

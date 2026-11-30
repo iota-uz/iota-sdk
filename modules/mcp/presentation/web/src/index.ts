@@ -1,0 +1,16 @@
+// The MCP control-plane screens: the app, each screen, the reusable agent-reference chip, the API
+// client and its types. The embedded bundle (bundle/entry.ts) registers the custom elements.
+export * from './api'
+export { MCPApp, MCP_VIEWS, routeFromPath, type MCPAppProps, type MCPView } from './MCPApp'
+export { MCPProvider, useMCP, useMCPEvents, type MCPContextValue, type MCPProviderProps } from './context'
+export { ConnectPanel, type ConnectPanelProps } from './ConnectPanel'
+export { Connections, MintTokenDialog, AutonomySelect } from './Connections'
+export { Approvals, APPROVAL_FILTERS, type ApprovalFilter } from './Approvals'
+export { PlanReview, REMEMBER_HOURS } from './PlanReview'
+export { Activity, Sessions, summaryOf } from './Activity'
+export { Policies, PRESETS, GUARDED_DEFAULTS } from './Policies'
+export { Problems } from './Problems'
+export { CopyAgentRef, type CopyAgentRefProps } from './CopyAgentRef'
+export { defineMCPElements, mountMCPApp, propsFromAttributes, MCP_APP_TAG, MCP_REF_TAG } from './elements'
+export { createTranslator, baseLang, dictionaries, type MessageKey, type Messages, type Translate, type HostTranslate } from './i18n'
+export { agentRef, connectSnippets, groupPlan, safeHref, countdown, formatValue, type PlanSection, type CreateGroup } from './model'

@@ -11,3 +11,4 @@ packages:
   - pkg/extruntime/configurator/web
   - modules/automations/presentation/integrations/web
   - modules/automations/presentation/graphs/web
+  - modules/mcp/presentation/web

@@ -1,0 +1,28 @@
+{
+  "name": "@iota-uz/sdk-mcp-ui-internal",
+  "private": true,
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build:bundle": "node ./scripts/build-bundle.mjs",
+    "check:bundle": "node ./scripts/build-bundle.mjs --check"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.0"
+  },
+  "devDependencies": {
+    "@solidjs/testing-library": "0.8.10",
+    "@tailwindcss/cli": "4.1.18",
+    "@testing-library/jest-dom": "6.6.3",
+    "jsdom": "25.0.1",
+    "solid-js": "1.9.15",
+    "tailwindcss": "4.1.18",
+    "typescript": "5.7.2",
+    "vite": "5.4.21",
+    "vite-plugin-solid": "2.11.8",
+    "vitest": "2.1.9"
+  }
+}

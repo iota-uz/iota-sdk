@@ -16,6 +16,8 @@ const (
 	CodeConflict              Code = "conflict"
 	CodeApprovalRequired      Code = "approval_required"
 	CodePlanExpired           Code = "plan_expired"
+	CodePlanRejected          Code = "plan_rejected"
+	CodeUndoConflict          Code = "undo_conflict"
 	CodeLimitExceeded         Code = "limit_exceeded"
 	CodeBusy                  Code = "busy"
 	CodeDependencyUnavailable Code = "dependency_unavailable"
@@ -29,6 +31,7 @@ const (
 	RecoveryRequestAccess   Recovery = "request_access"
 	RecoveryReadThenPrepare Recovery = "read_then_prepare"
 	RecoveryOpenApproval    Recovery = "open_approval"
+	RecoveryWaitApproval    Recovery = "wait_approval"
 	RecoveryCheckOperation  Recovery = "check_operation"
 	RecoveryRetryLater      Recovery = "retry_later"
 	RecoveryNone            Recovery = "none"
@@ -47,6 +50,7 @@ type Failure struct { //nolint:errname // named after the public contract type
 	Message      string   `json:"message"`
 	Issues       []Issue  `json:"issues"`
 	Recovery     Recovery `json:"recovery"`
+	Next         string   `json:"next,omitempty"`
 	RetryAfterMS int64    `json:"retry_after_ms,omitempty"`
 	OperationID  string   `json:"operation_id,omitempty"`
 }
@@ -66,6 +70,12 @@ func (f *Failure) WithRetryAfter(ms int64) *Failure {
 func (f *Failure) WithOperation(id string) *Failure {
 	c := *f
 	c.OperationID = id
+	return &c
+}
+
+func (f *Failure) WithNext(next string) *Failure {
+	c := *f
+	c.Next = next
 	return &c
 }
 
