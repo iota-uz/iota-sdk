@@ -401,7 +401,7 @@ func (n *deliverRuleNode) CheckNode(g graph.Graph, index int, view catalog.View)
 		split := p
 		split.RecipientKeys = kept
 		if !split.Empty() && onlyDirectRoute(g, trigger.ID, node.ID) && !outputRead(g, node.ID) {
-			e.Fix = &graph.Fix{Label: "Move the event to its own delivery node", Split: &graph.SplitFix{Trigger: trigger.ID, Node: node.ID,
+			e.Fix = &graph.Fix{Label: "Move the event to its own delivery node", Split: &graph.SplitFix{Trigger: trigger.ID, Event: trigger.Event, Node: node.ID,
 				Drop:    map[string][]string{"recipients.recipient_keys": missing},
 				Require: []string{"recipients.users", "recipients.groups", "recipients.roles", "recipients.recipient_keys"}}}
 		}

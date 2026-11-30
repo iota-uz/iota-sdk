@@ -55,7 +55,7 @@ const shared = {
     { from: { node: 'deliver', outcome: 'no_recipients' }, to: 'fin' },
   ],
 } as unknown as AutomationGraph
-const split = { trigger: 'paid', node: 'deliver', drop: { 'recipients.recipient_keys': ['buyer'] } }
+const split = { trigger: 'paid', event: 'kasko.paid', node: 'deliver', drop: { 'recipients.recipient_keys': ['buyer'] } }
 
 describe('a split fix', () => {
   it('gives the trigger its own copy of the node without the dropped values, and the node\'s outgoing edges', async () => {
@@ -91,6 +91,9 @@ describe('a split fix', () => {
     const { applySplit } = await import('./fix')
     expect(applySplit(shared, { ...split, trigger: 'gone' })).toBeNull()
     expect(applySplit(shared, { ...split, node: 'gone' })).toBeNull()
+    // The trigger's event changed since the check: the split judged for the old event does not apply.
+    const moved = { ...shared, triggers: shared.triggers.map((tr) => (tr.id === 'paid' ? { ...tr, event: 'kasko.renewed' } : tr)) } as AutomationGraph
+    expect(applySplit(moved, split)).toBeNull()
     // The trigger reaches the node through a shared step: not a straight edge to move.
     const through = { ...shared, edges: shared.edges.map((e) => (e.from.node === 'paid' ? { ...e, to: 'fin' } : e)) } as AutomationGraph
     expect(applySplit(through, split)).toBeNull()

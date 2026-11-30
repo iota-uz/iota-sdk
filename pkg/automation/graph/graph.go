@@ -161,9 +161,11 @@ type Fix struct {
 // ("recipients.recipient_keys"), the values the copy leaves out of the node's params as they are when the
 // fix is applied, so edits made after the check are kept.
 type SplitFix struct {
-	Trigger string              `json:"trigger"`
-	Node    string              `json:"node"`
-	Drop    map[string][]string `json:"drop"`
+	Trigger string `json:"trigger"`
+	// Event is the trigger's event the check judged: a split of a trigger whose event changed since is not applied.
+	Event string              `json:"event"`
+	Node  string              `json:"node"`
+	Drop  map[string][]string `json:"drop"`
 	// Require names list params ("recipients.users") of which the copy must keep at least one non-empty
 	// once Drop is applied; otherwise the split resolves nothing and is not applied. Empty: no condition.
 	Require []string `json:"require,omitempty"`

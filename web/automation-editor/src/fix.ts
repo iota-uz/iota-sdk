@@ -23,14 +23,15 @@ export function applyFix(graph: AutomationGraph, path: string): AutomationGraph 
  * The graph with a split applied: the trigger gets its own copy of the node (the node's type, its current
  * params without the split's `drop` values, and the node's outgoing edges), and the trigger's edges to the
  * node go to the copy. `copy` is the new node's id. Null when the split no longer fits the graph: the trigger
- * or the node is gone, the trigger does not lead straight to the node or reaches it another way as well (a
+ * or the node is gone, the trigger's event is not the one the split was judged for, the trigger does not lead straight to the node or reaches it another way as well (a
  * step between them is shared, so moving it is the author's), or the copy would keep none of the `require`
  * params (it would resolve nothing).
  */
 export function applySplit(graph: AutomationGraph, split: SplitFix): { graph: AutomationGraph; copy: string } | null {
   const node = graph.nodes.find((n) => n.id === split.node)
   const trigger = graph.triggers.find((tr) => tr.id === split.trigger)
-  if (!node || !trigger) return null
+  // The trigger's event changed since the check: the split judged for the old one may drop what the new one has.
+  if (!node || !trigger || (split.event && split.event !== trigger.event)) return null
   const direct = graph.edges.filter((e) => e.from.node === trigger.id && e.to === node.id)
   if (direct.length === 0 || reachesOtherwise(graph, trigger.id, node.id)) return null
   // An id holds at most 40 characters: room is kept for the copy's «_N».

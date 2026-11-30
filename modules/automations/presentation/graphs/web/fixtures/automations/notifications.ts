@@ -210,7 +210,7 @@ export function checkDeliverSteps(graph: Graph, catalog: EditorCatalog): NonNull
       out.push({
         path: `nodes[${index}].params.recipients.recipient_keys`, code: 'recipient_key_not_declared',
         message: `event "${event?.title ?? trigger.event}" (trigger ${trigger.id}) has no recipient "${missing.join('", "')}": move the event to its own delivery node`,
-        ...(somebody && direct ? { fix: { remove: '', label: 'Move the event to its own delivery node', split: { trigger: trigger.id, node: node.id, drop: { 'recipients.recipient_keys': missing }, require: ['recipients.users', 'recipients.groups', 'recipients.roles', 'recipients.recipient_keys'] } } } : {}),
+        ...(somebody && direct ? { fix: { remove: '', label: 'Move the event to its own delivery node', split: { trigger: trigger.id, event: trigger.event, node: node.id, drop: { 'recipients.recipient_keys': missing }, require: ['recipients.users', 'recipients.groups', 'recipients.roles', 'recipients.recipient_keys'] } } } : {}),
       })
     }
   })

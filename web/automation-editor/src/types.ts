@@ -104,6 +104,8 @@ export type GraphError = {
  */
 export type SplitFix = {
   trigger: string; node: string; drop: Record<string, string[]>
+  /** The trigger's event the check judged: the split does not apply once the trigger's event has changed. */
+  event?: string
   /** List params of which the copy keeps at least one non-empty once `drop` is applied; else the split resolves nothing. */
   require?: string[]
 }

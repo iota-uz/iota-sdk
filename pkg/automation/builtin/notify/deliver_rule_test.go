@@ -207,6 +207,7 @@ func TestDeliverRuleRecipientKeyMustBeDeclaredByEveryEvent(t *testing.T) {
 	require.NotNil(t, e.Fix.Split, "the fix moves the event to its own delivery node")
 	assert.Equal(t, "claim", e.Fix.Split.Trigger)
 	assert.Equal(t, "deliver", e.Fix.Split.Node)
+	assert.Equal(t, claimFiled.ID(), e.Fix.Split.Event, "the split names the event it was judged for")
 	assert.Equal(t, map[string][]string{"recipients.recipient_keys": {"buyer"}}, e.Fix.Split.Drop, "the copy drops only what the event lacks")
 	assert.Contains(t, e.Fix.Split.Require, "recipients.roles", "the copy must keep a recipient")
 
