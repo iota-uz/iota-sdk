@@ -52,7 +52,7 @@ func (o *octoProvider) Create(ctx context.Context, t billing.Transaction) (billi
 		return nil, serrors.Wrap(op, err)
 	}
 
-	creds, t, err := credentialsFor(ctx, o.config.Credentials, t)
+	creds, t, err := credentialsForCreate(ctx, o.config.Credentials, t)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
@@ -164,7 +164,7 @@ func (o *octoProvider) Refund(ctx context.Context, t billing.Transaction, amount
 	}
 
 	// The refund goes to the shop that captured the payment, with that shop's secret.
-	creds, _, err := credentialsFor(ctx, o.config.Credentials, t)
+	creds, err := credentialsForExisting(ctx, o.config.Credentials, t)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
@@ -222,7 +222,7 @@ func (o *octoProvider) CheckStatus(ctx context.Context, t billing.Transaction) (
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	creds, _, err := credentialsFor(ctx, o.config.Credentials, t)
+	creds, err := credentialsForExisting(ctx, o.config.Credentials, t)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}

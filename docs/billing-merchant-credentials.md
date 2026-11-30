@@ -10,9 +10,13 @@ under.
 | --- | --- |
 | `credentials.NewSecretsSource(reader, locator)` | Production: one KV v2 secret per company connection (OpenBao via `pkg/automation/secrets/openbao`, read role only). |
 | `credentials.NewMemorySource()` | Tests and test providers: versioned in-process connections. |
-| `credentials.NewEnvSource(paymentsCfg)` | The default when the application registers no source: the single `PAYMENTS_*` account for every company. |
+| `credentials.NewEnvSource(paymentsCfg)` | Opt-in single-account mode (`billing.NewComponent(billing.WithEnvCredentials())`): the one `PAYMENTS_*` account for every company. |
 
-An application replaces the default by providing its own source in a component:
+By default no company has Payme, Click or Octo credentials (`billing.ErrCredentialsNotConfigured`): the
+`PAYMENTS_*` merchant ids and keys are not read unless the application opts into the single-account mode.
+**Upgrading a single-merchant deployment:** pass `billing.WithEnvCredentials()` to `billing.NewComponent`.
+
+An application with per-company credentials provides its own source in a component:
 
 ```go
 composition.Provide[billing.CredentialsSource](builder, func(c *composition.Container) (billing.CredentialsSource, error) {
@@ -24,7 +28,7 @@ composition.Provide[billing.CredentialsSource](builder, func(c *composition.Cont
 })
 ```
 
-Once a source is provided, `PAYMENTS_*` merchant ids and keys are never read for a payment or a callback. The
+With a per-company source, `PAYMENTS_*` merchant ids and keys are never read for a payment or a callback. The
 provider and callback URLs (`PAYMENTS_PAYME_URL`, `PAYMENTS_CLICK_URL`, `PAYMENTS_OCTO_NOTIFYURL`,
 `PAYMENTS_PAYME_USER`) stay environment settings.
 
@@ -62,6 +66,11 @@ callback — uses `billing.CredentialsResolver.ForTransaction`:
 Keep the versions of an account the company left until its last payment can no longer be called back or
 refunded.
 
+When the payment's details key the provider call (Octo `shop_transaction_id`, Click `merchant_trans_id`),
+`BillingService.Create` stores the payment with its binding and commits it before calling the provider. If
+the provider's answer is lost (a failed save or commit), the bound payment stays; a retry with the same
+operation id resumes it under the account it was bound to, even if the company changed accounts meanwhile.
+
 Payments created before bindings existed are served only while the company's current account is the one their
 details name.
 
@@ -70,4 +79,10 @@ details name.
 The Payme, Click and Octo controllers first find the transaction a request names, then verify the request with
 that transaction's credentials. When several companies' transactions match (the same Payme account value or Click
 `merchant_trans_id`), only the one whose account signed the request is processed; a Payme statement lists only the
-payments of the cashbox whose key asked for it. An unreadable store answers a system error, never a fallback.
+payments of the cashbox whose key asked for it: the key is first checked against the merchant accounts Payme
+payments are recorded under (`billing.MerchantDirectory`), independently of the requested period, so an empty
+period answers an empty statement to the right key and a refusal to any other. An unreadable store answers a
+system error, never a fallback.
+
+Payme account keys are matched as data: JSON paths reach SQL as bound `text[]` parameters. Octo calls are logged
+without request bodies, which carry the shop secret.

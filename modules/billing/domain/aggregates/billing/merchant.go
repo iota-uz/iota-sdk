@@ -286,6 +286,34 @@ func checked(c MerchantCredentials, tenantID uuid.UUID, gateway Gateway) (Mercha
 	return c, nil
 }
 
+// MerchantAccount is one merchant account a company's payments of a gateway are recorded under: the newest
+// binding of that account, or a zero Binding when only payments without a binding name it.
+type MerchantAccount struct {
+	TenantID uuid.UUID
+	Binding  MerchantBinding
+	Account  string
+}
+
+// MerchantDirectory is an optional capability of a Repository: the merchant accounts payments of gateway
+// are recorded under, one per company and account. A gateway request that names no payment (a Payme
+// statement) is authenticated against these accounts rather than against the rows it asks for.
+type MerchantDirectory interface {
+	MerchantAccounts(ctx context.Context, gateway Gateway) ([]MerchantAccount, error)
+}
+
+// ProviderOperation is implemented by gateway details whose provider call at creation is keyed by an id
+// the merchant chose and the gateway knows the payment by (Octo shop_transaction_id, Click
+// merchant_trans_id). BillingService.Create stores the payment with its merchant binding before that call,
+// and a retry of the same operation reuses the stored binding instead of resolving the company's current
+// account again.
+type ProviderOperation interface {
+	// OperationKey is the details path and value of the operation's id.
+	OperationKey() (path []string, value string)
+	// ProviderDone reports whether the provider call has completed (Octo answered a payment uuid, the
+	// Click invoice link was built).
+	ProviderDone() bool
+}
+
 // AccountDetails is implemented by gateway details that record the merchant account a payment was opened
 // under (Payme merchant id, Click service id, Octo shop id).
 type AccountDetails interface {

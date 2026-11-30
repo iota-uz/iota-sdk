@@ -165,12 +165,11 @@ func (r *BillingRepository) GetByDetailsFields(
 		if len(f.Path) == 0 {
 			return nil, fmt.Errorf("filter path cannot be empty")
 		}
-		jsonPath := "bt.details"
-		for _, segment := range f.Path[:len(f.Path)-1] {
-			jsonPath += fmt.Sprintf(" -> '%s'", segment)
-		}
-		last := f.Path[len(f.Path)-1]
-		jsonField := fmt.Sprintf("%s ->> '%s'", jsonPath, last)
+		// The path is a bound text[] parameter, never SQL text: its segments come from gateway requests
+		// (a Payme account's keys) and reach this query before the request is authenticated.
+		pathParam := len(args) + 1
+		args = append(args, f.Path)
+		jsonField := fmt.Sprintf("bt.details #>> $%d::text[]", pathParam)
 
 		switch f.Operator {
 		case billing.OpEqual, billing.OpGreater, billing.OpLess, billing.OpGTE, billing.OpLTE:
@@ -203,6 +202,66 @@ func (r *BillingRepository) GetByDetailsFields(
 	}
 	return transactions, nil
 }
+
+// detailsAccountPath is where a gateway's details record the merchant account of a payment saved without
+// a binding.
+var detailsAccountPath = map[billing.Gateway][]string{
+	billing.Payme: {"merchant_id"},
+	billing.Click: {"service_id"},
+	billing.Octo:  {"octo_shop_id"},
+}
+
+const merchantAccountsQuery = `
+	SELECT DISTINCT ON (tenant_id, account) tenant_id, connection_id, version, account
+	FROM (
+		SELECT bt.tenant_id,
+		       bt.merchant_connection_id AS connection_id,
+		       bt.merchant_credentials_version AS version,
+		       COALESCE(bt.merchant_account, bt.details #>> $2::text[]) AS account
+		FROM billing_transactions bt
+		WHERE bt.gateway = $1
+	) accounts
+	WHERE account IS NOT NULL AND account <> '' AND account <> '0'
+	ORDER BY tenant_id, account, version DESC NULLS LAST`
+
+// MerchantAccounts lists the merchant accounts payments of gateway are recorded under, across companies:
+// each with its newest binding, or none when only unbound payments name it.
+func (r *BillingRepository) MerchantAccounts(ctx context.Context, gateway billing.Gateway) ([]billing.MerchantAccount, error) {
+	path, ok := detailsAccountPath[gateway]
+	if !ok {
+		return nil, nil
+	}
+	tx, err := composables.UseTx(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get transaction")
+	}
+	rows, err := tx.Query(ctx, merchantAccountsQuery, gateway, path)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to list merchant accounts")
+	}
+	defer rows.Close()
+
+	var accounts []billing.MerchantAccount
+	for rows.Next() {
+		var (
+			tenantID     uuid.UUID
+			connectionID *string
+			version      *int32
+			account      string
+		)
+		if err := rows.Scan(&tenantID, &connectionID, &version, &account); err != nil {
+			return nil, errors.Wrap(err, "failed to scan merchant account")
+		}
+		entry := billing.MerchantAccount{TenantID: tenantID, Account: account}
+		if connectionID != nil && version != nil {
+			entry.Binding = billing.MerchantBinding{ConnectionID: *connectionID, Version: int(*version), Account: account}
+		}
+		accounts = append(accounts, entry)
+	}
+	return accounts, errors.Wrap(rows.Err(), "failed to read merchant accounts")
+}
+
+var _ billing.MerchantDirectory = (*BillingRepository)(nil)
 
 func (r *BillingRepository) GetAll(ctx context.Context) ([]billing.Transaction, error) {
 	transactions, err := r.queryTransactions(ctx, selectTransactionQuery)

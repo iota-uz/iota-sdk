@@ -117,6 +117,20 @@ func TestMerchantRotation_Payme_TwoCompanies(t *testing.T) {
 	require.Nil(t, res.Error)
 	assert.Equal(t, []string{"payme-a1"}, statementIDs(t, res))
 
+	// A statement is authenticated before the period is read: a period with no payment of the requester —
+	// empty, or holding only another company's payments — is an empty statement for its key and a refusal
+	// for an unknown key.
+	res = h.payme(ctx, t, "key-b2", "CreateTransaction", map[string]any{"id": "payme-b2", "time": 50, "amount": 12500, "account": map[string]any{"order_id": "order-2"}})
+	require.Nil(t, res.Error)
+	for _, period := range []map[string]any{{"from": 1000, "to": 2000}, {"from": 50, "to": 50}} {
+		res = h.payme(ctx, t, "key-a2", "GetStatement", period)
+		require.Nil(t, res.Error, period)
+		assert.Empty(t, statementIDs(t, res), period)
+		res = h.payme(ctx, t, "key-unknown", "GetStatement", period)
+		require.NotNil(t, res.Error, period)
+		assert.Equal(t, paymeapi.InsufficientPrivilegesError().Code, res.Error.Code, period)
+	}
+
 	// Once the old version is gone, the old payment has no credentials: it is refused, never served with
 	// the company's new cashbox.
 	src.Forget(companyB, billing.Payme, "payme-b", 1)
@@ -174,7 +188,21 @@ func TestMerchantRotation_Click_TwoCompanies(t *testing.T) {
 
 	// Company B moves to another service. New payments open there; the payment already prepared under the
 	// old service completes with the old service's key and is reversed through the old service.
+	// A Click invoice whose result is lost before the move…
+	h.repo.failProvidedSave()
+	_, err := h.service.Create(ctx, &services.CreateTransactionCommand{
+		TenantID: companyB, Quantity: 1000, Currency: billing.UZS, Gateway: billing.Click,
+		Details: details.NewClickDetails("sale-3", details.ClickWithParams(map[string]any{})),
+	})
+	require.Error(t, err)
+
 	putClick(t, src, companyB, "click-b", 202, 602, "click-key-b2")
+
+	// …is retried after it under the service it was bound to.
+	b3 := h.createClick(ctx, t, companyB, "sale-3")
+	assert.Equal(t, billing.MerchantBinding{ConnectionID: "click-b", Version: 1, Account: "201"}, b3.Merchant())
+	assert.Contains(t, clickDetails(t, b3).Link(), "service_id=201")
+
 	b2 := h.createClick(ctx, t, companyB, "sale-2")
 	assert.Equal(t, billing.MerchantBinding{ConnectionID: "click-b", Version: 2, Account: "202"}, b2.Merchant())
 	assert.Contains(t, clickDetails(t, b2).Link(), "service_id=202")
@@ -184,7 +212,7 @@ func TestMerchantRotation_Click_TwoCompanies(t *testing.T) {
 	require.Equal(t, http.StatusOK, h.clickComplete(ctx, t, h.repo.get(b1.ID()), 201, "click-key-b1"))
 	assert.Equal(t, billing.Completed, h.repo.get(b1.ID()).Status())
 
-	_, err := h.service.Refund(ctx, &services.RefundTransactionCommand{TransactionID: b1.ID(), Quantity: 1000})
+	_, err = h.service.Refund(ctx, &services.RefundTransactionCommand{TransactionID: b1.ID(), Quantity: 1000})
 	require.NoError(t, err)
 	_, err = h.service.Refund(ctx, &services.RefundTransactionCommand{TransactionID: a1.ID(), Quantity: 1000})
 	require.NoError(t, err)
@@ -199,35 +227,57 @@ func TestMerchantRotation_Click_TwoCompanies(t *testing.T) {
 func TestMerchantRotation_Octo_TwoCompanies(t *testing.T) {
 	t.Parallel()
 
+	octo := newFakeOcto(t)
 	src := credentials.NewMemorySource()
-	a := putOcto(t, src, companyA, "octo-a", 11, "hash-a1")
-	b := putOcto(t, src, companyB, "octo-b", 22, "hash-b1")
+	putOcto(t, src, companyA, "octo-a", 11, "hash-a1")
+	putOcto(t, src, companyB, "octo-b", 22, "hash-b1")
 
-	h := newRotationHarness(t, src)
+	h := newRotationHarness(t, src, withOctoAPI(octo.server))
 	ctx, _ := newOutboxCtx()
 
-	// Octo prepares a payment over the network; these payments are recorded as the provider leaves them.
-	a1 := h.repo.add(octoPayment(companyA, a.Binding, "shop-tx-a1", "uuid-a1"))
-	b1 := h.repo.add(octoPayment(companyB, b.Binding, "shop-tx-b1", "uuid-b1"))
+	// New payments are prepared in each company's own shop, with that shop's secret.
+	a1 := h.createOcto(ctx, t, companyA, "shop-tx-a1")
+	assert.Equal(t, billing.MerchantBinding{ConnectionID: "octo-a", Version: 1, Account: "11"}, a1.Merchant())
+
+	// Company B's prepare is accepted by Octo but its result is lost (the save fails). The payment stays
+	// stored with its binding to shop 22.
+	h.repo.failProvidedSave()
+	_, err := h.service.Create(ctx, octoCommand(companyB, "shop-tx-b1"))
+	require.Error(t, err)
+
+	// Company B moves to shop 33 before retrying. The retry of the same operation resumes the stored payment
+	// in shop 22 — where Octo already has it — and not in the new shop.
+	putOcto(t, src, companyB, "octo-b", 33, "hash-b3")
+	b1 := h.createOcto(ctx, t, companyB, "shop-tx-b1")
+	assert.Equal(t, billing.MerchantBinding{ConnectionID: "octo-b", Version: 1, Account: "22"}, b1.Merchant())
+	assert.Len(t, h.repo.all(), 2, "the retry resumed the stored payment instead of opening another")
+	b2 := h.createOcto(ctx, t, companyB, "shop-tx-b2")
+	assert.Equal(t, billing.MerchantBinding{ConnectionID: "octo-b", Version: 2, Account: "33"}, b2.Merchant())
+	assert.Equal(t, []string{
+		"11 shop-tx-a1 secret-hash-a1",
+		"22 shop-tx-b1 secret-hash-b1",
+		"22 shop-tx-b1 secret-hash-b1",
+		"33 shop-tx-b2 secret-hash-b3",
+	}, octo.prepared())
 
 	// A notification is verified with the hash of the shop its payment was prepared in.
-	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-a1", "uuid-a1", "hash-b1"),
+	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-a1", "uuid-shop-tx-a1", "hash-b1"),
 		"company B's hash does not verify company A's payment")
-	assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-a1", "uuid-a1", "hash-a1"))
+	assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-a1", "uuid-shop-tx-a1", "hash-a1"))
 	assert.Equal(t, billing.Completed, h.repo.get(a1.ID()).Status())
 
-	// Rotation of the same shop's hash: the old hash is refused for the in-flight payment.
-	putOcto(t, src, companyB, "octo-b", 22, "hash-b2")
-	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-b1", "hash-b1"))
+	// Company A rotates the hash of the same shop: the old hash is refused for its payment from now on.
+	putOcto(t, src, companyA, "octo-a", 11, "hash-a2")
+	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-a1", "uuid-shop-tx-a1", "hash-a1"))
+	assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-a1", "uuid-shop-tx-a1", "hash-a2"))
 
-	// Company B moves to another shop: the payment prepared in shop 22 keeps verifying with shop 22's
-	// latest hash, the new shop's hash is refused for it.
-	putOcto(t, src, companyB, "octo-b", 33, "hash-b3")
-	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-b1", "hash-b3"))
-	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-b1", "hash-b1"),
-		"the version the payment was opened with was rotated out on its own shop")
-	assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-b1", "hash-b2"))
+	// Company B's payment prepared in shop 22 is verified with shop 22's hash, not the new shop's; the
+	// payment opened in shop 33 with shop 33's.
+	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-shop-tx-b1", "hash-b3"))
+	assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-b1", "uuid-shop-tx-b1", "hash-b1"))
 	assert.Equal(t, billing.Completed, h.repo.get(b1.ID()).Status())
+	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b2", "uuid-shop-tx-b2", "hash-b1"))
+	assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-b2", "uuid-shop-tx-b2", "hash-b3"))
 }
 
 // A company without a connection opens no payment: nothing is taken from the environment or from another
@@ -261,25 +311,53 @@ type rotationHarness struct {
 	octo    *OctoController
 }
 
-type harnessOption func(*providers.ClickConfig)
+type harnessConfig struct {
+	click    providers.ClickConfig
+	octoBase http.RoundTripper
+}
+
+type harnessOption func(*harnessConfig)
 
 func withClickAPI(server *httptest.Server) harnessOption {
-	return func(c *providers.ClickConfig) {
-		c.APIURL = server.URL
-		c.HTTPClient = server.Client()
+	return func(c *harnessConfig) {
+		c.click.APIURL = server.URL
+		c.click.HTTPClient = server.Client()
 	}
+}
+
+// withOctoAPI sends the Octo client's calls to server instead of Octo.
+func withOctoAPI(server *httptest.Server) harnessOption {
+	return func(c *harnessConfig) {
+		target, _ := url.Parse(server.URL)
+		c.octoBase = redirectTransport{target: target, base: server.Client().Transport}
+	}
+}
+
+type redirectTransport struct {
+	target *url.URL
+	base   http.RoundTripper
+}
+
+func (r redirectTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	out := req.Clone(req.Context())
+	out.URL.Scheme, out.URL.Host, out.Host = r.target.Scheme, r.target.Host, ""
+	return r.base.RoundTrip(out)
 }
 
 func newRotationHarness(t *testing.T, src billing.CredentialsSource, opts ...harnessOption) *rotationHarness {
 	t.Helper()
 
 	resolver := billing.NewCredentialsResolver(src)
-	clickCfg := providers.ClickConfig{URL: "https://my.click.uz", Credentials: resolver}
+	cfg := harnessConfig{click: providers.ClickConfig{URL: "https://my.click.uz", Credentials: resolver}}
 	for _, opt := range opts {
-		opt(&clickCfg)
+		opt(&cfg)
 	}
+	clickCfg := cfg.click
 	repo := newMemoryRepo()
 	logTransport := middleware.NewLogTransport(logrus.New(), nil, false, false, "octo-test")
+	if cfg.octoBase != nil {
+		logTransport.Base = cfg.octoBase
+	}
 	service := services.NewBillingService(repo, []billing.Provider{
 		providers.NewPaymeProvider(providers.PaymeConfig{URL: "https://checkout.test.paycom.uz", Credentials: resolver}),
 		providers.NewClickProvider(clickCfg),
@@ -424,18 +502,65 @@ func (h *rotationHarness) octoNotify(ctx context.Context, t *testing.T, shopTran
 	return w.Code
 }
 
-func octoPayment(tenantID uuid.UUID, binding billing.MerchantBinding, shopTransactionID, paymentUUID string) billing.Transaction {
-	shopID, _ := strconv.ParseInt(binding.Account, 10, 32)
-	return billing.New(500, billing.UZS, billing.Octo,
-		details.NewOctoDetails(shopTransactionID,
-			details.OctoWithOctoShopID(int32(shopID)),
-			details.OctoWithOctoPaymentUUID(paymentUUID),
-			details.OctoWithStatus("waiting_for_capture"),
-		),
-		billing.WithTenantID(tenantID),
-		billing.WithStatus(billing.Pending),
-		billing.WithMerchant(binding),
-	)
+func octoCommand(tenantID uuid.UUID, shopTransactionID string) *services.CreateTransactionCommand {
+	return &services.CreateTransactionCommand{
+		TenantID: tenantID,
+		Quantity: 500,
+		Currency: billing.UZS,
+		Gateway:  billing.Octo,
+		Details:  details.NewOctoDetails(shopTransactionID, details.OctoWithAutoCapture(true)),
+	}
+}
+
+func (h *rotationHarness) createOcto(ctx context.Context, t *testing.T, tenantID uuid.UUID, shopTransactionID string) billing.Transaction {
+	t.Helper()
+	tx, err := h.service.Create(ctx, octoCommand(tenantID, shopTransactionID))
+	require.NoError(t, err)
+	return tx
+}
+
+// fakeOcto answers Octo's prepare_payment with a payment uuid derived from the shop transaction id and
+// records which shop, with which secret, each prepare was sent to.
+type fakeOcto struct {
+	server *httptest.Server
+	mu     sync.Mutex
+	calls  []string
+}
+
+func newFakeOcto(t *testing.T) *fakeOcto {
+	t.Helper()
+	f := &fakeOcto{}
+	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ShopID            int32  `json:"octo_shop_id"`
+			Secret            string `json:"octo_secret"`
+			ShopTransactionID string `json:"shop_transaction_id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		f.mu.Lock()
+		f.calls = append(f.calls, fmt.Sprintf("%d %s %s", req.ShopID, req.ShopTransactionID, req.Secret))
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error": 0,
+			"data": map[string]any{
+				"shop_transaction_id": req.ShopTransactionID,
+				"octo_payment_UUID":   "uuid-" + req.ShopTransactionID,
+				"status":              "created",
+				"octo_pay_url":        "https://pay.octo.test/" + req.ShopTransactionID,
+				"refunded_sum":        0,
+				"total_sum":           500,
+			},
+		})
+	}))
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+func (f *fakeOcto) prepared() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
 }
 
 func putPayme(t *testing.T, src *credentials.MemorySource, tenantID uuid.UUID, connectionID, merchantID, key string) billing.MerchantCredentials {
@@ -505,6 +630,42 @@ type memoryRepo struct {
 	mu    sync.Mutex
 	order []uuid.UUID
 	rows  map[uuid.UUID]billing.Transaction
+	// failProvided fails the next save of a payment whose provider call completed: the provider accepted
+	// the call and its result is lost.
+	failProvided bool
+}
+
+func (r *memoryRepo) failProvidedSave() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failProvided = true
+}
+
+// MerchantAccounts lists accounts per company like the repository: the newest binding of each account.
+func (r *memoryRepo) MerchantAccounts(_ context.Context, gateway billing.Gateway) ([]billing.MerchantAccount, error) {
+	newest := map[merchantOf]billing.MerchantAccount{}
+	var order []merchantOf
+	for _, tx := range r.all() {
+		if tx.Gateway() != gateway {
+			continue
+		}
+		key := accountOf(tx)
+		if key.account == "" {
+			continue
+		}
+		current, seen := newest[key]
+		if !seen {
+			order = append(order, key)
+		}
+		if !seen || tx.Merchant().Version > current.Binding.Version {
+			newest[key] = billing.MerchantAccount{TenantID: key.tenantID, Binding: tx.Merchant(), Account: key.account}
+		}
+	}
+	out := make([]billing.MerchantAccount, 0, len(order))
+	for _, key := range order {
+		out = append(out, newest[key])
+	}
+	return out, nil
 }
 
 func newMemoryRepo() *memoryRepo {
@@ -512,14 +673,6 @@ func newMemoryRepo() *memoryRepo {
 }
 
 var _ billing.Repository = (*memoryRepo)(nil)
-
-func (r *memoryRepo) add(tx billing.Transaction) billing.Transaction {
-	saved, err := r.Save(context.Background(), tx)
-	if err != nil {
-		panic(err)
-	}
-	return saved
-}
 
 func (r *memoryRepo) get(id uuid.UUID) billing.Transaction {
 	r.mu.Lock()
@@ -574,6 +727,10 @@ func (r *memoryRepo) Save(_ context.Context, tx billing.Transaction) (billing.Tr
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if op, ok := tx.Details().(billing.ProviderOperation); ok && r.failProvided && op.ProviderDone() {
+		r.failProvided = false
+		return nil, errors.New("save failed")
+	}
 	id := tx.ID()
 	if id == uuid.Nil {
 		id = uuid.New()

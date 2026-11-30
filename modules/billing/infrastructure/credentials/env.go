@@ -13,13 +13,26 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/paymentsconfig"
 )
 
+// None is a source in which no company has credentials: billing's default when the application configures
+// none.
+func None() billing.CredentialsSource { return noneSource{} }
+
+type noneSource struct{}
+
+func (noneSource) Current(context.Context, uuid.UUID, billing.Gateway) (billing.MerchantCredentials, error) {
+	return billing.MerchantCredentials{}, billing.ErrCredentialsNotConfigured
+}
+
+func (noneSource) Version(context.Context, uuid.UUID, billing.Gateway, string, int) (billing.MerchantCredentials, error) {
+	return billing.MerchantCredentials{}, billing.ErrCredentialsNotConfigured
+}
+
 // EnvConnectionID is the connection id of the environment's account.
 const EnvConnectionID = "env"
 
 // EnvSource serves the one merchant account of paymentsconfig (PAYMENTS_* variables) to every company, as
-// version 1 of connection EnvConnectionID. It is what billing uses when the application registers no
-// billing.CredentialsSource of its own; an application with per-company credentials replaces it, and then
-// the environment's credentials are never read for a payment.
+// version 1 of connection EnvConnectionID. Billing uses it only when the application opts into the
+// single-account mode (billing.WithEnvCredentials); it is never a fallback of a per-company source.
 type EnvSource struct {
 	cfg paymentsconfig.Config
 }

@@ -24,6 +24,16 @@ import (
 
 type ComponentOption func(*component)
 
+// WithEnvCredentials serves the one merchant account of PAYMENTS_* to every company: the single-account
+// mode of an application that has no per-company credentials. Without it, and without an application's
+// own billing.CredentialsSource, no company has Payme, Click or Octo credentials
+// (billing.ErrCredentialsNotConfigured): the environment's account is never substituted on its own.
+func WithEnvCredentials() ComponentOption {
+	return func(c *component) {
+		c.envCredentials = true
+	}
+}
+
 func WithStripeEventHooks(hooks ...ports.StripeEventHook) ComponentOption {
 	return func(c *component) {
 		for _, hook := range hooks {
@@ -49,7 +59,8 @@ func NewComponent(opts ...ComponentOption) composition.Component {
 }
 
 type component struct {
-	stripeHooks []ports.StripeEventHook
+	stripeHooks    []ports.StripeEventHook
+	envCredentials bool
 }
 
 func (c *component) Descriptor() composition.Descriptor {
@@ -66,16 +77,22 @@ func (c *component) LocaleFS() []*embed.FS {
 func (c *component) Build(builder *composition.Builder) error {
 	notifications.ContributeDefinitions(builder, eventNotifications()...)
 	composition.ProvideFuncAs[billingdom.Repository](builder, persistence.NewBillingRepository)
-	// The environment's single account is only the default: an application with per-company credentials
-	// provides its own billing.CredentialsSource (credentials.NewSecretsSource over OpenBao, say), and then
-	// PAYMENTS_* credentials are never read for a payment or a callback.
-	composition.ProvideDefault[billingdom.CredentialsSource](builder, func(c *composition.Container) (billingdom.CredentialsSource, error) {
-		cfg, err := composition.Resolve[*paymentsconfig.Config](c)
-		if err != nil && !composition.IsNotProvided(err) {
-			return nil, err
-		}
-		return credentials.NewEnvSource(cfg), nil
-	})
+	// No company has merchant credentials unless the application says where they are: its own
+	// billing.CredentialsSource (credentials.NewSecretsSource over OpenBao, say), which replaces this
+	// default, or WithEnvCredentials for the single PAYMENTS_* account.
+	if c.envCredentials {
+		composition.ProvideDefault[billingdom.CredentialsSource](builder, func(c *composition.Container) (billingdom.CredentialsSource, error) {
+			cfg, err := composition.Resolve[*paymentsconfig.Config](c)
+			if err != nil && !composition.IsNotProvided(err) {
+				return nil, err
+			}
+			return credentials.NewEnvSource(cfg), nil
+		})
+	} else {
+		composition.ProvideDefault[billingdom.CredentialsSource](builder, func(*composition.Container) (billingdom.CredentialsSource, error) {
+			return credentials.None(), nil
+		})
+	}
 	composition.ProvideFunc(builder, newBillingService)
 
 	if builder.Context().HasCapability(composition.CapabilityAPI) {
@@ -105,7 +122,7 @@ func newBillingService(
 	source billingdom.CredentialsSource,
 ) *services.BillingService {
 	resolver := billingdom.NewCredentialsResolver(source)
-	logTransport := middleware.NewLogTransport(logger, httpCfg, true, true, "octo")
+	logTransport := newOctoLogTransport(logger, httpCfg)
 	clickProvider := providers.NewClickProvider(providers.ClickConfig{
 		URL:         paymentsCfg.Click.URL,
 		Credentials: resolver,
@@ -136,11 +153,16 @@ func newBillingControllers(
 	stripeHooks []ports.StripeEventHook,
 ) []application.Controller {
 	basePath := "/billing"
-	logTransport := middleware.NewLogTransport(logrus.StandardLogger(), httpCfg, true, true, "octo")
+	logTransport := newOctoLogTransport(logrus.StandardLogger(), httpCfg)
 	return []application.Controller{
 		controllers.NewClickController(billingSvc, paymentsCfg.Click, basePath+"/click"),
 		controllers.NewPaymeController(billingSvc, paymentsCfg.Payme, basePath+"/payme"),
 		controllers.NewOctoController(billingSvc, paymentsCfg.Octo, basePath+"/octo", logTransport),
 		controllers.NewStripeController(billingSvc, paymentsCfg.Stripe, basePath+"/stripe", stripeHooks...),
 	}
+}
+
+// newOctoLogTransport logs Octo calls without their request bodies: those carry the company's octo_secret.
+func newOctoLogTransport(logger *logrus.Logger, httpCfg *headers.Config) *middleware.LogTransport {
+	return middleware.NewLogTransport(logger, httpCfg, false, true, "octo")
 }

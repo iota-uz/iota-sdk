@@ -86,7 +86,7 @@ func (p *clickProvider) Create(ctx context.Context, t billing.Transaction) (bill
 		return nil, err
 	}
 
-	creds, t, err := credentialsFor(ctx, p.config.Credentials, t)
+	creds, t, err := credentialsForCreate(ctx, p.config.Credentials, t)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func (p *clickProvider) Refund(ctx context.Context, t billing.Transaction, quant
 	}
 
 	// The reversal goes to the account that captured the payment, with that account's key.
-	creds, _, err := credentialsFor(ctx, p.config.Credentials, t)
+	creds, err := credentialsForExisting(ctx, p.config.Credentials, t)
 	if err != nil {
 		return nil, err
 	}

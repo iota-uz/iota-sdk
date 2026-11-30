@@ -83,6 +83,17 @@ func (s *BillingService) Credentials() *billing.CredentialsResolver {
 	return s.credentials
 }
 
+// MerchantAccounts lists the merchant accounts payments of gateway are recorded under; ok is false when the
+// repository cannot list them (it does not implement billing.MerchantDirectory).
+func (s *BillingService) MerchantAccounts(ctx context.Context, gateway billing.Gateway) ([]billing.MerchantAccount, bool, error) {
+	directory, ok := s.repo.(billing.MerchantDirectory)
+	if !ok {
+		return nil, false, nil
+	}
+	accounts, err := directory.MerchantAccounts(ctx, gateway)
+	return accounts, true, err
+}
+
 // Provider is the provider registered for gateway, nil when there is none.
 func (s *BillingService) Provider(gateway billing.Gateway) billing.Provider {
 	return s.providers[gateway]
@@ -108,9 +119,16 @@ func (s *BillingService) GetPaginated(ctx context.Context, params *billing.FindP
 	return s.repo.GetPaginated(ctx, params)
 }
 
-// Create opens a payment. A gateway provider binds it to the company's current merchant account
-// (billing.MerchantBinding) before it is saved; the tenant is cmd.TenantID, or the request's when that is
-// empty.
+// Create opens a payment.
+//
+// A payment of a gateway provider is bound to the company's current merchant account
+// (billing.MerchantBinding). When its details key the provider call (billing.ProviderOperation: Octo
+// prepare, a Click invoice) and a credentials resolver is set, the payment is stored with its binding
+// before the provider is called, and committed on its own: a provider call whose result is lost — a failed
+// save, a failed commit — leaves the bound payment behind, and a retry of the same operation id resumes it
+// with the account it was bound to, never with an account the company rotated to in between.
+//
+// The tenant is cmd.TenantID, or the request's when that is empty.
 func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionCommand) (billing.Transaction, error) {
 	tenantID := cmd.TenantID
 	if tenantID == uuid.Nil {
@@ -131,6 +149,19 @@ func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionComma
 	createdEvent, err := billing.NewCreatedEvent(ctx, entity)
 	if err != nil {
 		return nil, err
+	}
+
+	if _, keyed := entity.Details().(billing.ProviderOperation); keyed && provider != nil && s.credentials != nil {
+		if err := composables.InTx(ctx, func(txCtx context.Context) error {
+			bound, err := s.bindOperation(txCtx, entity)
+			if err != nil {
+				return err
+			}
+			entity = bound
+			return nil
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	var createdTransaction billing.Transaction
@@ -157,6 +188,55 @@ func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionComma
 	s.publisher.Publish(createdEvent)
 
 	return createdTransaction, nil
+}
+
+// ErrOperationAmbiguous is returned when several unfinished payments of a company carry the same provider
+// operation id, so a retry cannot tell which one it resumes.
+var ErrOperationAmbiguous = errors.New("several unfinished payments carry this provider operation id")
+
+// bindOperation stores entity bound to a merchant account before its provider call: the binding of an
+// unfinished payment of the same company and operation id when there is one (a retry), else the company's
+// current account. The stored row is locked until txCtx ends.
+func (s *BillingService) bindOperation(txCtx context.Context, entity billing.Transaction) (billing.Transaction, error) {
+	operation, _ := entity.Details().(billing.ProviderOperation)
+	path, value := operation.OperationKey()
+	if value != "" {
+		candidates, err := s.repo.GetByDetailsFields(txCtx, entity.Gateway(), []billing.DetailsFieldFilter{
+			{Path: path, Operator: billing.OpEqual, Value: value},
+		})
+		if err != nil {
+			return nil, err
+		}
+		var unfinished []billing.Transaction
+		for _, candidate := range candidates {
+			done, ok := candidate.Details().(billing.ProviderOperation)
+			if candidate.TenantID() != entity.TenantID() || candidate.Status() != billing.Created ||
+				candidate.Merchant().IsZero() || !ok || done.ProviderDone() {
+				continue
+			}
+			unfinished = append(unfinished, candidate)
+		}
+		switch len(unfinished) {
+		case 0:
+		case 1:
+			stored, err := s.repo.GetByIDForUpdate(txCtx, unfinished[0].ID())
+			if err != nil {
+				return nil, err
+			}
+			resumed := stored.
+				SetAmount(entity.Amount().Quantity(), entity.Amount().Currency()).
+				SetDetails(entity.Details())
+			return s.repo.Save(txCtx, resumed)
+		default:
+			return nil, fmt.Errorf("%w: %s %q", ErrOperationAmbiguous, entity.Gateway(), value)
+		}
+	}
+
+	creds, err := s.credentials.ForNew(txCtx, entity.TenantID(), entity.Gateway())
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.Save(txCtx, entity.SetMerchant(creds.Binding))
 }
 
 func (s *BillingService) Save(ctx context.Context, entity billing.Transaction) (billing.Transaction, error) {
