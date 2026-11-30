@@ -634,11 +634,11 @@ func (c *PaymeController) authenticate(
 // nothing; an unreadable store is an error, never a fallback.
 func (c *PaymeController) verifies(r *http.Request, entity billing.Transaction) (bool, error) {
 	creds, err := c.billingService.Credentials().ForTransaction(r.Context(), entity)
-	switch {
-	case errors.Is(err, billing.ErrCredentialsUnavailable):
+	if errors.Is(err, billing.ErrCredentialsUnavailable) {
 		return false, err
-	case err != nil:
-		return false, nil
+	}
+	if err != nil {
+		return false, nil //nolint:nilerr // a payment whose account has no credentials verifies no request
 	}
 	return paymeauth.ValidateBasicAuth(r, c.payme.User, creds.Payme.SecretKey) == nil, nil
 }

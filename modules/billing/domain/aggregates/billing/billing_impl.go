@@ -94,6 +94,7 @@ func New(
 			currency: currency,
 		},
 		details:   details,
+		merchant:  MerchantBinding{ConnectionID: "", Version: 0, Account: ""},
 		createdAt: time.Now(),
 		updatedAt: time.Now(),
 		events:    []interface{}{},

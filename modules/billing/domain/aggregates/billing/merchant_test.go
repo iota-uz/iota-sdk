@@ -2,7 +2,6 @@ package billing_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 
@@ -155,5 +154,5 @@ func TestMerchantCredentials_NeverPrintSecrets(t *testing.T) {
 	c.Click.SecretKey = ""
 	err := c.Validate()
 	require.ErrorIs(t, err, billing.ErrCredentialsInvalid)
-	assert.False(t, errors.Is(err, billing.ErrCredentialsUnavailable))
+	assert.NotErrorIs(t, err, billing.ErrCredentialsUnavailable)
 }

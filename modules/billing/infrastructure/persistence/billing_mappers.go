@@ -70,6 +70,10 @@ func ToDBTransaction(entity billing.Transaction) (*models.Transaction, error) {
 		Details:   d,
 		CreatedAt: entity.CreatedAt(),
 		UpdatedAt: entity.UpdatedAt(),
+
+		MerchantConnectionID:       nil,
+		MerchantCredentialsVersion: nil,
+		MerchantAccount:            nil,
 	}
 	if merchant := entity.Merchant(); !merchant.IsZero() {
 		if merchant.Version < 1 || merchant.Version > math.MaxInt32 {

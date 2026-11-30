@@ -2,7 +2,6 @@ package credentials_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -116,7 +115,7 @@ func TestSecretsSource_FailuresAreControlledAndCarryNoValue(t *testing.T) {
 	store.err = nil
 	octo := credentials.NewSecretsSource(&kv{versions: map[string][]map[string]string{}, owner: map[string]uuid.UUID{}}, credentials.DefaultLocator(""))
 	_, err = octo.Current(ctx, a, billing.Octo)
-	require.True(t, errors.Is(err, billing.ErrCredentialsNotConfigured))
+	require.ErrorIs(t, err, billing.ErrCredentialsNotConfigured)
 }
 
 func TestEnvSource_IsOneAccountForEveryCompany(t *testing.T) {
