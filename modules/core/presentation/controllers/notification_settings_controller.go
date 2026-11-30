@@ -25,12 +25,15 @@ import (
 
 const maxRecipientSearchLength = 100
 
-// DefaultNotificationGraphsPath is the section «Notifications» of automations, where the events are
-// configured (#1351): /settings/notifications redirects there.
-const DefaultNotificationGraphsPath = "/automations/notifications"
-
 // NotificationChannelsPath is the page of the notification channels and the delivery queue.
 const NotificationChannelsPath = "/settings/notifications/channels"
+
+// NotificationGraphsPage is the page where events are configured, when a module of the composition mounts
+// it (the automations module's section «Notifications»): /settings/notifications redirects there, else to the
+// channels page.
+type NotificationGraphsPage struct {
+	Path string
+}
 
 // NotificationSettingsController serves the notification channels, the delivery queue and the personal
 // channel choices. Which events notify whom is configured by notification graphs in automations (#1351):
@@ -42,14 +45,14 @@ type NotificationSettingsController struct {
 // NotificationSettingsOption configures the controller.
 type NotificationSettingsOption func(*NotificationSettingsController)
 
-// WithNotificationGraphsPath sets where /settings/notifications redirects (default
-// DefaultNotificationGraphsPath).
+// WithNotificationGraphsPath sets where /settings/notifications redirects, whatever the composition
+// provides (NotificationGraphsPage).
 func WithNotificationGraphsPath(path string) NotificationSettingsOption {
 	return func(c *NotificationSettingsController) { c.graphsPath = path }
 }
 
 func NewNotificationSettingsController(opts ...NotificationSettingsOption) application.Controller {
-	c := &NotificationSettingsController{graphsPath: DefaultNotificationGraphsPath}
+	c := &NotificationSettingsController{}
 	for _, o := range opts {
 		o(c)
 	}
@@ -134,7 +137,11 @@ func channelConnections(r *http.Request, labels map[notifications.Channel]string
 }
 func (c *NotificationSettingsController) render(w http.ResponseWriter, r *http.Request, s *services.NotificationRoutingService) {
 	labels := channelLabels(r, s.ChannelRegistry())
-	props := &settings.Props{CanManage: composables.CanUserStrict(r.Context(), permissions.NotificationRulesManage) == nil, AutomationsPath: c.graphsPath}
+	graphsPath := c.graphsPath
+	if page, ok := resolveFromRequest[*NotificationGraphsPage](r); graphsPath == "" && ok && page != nil {
+		graphsPath = page.Path
+	}
+	props := &settings.Props{CanManage: composables.CanUserStrict(r.Context(), permissions.NotificationRulesManage) == nil, AutomationsPath: graphsPath}
 	var err error
 	props.Connections, err = channelConnections(r, labels)
 	if err != nil {
@@ -156,7 +163,14 @@ func (c *NotificationSettingsController) Index(w http.ResponseWriter, r *http.Re
 		RenderForbidden(w, r)
 		return
 	}
-	http.Redirect(w, r, c.graphsPath, http.StatusFound)
+	target := c.graphsPath
+	if target == "" {
+		target = NotificationChannelsPath
+		if page, ok := resolveFromRequest[*NotificationGraphsPage](r); ok && page != nil && page.Path != "" {
+			target = page.Path
+		}
+	}
+	http.Redirect(w, r, target, http.StatusFound)
 }
 
 // Channels is the page of the notification channels and the delivery queue.

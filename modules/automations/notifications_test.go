@@ -12,6 +12,7 @@ import (
 
 	"github.com/iota-uz/iota-sdk/modules/automations"
 	"github.com/iota-uz/iota-sdk/modules/automations/notifygraphs"
+	automationsperms "github.com/iota-uz/iota-sdk/modules/automations/permissions"
 	"github.com/iota-uz/iota-sdk/modules/automations/presentation/graphs"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
@@ -21,6 +22,7 @@ import (
 	corePerms "github.com/iota-uz/iota-sdk/modules/core/permissions"
 	coreservices "github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/notify"
+	"github.com/iota-uz/iota-sdk/pkg/automation/engine"
 	"github.com/iota-uz/iota-sdk/pkg/automation/graph"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
@@ -121,14 +123,32 @@ func TestNotificationManagerAuthorsOnlyNotificationGraphs(t *testing.T) {
 	require.Len(t, list.Items, 1)
 	assert.Equal(t, created.ID, list.Items[0].ID)
 
-	require.Nil(t, rpc(t, s, graphs.MethodNotifications, map[string]any{}, &catalog).Error)
-	for _, e := range catalog.Events {
+	var after graphs.NotificationsResponse
+	require.Nil(t, rpc(t, s, graphs.MethodNotifications, map[string]any{}, &after).Error)
+	var linked *graphs.NotificationEvent
+	for i, e := range after.Events {
 		if e.Key == coreservices.RoleCreatedEventID {
-			require.Len(t, e.Graphs, 1, "the catalog links the graph that delivers it")
-			assert.Equal(t, created.ID, e.Graphs[0].ID)
-			assert.True(t, e.Graphs[0].Enabled)
+			linked = &after.Events[i]
 		}
 	}
+	require.NotNil(t, linked, "the event stays in the catalog")
+	require.Len(t, linked.Graphs, 1, "the catalog links the graph that delivers it")
+	assert.Equal(t, created.ID, linked.Graphs[0].ID)
+	assert.True(t, linked.Graphs[0].Enabled)
+
+	// A graph of no scope stays the authors' whole: the manager neither replaces, disables nor deletes it.
+	author := s.AsUser(sameTenant(s, allAutomations...))
+	var general graphs.SaveResult
+	require.Nil(t, rpc(t, author, graphs.MethodCreate, map[string]any{"graph": codeGraph("Notes", "return 1"), "layout": map[string]any{}}, &general).Error)
+	require.True(t, general.OK, "%+v", general)
+	s = s.AsUser(sameTenant(s, notificationManager...))
+	r = rpc(t, s, graphs.MethodSave, map[string]any{"id": general.ID, "base": general.Version, "graph": notificationGraph(t, s), "layout": map[string]any{}}, nil)
+	require.NotNil(t, r.Error, "a scoped author never turns another graph into one of its scope")
+	var disabled graphs.DisableResponse
+	r = rpc(t, s, graphs.MethodDisable, map[string]any{"id": general.ID}, &disabled)
+	assert.True(t, r.Error != nil || !disabled.OK, "%+v", disabled)
+	r = rpc(t, s, graphs.MethodDelete, map[string]any{"id": general.ID}, nil)
+	require.NotNil(t, r.Error)
 
 	// A reader sees the section and cannot act.
 	reader := s.AsUser(sameTenant(s, corePerms.NotificationRulesRead))
@@ -223,7 +243,9 @@ func TestRuleMigration(t *testing.T) {
 	ctx := tenantCtx(s)
 	router, err := composition.Resolve[*coreservices.NotificationRoutingService](container)
 	require.NoError(t, err)
-	me := persistedUser(t, s, notificationManager...).ID()
+	// The owner manages notifications and reads every migrated event (the module's task events need
+	// Automations.Read).
+	me := persistedUser(t, s, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...).ID()
 	same := notifications.Rule{Enabled: true, UserIDs: []uint{me}}
 	for key, rule := range map[string]notifications.Rule{
 		coreservices.RoleCreatedEventID:           same,
@@ -258,6 +280,9 @@ func TestRuleMigration(t *testing.T) {
 		require.Len(t, to, 1)
 		byEvent[tr.Event] = to[0]
 	}
+	for _, key := range []string{coreservices.RoleCreatedEventID, coreservices.RolePermissionGrantedEventID, coreservices.GroupCreatedEventID, coreservices.UserBlockedEventID} {
+		require.Contains(t, byEvent, key, "every rule is a trigger")
+	}
 	assert.Equal(t, byEvent[coreservices.RoleCreatedEventID], byEvent[coreservices.RolePermissionGrantedEventID], "equal rules share a delivery node")
 	assert.NotEqual(t, byEvent[coreservices.RoleCreatedEventID], byEvent[coreservices.GroupCreatedEventID], "another level, another node")
 	assert.Equal(t, "done", byEvent[coreservices.UserBlockedEventID], "a disabled rule is a trigger that delivers nothing")
@@ -291,6 +316,13 @@ func TestRuleMigration(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, rule.Enabled, "the rules are kept for a rollback")
 
+	// An event after the cutover that the graphs' router has not taken yet (no background work runs here).
+	var eventID string
+	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `
+		INSERT INTO extruntime.outbox_events (id, tenant_id, event, subject_entity, subject_key, payload)
+		VALUES (gen_random_uuid(), $1, $2, 'core.role', '77', '{"roleId":"77","name":"Underwriters"}') RETURNING id::text`,
+		tenant, coreservices.RoleCreatedEventID).Scan(&eventID))
+
 	rolled, err := svc.Rollback(context.Background(), tenant)
 	require.NoError(t, err)
 	assert.True(t, rolled)
@@ -298,15 +330,23 @@ func TestRuleMigration(t *testing.T) {
 	var cutovers int
 	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_cutovers WHERE tenant_id = $1`, tenant).Scan(&cutovers))
 	assert.Zero(t, cutovers)
+	var jobs, receipts int
+	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_dispatches WHERE tenant_id = $1 AND event_key = $2 AND event_id = $3 AND source = ''`,
+		tenant, coreservices.RoleCreatedEventID, eventID).Scan(&jobs))
+	assert.Equal(t, 1, jobs, "the rollback hands the row the graphs did not route back to the rules")
+	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM extruntime.subscription_receipts WHERE subscription = $1 AND event_id = $2::uuid`,
+		engine.ConsumerID, eventID).Scan(&receipts))
+	assert.Equal(t, 1, receipts, "and the graphs' router will not take it")
 	back, err := svc.Migrate(context.Background(), tenant, notifygraphs.MigrateOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, notifygraphs.StatusRolledBack, back.Status, "a rolled back tenant stays on rule routing")
 }
 
 // Without anybody who manages notification rules the graphs are created disabled and wait in «Needs
-// attention» until a person takes them over (NP6).
+// attention»; the rules keep delivering (no cutover) until a person takes them over, which enables every graph
+// of the migration at once and writes the cutover (NP6).
 func TestRuleMigrationWithoutOwnerNeedsAttention(t *testing.T) {
-	s, container := app(t, notificationManager...)
+	s, container := app(t, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...)
 	ctx := tenantCtx(s)
 	router, err := composition.Resolve[*coreservices.NotificationRoutingService](container)
 	require.NoError(t, err)
@@ -316,9 +356,13 @@ func TestRuleMigrationWithoutOwnerNeedsAttention(t *testing.T) {
 	svc := notificationGraphsOf(t, container)
 	res, err := svc.Migrate(context.Background(), s.Env().Tenant.ID, notifygraphs.MigrateOptions{})
 	require.NoError(t, err)
-	require.Equal(t, notifygraphs.StatusMigrated, res.Status)
+	require.Equal(t, notifygraphs.StatusPending, res.Status)
 	assert.Zero(t, res.Owner)
-	assert.Empty(t, res.Enabled)
+	assert.Zero(t, cutoverCount(t, s), "pending: the rules keep delivering")
+	again, err := svc.Migrate(context.Background(), s.Env().Tenant.ID, notifygraphs.MigrateOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, notifygraphs.StatusPending, again.Status)
+	assert.ElementsMatch(t, res.Graphs, again.Graphs, "a later run reuses the pending graphs")
 
 	var catalog graphs.NotificationsResponse
 	require.Nil(t, rpc(t, s, graphs.MethodNotifications, map[string]any{}, &catalog).Error)
@@ -339,4 +383,17 @@ func TestRuleMigrationWithoutOwnerNeedsAttention(t *testing.T) {
 	assert.True(t, get.Automation.Enabled, "taken over and enabled")
 	require.NotNil(t, get.Automation.Owner)
 	assert.EqualValues(t, s.Env().User.ID(), get.Automation.Owner.UserID, "the person who took it over owns it")
+	assert.Equal(t, 1, cutoverCount(t, s), "the migration completed with the takeover")
+	for _, id := range res.Graphs {
+		var enabled bool
+		require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT enabled_version IS NOT NULL FROM automation.automations WHERE id = $1`, id).Scan(&enabled))
+		assert.True(t, enabled, "every graph of the migration is enabled together")
+	}
+}
+
+func cutoverCount(t *testing.T, s *itf.Suite) int {
+	t.Helper()
+	var n int
+	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_cutovers WHERE tenant_id = $1`, s.Env().Tenant.ID).Scan(&n))
+	return n
 }

@@ -532,6 +532,9 @@ func (c *component) Build(b *composition.Builder) error {
 
 	c.contributeNotifyNodes(b, cfg.origin)
 	c.contributeTelegramChannel(b, cfg.origin)
+	// A worker without the API delivers the outbox and migrates the rules as well.
+	c.provideNotificationGraphs(b)
+	c.contributeRuleMigration(b)
 
 	if !b.Context().HasCapability(composition.CapabilityAPI) {
 		return nil
@@ -567,9 +570,10 @@ func (c *component) Build(b *composition.Builder) error {
 		}
 		return []application.Controller{attachments.NewController(uploads)}, nil
 	})
-	c.provideNotificationGraphs(b)
 	c.buildPages(b)
-	c.contributeRuleMigration(b)
+	if hostManifest != nil {
+		c.provideNotificationGraphsPage(b)
+	}
 	if hostManifest != nil {
 		composition.AddSettings(b, settings.OrganizationSection(IntegrationsSettingsPage()))
 	} else if logger := b.Context().Logger(); logger != nil {

@@ -24,17 +24,28 @@ import (
 
 var errNoRows = pgx.ErrNoRows
 
-// MigrationStatus is what Migrate did for a tenant.
+// MigrationStatus is where Migrate left a tenant.
 type MigrationStatus string
 
 const (
-	// StatusMigrated: the graphs and the cutover were written.
+	// StatusMigrated: the graphs are enabled and the cutover is written now.
 	StatusMigrated MigrationStatus = "migrated"
+	// StatusPending: the graphs exist but cannot all be enabled (nobody who manages notification rules may
+	// own them): the rules keep delivering, and the graphs wait in «Needs attention» until a person enables
+	// one of them (which completes the migration) or a later run finds an owner.
+	StatusPending MigrationStatus = "pending"
 	// StatusAlreadyMigrated: the tenant has a cutover; nothing was written.
 	StatusAlreadyMigrated MigrationStatus = "already_migrated"
-	// StatusRolledBack: the tenant has graphs of an earlier migration but no cutover (Rollback): it stays on
-	// rule routing until a person enables its graphs and runs the migration with Force.
+	// StatusRolledBack: the tenant was rolled back (Rollback): it stays on rule routing until Migrate runs with
+	// Force.
 	StatusRolledBack MigrationStatus = "rolled_back"
+)
+
+// States of automation.notification_migrations.
+const (
+	statePending    = "pending"
+	stateMigrated   = "migrated"
+	stateRolledBack = "rolled_back"
 )
 
 // MigrationResult reports a tenant's migration.
@@ -42,11 +53,11 @@ type MigrationResult struct {
 	TenantID   uuid.UUID
 	Status     MigrationStatus
 	CutoverSeq int64
-	// Graphs are the graphs created, one per module.
+	// Graphs are the migrated graphs that deliver: created now or by an earlier pending run.
 	Graphs []uuid.UUID
-	// Enabled are those of them that were enabled.
-	Enabled []uuid.UUID
-	// Owner is the user the graphs run as (0: nobody could own them; they wait in «Needs attention»).
+	// Created are the graphs this run created, one per module (those that deliver nothing included).
+	Created []uuid.UUID
+	// Owner is the user the graphs run as (0: nobody could own them).
 	Owner int64
 }
 
@@ -67,9 +78,14 @@ var graphNames = map[string]string{
 	"en": "Notifications: %s", "ru": "Уведомления: %s", "uz": "Bildirishnomalar: %s", "uz-Cyrl": "Билдиришномалар: %s",
 }
 
-// MigrateAll migrates every tenant (Migrate); a tenant that fails is logged and the others go on.
+// MigrateAll migrates every tenant that has not completed or been rolled back (Migrate); a tenant that fails
+// is logged and the others go on.
 func (s *Service) MigrateAll(ctx context.Context) ([]MigrationResult, error) {
-	rows, err := s.cfg.DB.Query(ctx, `SELECT id FROM tenants ORDER BY id`)
+	rows, err := s.cfg.DB.Query(ctx, `
+		SELECT t.id FROM tenants t
+		WHERE NOT EXISTS (SELECT 1 FROM core.notification_cutovers c WHERE c.tenant_id = t.id)
+		  AND NOT EXISTS (SELECT 1 FROM automation.notification_migrations m WHERE m.tenant_id = t.id AND m.state = 'rolled_back')
+		ORDER BY t.id`)
 	if err != nil {
 		return nil, serrors.Wrap("notifygraphs.MigrateAll", err)
 	}
@@ -86,21 +102,47 @@ func (s *Service) MigrateAll(ctx context.Context) ([]MigrationResult, error) {
 			failed = append(failed, fmt.Errorf("tenant %s: %w", t, err))
 			continue
 		}
-		if res.Status == StatusMigrated {
-			s.cfg.Logger.Info("notifygraphs: notification rules migrated to graphs", "tenant", t, "graphs", len(res.Graphs), "enabled", len(res.Enabled), "cutover_seq", res.CutoverSeq)
+		switch res.Status {
+		case StatusMigrated:
+			s.cfg.Logger.Info("notifygraphs: notification rules migrated to graphs", "tenant", t, "graphs", len(res.Graphs), "cutover_seq", res.CutoverSeq)
+		case StatusPending:
+			s.cfg.Logger.Warn("notifygraphs: notification graphs wait for an owner; the rules keep delivering", "tenant", t, "graphs", len(res.Graphs))
+		case StatusAlreadyMigrated, StatusRolledBack:
 		}
 		out = append(out, res)
 	}
 	return out, errors.Join(failed...)
 }
 
-// Migrate moves a tenant's notification rules of events with a native event into notification graphs, in
-// one transaction: one graph per module of the events' definitions, each rule a trigger of its event; rules
-// with equal recipients, channels and level share a delivery node; a disabled rule is a trigger that leads
-// to the end node only. The tenant's cutover is the outbox position of the transaction: the outbox bridge
-// delivers the rows up to it by the rules, the graphs' triggers start after it. A graph with an enabled rule
-// is enabled with the owner: the active user of the tenant who manages notification rules with the lowest
-// id; without one the graphs stay disabled and wait in «Needs attention».
+// migrationState is a tenant's row of automation.notification_migrations ("" state: none).
+func migrationState(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) (string, []uuid.UUID, error) {
+	var state string
+	var graphs []uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT state, graphs FROM automation.notification_migrations WHERE tenant_id = $1 FOR UPDATE`, tenant).Scan(&state, &graphs)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, nil
+	}
+	return state, graphs, err
+}
+
+func setMigrationState(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, state string, graphs []uuid.UUID) error {
+	if graphs == nil {
+		graphs = []uuid.UUID{}
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO automation.notification_migrations (tenant_id, state, graphs) VALUES ($1, $2, $3)
+		ON CONFLICT (tenant_id) DO UPDATE SET state = EXCLUDED.state, graphs = EXCLUDED.graphs, updated_at = now()`, tenant, state, graphs)
+	return err
+}
+
+// Migrate moves a tenant's notification rules of events graphs deliver into notification graphs: one graph per
+// module of the events' definitions, each rule a trigger of its event; rules with equal recipients, channels
+// and level share a delivery node; a disabled rule is a trigger that leads to the end node only. The graphs
+// that deliver are then enabled together, with the owner (the active user of the tenant who manages
+// notification rules with the lowest id), and the tenant's cutover is written at the outbox position of the
+// transaction: the bridge delivers the rows up to it by the rules, the graphs' triggers start after it. When
+// they cannot all be enabled the migration stays pending: nothing is enabled and no cutover is written, so the
+// rules keep delivering, and the graphs wait in «Needs attention» (a person enabling one completes it).
 //
 // A tenant with a cutover is skipped; so is one that was rolled back, unless opts.Force. The rules are never
 // changed: they are the source of a rollback.
@@ -112,8 +154,8 @@ func (s *Service) Migrate(ctx context.Context, tenantID uuid.UUID, opts MigrateO
 	res := MigrationResult{TenantID: tenantID}
 	err := pgx.BeginFunc(ctx, s.cfg.DB, func(tx pgx.Tx) error {
 		tctx := composables.WithTx(composables.WithTenantID(composables.WithPool(ctx, s.cfg.DB), tenantID), tx)
-		// The cutover lock first: the outbox position read below is then at or above every row the bridge
-		// delivered by the rules in a transaction still open.
+		// The cutover lock first: the outbox position read when the cutover is written is then at or above
+		// every row the bridge delivered by the rules in a transaction still open.
 		if err := s.cfg.Cutovers.Lock(tctx, tenantID); err != nil {
 			return err
 		}
@@ -123,73 +165,60 @@ func (s *Service) Migrate(ctx context.Context, tenantID uuid.UUID, opts MigrateO
 			res.Status, res.CutoverSeq = StatusAlreadyMigrated, c.Seq
 			return nil
 		}
-		if !opts.Force {
-			var earlier bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM automation.automations WHERE tenant_id = $1 AND created_origin = 'migration' AND scope = $2)`,
-				tenantID, notify.ScopeName).Scan(&earlier); err != nil {
-				return err
-			}
-			if earlier {
-				res.Status = StatusRolledBack
-				return nil
-			}
-		}
-		seq, err := events.Watermark(ctx, tx)
+		state, graphs, err := migrationState(ctx, tx, tenantID)
 		if err != nil {
 			return err
+		}
+		if state == stateRolledBack && !opts.Force {
+			res.Status = StatusRolledBack
+			return nil
 		}
 		owner, subject, language, err := s.owner(ctx, tx, tenantID)
 		if err != nil {
 			return err
 		}
 		res.Owner = owner
-		rules, err := s.rules(tctx)
+		if state != statePending || opts.Force {
+			rules, err := s.rules(tctx)
+			if err != nil {
+				return err
+			}
+			creator := engine.Actor{TenantID: tenantID, UserID: owner, Origin: engine.OriginMigration, Subject: subject}
+			graphs = nil
+			for _, module := range modulesOf(rules) {
+				g, layout, delivers := migratedGraph(fmt.Sprintf(nameIn(language), module), rulesOf(rules, module))
+				raw, err := json.Marshal(g)
+				if err != nil {
+					return err
+				}
+				am, err := s.cfg.Migrations.Create(ctx, tx, creator, engine.CreateInput{Graph: raw, Layout: layout, Note: "Migrated from the notification rules"})
+				if err != nil {
+					return fmt.Errorf("module %s: %w", module, err)
+				}
+				res.Created = append(res.Created, am.ID)
+				if delivers {
+					graphs = append(graphs, am.ID)
+				}
+			}
+		}
+		res.Graphs = graphs
+		if err := setMigrationState(ctx, tx, tenantID, statePending, graphs); err != nil {
+			return err
+		}
+		if owner == 0 && len(graphs) > 0 {
+			res.Status = StatusPending
+			return nil
+		}
+		actor := engine.Actor{TenantID: tenantID, UserID: owner, Origin: engine.OriginMigration, Subject: subject}
+		done, seq, err := s.complete(tctx, tx, actor, graphs)
 		if err != nil {
 			return err
 		}
-		actor := engine.Actor{TenantID: tenantID, UserID: owner, Origin: engine.OriginMigration, Subject: subject}
-		for _, module := range modulesOf(rules) {
-			g, layout, delivers := migratedGraph(fmt.Sprintf(nameIn(language), module), rulesOf(rules, module))
-			raw, err := json.Marshal(g)
-			if err != nil {
-				return err
-			}
-			am, err := s.cfg.Migrations.Create(ctx, tx, actor, engine.CreateInput{Graph: raw, Layout: layout, Note: "Migrated from the notification rules"})
-			if err != nil {
-				return fmt.Errorf("module %s: %w", module, err)
-			}
-			res.Graphs = append(res.Graphs, am.ID)
-			if !delivers || owner == 0 {
-				continue
-			}
-			// The enable runs in a savepoint: an owner who may not read an event leaves the graph disabled, in
-			// «Needs attention», and the others still migrate.
-			sp, err := tx.Begin(ctx)
-			if err != nil {
-				return err
-			}
-			if err := s.cfg.Migrations.Enable(ctx, sp, actor, am.ID, 1, seq); err != nil {
-				if rbErr := sp.Rollback(ctx); rbErr != nil {
-					return rbErr
-				}
-				if !errors.Is(err, engine.ErrForbidden) {
-					var verr *engine.ValidationError
-					if !errors.As(err, &verr) {
-						return fmt.Errorf("module %s: %w", module, err)
-					}
-				}
-				s.cfg.Logger.Warn("notifygraphs: a migrated graph stays disabled", "tenant", tenantID, "module", module, "error", err)
-				continue
-			}
-			if err := sp.Commit(ctx); err != nil {
-				return err
-			}
-			res.Enabled = append(res.Enabled, am.ID)
+		res.CutoverSeq = seq
+		res.Status = StatusPending
+		if done {
+			res.Status = StatusMigrated
 		}
-		if _, err := s.cfg.Cutovers.Create(tctx, notifications.Cutover{TenantID: tenantID, Seq: seq}); err != nil {
-			return err
-		}
-		res.Status, res.CutoverSeq = StatusMigrated, seq
 		return nil
 	})
 	if err != nil {
@@ -198,20 +227,117 @@ func (s *Service) Migrate(ctx context.Context, tenantID uuid.UUID, opts MigrateO
 	return res, nil
 }
 
-// Rollback returns a tenant to rule routing: its cutover is deleted and the graphs the migration created are
-// disabled, in one transaction. The rules were never changed, so every outbox row after it is delivered by
-// them again. It reports whether the tenant had a cutover.
+// complete enables the pending migration's graphs with the actor as their owner and writes the cutover, in tx,
+// whose context holds the tenant's cutover lock. All or nothing: when one graph cannot be enabled (its owner
+// may not read one of its events) none is, and the migration stays pending. done reports whether it completed.
+func (s *Service) complete(ctx context.Context, tx pgx.Tx, owner engine.Actor, graphs []uuid.UUID) (bool, int64, error) {
+	seq, err := events.Watermark(ctx, tx)
+	if err != nil {
+		return false, 0, err
+	}
+	if len(graphs) > 0 {
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return false, 0, err
+		}
+		hookCtx := engine.WithInHook(ctx)
+		for _, id := range graphs {
+			var version int
+			var deleted bool
+			if err := sp.QueryRow(ctx, `SELECT latest_version, deleted_at IS NOT NULL FROM automation.automations WHERE tenant_id = $1 AND id = $2`, owner.TenantID, id).Scan(&version, &deleted); err != nil {
+				_ = sp.Rollback(ctx)
+				return false, 0, err
+			}
+			if deleted {
+				continue
+			}
+			if err := s.cfg.Migrations.Enable(hookCtx, sp, owner, id, version, seq); err != nil {
+				if rbErr := sp.Rollback(ctx); rbErr != nil {
+					return false, 0, rbErr
+				}
+				var verr *engine.ValidationError
+				if errors.Is(err, engine.ErrForbidden) || errors.As(err, &verr) || errors.Is(err, engine.ErrInvalidInput) {
+					s.cfg.Logger.Warn("notifygraphs: the migration stays pending: a graph cannot be enabled", "tenant", owner.TenantID, "graph", id, "error", err)
+					return false, 0, nil
+				}
+				return false, 0, err
+			}
+		}
+		if err := sp.Commit(ctx); err != nil {
+			return false, 0, err
+		}
+	}
+	if _, err := s.cfg.Cutovers.Create(ctx, notifications.Cutover{TenantID: owner.TenantID, Seq: seq}); err != nil {
+		return false, 0, err
+	}
+	if err := setMigrationState(ctx, tx, owner.TenantID, stateMigrated, graphs); err != nil {
+		return false, 0, err
+	}
+	return true, seq, nil
+}
+
+// EnableHook completes a pending migration when a person enables one of its graphs (engine.Config.OnEnable):
+// every graph of the migration is enabled with that person as the owner and the cutover is written in the
+// enable's transaction. Enabling one alone would deliver its events by the graph and by the rules at once.
+// When the person may not enable them all, the enable is refused.
+func (s *Service) EnableHook(ctx context.Context, tx pgx.Tx, a engine.Actor, id uuid.UUID) error {
+	var pending bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM automation.notification_migrations WHERE tenant_id = $1 AND state = 'pending' AND $2 = ANY(graphs))`, a.TenantID, id).Scan(&pending); err != nil {
+		return err
+	}
+	if !pending {
+		return nil
+	}
+	tctx := composables.WithTx(composables.WithTenantID(composables.WithPool(ctx, s.cfg.DB), a.TenantID), tx)
+	if err := s.cfg.Cutovers.Lock(tctx, a.TenantID); err != nil {
+		return err
+	}
+	if _, found, err := s.cfg.Cutovers.Get(tctx, a.TenantID); err != nil || found {
+		return err
+	}
+	state, graphs, err := migrationState(ctx, tx, a.TenantID)
+	if err != nil || state != statePending {
+		return err
+	}
+	owner := a
+	owner.Origin = engine.OriginMigration
+	done, _, err := s.complete(tctx, tx, owner, graphs)
+	if err != nil {
+		return err
+	}
+	if !done {
+		return fmt.Errorf("%w: the notification graphs of the migration are enabled together, and one of them needs a permission you do not have", engine.ErrForbidden)
+	}
+	return nil
+}
+
+// Rollback returns a tenant to rule routing in one transaction: its cutover is deleted and the graphs the
+// migration created are disabled (runs they already started finish). The rows after the cutover that the
+// graphs have not routed yet are delivered by the rules now (Redeliver), and the router will not take them;
+// the rows after this transaction are the rules' as they were before the migration. The rules were never
+// changed. The tenant stays rolled back until Migrate runs with Force. It reports whether there was a cutover.
 func (s *Service) Rollback(ctx context.Context, tenantID uuid.UUID) (bool, error) {
 	const op serrors.Op = "notifygraphs.Rollback"
+	if s.cfg.Migrations == nil {
+		return false, serrors.New(serrors.FailedPrecondition, "the engine's migration path is not configured").WithOp(op)
+	}
 	var deleted bool
 	err := pgx.BeginFunc(ctx, s.cfg.DB, func(tx pgx.Tx) error {
-		tctx := composables.WithTx(composables.WithTenantID(ctx, tenantID), tx)
+		tctx := composables.WithTx(composables.WithTenantID(composables.WithPool(ctx, s.cfg.DB), tenantID), tx)
 		if err := s.cfg.Cutovers.Lock(tctx, tenantID); err != nil {
 			return err
 		}
-		var err error
-		if deleted, err = s.cfg.Cutovers.Delete(tctx, tenantID); err != nil {
+		cutover, found, err := s.cfg.Cutovers.Get(tctx, tenantID)
+		if err != nil {
 			return err
+		}
+		if found {
+			if err := s.redeliver(tctx, tx, tenantID, cutover.Seq); err != nil {
+				return err
+			}
+			if deleted, err = s.cfg.Cutovers.Delete(tctx, tenantID); err != nil {
+				return err
+			}
 		}
 		rows, err := tx.Query(ctx, `SELECT id FROM automation.automations WHERE tenant_id = $1 AND created_origin = 'migration' AND scope = $2 AND deleted_at IS NULL AND enabled_version IS NOT NULL ORDER BY id`,
 			tenantID, notify.ScopeName)
@@ -227,9 +353,74 @@ func (s *Service) Rollback(ctx context.Context, tenantID uuid.UUID) (bool, error
 				return err
 			}
 		}
-		return nil
+		_, previous, err := migrationState(ctx, tx, tenantID)
+		if err != nil {
+			return err
+		}
+		return setMigrationState(ctx, tx, tenantID, stateRolledBack, previous)
 	})
 	return deleted, serrors.Wrap(op, err)
+}
+
+// redeliver hands the rows after the cutover that the engine's router has not taken yet back to the rules: a
+// receipt of the router's subscription claims each one (the router never takes it then; a row the router is
+// taking now waits for this transaction and is left to the run it starts), and the rules deliver it. The
+// rules' delivery shares the outbox bridge's identity, so the bridge delivering the row again is a no-op.
+func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, cutover int64) error {
+	if s.cfg.Redeliver == nil {
+		return nil
+	}
+	var routed []string
+	for _, d := range s.cfg.Definitions.Definitions() {
+		if ok, err := s.isNative(ctx, d); err != nil {
+			return err
+		} else if ok {
+			routed = append(routed, d.Key)
+		}
+	}
+	if len(routed) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT id::text, seq, event, subject_entity, subject_key, payload, initiator_user_id, occurred_at
+		FROM extruntime.outbox_events WHERE tenant_id = $1 AND seq > $2 AND event = ANY($3) ORDER BY seq`, tenant, cutover, routed)
+	if err != nil {
+		return err
+	}
+	var envs []events.Envelope
+	for rows.Next() {
+		ev := events.Envelope{TenantID: tenant}
+		var entity, key *string
+		if err := rows.Scan(&ev.ID, &ev.Seq, &ev.Event, &entity, &key, &ev.Payload, &ev.InitiatorUserID, &ev.OccurredAt); err != nil {
+			rows.Close()
+			return err
+		}
+		if entity != nil && key != nil && *entity != "" {
+			ev.Subject = &spi.ObjectRef{Entity: *entity, Key: *key}
+		}
+		envs = append(envs, ev)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, ev := range envs {
+		var claimed bool
+		err := tx.QueryRow(ctx, `
+			INSERT INTO extruntime.subscription_receipts (subscription, event_id, tenant_id, status, attempts)
+			VALUES ($1, $2::uuid, $3, 'done', 1) ON CONFLICT (subscription, event_id) DO NOTHING RETURNING true`,
+			engine.ConsumerID, ev.ID, tenant).Scan(&claimed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue // the router took it: its run delivers
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.cfg.Redeliver(ctx, tx, ev); err != nil {
+			return fmt.Errorf("redeliver %s: %w", ev.ID, err)
+		}
+	}
+	return nil
 }
 
 func nameIn(language string) string {

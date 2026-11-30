@@ -27,6 +27,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/automation/engine"
 	"github.com/iota-uz/iota-sdk/pkg/automation/graph"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/events"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/host"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
@@ -175,7 +176,10 @@ type Config struct {
 	// Routed tells the events graphs deliver: a definition of another event stays on rule routing (shown as
 	// «Prior setup», never migrated). Nil: every event-backed definition.
 	Routed notifications.GraphRoutedEvents
-	Logger *slog.Logger
+	// Redeliver delivers an outbox row by the rules in tx (the outbox bridge's Deliver): a rollback hands back
+	// the rows the graphs have not routed. Nil: a rollback hands back nothing.
+	Redeliver func(ctx context.Context, tx pgx.Tx, ev events.Envelope) error
+	Logger    *slog.Logger
 }
 
 // Service implements NotificationCatalog and the migration.
@@ -203,6 +207,13 @@ var ErrNotNative = errors.New("notifygraphs: the event is delivered by its rule:
 // ErrUnknownEvent is returned for a key no notification definition has.
 var ErrUnknownEvent = errors.New("notifygraphs: unknown notification event")
 
+// ErrTriggerHasPath is returned when the event's trigger in the graph already leads somewhere other than an
+// end node: adding the event would rewire the author's path.
+var ErrTriggerHasPath = errors.New("notifygraphs: the event already has its own path in the graph: change it in the editor")
+
+// ErrAlreadyDelivered is returned when the event's trigger already leads to the delivery node.
+var ErrAlreadyDelivered = errors.New("notifygraphs: the delivery step already delivers the event")
+
 // ErrNoDeliverNode is returned when the graph has no notifications.deliver_rule node with the id.
 var ErrNoDeliverNode = errors.New("notifygraphs: the graph has no such delivery node")
 
@@ -222,12 +233,42 @@ type graphOf struct {
 	g  graph.Graph
 }
 
+// graphCache keeps the graphs of one request: the section reads them once for its catalog, its Configure
+// choices and its «Needs attention» (WithGraphCache).
+type graphCache struct {
+	loaded bool
+	gs     []graphOf
+}
+
+type graphCacheKey struct{}
+
+// WithGraphCache makes the calls with the returned context read the actor's graphs once: one request of the
+// section asks List, Graphs and Attention, which would each read every graph's latest version.
+func WithGraphCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, graphCacheKey{}, &graphCache{})
+}
+
 // graphs reads the graphs the actor may read that deliver notifications: the notification graphs and any
-// graph with a delivery node.
+// graph with a delivery node. Every page of the list is read.
 func (s *Service) graphs(ctx context.Context, a engine.Actor) ([]graphOf, error) {
+	cache, _ := ctx.Value(graphCacheKey{}).(*graphCache)
+	if cache != nil && cache.loaded {
+		return cache.gs, nil
+	}
+	gs, err := s.loadGraphs(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	if cache != nil {
+		cache.loaded, cache.gs = true, gs
+	}
+	return gs, nil
+}
+
+func (s *Service) loadGraphs(ctx context.Context, a engine.Actor) ([]graphOf, error) {
 	var out []graphOf
 	cursor := ""
-	for range 20 { // at most 2000 graphs
+	for {
 		page, err := s.cfg.Engine.List(ctx, a, engine.ListFilter{Cursor: cursor, Limit: 100})
 		if err != nil {
 			return nil, err
@@ -594,10 +635,22 @@ func (s *Service) AddToGraph(ctx context.Context, a engine.Actor, eventKey strin
 		at := am.Layout[deliverNodeID]
 		layout[trigger] = graph.XY{X: at.X - 360, Y: at.Y + float64(len(g.Triggers)*40)}
 	}
-	// A trigger left disconnected (an end node) is pointed at the delivery node instead.
+	// A trigger that delivers nothing (it leads to an end node only: a disabled rule migrated) is pointed at
+	// the delivery node instead. A trigger with any other path keeps it: its branch and deliveries are the
+	// author's, and adding the event is refused rather than rewiring them.
+	types := map[string]string{}
+	for _, n := range g.Nodes {
+		types[n.ID] = n.Type
+	}
 	edges := g.Edges[:0:0]
 	for _, e := range g.Edges {
 		if e.From.Node == trigger {
+			if e.To == deliverNodeID {
+				return serrors.Wrap(op, ErrAlreadyDelivered)
+			}
+			if types[e.To] != "end" {
+				return serrors.Wrap(op, ErrTriggerHasPath)
+			}
 			continue
 		}
 		edges = append(edges, e)
@@ -680,6 +733,15 @@ func (s *Service) Attention(ctx context.Context, a engine.Actor) ([]AttentionIte
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
+	// The graphs of a pending migration wait for a person who may own them; the rules deliver meanwhile.
+	pending := map[uuid.UUID]bool{}
+	var waiting []uuid.UUID
+	if err := s.cfg.DB.QueryRow(ctx, `SELECT coalesce((SELECT graphs FROM automation.notification_migrations WHERE tenant_id = $1 AND state = 'pending'), '{}')`, a.TenantID).Scan(&waiting); err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	for _, id := range waiting {
+		pending[id] = true
+	}
 	out := []AttentionItem{}
 	for _, gr := range gs {
 		if gr.am.Scope != notify.ScopeName {
@@ -688,7 +750,7 @@ func (s *Service) Attention(ctx context.Context, a engine.Actor) ([]AttentionIte
 		delivers := len(deliverNodes(gr.g)) > 0
 		ref := GraphRef{ID: gr.am.ID, Name: gr.am.Name, Enabled: gr.am.EnabledVersion != nil, Delivers: delivers, Scoped: true}
 		switch {
-		case gr.am.EnabledVersion == nil && gr.am.CreatedOrigin == engine.OriginMigration && gr.am.OwnerUserID == nil && delivers:
+		case gr.am.EnabledVersion == nil && pending[gr.am.ID]:
 			out = append(out, AttentionItem{GraphRef: ref, Reason: ReasonNoOwner})
 		case gr.am.EnabledVersion != nil && gr.am.OwnerUserID != nil && s.cfg.Subjects != nil:
 			name, ok, err := s.ownerCanManage(ctx, a.TenantID, *gr.am.OwnerUserID)
@@ -769,12 +831,25 @@ func (s *Service) TestSend(ctx context.Context, a engine.Actor, eventKey string)
 			if gr.am.EnabledVersion == nil {
 				continue
 			}
-			r := reaches(gr.g)
-			for _, n := range gr.g.Nodes {
+			// The test reaches whom the running version names, not a draft saved after it.
+			live := gr.g
+			if *gr.am.EnabledVersion != gr.am.LatestVersion {
+				v, err := s.cfg.Engine.GetVersion(ctx, a, gr.am.ID, *gr.am.EnabledVersion)
+				if err != nil {
+					return TestResult{}, serrors.Wrap(op, err)
+				}
+				g, errs := graph.Decode(v.Graph)
+				if len(errs) > 0 {
+					continue
+				}
+				live = g
+			}
+			r := reaches(live)
+			for _, n := range live.Nodes {
 				if n.Type != notify.NodeDeliverRule {
 					continue
 				}
-				fed := slices.ContainsFunc(gr.g.Triggers, func(t graph.Trigger) bool { return t.Event == eventKey && r[t.ID][n.ID] })
+				fed := slices.ContainsFunc(live.Triggers, func(t graph.Trigger) bool { return t.Event == eventKey && r[t.ID][n.ID] })
 				if !fed {
 					continue
 				}
@@ -793,40 +868,43 @@ func (s *Service) TestSend(ctx context.Context, a engine.Actor, eventKey string)
 		}
 	}
 	res := TestResult{SkippedKeys: []string{}}
-	send := func(audience notifications.Audience, channels []notifications.Channel) (int, error) {
-		var n int
-		err := pgx.BeginFunc(tctx, s.cfg.DB, func(tx pgx.Tx) error {
+	// Every test notice of the event commits together: a failed one leaves none queued, so a retry never
+	// reaches the same people twice.
+	err = pgx.BeginFunc(tctx, s.cfg.DB, func(tx pgx.Tx) error {
+		send := func(audience notifications.Audience, channels []notifications.Channel) (int, error) {
 			receipt, err := s.cfg.Sender.SendTx(tctx, tx, notifications.AudienceRequest{
 				Event:    notifications.Event{Key: notifications.TestEventKey, ID: uuid.NewString(), TenantID: a.TenantID, OccurredAt: time.Now()},
 				Audience: audience, Channels: channels,
 			})
-			n = receipt.Recipients
-			return err
-		})
-		return n, err
-	}
-	for _, rule := range rules {
-		for _, key := range rule.RecipientKeys {
-			if !slices.Contains(res.SkippedKeys, key) {
-				res.SkippedKeys = append(res.SkippedKeys, key)
+			return receipt.Recipients, err
+		}
+		for _, rule := range rules {
+			for _, key := range rule.RecipientKeys {
+				if !slices.Contains(res.SkippedKeys, key) {
+					res.SkippedKeys = append(res.SkippedKeys, key)
+				}
 			}
+			audience := notifications.Audience{Users: rule.UserIDs, Groups: rule.GroupIDs, Roles: rule.RoleIDs}
+			if audience.IsZero() {
+				continue
+			}
+			n, err := send(audience, rule.EffectiveChannels())
+			if err != nil {
+				return err
+			}
+			res.Recipients += n
 		}
-		audience := notifications.Audience{Users: rule.UserIDs, Groups: rule.GroupIDs, Roles: rule.RoleIDs}
-		if audience.IsZero() {
-			continue
+		if len(rules) == 0 {
+			n, err := send(notifications.Audience{Users: []uint{uint(a.UserID)}}, nil) //nolint:gosec // user IDs are serial integers
+			if err != nil {
+				return err
+			}
+			res.Recipients, res.ToSelf = n, true
 		}
-		n, err := send(audience, rule.EffectiveChannels())
-		if err != nil {
-			return TestResult{}, serrors.Wrap(op, err)
-		}
-		res.Recipients += n
-	}
-	if len(rules) == 0 {
-		n, err := send(notifications.Audience{Users: []uint{uint(a.UserID)}}, nil) //nolint:gosec // user IDs are serial integers
-		if err != nil {
-			return TestResult{}, serrors.Wrap(op, err)
-		}
-		res.Recipients, res.ToSelf = n, true
+		return nil
+	})
+	if err != nil {
+		return TestResult{}, serrors.Wrap(op, err)
 	}
 	return res, nil
 }

@@ -77,6 +77,8 @@ type Config struct {
 	Behaviors *graph.Behaviors
 	// Scopes let holders of other permissions author, enable and read kinds of graphs (AuthorScope).
 	Scopes []AuthorScope
+	// OnEnable runs in every enable's transaction (EnableHook); nil: none.
+	OnEnable EnableHook
 	// MatchHooks are the product's trigger matching hooks (graph.Options.MatchHooks).
 	MatchHooks map[string]func(params map[string]any, event graph.Event) bool
 	Limits     Limits

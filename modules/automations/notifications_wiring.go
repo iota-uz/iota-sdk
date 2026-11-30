@@ -9,15 +9,19 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/iota-uz/iota-sdk/modules/automations/notifygraphs"
 	"github.com/iota-uz/iota-sdk/modules/automations/presentation/graphs"
 	"github.com/iota-uz/iota-sdk/modules/core/notifications"
 	corePerms "github.com/iota-uz/iota-sdk/modules/core/permissions"
+	corecontrollers "github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	coreservices "github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/events"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/host"
 )
 
@@ -141,11 +145,39 @@ func (c *component) buildNotificationGraphs(container *composition.Container) (*
 	if err != nil {
 		return nil, err
 	}
+	// A rollback hands the rows the graphs have not routed to the rules: the outbox bridge without the cutover.
+	var redeliver func(context.Context, pgx.Tx, events.Envelope) error
+	if composition.Has[*coreservices.NotificationDispatchService](container) {
+		dispatch, err := composition.Resolve[*coreservices.NotificationDispatchService](container)
+		if err != nil {
+			return nil, err
+		}
+		bridge := coreservices.NewNotificationOutboxBridge(definitions, dispatch)
+		redeliver = func(ctx context.Context, tx pgx.Tx, ev events.Envelope) error {
+			return bridge.Deliver(composables.WithTx(composables.WithTenantID(ctx, ev.TenantID), tx), tx, ev)
+		}
+	}
 	return notifygraphs.New(notifygraphs.Config{
-		Routed: routed,
-		DB:     db, Engine: rt.Service(), Migrations: rt.Migrations(), Definitions: definitions, Rules: router, Names: router,
+		Routed: routed, Redeliver: redeliver,
+		DB: db, Engine: rt.Service(), Migrations: rt.Migrations(), Definitions: definitions, Rules: router, Names: router,
 		Cutovers: cutovers, Subjects: subjects, Sender: sender, Logger: slog.Default(),
 		ManagePermission: corePerms.NotificationRulesManage.Name(), ReadPermission: corePerms.NotificationRulesRead.Name(),
+	})
+}
+
+// provideNotificationGraphsPage tells core where /settings/notifications leads: the section, when this
+// composition mounts it.
+func (c *component) provideNotificationGraphsPage(b *composition.Builder) {
+	composition.Provide[*corecontrollers.NotificationGraphsPage](b, func(container *composition.Container) (*corecontrollers.NotificationGraphsPage, error) {
+		svc, err := c.notificationGraphs(container)
+		if err != nil || svc == nil {
+			return nil, err
+		}
+		path := c.automationsPath
+		if path == "" {
+			path = graphs.DefaultPath
+		}
+		return &corecontrollers.NotificationGraphsPage{Path: path + graphs.NotificationsPath}, nil
 	})
 }
 

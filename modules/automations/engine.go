@@ -240,6 +240,14 @@ func (c *component) buildEngine(b *composition.Builder) {
 		}
 		// The store's usage index is the engine's: the credentials are resolved when a call first opens one.
 		cfg := containerEngineConfig(container, db, wf, users, reg)
+		// Enabling a graph of a pending notification rule migration completes the migration (#1351).
+		cfg.OnEnable = func(ctx context.Context, tx pgx.Tx, a engine.Actor, id uuid.UUID) error {
+			svc, err := c.notificationGraphs(container)
+			if err != nil || svc == nil {
+				return err
+			}
+			return svc.EnableHook(ctx, tx, a, id)
+		}
 		if c.links != nil {
 			cfg.Links = c.links
 		}

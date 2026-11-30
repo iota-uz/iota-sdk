@@ -93,7 +93,7 @@ func layoutJSON(l graph.Layout) ([]byte, error) {
 }
 
 func (s *service) Create(ctx context.Context, a Actor, in CreateInput) (Automation, Version, error) {
-	if err := s.authorizeScoped(a, PermAuthor, "", decodeForAuth(in.Graph)); err != nil {
+	if err := s.authorizeNew(a, PermAuthor, decodeForAuth(in.Graph)); err != nil {
 		return Automation{}, Version{}, err
 	}
 	if errs := graph.ValidateLayout(in.Layout); len(errs) > 0 {
@@ -104,7 +104,7 @@ func (s *service) Create(ctx context.Context, a Actor, in CreateInput) (Automati
 		return Automation{}, Version{}, err
 	}
 	// The validated graph is judged again: validation may fill params, never change which nodes it has.
-	if err := s.authorizeScoped(a, PermAuthor, "", &v.g); err != nil {
+	if err := s.authorizeNew(a, PermAuthor, &v.g); err != nil {
 		return Automation{}, Version{}, err
 	}
 	scope := s.r.scopeOf(v.g)
@@ -339,6 +339,11 @@ func lockConnections(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, v validat
 // cutover: the events up to it are delivered by another path).
 func (r *Runtime) enableTx(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID, version int, v validated, afterSeq *int64) error {
 	view, g := v.view, v.g
+	if r.cfg.OnEnable != nil && !InHook(ctx) {
+		if err := r.cfg.OnEnable(ctx, tx, a, id); err != nil {
+			return err
+		}
+	}
 	if err := lockConnections(ctx, tx, a.TenantID, v); err != nil {
 		return err
 	}
@@ -355,6 +360,27 @@ func (r *Runtime) enableTx(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID
 	}
 	if err := triggerowner.Assign(ctx, tx, ownerTrigger(id), a.TenantID, a.UserID); err != nil {
 		return err
+	}
+	// A trigger the new version keeps (same id, kind and event) keeps its position: an event committed before
+	// this enable and not yet routed is routed to the new version instead of falling between the two (the
+	// router takes each outbox row once, so nothing it routed already starts again).
+	kept := map[string]int64{}
+	rows, err := tx.Query(ctx, `SELECT trigger_id, kind, coalesce(event_kind, ''), after_seq FROM automation.triggers WHERE tenant_id = $1 AND automation_id = $2`, a.TenantID, id)
+	if err != nil {
+		return serrors.FromDB(opService, err)
+	}
+	for rows.Next() {
+		var tid, kind, event string
+		var seq int64
+		if err := rows.Scan(&tid, &kind, &event, &seq); err != nil {
+			rows.Close()
+			return serrors.FromDB(opService, err)
+		}
+		kept[tid+"\x00"+kind+"\x00"+event] = seq
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return serrors.FromDB(opService, err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM automation.triggers WHERE tenant_id = $1 AND automation_id = $2`, a.TenantID, id); err != nil {
 		return serrors.FromDB(opService, err)
@@ -378,9 +404,15 @@ func (r *Runtime) enableTx(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID
 			}
 			schedule = b
 		}
+		start := after
+		if t.Kind == KindEvent || t.Kind == KindInbound {
+			if seq, ok := kept[t.ID+"\x00"+t.Kind+"\x00"+t.Event]; ok && seq < start {
+				start = seq
+			}
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO automation.triggers (tenant_id, automation_id, version, trigger_id, kind, event_kind, filter_cel, schedule, after_seq, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, a.TenantID, id, version, t.ID, t.Kind, event, filter, schedule, after, activeFrom); err != nil {
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, a.TenantID, id, version, t.ID, t.Kind, event, filter, schedule, start, activeFrom); err != nil {
 			return serrors.FromDB(opService, err)
 		}
 	}

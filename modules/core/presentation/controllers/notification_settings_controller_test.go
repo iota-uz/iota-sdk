@@ -158,14 +158,15 @@ func TestNotificationSettings_ReadOnlyCannotRetry(t *testing.T) {
 	}
 }
 
-// The rules page is gone (#1351): its address leads to the notification graphs of automations.
+// The rules page is gone (#1351): its address leads to the notification graphs of automations when the
+// composition mounts them (NotificationGraphsPage), else to the channels page.
 func TestNotificationSettings_IndexRedirectsToNotificationGraphs(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		opts []controllers.NotificationSettingsOption
 		want string
 	}{
-		{name: "default", want: controllers.DefaultNotificationGraphsPath},
+		{name: "no graphs page", want: controllers.NotificationChannelsPath},
 		{name: "configured", opts: []controllers.NotificationSettingsOption{controllers.WithNotificationGraphsPath("/flows/notifications")}, want: "/flows/notifications"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

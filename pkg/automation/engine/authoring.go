@@ -280,7 +280,7 @@ func (au *authoring) Validate(ctx context.Context, a Actor, raw json.RawMessage)
 	var outside []graph.GraphError
 	if scoped {
 		var se *ScopeError
-		if err := au.r.service.authorizeScoped(a, PermAuthor, "", decodeForAuth(raw)); errors.As(err, &se) {
+		if err := au.r.service.authorizeNew(a, PermAuthor, decodeForAuth(raw)); errors.As(err, &se) {
 			outside = append(outside, graph.GraphError{Path: "graph", Code: CodeOutsideScope, Message: se.Message()})
 		}
 	}

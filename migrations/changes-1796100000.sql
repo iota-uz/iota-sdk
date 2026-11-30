@@ -17,6 +17,12 @@
 -- event triggers, branch, notifications.deliver_rule and end nodes only).
 --
 -- 'migration' is the origin of the graphs the rule migration creates and saves.
+--
+-- automation.notification_migrations: where a tenant's rule migration stands.
+-- pending: its graphs exist and are not all enabled yet (nobody may own them):
+-- the rules keep delivering until they are and the cutover is written.
+-- migrated: the cutover is written. rolled_back: the cutover was deleted and
+-- the graphs disabled; the background migration leaves the tenant alone.
 
 -- +migrate Up
 CREATE TABLE core.notification_cutovers (
@@ -53,7 +59,35 @@ CREATE INDEX automations_scope_idx ON automation.automations (tenant_id, scope)
 WHERE
     scope <> '' AND deleted_at IS NULL;
 
+CREATE TABLE automation.notification_migrations (
+    tenant_id uuid PRIMARY KEY REFERENCES tenants (id) ON DELETE CASCADE,
+    state text NOT NULL CHECK (state IN ('pending', 'migrated', 'rolled_back')),
+    -- The migrated graphs that deliver: enabled together when the migration completes.
+    graphs uuid[] NOT NULL DEFAULT '{}',
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- +migrate Down
+-- A graph node's dispatch job still running would lose its remaining recipients
+-- with its source: wait until they are done.
+-- +migrate StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT
+            1
+        FROM
+            core.notification_dispatches
+        WHERE
+            source <> '' AND completed_at IS NULL) THEN
+    RAISE EXCEPTION 'notification dispatch jobs of graphs are still running: retry the downgrade once they complete';
+END IF;
+END
+$$;
+-- +migrate StatementEnd
+
+DROP TABLE automation.notification_migrations;
+
 DROP INDEX automation.automations_scope_idx;
 
 ALTER TABLE automation.versions

@@ -153,6 +153,8 @@ func (c *Controller) notifications(ctx context.Context, _ NotificationsRequest) 
 	}
 	lang := listext.LangFromContext(ctx)
 	cat := c.cfg.Notifications.Catalog
+	// One read of the graphs serves the catalog, the Configure choices and «Needs attention».
+	ctx = notifygraphs.WithGraphCache(ctx)
 	events, err := cat.List(ctx, a, lang)
 	if err != nil {
 		return NotificationsResponse{}, mapNotifErr(err)
@@ -430,6 +432,10 @@ func mapNotifErr(err error) error {
 		return rpcError(ErrInvalidInput, "unknown event", map[string]any{"reason": "unknown_event"})
 	case errors.Is(err, notifygraphs.ErrNoDeliverNode):
 		return rpcError(ErrInvalidInput, "the graph has no such delivery node", map[string]any{"reason": "no_deliver_node"})
+	case errors.Is(err, notifygraphs.ErrTriggerHasPath):
+		return rpcError(ErrInvalidInput, "the event already has its own path in the graph: change it in the editor", map[string]any{"reason": "trigger_has_path"})
+	case errors.Is(err, notifygraphs.ErrAlreadyDelivered):
+		return rpcError(ErrInvalidInput, "the delivery step already delivers the event", map[string]any{"reason": "already_delivered"})
 	}
 	if code := serrors.CodeOf(err); code == serrors.FailedPrecondition || code == serrors.Unavailable {
 		return rpcError(ErrUnavailable, err.Error(), nil)

@@ -104,9 +104,15 @@ func (r *Runtime) scopesOf(a Actor, read bool) []string {
 	return out
 }
 
-// authorizeScoped admits an actor that holds base, else one that holds the permission of the scope named
-// stored (the graph's stored scope; "" for a new graph) when g, if given, is a version that scope admits.
-// A scoped actor whose version leaves the scope gets a *ScopeError with the scope's reason.
+// authorizeNew admits the creator of a graph: an actor that holds base, else one that holds the permission
+// of a scope that admits g. A scoped actor whose graph leaves the scope gets a *ScopeError with the reason.
+func (s *service) authorizeNew(a Actor, base string, g *graph.Graph) error {
+	return s.authorizeIn(a, base, s.r.cfg.Scopes, g)
+}
+
+// authorizeScoped admits an actor on an existing graph whose stored scope is stored: one that holds base,
+// else one that holds the permission of that scope when g, if given, is a version it admits. A graph of no
+// scope ("") is only base's: a scoped actor never reaches it, not even to replace it with a scoped version.
 func (s *service) authorizeScoped(a Actor, base string, stored string, g *graph.Graph) error {
 	if err := s.authorize(a); err != nil {
 		return err
@@ -114,13 +120,21 @@ func (s *service) authorizeScoped(a Actor, base string, stored string, g *graph.
 	if a.Subject.Has(base) {
 		return nil
 	}
-	candidates := s.r.cfg.Scopes
-	if stored != "" {
-		sc, ok := s.r.scope(stored)
-		if !ok {
-			return fmt.Errorf("%w: %s is required", ErrForbidden, base)
-		}
-		candidates = []AuthorScope{sc}
+	sc, ok := s.r.scope(stored)
+	if !ok {
+		return fmt.Errorf("%w: %s is required", ErrForbidden, base)
+	}
+	return s.authorizeIn(a, base, []AuthorScope{sc}, g)
+}
+
+// authorizeIn admits an actor that holds base, else one that holds the permission of one of candidates when
+// g, if given, is a version it admits.
+func (s *service) authorizeIn(a Actor, base string, candidates []AuthorScope, g *graph.Graph) error {
+	if err := s.authorize(a); err != nil {
+		return err
+	}
+	if a.Subject.Has(base) {
+		return nil
 	}
 	var refused *ScopeError
 	for _, sc := range candidates {
@@ -185,8 +199,25 @@ type Migrations interface {
 	// Enable pins version as the enabled one in tx, with a.UserID as its owner, and starts its triggers
 	// after afterSeq (an outbox position): the events up to it are another path's.
 	Enable(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID, version int, afterSeq int64) error
-	// Disable stops a graph a migration created, in tx.
+	// Disable stops a graph a migration created, in tx: no trigger starts it any more. Runs it already started
+	// (on events another path no longer delivers) finish.
 	Disable(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) error
+}
+
+// EnableHook runs in the transaction of every enable of a graph, before its triggers are written, with the
+// graph's row locked; its error refuses the enable. A product uses it to keep its own state consistent with
+// an enable (the notification rule migration completes when a person enables one of its graphs). A context
+// passed to Migrations.Enable by the hook carries InHook, so the hook does not run again for it.
+type EnableHook func(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID) error
+
+type inHookKey struct{}
+
+// InHook reports whether ctx is an enable the EnableHook itself started.
+func InHook(ctx context.Context) bool { v, _ := ctx.Value(inHookKey{}).(bool); return v }
+
+// WithInHook marks ctx as an enable the EnableHook started.
+func WithInHook(ctx context.Context) context.Context {
+	return context.WithValue(ctx, inHookKey{}, true)
 }
 
 // Migrations is the migration path of graphs; see Migrations.
@@ -271,8 +302,11 @@ func (m migrations) Disable(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UU
 	if am.CreatedOrigin != OriginMigration {
 		return fmt.Errorf("%w: the migration path disables only the graphs a migration created", ErrForbidden)
 	}
-	// Its live runs are marked cancel_requested; the maintenance loop cancels them once tx commits.
-	return disableTx(ctx, tx, tenantID, id)
+	if _, err := tx.Exec(ctx, `UPDATE automation.automations SET enabled_version = NULL, updated_at = now() WHERE tenant_id = $1 AND id = $2`, tenantID, id); err != nil {
+		return serrors.FromDB(opService, err)
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM automation.triggers WHERE tenant_id = $1 AND automation_id = $2`, tenantID, id)
+	return serrors.FromDB(opService, err)
 }
 
 // watermarkOr is afterSeq when given, else the outbox watermark in tx.
