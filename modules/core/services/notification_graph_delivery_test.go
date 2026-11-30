@@ -161,7 +161,7 @@ func TestNotificationOutboxBridge_SkipsRowsAfterTheCutover(t *testing.T) {
 		return err
 	}))
 	d, err := events.NewDispatcher(events.Config{
-		DB:        f.Pool,
+		DB: f.Pool,
 		Consumers: events.StaticConsumers(services.NewNotificationOutboxBridge(router.Catalog(), dispatch, services.WithNotificationCutovers(cutovers, notifications.GraphRoutedFunc(func(_ context.Context, key string) (bool, error) {
 			return key == services.UserCreatedEventID, nil
 		})))),

@@ -55,10 +55,6 @@ func (r *settingsUsersRepo) GetByIDs(context.Context, []uint) ([]user.User, erro
 	return r.users, nil
 }
 
-
-
-
-
 type settingsDirectory struct {
 	allowed  []notifications.Recipient
 	searched []notifications.RecipientQuery

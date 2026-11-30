@@ -201,6 +201,7 @@ func (c *NotificationSettingsController) Retry(w http.ResponseWriter, r *http.Re
 	}
 	c.Queue(w, r, dispatch)
 }
+
 // UserChannels lists people with their personal channel choices.
 func (c *NotificationSettingsController) UserChannels(w http.ResponseWriter, r *http.Request, s *services.NotificationRoutingService) {
 	c.renderUserChannels(w, r, s, "")

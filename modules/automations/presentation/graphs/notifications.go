@@ -11,11 +11,11 @@ import (
 
 	"github.com/iota-uz/iota-sdk/modules/automations/notifygraphs"
 	"github.com/iota-uz/iota-sdk/modules/automations/permissions"
-	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/notification"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/notifications"
-	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/notify"
 	"github.com/iota-uz/iota-sdk/pkg/application"
+	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/notify"
 	"github.com/iota-uz/iota-sdk/pkg/automation/engine"
 	"github.com/iota-uz/iota-sdk/pkg/clienthost/solid"
 	"github.com/iota-uz/iota-sdk/pkg/listext"

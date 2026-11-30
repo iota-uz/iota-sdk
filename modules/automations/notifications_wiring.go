@@ -276,4 +276,3 @@ func (d recipientDirectory) Channels(ctx context.Context, language string) ([]gr
 	}
 	return out, nil
 }
-
