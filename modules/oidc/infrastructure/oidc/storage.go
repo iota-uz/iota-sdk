@@ -9,8 +9,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
@@ -31,6 +33,11 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
 
+type storedResources struct {
+	resources []string
+	expiresAt time.Time
+}
+
 // Storage implements op.Storage interface from zitadel/oidc
 // This is the bridge between zitadel's OIDC library and IOTA SDK's infrastructure
 type Storage struct {
@@ -44,6 +51,74 @@ type Storage struct {
 	accessTokenLifetime  time.Duration
 	refreshTokenLifetime time.Duration
 	signingKeyLoader     func(ctx context.Context) (*rsa.PrivateKey, string, error)
+	resourceMu           sync.Mutex
+	allowedResources     []string
+	authReqResources     map[uuid.UUID]storedResources
+}
+
+// SetAllowedResources restricts accepted RFC 8707 resource indicators to the
+// provided canonical URIs. When empty, any syntactically valid RFC 8707 URI is
+// accepted.
+func (s *Storage) SetAllowedResources(resources ...string) {
+	s.resourceMu.Lock()
+	defer s.resourceMu.Unlock()
+	s.allowedResources = slices.Clone(resources)
+}
+
+// AllowedResources returns a copy of the configured RFC 8707 resource allowlist.
+func (s *Storage) AllowedResources() []string {
+	s.resourceMu.Lock()
+	defer s.resourceMu.Unlock()
+	return slices.Clone(s.allowedResources)
+}
+
+func (s *Storage) validateRequestedResources(ctx context.Context) ([]string, error) {
+	requested := RequestedResourcesFrom(ctx)
+	if len(requested) == 0 {
+		return nil, nil
+	}
+	return ValidateResourceIndicators(requested, s.AllowedResources())
+}
+
+func (s *Storage) storeAuthReqResources(id uuid.UUID, resources []string, expiresAt time.Time) {
+	if len(resources) == 0 {
+		return
+	}
+	s.resourceMu.Lock()
+	defer s.resourceMu.Unlock()
+	if s.authReqResources == nil {
+		s.authReqResources = make(map[uuid.UUID]storedResources)
+	}
+	now := time.Now()
+	for k, v := range s.authReqResources {
+		if now.After(v.expiresAt) {
+			delete(s.authReqResources, k)
+		}
+	}
+	s.authReqResources[id] = storedResources{
+		resources: slices.Clone(resources),
+		expiresAt: expiresAt,
+	}
+}
+
+func (s *Storage) takeAuthReqResources(id uuid.UUID) []string {
+	s.resourceMu.Lock()
+	defer s.resourceMu.Unlock()
+	entry, ok := s.authReqResources[id]
+	if !ok {
+		return nil
+	}
+	delete(s.authReqResources, id)
+	if time.Now().After(entry.expiresAt) {
+		return nil
+	}
+	return entry.resources
+}
+
+func (s *Storage) deleteAuthReqResources(id uuid.UUID) {
+	s.resourceMu.Lock()
+	defer s.resourceMu.Unlock()
+	delete(s.authReqResources, id)
 }
 
 // NewStorage creates a new OIDC storage adapter
@@ -128,6 +203,11 @@ func (s *Storage) AuthorizeClientIDSecret(ctx context.Context, clientID, clientS
 func (s *Storage) CreateAuthRequest(ctx context.Context, authReq *oidc.AuthRequest, userID string) (op.AuthRequest, error) {
 	const operation serrors.Op = "Storage.CreateAuthRequest"
 
+	resources, err := s.validateRequestedResources(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	// Parse userID if provided (empty for unauthenticated requests)
 	var parsedUserID *int
 	var tenantID *uuid.UUID
@@ -187,9 +267,10 @@ func (s *Storage) CreateAuthRequest(ctx context.Context, authReq *oidc.AuthReque
 	if err := s.authRequestRepo.Create(ctx, domainAuthReq); err != nil {
 		return nil, serrors.Wrap(operation, err)
 	}
+	s.storeAuthReqResources(domainAuthReq.ID(), resources, domainAuthReq.ExpiresAt())
 
 	// Return as op.AuthRequest wrapper
-	return &oidcAuthRequest{authRequest: domainAuthReq}, nil
+	return &oidcAuthRequest{authRequest: domainAuthReq, resources: resources}, nil
 }
 
 // AuthRequestByID retrieves an auth request by its ID
@@ -238,13 +319,20 @@ func (s *Storage) AuthRequestByCode(ctx context.Context, code string) (op.AuthRe
 		return nil, serrors.New(serrors.Invalid, "authorization code already used").WithOp(operation)
 	}
 
+	resources, err := s.validateRequestedResources(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	// Atomically mark code as used (one-time use per RFC 6749)
 	if err := s.authRequestRepo.MarkCodeUsed(ctx, code); err != nil {
 		return nil, serrors.Wrap(operation, err)
 	}
 
+	mergedResources := MergeAudience(s.takeAuthReqResources(authReq.ID()), resources)
+
 	// Return as op.AuthRequest wrapper
-	return &oidcAuthRequest{authRequest: authReq}, nil
+	return &oidcAuthRequest{authRequest: authReq, resources: mergedResources}, nil
 }
 
 // SaveAuthCode saves the cryptographic authorization code for an auth request
@@ -275,6 +363,8 @@ func (s *Storage) DeleteAuthRequest(ctx context.Context, id string) error {
 		return serrors.New(serrors.Invalid, "invalid auth request ID").WithOp(operation).WithCause(err)
 	}
 
+	s.deleteAuthReqResources(authID)
+
 	// Delete from repository (transaction is handled by repository composables.UseTx)
 	return s.authRequestRepo.Delete(ctx, authID)
 }
@@ -292,6 +382,12 @@ func (s *Storage) createAccessToken(ctx context.Context, req op.TokenRequest, li
 		return "", time.Time{}, serrors.Wrap(operation, err)
 	}
 
+	resources, err := s.validateRequestedResources(ctx)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	aud := MergeAudience(req.GetAudience(), resources)
+
 	// Get signing key
 	privateKey, keyID, err := s.activeSigningKey(ctx)
 	if err != nil {
@@ -306,10 +402,13 @@ func (s *Storage) createAccessToken(ctx context.Context, req op.TokenRequest, li
 	claims := jwt.MapClaims{
 		"iss":   s.issuerURL,
 		"sub":   req.GetSubject(),
-		"aud":   req.GetAudience(),
+		"aud":   aud,
 		"exp":   expiresAt.Unix(),
 		"iat":   now.Unix(),
 		"scope": req.GetScopes(),
+	}
+	if clientID := tokenRequestClientID(req); clientID != "" {
+		claims["client_id"] = clientID
 	}
 
 	// Create and sign token
@@ -422,6 +521,12 @@ func (s *Storage) CreateAccessAndRefreshTokens(
 	if err != nil {
 		return "", "", time.Time{}, serrors.Wrap(operation, err)
 	}
+	resources, err := s.validateRequestedResources(ctx)
+	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	mergedAud := MergeAudience(req.GetAudience(), resources)
+
 	domainToken := token.New(
 		hashRefreshToken(refreshToken),
 		clientID,
@@ -430,7 +535,7 @@ func (s *Storage) CreateAccessAndRefreshTokens(
 		req.GetScopes(),
 		authTime,
 		refreshLifetime,
-		token.WithAudience(req.GetAudience()),
+		token.WithAudience(mergedAud),
 		token.WithAMR(amr),
 	)
 
@@ -534,8 +639,13 @@ func (s *Storage) TokenRequestByRefreshToken(ctx context.Context, refreshToken s
 		}
 	}
 
+	resources, err := s.validateRequestedResources(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	// Map to op.RefreshTokenRequest interface
-	return &refreshTokenRequest{token: t}, nil
+	return &refreshTokenRequest{token: t, resources: resources}, nil
 }
 
 // GetRefreshTokenInfo retrieves user and token IDs from a refresh token
@@ -1085,7 +1195,8 @@ func (c *oidcClient) ClockSkew() time.Duration {
 type refreshTokenRequest struct {
 	token token.RefreshToken
 	// scopes narrowed by the refresh request; nil keeps the token's scopes.
-	scopes []string
+	scopes    []string
+	resources []string
 }
 
 func (r *refreshTokenRequest) GetAMR() []string {
@@ -1093,7 +1204,7 @@ func (r *refreshTokenRequest) GetAMR() []string {
 }
 
 func (r *refreshTokenRequest) GetAudience() []string {
-	return r.token.Audience()
+	return MergeAudience(r.token.Audience(), r.resources)
 }
 
 func (r *refreshTokenRequest) GetAuthTime() time.Time {
@@ -1125,6 +1236,7 @@ func (r *refreshTokenRequest) SetCurrentScopes(scopes []string) {
 // oidcAuthRequest wraps authrequest.AuthRequest to implement op.AuthRequest
 type oidcAuthRequest struct {
 	authRequest authrequest.AuthRequest
+	resources   []string
 }
 
 func (a *oidcAuthRequest) GetID() string {
@@ -1142,8 +1254,8 @@ func (a *oidcAuthRequest) GetAMR() []string {
 }
 
 func (a *oidcAuthRequest) GetAudience() []string {
-	// Audience is typically the client_id
-	return []string{a.authRequest.ClientID()}
+	// Include requested RFC 8707 resource indicators alongside the client_id.
+	return MergeAudience([]string{a.authRequest.ClientID()}, a.resources)
 }
 
 func (a *oidcAuthRequest) GetAuthTime() time.Time {

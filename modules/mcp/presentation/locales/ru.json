@@ -1,0 +1,55 @@
+{
+  "Modules": {
+    "MCP": "AI и MCP"
+  },
+  "NavigationLinks": {
+    "MCP": {
+      "Title": "AI и MCP",
+      "Connections": "Подключения",
+      "Approvals": "Согласования",
+      "Activity": "Активность",
+      "Policies": "Политики",
+      "Problems": "Проблемы"
+    }
+  },
+  "Permissions": {
+    "MCP.Manage": "Управление AI и MCP",
+    "MCP.Approvals.Read": "Просмотр согласований MCP",
+    "MCP.Approvals.Decide": "Одобрение и отклонение планов MCP",
+    "MCP.Activity.Read": "Просмотр активности MCP",
+    "MCP.Activity.Undo": "Отмена операций MCP",
+    "MCP.Policies.Manage": "Управление политиками MCP",
+    "MCP.Problems.Read": "Просмотр проблем MCP",
+    "MCP.Problems.Resolve": "Решение проблем MCP",
+    "MCP.Tokens.Manage": "Управление токенами и подключениями MCP"
+  },
+  "Resources": {
+    "mcp": "AI и MCP",
+    "mcp_approval": "Согласования MCP",
+    "mcp_activity": "Активность MCP",
+    "mcp_policy": "Политики MCP",
+    "mcp_problem": "Проблемы MCP",
+    "mcp_token": "Токены MCP"
+  },
+  "Settings": {
+    "Hub": {
+      "Pages": {
+        "MCP": {
+          "Name": "AI и MCP",
+          "Summary": "Подключение AI-ассистентов, управление токенами, согласованиями и политиками автономности"
+        }
+      }
+    }
+  },
+  "MCP": {
+    "Meta": {
+      "Title": "AI и MCP",
+      "ConnectionsTitle": "Подключения AI и MCP",
+      "ApprovalsTitle": "Согласования MCP",
+      "PlanTitle": "Проверка плана изменений",
+      "ActivityTitle": "Активность MCP",
+      "PoliciesTitle": "Политики MCP",
+      "ProblemsTitle": "Проблемы MCP"
+    }
+  }
+}

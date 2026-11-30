@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/iota-uz/iota-sdk/modules/logging/domain/aggregates/businessevent"
+	"github.com/iota-uz/iota-sdk/modules/logging/history"
 	"github.com/iota-uz/iota-sdk/pkg/mcp"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
@@ -174,4 +176,99 @@ func TestPrincipal_ScopesNarrowAccess(t *testing.T) {
 			assert.Equal(t, tc.missing, tc.scopes.Missing(tc.required))
 		})
 	}
+}
+
+func TestEngine_CallObserverReceivesSanitizedEvent(t *testing.T) {
+	var observed []mcp.CallEvent
+	reg := mcp.NewRegistry()
+	type authIn struct {
+		Password string `json:"password"`
+		Note     string `json:"note"`
+	}
+	require.NoError(t, reg.Register(mcp.MustNew(
+		mcp.Spec{Name: "login_check"},
+		func(_ context.Context, _ authIn) (greetOut, error) {
+			return greetOut{Greeting: "ok"}, nil
+		},
+	)))
+	authz := mcp.AuthorizerFunc(func(ctx context.Context, _ mcp.Principal, _ mcp.Policy) (context.Context, error) {
+		return ctx, nil
+	})
+	eng, err := mcp.NewEngine(reg, authz, mcp.WithCallObserver(mcp.CallObserverFunc(func(_ context.Context, ev mcp.CallEvent) {
+		observed = append(observed, ev)
+	})))
+	require.NoError(t, err)
+
+	tenant := uuid.New()
+	ctx := mcp.WithRequestID(mcp.WithPrincipal(context.Background(), mcp.Principal{
+		TenantID: tenant, UserID: 42, ClientID: "cli", Channel: "mcp", Scopes: mcp.AllScopes(),
+	}), "req-obs-1")
+
+	res := eng.Call(ctx, "login_check", json.RawMessage(`{"password":"super-secret","note":"Bearer mytoken123"}`))
+	require.True(t, res.OK)
+	require.Len(t, observed, 1)
+	assert.Equal(t, "login_check", observed[0].Tool)
+	assert.Equal(t, tenant, observed[0].TenantID)
+	assert.Equal(t, "user:42", observed[0].Subject)
+	assert.Equal(t, "req-obs-1", observed[0].RequestID)
+	assert.True(t, observed[0].OK)
+	assert.NotContains(t, string(observed[0].Input), "super-secret")
+	assert.NotContains(t, string(observed[0].Input), "mytoken123")
+	assert.Contains(t, string(observed[0].Input), "***")
+}
+
+func TestEngine_AttachesHistoryExecution(t *testing.T) {
+	var seenExec history.Execution
+	var hasExec bool
+
+	reg := mcp.NewRegistry()
+	require.NoError(t, reg.Register(mcp.MustNew(
+		mcp.Spec{Name: "inspect_history"},
+		func(ctx context.Context, _ struct{}) (greetOut, error) {
+			seenExec, hasExec = history.UseExecution(ctx)
+			return greetOut{Greeting: "ok"}, nil
+		},
+	)))
+	authz := mcp.AuthorizerFunc(func(ctx context.Context, _ mcp.Principal, _ mcp.Policy) (context.Context, error) {
+		return ctx, nil
+	})
+	eng, err := mcp.NewEngine(reg, authz)
+	require.NoError(t, err)
+
+	t.Run("defaults to ChannelMCP", func(t *testing.T) {
+		ctx := mcp.WithRequestID(mcp.WithPrincipal(context.Background(), mcp.Principal{
+			TenantID: uuid.New(), UserID: 5, ClientID: "claude-code", Scopes: mcp.AllScopes(),
+		}), "req-mcp-1")
+		res := eng.Call(ctx, "inspect_history", json.RawMessage(`{}`))
+		require.True(t, res.OK)
+		require.True(t, hasExec)
+		assert.Equal(t, businessevent.ChannelMCP, seenExec.Channel)
+		assert.Equal(t, "req-mcp-1", seenExec.OperationID)
+		assert.Equal(t, "req-mcp-1", seenExec.RequestID)
+		assert.Equal(t, "claude-code", seenExec.ClientID)
+		assert.Nil(t, seenExec.Actor)
+	})
+
+	t.Run("maps chat channel to ChannelChat", func(t *testing.T) {
+		ctx := mcp.WithPrincipal(context.Background(), mcp.Principal{
+			TenantID: uuid.New(), UserID: 5, Channel: "chat", Scopes: mcp.AllScopes(),
+		})
+		res := eng.Call(ctx, "inspect_history", json.RawMessage(`{}`))
+		require.True(t, res.OK)
+		require.True(t, hasExec)
+		assert.Equal(t, businessevent.ChannelChat, seenExec.Channel)
+		assert.NotEmpty(t, seenExec.OperationID)
+		assert.Nil(t, seenExec.Actor)
+	})
+
+	t.Run("preserves existing history.Execution", func(t *testing.T) {
+		existing := history.Execution{Channel: businessevent.ChannelAPI, OperationID: "plan-op-99", ClientID: "preset"}
+		ctx := history.WithExecution(mcp.WithPrincipal(context.Background(), mcp.Principal{
+			TenantID: uuid.New(), UserID: 5, Channel: "mcp", Scopes: mcp.AllScopes(),
+		}), existing)
+		res := eng.Call(ctx, "inspect_history", json.RawMessage(`{}`))
+		require.True(t, res.OK)
+		require.True(t, hasExec)
+		assert.Equal(t, existing, seenExec)
+	})
 }

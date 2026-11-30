@@ -68,5 +68,11 @@ func SessionPrincipal(ctx context.Context) context.Context {
 	if err != nil || u == nil {
 		return ctx
 	}
-	return mcp.WithPrincipal(ctx, mcp.Principal{TenantID: tenantID, UserID: u.ID(), Scopes: mcp.AllScopes()})
+	return mcp.WithPrincipal(ctx, mcp.Principal{
+		TenantID: tenantID,
+		UserID:   u.ID(),
+		Scopes:   mcp.AllScopes(),
+		Locale:   string(u.UILanguage()),
+		Channel:  "chat",
+	})
 }

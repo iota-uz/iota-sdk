@@ -1,0 +1,55 @@
+{
+  "Modules": {
+    "MCP": "AI & MCP"
+  },
+  "NavigationLinks": {
+    "MCP": {
+      "Title": "AI & MCP",
+      "Connections": "Connections",
+      "Approvals": "Approvals",
+      "Activity": "Activity",
+      "Policies": "Policies",
+      "Problems": "Problems"
+    }
+  },
+  "Permissions": {
+    "MCP.Manage": "Manage AI & MCP",
+    "MCP.Approvals.Read": "View MCP approvals",
+    "MCP.Approvals.Decide": "Approve or reject MCP plans",
+    "MCP.Activity.Read": "View MCP activity",
+    "MCP.Activity.Undo": "Undo MCP operations",
+    "MCP.Policies.Manage": "Manage MCP policies",
+    "MCP.Problems.Read": "View MCP problems",
+    "MCP.Problems.Resolve": "Resolve MCP problems",
+    "MCP.Tokens.Manage": "Manage MCP tokens & connections"
+  },
+  "Resources": {
+    "mcp": "AI & MCP",
+    "mcp_approval": "MCP Approvals",
+    "mcp_activity": "MCP Activity",
+    "mcp_policy": "MCP Policies",
+    "mcp_problem": "MCP Problems",
+    "mcp_token": "MCP Tokens"
+  },
+  "Settings": {
+    "Hub": {
+      "Pages": {
+        "MCP": {
+          "Name": "AI & MCP",
+          "Summary": "Connect AI assistants, manage access tokens, approvals, and autonomy policies"
+        }
+      }
+    }
+  },
+  "MCP": {
+    "Meta": {
+      "Title": "AI & MCP",
+      "ConnectionsTitle": "AI & MCP Connections",
+      "ApprovalsTitle": "MCP Approvals",
+      "PlanTitle": "Review Change Plan",
+      "ActivityTitle": "MCP Activity",
+      "PoliciesTitle": "MCP Policies",
+      "ProblemsTitle": "MCP Problems"
+    }
+  }
+}

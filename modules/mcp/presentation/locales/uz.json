@@ -1,0 +1,55 @@
+{
+  "Modules": {
+    "MCP": "AI va MCP"
+  },
+  "NavigationLinks": {
+    "MCP": {
+      "Title": "AI va MCP",
+      "Connections": "Ulanishlar",
+      "Approvals": "Tasdiqlashlar",
+      "Activity": "Faollik",
+      "Policies": "Siyosatlar",
+      "Problems": "Muammolar"
+    }
+  },
+  "Permissions": {
+    "MCP.Manage": "AI va MCP boshqaruvi",
+    "MCP.Approvals.Read": "MCP tasdiqlashlarini ko'rish",
+    "MCP.Approvals.Decide": "MCP rejalarini tasdiqlash yoki rad etish",
+    "MCP.Activity.Read": "MCP faolligini ko'rish",
+    "MCP.Activity.Undo": "MCP amallarini bekor qilish",
+    "MCP.Policies.Manage": "MCP siyosatlarini boshqarish",
+    "MCP.Problems.Read": "MCP muammolarini ko'rish",
+    "MCP.Problems.Resolve": "MCP muammolarini hal qilish",
+    "MCP.Tokens.Manage": "MCP tokenlari va ulanishlarini boshqarish"
+  },
+  "Resources": {
+    "mcp": "AI va MCP",
+    "mcp_approval": "MCP tasdiqlashlari",
+    "mcp_activity": "MCP faolligi",
+    "mcp_policy": "MCP siyosatlari",
+    "mcp_problem": "MCP muammolari",
+    "mcp_token": "MCP tokenlari"
+  },
+  "Settings": {
+    "Hub": {
+      "Pages": {
+        "MCP": {
+          "Name": "AI va MCP",
+          "Summary": "AI yordamchilarini ulash, tokenlar, tasdiqlashlar va avtonomiya siyosatlarini boshqarish"
+        }
+      }
+    }
+  },
+  "MCP": {
+    "Meta": {
+      "Title": "AI va MCP",
+      "ConnectionsTitle": "AI va MCP ulanishlari",
+      "ApprovalsTitle": "MCP tasdiqlashlari",
+      "PlanTitle": "O'zgarish rejasini ko'rib chiqish",
+      "ActivityTitle": "MCP faolligi",
+      "PoliciesTitle": "MCP siyosatlari",
+      "ProblemsTitle": "MCP muammolari"
+    }
+  }
+}

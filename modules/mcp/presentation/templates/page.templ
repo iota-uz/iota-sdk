@@ -1,0 +1,39 @@
+package templates
+
+import (
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
+)
+
+// PageProps configures the authenticated MCP control-plane HTML shell.
+type PageProps struct {
+	Title      string
+	View       string
+	PlanID     string
+	BasePath   string
+	RouteBase  string
+	ServerName string
+}
+
+// Page renders the <iota-mcp-app> custom element inside the authenticated ERP layout.
+templ Page(props PageProps) {
+	{{
+		attrs := templ.Attributes{
+			"view":       props.View,
+			"base-path":  props.BasePath,
+			"route-base": props.RouteBase,
+		}
+		if props.PlanID != "" {
+			attrs["plan-id"] = props.PlanID
+		}
+		if props.ServerName != "" {
+			attrs["server-name"] = props.ServerName
+		}
+	}}
+	@layouts.Authenticated(layouts.AuthenticatedProps{
+		BaseProps: layouts.BaseProps{
+			Title: props.Title,
+		},
+	}) {
+		<iota-mcp-app { attrs... }></iota-mcp-app>
+	}
+}

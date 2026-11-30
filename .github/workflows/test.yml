@@ -237,7 +237,7 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.24.13"
-      - run: go test -race ./pkg/mcp/ ./pkg/mcp/rbacauth ./pkg/mcp/execute ./pkg/pykernel/...
+      - run: go test -race ./pkg/mcp/ ./pkg/mcp/rbacauth ./pkg/mcp/execute ./pkg/mcp/problems ./pkg/mcp/chattools ./pkg/mcp/lookup ./pkg/mcp/glossary ./pkg/mcp/reports ./pkg/mcp/spec ./pkg/mcp/changes ./pkg/mcp/mcpwiring ./modules/mcp/... ./pkg/pykernel/...
       - name: Check the MCP gateway module
         working-directory: mcpgateway
         env:
@@ -245,6 +245,19 @@ jobs:
         run: |
           go vet ./...
           go test -race ./...
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - name: Setup pnpm
+        uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3
+        with:
+          version: 9.15.0
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: MCP Solid UI (typecheck, unit tests, embedded bundle is current)
+        working-directory: modules/mcp/presentation/web
+        run: pnpm typecheck && pnpm test && pnpm check:bundle
 
   client-host:
     needs: changes
