@@ -2,7 +2,11 @@
 
 Core provides persistent notifications, the navbar bell with the latest ten
 messages, cursor-paginated history at `/notifications`, and administrator controls
-at `/settings/notifications`. This completes the notification feature following
+for channels and the delivery queue at `/settings/notifications/channels`. Which
+events notify whom is configured by notification graphs in **Automations →
+Notifications** (`/automations/notifications`, see
+[Notification graphs](#notification-graphs)); `/settings/notifications` redirects
+there. This completes the notification feature following
 #216. PostgreSQL is authoritative; WebSocket events refresh the badge, dropdown,
 and open history and show the SDK toast matching the notification level.
 Reconnect and reload rebuild the UI from persistence.
@@ -19,14 +23,15 @@ Reconnect and reload rebuild the UI from persistence.
 3. For multiple replicas configure the same `REDIS_URL` on every instance.
    Without it realtime supports one instance. A configured Redis that cannot
    connect or subscribe prevents startup; see [realtime fanout](notifications-realtime.md).
-4. In settings enable **Test notification**, select users, groups or roles, choose
-   a level, and save. **Send test using saved rule** reports the accepted audience
-   size. Delivery is asynchronous; the queue shows processed/delivered counts and
+4. In **Automations → Notifications** press **Send test** on an event: it sends
+   the test notice to the people the event's graphs (or, for an event without a
+   native event, its rule) name, and reports how many it reached. Delivery is asynchronous; the queue shows processed/delivered counts and
    scheduled retries. Verify the recipient's badge, toast, dropdown and history
    in another tab or replica, then mark messages read.
-5. Enable **User created** for recipients with `User.Read`, including supported
-   event participants if desired. Create a user normally and verify its localized
-   notification and internal link. Disable the rule and verify new events stop.
+5. **Configure** **User created** for recipients with `User.Read`, including
+   supported event participants if desired. Create a user normally and verify its
+   localized notification and internal link. Disable the graph and verify new
+   events stop.
 
 Rules union explicit users, direct group members, effective roles (including
 roles inherited through groups), and the semantic participants registered by the
@@ -183,7 +188,7 @@ application refuses an unregistered channel before anything is written.
 
 A connector-backed channel (`ConnectorKind` set) has one adapter per application.
 On every send the adapter picks the tenant's connection: the one chosen on
-`/settings/notifications` (`core.notification_channel_connections`: a connection
+`/settings/notifications/channels` (`core.notification_channel_connections`: a connection
 UUID or `platform:<kind>`), else the platform credential enabled for the tenant.
 A tenant with neither does not see the channel in rules, in the notify node or
 in the profile, and a delivery queued before is `skipped` with
@@ -568,3 +573,47 @@ Outcomes: `201/202` → `sent`; `404/410` → `failed` and the device is revoked
 errors → retried; a timeout after sending → `ambiguous`. The delivery ID becomes the
 `Topic` header so a retried message on an offline device is shown once. Native iOS/Android
 tokens are not covered; install an adapter for them in `NotificationChannels`.
+
+## Notification graphs
+
+Since #1351 the events built from a native event (`notifications.FromEvent`) are
+delivered by automation graphs instead of the rules form. A notification graph is
+an ordinary graph whose event triggers lead to `notifications.deliver_rule` nodes;
+one graph serves any number of events (each run starts on one of them).
+
+- **`notifications.deliver_rule`** (effect, outcomes `sent`, `no_recipients`,
+  `failed`) queues the notice of the event that started the run, the way the
+  outbox bridge queues a rule: the definition's `Render` per recipient language,
+  `RecipientGuard`, `RequiredPermission`, `DefaultLevel`, under the event's key and
+  identity, in the step's transaction (`NotificationDispatchService.EnqueueRule`).
+  Params: `recipients` (`users`, `groups`, `roles`, `recipient_keys`), `channels`
+  (empty: in-app), `level` (absent: the event's default). A recipient key must be
+  declared by every trigger event that reaches the node; otherwise the graph is
+  refused with an error that names the event and a fix that moves the event to its
+  own delivery node.
+- **Identity.** Each node queues its own dispatch job, keyed by
+  `(tenant, event key, event identity, source = automation:<id>:<node>)`, so a
+  repeated step queues nothing new. The notice is the event's, shared by every
+  graph, and a delivery is unique per notice, recipient and channel: a person
+  two graphs name gets one notification per channel.
+- **Who edits.** `NotificationRules.Manage` creates, edits and enables graphs that
+  hold only event triggers, `branch`, `notifications.deliver_rule` and `end`
+  (`notify.IsNotificationGraph`, the engine's `AuthorScope` named
+  `notifications`); any other node needs `Automations.Author` and
+  `Automations.Enable`. `NotificationRules.Read` reads the section.
+- **Cutover.** A process that runs the engine's background work migrates every
+  tenant without a cutover (`automations.WithoutNotificationRuleMigration` turns
+  it off): per module of the definitions one graph «Notifications: <module>»;
+  rules with equal recipients, channels and level share a delivery node; a
+  disabled rule is a trigger that leads to the end node only. The graphs run as
+  the active user with `NotificationRules.Manage` with the lowest id; without one
+  they stay disabled under **Needs attention**. In the same transaction the
+  tenant's outbox position is stored in `core.notification_cutovers`: the outbox
+  bridge delivers the tenant's rows up to it by the rules and leaves later rows of
+  graph-routed events (`notifications.GraphRoutedEvents`: events a graph can start
+  on) to the graphs, whose triggers start after it. Events without a native event,
+  and events no graph can start, stay on rule routing and show as **Prior setup**.
+- **Rollback.** `automations.NotificationGraphs.Service.Rollback(ctx, tenant)`
+  deletes the tenant's cutover and disables the migrated graphs in one
+  transaction; the rules were never changed. A rolled back tenant is not migrated
+  again unless `Migrate` is called with `Force`.
