@@ -9,8 +9,10 @@ CREATE TABLE billing_transactions (
     merchant_connection_id text,
     merchant_credentials_version integer,
     merchant_account text,
-    pending_operation text,
-    pending_lease_until timestamptz,
+    provider_operation text,
+    provider_operation_settled_at timestamptz,
+    operation_lease_until timestamptz,
+    operation_lease_token uuid,
     created_at timestamptz NOT NULL DEFAULT NOW(),
     updated_at timestamptz NOT NULL DEFAULT NOW(),
     CONSTRAINT billing_transactions_merchant_complete CHECK ((merchant_connection_id IS NULL AND merchant_credentials_version IS NULL AND merchant_account IS NULL) OR (merchant_connection_id IS NOT NULL AND merchant_credentials_version IS NOT NULL AND merchant_credentials_version >= 1 AND merchant_account IS NOT NULL))
@@ -22,7 +24,16 @@ CREATE INDEX idx_billing_transactions_gateway ON billing_transactions (gateway);
 
 CREATE INDEX idx_billing_transactions_tenant_id ON billing_transactions (tenant_id);
 
-CREATE UNIQUE INDEX billing_transactions_pending_operation_key ON billing_transactions (tenant_id, gateway, pending_operation)
+CREATE UNIQUE INDEX billing_transactions_provider_operation_key ON billing_transactions (tenant_id, gateway, provider_operation)
 WHERE
-    pending_operation IS NOT NULL;
+    provider_operation IS NOT NULL;
+
+CREATE TABLE billing_merchant_accounts (
+    tenant_id uuid NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+    gateway varchar(50) NOT NULL,
+    connection_id text NOT NULL DEFAULT '',
+    account text NOT NULL,
+    credentials_version integer,
+    PRIMARY KEY (tenant_id, gateway, connection_id, account)
+);
 

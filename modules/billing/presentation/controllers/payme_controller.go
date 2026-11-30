@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,6 +27,9 @@ type PaymeController struct {
 	billingService *services.BillingService
 	payme          paymentsconfig.PaymeConfig
 	basePath       string
+	// statementAuth bounds statement authentications (statementAuthBudget); nil until first used.
+	statementAuthOnce sync.Once
+	statementAuth     *tokenBucket
 }
 
 func NewPaymeController(billingService *services.BillingService, payme paymentsconfig.PaymeConfig, basePath string) application.Controller {
@@ -546,9 +550,12 @@ func accountOf(entity billing.Transaction) merchantOf {
 //
 //   - every company's current connection, when the credentials source lists them
 //     (billing.ConnectionLister) — a connection is recognised before it has any payment;
-//   - every connection and account Payme payments are recorded under (billing.MerchantDirectory), each
-//     verified with the credentials its newest payment resolves to — a cashbox the company has left still
-//     reconciles its own payments.
+//   - every connection and account Payme payments are recorded under (billing.MerchantDirectory, one row
+//     per account), each verified with the credentials its newest payment resolves to — a cashbox the
+//     company has left still reconciles its own payments.
+//
+// The work is proportional to the number of connections, not to the number of payments, and it runs at
+// most statementAuthBudget times a minute whatever the request volume.
 //
 // None is InsufficientPrivileges, as is a deployment that offers neither listing: a statement is never
 // answered without verifying the key. A credentials outage is a system error, never a partial answer.
@@ -560,6 +567,14 @@ func (c *PaymeController) requesterConnections(
 		logger.WithError(err).Error(msg)
 		errRPC := paymeapi.InternalSystemError()
 		return nil, &errRPC
+	}
+	c.statementAuthOnce.Do(func() {
+		if c.statementAuth == nil {
+			c.statementAuth = newTokenBucket(statementAuthBudget, time.Minute)
+		}
+	})
+	if !c.statementAuth.allow() {
+		return systemError(errors.New("statement authentication budget exhausted"), "GetStatement refused: too many statement requests")
 	}
 	matched := map[merchantOf]bool{}
 	sources := 0

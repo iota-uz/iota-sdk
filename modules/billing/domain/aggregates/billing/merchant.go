@@ -307,19 +307,41 @@ type MerchantDirectory interface {
 // provider call may still be under way, so this attempt must not call the provider too.
 var ErrOperationInProgress = errors.New("billing: another attempt of this provider operation is in progress")
 
+// ErrOperationMismatch is returned when a retry of a provider operation asks for another amount or currency
+// than the payment already claimed for it: the provider holds the first one under the operation id.
+var ErrOperationMismatch = errors.New("billing: a retry of this provider operation differs from the claimed payment")
+
+// OperationClaim is an attempt's hold on a provider operation.
+type OperationClaim struct {
+	// Transaction is the operation's payment, with its id and binding.
+	Transaction Transaction
+	// Settled reports that the operation's provider result is already saved: the attempt must not call the
+	// provider again, and Transaction is the stored payment.
+	Settled bool
+	// Token identifies this attempt's lease (zero for a settled operation).
+	Token uuid.UUID
+}
+
 // OperationStore is an optional capability of a Repository that makes a provider call's merchant binding
 // durable before the call. BillingService.Create uses it for details that implement ProviderOperation.
 type OperationStore interface {
-	// ClaimOperation stores t — bound by bind, called only when the operation has no stored payment yet —
-	// as the pending payment of operation key, or resumes the payment already pending under key with its
-	// stored binding (taking t's amount and details). Either way the claim is committed on its own,
-	// whatever transaction ctx carries, so a rollback after the provider call cannot lose it; and it leases
-	// the operation to this attempt until lease passes: a concurrent attempt gets ErrOperationInProgress.
-	// The returned payment has its id and binding.
+	// ClaimOperation finds or stores the payment of operation key, on a transaction of its own committed
+	// before it returns — whatever transaction ctx carries — so a rollback after the provider call cannot
+	// lose it:
+	//   - no payment yet: t is stored, bound by bind, and leased to this attempt;
+	//   - a payment whose result is saved: it is returned Settled, nothing changes;
+	//   - a payment pending, lease free: it is leased to this attempt with its stored binding, amount and
+	//     details; t asking for another amount or currency is ErrOperationMismatch;
+	//   - a payment pending, leased to another attempt: ErrOperationInProgress.
 	ClaimOperation(ctx context.Context, t Transaction, key string, lease time.Duration,
-		bind func(context.Context) (MerchantBinding, error)) (Transaction, error)
-	// ReleaseOperation ends this attempt's lease early (the provider call failed), on its own transaction.
-	ReleaseOperation(ctx context.Context, id uuid.UUID) error
+		bind func(context.Context) (MerchantBinding, error)) (OperationClaim, error)
+	// ReleaseOperation ends the lease token grants early (the provider call failed); a lease since granted
+	// to another attempt is left alone.
+	ReleaseOperation(ctx context.Context, id, token uuid.UUID) error
+	// SettleProviderResult saves the provider's result t of a claimed operation, unless the payment moved on
+	// since the claim (a notification recorded the provider's answer first): then the stored payment is
+	// returned unchanged. It runs in ctx's transaction and locks the row.
+	SettleProviderResult(ctx context.Context, t Transaction, token uuid.UUID) (Transaction, error)
 }
 
 // ConnectionLister is an optional capability of a CredentialsSource: the latest credentials of every
@@ -333,16 +355,14 @@ type ConnectionLister interface {
 // ErrConnectionsNotListed is a ConnectionLister's answer when it cannot enumerate connections.
 var ErrConnectionsNotListed = errors.New("billing: the credentials source does not list connections")
 
-// ProviderOperation is implemented by gateway details whose provider call at creation is keyed by an id
-// the merchant chose and the gateway knows the payment by (Octo shop_transaction_id, Click
-// merchant_trans_id). BillingService.Create stores the payment with its merchant binding before that call,
+// ProviderOperation is implemented by gateway details whose provider call at creation is a remote operation
+// keyed by an id the merchant chose and the gateway knows the payment by (Octo shop_transaction_id). BillingService.Create stores the payment with its merchant binding before that call,
 // and a retry of the same operation reuses the stored binding instead of resolving the company's current
 // account again.
 type ProviderOperation interface {
 	// OperationKey is the details path and value of the operation's id.
 	OperationKey() (path []string, value string)
-	// ProviderDone reports whether the provider call has completed (Octo answered a payment uuid, the
-	// Click invoice link was built).
+	// ProviderDone reports whether the provider call has completed (Octo answered a payment uuid).
 	ProviderDone() bool
 }
 

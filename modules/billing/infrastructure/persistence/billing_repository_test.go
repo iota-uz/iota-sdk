@@ -393,8 +393,7 @@ func TestBillingRepository_MerchantAccountsListsNewestBindingPerAccount(t *testi
 	payme("p-2", "m-1", billing.MerchantBinding{ConnectionID: "payme", Version: 2, Account: "m-1"})
 	payme("p-3", "m-2", billing.MerchantBinding{ConnectionID: "payme", Version: 3, Account: "m-2"})
 	payme("p-6", "m-1", billing.MerchantBinding{ConnectionID: "payme-alt", Version: 1, Account: "m-1"})
-	payme("p-4", "m-legacy", billing.MerchantBinding{})
-	payme("p-5", "", billing.MerchantBinding{})
+	payme("p-4", "m-unbound", billing.MerchantBinding{}) // not a new account: unbound accounts come from the migration's backfill
 
 	accounts, err := repository.MerchantAccounts(f.Ctx, billing.Payme)
 	require.NoError(t, err)
@@ -402,6 +401,5 @@ func TestBillingRepository_MerchantAccountsListsNewestBindingPerAccount(t *testi
 		{TenantID: tenant, Account: "m-1", Binding: billing.MerchantBinding{ConnectionID: "payme", Version: 2, Account: "m-1"}},
 		{TenantID: tenant, Account: "m-2", Binding: billing.MerchantBinding{ConnectionID: "payme", Version: 3, Account: "m-2"}},
 		{TenantID: tenant, Account: "m-1", Binding: billing.MerchantBinding{ConnectionID: "payme-alt", Version: 1, Account: "m-1"}},
-		{TenantID: tenant, Account: "m-legacy"},
 	}, accounts)
 }

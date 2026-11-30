@@ -138,13 +138,19 @@ const OperationLease = time.Minute
 // Create opens a payment.
 //
 // A payment of a gateway provider is bound to the company's current merchant account
-// (billing.MerchantBinding). When its details key the provider call (billing.ProviderOperation: Octo
-// prepare, a Click invoice) and the repository is a billing.OperationStore, the bound payment is claimed —
-// stored and committed on its own transaction, whatever transaction ctx carries — before the provider is
-// called. A provider result that is lost afterwards (a failed save, a rolled-back caller transaction) leaves
-// the claimed payment and its binding behind: a retry of the same operation id resumes it with the account
-// it was bound to, never with an account the company rotated to in between, and a concurrent attempt gets
-// billing.ErrOperationInProgress instead of calling the provider a second time.
+// (billing.MerchantBinding). When its details key a remote provider call (billing.ProviderOperation: an Octo
+// prepare) and the repository is a billing.OperationStore, the operation is claimed before the provider is
+// called — the bound payment stored and committed on its own transaction, whatever transaction ctx
+// carries:
+//
+//   - a provider result lost afterwards (a failed save, a rolled-back caller transaction) leaves the claimed
+//     payment and its binding; a retry of the same operation id resumes it with the account it was bound
+//     to, never one the company rotated to in between, and with the same amount and currency
+//     (billing.ErrOperationMismatch otherwise);
+//   - a retry of an operation whose result is saved returns the stored payment and calls nothing;
+//   - a concurrent attempt gets billing.ErrOperationInProgress instead of calling the provider again;
+//   - the provider's result is saved under a row lock and does not overwrite an answer a notification
+//     recorded during the call.
 //
 // The tenant is cmd.TenantID, or the request's when that is empty.
 func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionCommand) (billing.Transaction, error) {
@@ -169,18 +175,25 @@ func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionComma
 		return nil, err
 	}
 
-	var claimed billing.Transaction
+	var (
+		store billing.OperationStore
+		claim billing.OperationClaim
+	)
 	if operation, keyed := entity.Details().(billing.ProviderOperation); keyed && provider != nil && s.credentials != nil {
-		if store, ok := s.repo.(billing.OperationStore); ok {
+		if st, ok := s.repo.(billing.OperationStore); ok {
+			store = st
 			_, key := operation.OperationKey()
-			claimed, err = store.ClaimOperation(ctx, entity, key, s.lease, func(ctx context.Context) (billing.MerchantBinding, error) {
+			claim, err = store.ClaimOperation(ctx, entity, key, s.lease, func(ctx context.Context) (billing.MerchantBinding, error) {
 				creds, err := s.credentials.ForNew(ctx, entity.TenantID(), entity.Gateway())
 				return creds.Binding, err
 			})
 			if err != nil {
 				return nil, err
 			}
-			entity = claimed
+			if claim.Settled {
+				return claim.Transaction, nil
+			}
+			entity = claim.Transaction
 		}
 	}
 
@@ -192,6 +205,10 @@ func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionComma
 			if err != nil {
 				return err
 			}
+			if store != nil {
+				createdTransaction, err = store.SettleProviderResult(txCtx, providedTransaction, claim.Token)
+				return err
+			}
 			createdTransaction, err = s.repo.Save(txCtx, providedTransaction)
 			return err
 		}
@@ -201,10 +218,10 @@ func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionComma
 		return err
 	})
 	if err != nil {
-		if claimed != nil {
+		if store != nil {
 			// The attempt ended here; a retry need not wait for the lease. A result Octo did accept is
-			// recovered from its callback (OctoController) or by the retry under the same binding.
-			if releaseErr := s.repo.(billing.OperationStore).ReleaseOperation(ctx, claimed.ID()); releaseErr != nil {
+			// recovered from its notification (OctoController) or by the retry under the same binding.
+			if releaseErr := store.ReleaseOperation(ctx, claim.Transaction.ID(), claim.Token); releaseErr != nil {
 				err = errors.Join(err, releaseErr)
 			}
 		}

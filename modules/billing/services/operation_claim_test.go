@@ -73,9 +73,8 @@ func TestBillingService_Create_BindingSurvivesCallerRollback(t *testing.T) {
 	putShop(t, src, tenant, 22)
 	octo := &recordingOcto{}
 	repo := persistence.NewBillingRepository()
-	const lease = 500 * time.Millisecond
 	svc := services.NewBillingService(repo, []billing.Provider{octo}, eventbus.NewEventPublisher(logrus.New()),
-		services.WithCredentials(billing.NewCredentialsResolver(src)), services.WithOperationLease(lease))
+		services.WithCredentials(billing.NewCredentialsResolver(src)), services.WithOperationLease(time.Hour))
 
 	shopTx := "rollback-" + uuid.NewString()
 	command := func() *services.CreateTransactionCommand {
@@ -103,21 +102,70 @@ func TestBillingService_Create_BindingSurvivesCallerRollback(t *testing.T) {
 	_, err = svc.Create(f.Ctx, command())
 	require.ErrorIs(t, err, billing.ErrOperationInProgress)
 
-	time.Sleep(lease + 100*time.Millisecond)
+	// The first attempt's lease runs out (its process died, say); the next attempt may call Octo again.
+	_, err = f.Pool.Exec(f.Ctx, `UPDATE billing_transactions SET operation_lease_until = NOW() - INTERVAL '1 second' WHERE id = $1`, stored[0].ID())
+	require.NoError(t, err)
 	retried, err := svc.Create(f.Ctx, command())
 	require.NoError(t, err)
 	assert.Equal(t, stored[0].ID(), retried.ID(), "the retry resumes the claimed payment")
 	assert.Equal(t, billing.MerchantBinding{ConnectionID: "octo", Version: 1, Account: "22"}, retried.Merchant())
 	assert.Equal(t, []string{"22", "22"}, octo.prepared(), "both prepares went to the shop the payment is bound to")
 
-	// Once the result is saved the operation is settled: a new payment opens in the current shop.
+	// Once the result is saved the operation is settled: a retry returns the stored payment and calls Octo
+	// no more; a new operation opens in the current shop.
 	f.CommitTx(t)
+	again, err := svc.Create(f.Ctx, command())
+	require.NoError(t, err)
+	assert.Equal(t, retried.ID(), again.ID())
+	assert.Len(t, octo.prepared(), 2)
+
 	fresh, err := svc.Create(f.Ctx, &services.CreateTransactionCommand{
 		TenantID: tenant, Quantity: 500, Currency: billing.UZS, Gateway: billing.Octo,
 		Details: details.NewOctoDetails("fresh-" + uuid.NewString()),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "33", fresh.Merchant().Account)
+}
+
+// A release by an attempt whose lease ran out leaves the lease of the attempt that took over intact.
+func TestBillingRepository_StaleReleaseKeepsTheNewLease(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t)
+	f.CommitTx(t)
+
+	tenant, err := composables.UseTenantID(f.Ctx)
+	require.NoError(t, err)
+	repo := persistence.NewBillingRepository()
+	key := "stale-" + uuid.NewString()
+	ctx := composables.WithTenantID(composables.WithPool(context.Background(), f.Pool), tenant)
+	payment := func() billing.Transaction {
+		return billing.New(500, billing.UZS, billing.Octo, details.NewOctoDetails(key), billing.WithTenantID(tenant))
+	}
+	bind := func(context.Context) (billing.MerchantBinding, error) {
+		return billing.MerchantBinding{ConnectionID: "octo", Version: 1, Account: "22"}, nil
+	}
+
+	first, err := repo.ClaimOperation(ctx, payment(), key, time.Hour, bind)
+	require.NoError(t, err)
+	_, err = f.Pool.Exec(ctx, `UPDATE billing_transactions SET operation_lease_until = NOW() - INTERVAL '1 second' WHERE id = $1`, first.Transaction.ID())
+	require.NoError(t, err)
+	second, err := repo.ClaimOperation(ctx, payment(), key, time.Hour, bind)
+	require.NoError(t, err)
+	require.NotEqual(t, first.Token, second.Token)
+
+	require.NoError(t, repo.ReleaseOperation(ctx, first.Transaction.ID(), first.Token))
+	_, err = repo.ClaimOperation(ctx, payment(), key, time.Hour, bind)
+	require.ErrorIs(t, err, billing.ErrOperationInProgress, "the stale release did not free the second attempt's lease")
+
+	require.NoError(t, repo.ReleaseOperation(ctx, second.Transaction.ID(), second.Token))
+	third, err := repo.ClaimOperation(ctx, payment(), key, time.Hour, bind)
+	require.NoError(t, err, "the holder's own release frees the operation")
+
+	// A retry asking for another amount than the claimed payment is refused.
+	require.NoError(t, repo.ReleaseOperation(ctx, third.Transaction.ID(), third.Token))
+	mismatch := billing.New(600, billing.UZS, billing.Octo, details.NewOctoDetails(key), billing.WithTenantID(tenant))
+	_, err = repo.ClaimOperation(ctx, mismatch, key, time.Hour, bind)
+	require.ErrorIs(t, err, billing.ErrOperationMismatch)
 }
 
 // Concurrent attempts of one operation share one claim: exactly one of them may call the provider.

@@ -189,20 +189,14 @@ func TestMerchantRotation_Click_TwoCompanies(t *testing.T) {
 
 	// Company B moves to another service. New payments open there; the payment already prepared under the
 	// old service completes with the old service's key and is reversed through the old service.
-	// A Click invoice whose result is lost before the move…
-	h.repo.failProvidedSave()
-	_, err := h.service.Create(ctx, &services.CreateTransactionCommand{
-		TenantID: companyB, Quantity: 1000, Currency: billing.UZS, Gateway: billing.Click,
-		Details: details.NewClickDetails("sale-3", details.ClickWithParams(map[string]any{})),
-	})
-	require.Error(t, err)
-
+	b4 := h.createClick(ctx, t, companyB, "sale-4") // unpaid when the company moves
 	putClick(t, src, companyB, "click-b", 202, 602, "click-key-b2")
 
-	// …is retried after it under the service it was bound to.
-	b3 := h.createClick(ctx, t, companyB, "sale-3")
-	assert.Equal(t, billing.MerchantBinding{ConnectionID: "click-b", Version: 1, Account: "201"}, b3.Merchant())
-	assert.Contains(t, clickDetails(t, b3).Link(), "service_id=201")
+	// A retry of the invoice opened before the move builds its link for the service it was bound to.
+	retried, err := h.service.Provider(billing.Click).Create(ctx, h.repo.get(b4.ID()))
+	require.NoError(t, err)
+	assert.Equal(t, b4.Merchant(), retried.Merchant())
+	assert.Contains(t, clickDetails(t, retried).Link(), "service_id=201")
 
 	b2 := h.createClick(ctx, t, companyB, "sale-2")
 	assert.Equal(t, billing.MerchantBinding{ConnectionID: "click-b", Version: 2, Account: "202"}, b2.Merchant())
@@ -261,6 +255,31 @@ func TestMerchantRotation_Octo_TwoCompanies(t *testing.T) {
 		"33 shop-tx-b2 secret-hash-b3",
 	}, octo.prepared())
 
+	// A retry of an operation whose result is saved returns the stored payment and calls Octo no more, even
+	// after the company moved shops.
+	settled, err := h.service.Create(ctx, octoCommand(companyB, "shop-tx-b1"))
+	require.NoError(t, err)
+	assert.Equal(t, b1.ID(), settled.ID())
+	assert.Len(t, octo.prepared(), 4)
+
+	// A retry with another amount than the claimed payment is refused: Octo holds the first one.
+	h.repo.failProvidedSave()
+	_, err = h.service.Create(ctx, octoCommand(companyB, "shop-tx-b5"))
+	require.Error(t, err)
+	mismatched := octoCommand(companyB, "shop-tx-b5")
+	mismatched.Quantity = 600
+	_, err = h.service.Create(ctx, mismatched)
+	require.ErrorIs(t, err, billing.ErrOperationMismatch)
+
+	// Octo's notification arrives while the prepare call is still in flight: the payment is recorded from
+	// it, and the call's own result, saved afterwards, does not overwrite it.
+	octo.duringPrepare("shop-tx-b6", func() {
+		assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-b6", "uuid-shop-tx-b6", "hash-b3"))
+	})
+	b6 := h.createOcto(ctx, t, companyB, "shop-tx-b6")
+	assert.Equal(t, billing.Completed, b6.Status())
+	assert.Equal(t, "succeeded", b6.Details().(details.OctoDetails).Status())
+
 	// Another prepare of company B, now in shop 33, is accepted by Octo and its result lost; Octo's
 	// notification arrives before any retry. The claimed payment is recovered from it — signed with the
 	// hash of the shop it is bound to — and a hash of another shop does not recover it.
@@ -269,6 +288,8 @@ func TestMerchantRotation_Octo_TwoCompanies(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b9", "uuid-shop-tx-b9", "hash-b1"),
 		"another shop's hash does not recover the payment")
+	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b9", "uuid-shop-tx-b2", "hash-b3"),
+		"a valid notification of another payment of the shop, re-addressed to this one, does not recover it")
 	assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-b9", "uuid-shop-tx-b9", "hash-b3"))
 	recovered, err := h.service.GetByDetailsFields(ctx, billing.Octo, []billing.DetailsFieldFilter{
 		{Path: []string{"octo_payment_uuid"}, Operator: billing.OpEqual, Value: "uuid-shop-tx-b9"},
@@ -289,7 +310,7 @@ func TestMerchantRotation_Octo_TwoCompanies(t *testing.T) {
 	_, err = h.service.Create(ctx, octoCommand(companyA, "shop-tx-a7"))
 	require.ErrorIs(t, err, billing.ErrOperationInProgress)
 	assert.Len(t, octo.prepared(), calls)
-	require.NoError(t, h.repo.ReleaseOperation(ctx, held.ID()))
+	require.NoError(t, h.repo.ReleaseOperation(ctx, held.Transaction.ID(), held.Token))
 
 	// A notification is verified with the hash of the shop its payment was prepared in.
 	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-a1", "uuid-shop-tx-a1", "hash-b1"),
@@ -432,26 +453,35 @@ func newRotationHarness(t *testing.T, src billing.CredentialsSource, opts ...har
 		providers.NewOctoProvider(providers.OctoConfig{Credentials: resolver}, logTransport),
 	}, noopEventBus{}, services.WithCredentials(resolver))
 
-	paymeCtrl := &PaymeController{billingService: service, payme: paymentsconfig.PaymeConfig{User: "Paycom"}}
 	h := &rotationHarness{
 		repo:    repo,
 		service: service,
 		click:   &ClickController{billingService: service},
 		octo:    &OctoController{billingService: service, logTransport: logTransport},
 	}
+	paymeCtrl := h.paymeController()
 	h.payme = func(ctx context.Context, t *testing.T, key, method string, params map[string]any) paymeResult {
 		t.Helper()
-		body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
-		require.NoError(t, err)
-		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/billing/payme", strings.NewReader(string(body)))
-		r.SetBasicAuth("Paycom", key)
-		w := httptest.NewRecorder()
-		paymeCtrl.Handle(r, w, logrus.NewEntry(logrus.New()))
-		var res paymeResult
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res), w.Body.String())
-		return res
+		return h.paymeWith(ctx, t, paymeCtrl, key, method, params)
 	}
 	return h
+}
+
+func (h *rotationHarness) paymeController() *PaymeController {
+	return &PaymeController{billingService: h.service, payme: paymentsconfig.PaymeConfig{User: "Paycom"}}
+}
+
+func (h *rotationHarness) paymeWith(ctx context.Context, t *testing.T, ctrl *PaymeController, key, method string, params map[string]any) paymeResult {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	require.NoError(t, err)
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/billing/payme", strings.NewReader(string(body)))
+	r.SetBasicAuth("Paycom", key)
+	w := httptest.NewRecorder()
+	ctrl.Handle(r, w, logrus.NewEntry(logrus.New()))
+	var res paymeResult
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res), w.Body.String())
+	return res
 }
 
 type paymeResult struct {
@@ -593,21 +623,38 @@ type fakeOcto struct {
 	server *httptest.Server
 	mu     sync.Mutex
 	calls  []string
+	// onPrepare runs while a prepare of shop_transaction_id is in flight, before Octo answers it.
+	onPrepare map[string]func()
+}
+
+func (f *fakeOcto) duringPrepare(shopTransactionID string, fn func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onPrepare[shopTransactionID] = fn
 }
 
 func newFakeOcto(t *testing.T) *fakeOcto {
 	t.Helper()
-	f := &fakeOcto{}
+	f := &fakeOcto{onPrepare: map[string]func(){}}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			ShopID            int32  `json:"octo_shop_id"`
-			Secret            string `json:"octo_secret"`
-			ShopTransactionID string `json:"shop_transaction_id"`
+			ShopID            int32    `json:"octo_shop_id"`
+			Secret            string   `json:"octo_secret"`
+			ShopTransactionID string   `json:"shop_transaction_id"`
+			TotalSum          *float64 `json:"total_sum"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		f.mu.Lock()
-		f.calls = append(f.calls, fmt.Sprintf("%d %s %s", req.ShopID, req.ShopTransactionID, req.Secret))
-		f.mu.Unlock()
+		// A status check is the same endpoint without an amount; only prepares are recorded.
+		if req.TotalSum != nil {
+			f.mu.Lock()
+			f.calls = append(f.calls, fmt.Sprintf("%d %s %s", req.ShopID, req.ShopTransactionID, req.Secret))
+			hook := f.onPrepare[req.ShopTransactionID]
+			delete(f.onPrepare, req.ShopTransactionID)
+			f.mu.Unlock()
+			if hook != nil {
+				hook()
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"error": 0,
@@ -701,9 +748,10 @@ type memoryRepo struct {
 	// failProvided fails the next save of a payment whose provider call completed: the provider accepted
 	// the call and its result is lost.
 	failProvided bool
-	// pending maps a claimed provider operation to its payment; leased marks an attempt holding it.
-	pending map[string]uuid.UUID
-	leased  map[uuid.UUID]bool
+	// operations maps a provider operation to its payment; leases holds the token of the attempt holding a
+	// pending one.
+	operations map[string]uuid.UUID
+	leases     map[uuid.UUID]uuid.UUID
 }
 
 func operationKey(t billing.Transaction, key string) string {
@@ -712,45 +760,62 @@ func operationKey(t billing.Transaction, key string) string {
 
 // ClaimOperation is billing.OperationStore in memory: the claim survives whatever happens to the caller.
 func (r *memoryRepo) ClaimOperation(ctx context.Context, t billing.Transaction, key string, _ time.Duration,
-	bind func(context.Context) (billing.MerchantBinding, error)) (billing.Transaction, error) {
+	bind func(context.Context) (billing.MerchantBinding, error)) (billing.OperationClaim, error) {
 	r.mu.Lock()
-	id, ok := r.pending[operationKey(t, key)]
-	if ok && r.leased[id] {
-		r.mu.Unlock()
-		return nil, billing.ErrOperationInProgress
-	}
+	id, found := r.operations[operationKey(t, key)]
+	_, leased := r.leases[id]
 	r.mu.Unlock()
-	if ok {
+	token := uuid.New()
+	switch {
+	case found && providerDone(r.get(id)):
+		return billing.OperationClaim{Transaction: r.get(id), Settled: true}, nil
+	case found && leased:
+		return billing.OperationClaim{}, billing.ErrOperationInProgress
+	case found:
 		stored := r.get(id)
-		resumed, err := r.Save(ctx, stored.SetAmount(t.Amount().Quantity(), t.Amount().Currency()).SetDetails(t.Details()))
-		if err != nil {
-			return nil, err
+		if stored.Amount().Quantity() != t.Amount().Quantity() || stored.Amount().Currency() != t.Amount().Currency() {
+			return billing.OperationClaim{}, billing.ErrOperationMismatch
 		}
 		r.mu.Lock()
-		r.leased[id] = true
+		r.leases[id] = token
 		r.mu.Unlock()
-		return resumed, nil
+		return billing.OperationClaim{Transaction: stored, Token: token}, nil
 	}
 	binding, err := bind(ctx)
 	if err != nil {
-		return nil, err
+		return billing.OperationClaim{}, err
 	}
 	saved, err := r.Save(ctx, t.SetMerchant(binding))
 	if err != nil {
-		return nil, err
+		return billing.OperationClaim{}, err
 	}
 	r.mu.Lock()
-	r.pending[operationKey(t, key)] = saved.ID()
-	r.leased[saved.ID()] = true
+	r.operations[operationKey(t, key)] = saved.ID()
+	r.leases[saved.ID()] = token
 	r.mu.Unlock()
-	return saved, nil
+	return billing.OperationClaim{Transaction: saved, Token: token}, nil
 }
 
-func (r *memoryRepo) ReleaseOperation(_ context.Context, id uuid.UUID) error {
+func providerDone(t billing.Transaction) bool {
+	op, ok := t.Details().(billing.ProviderOperation)
+	return !ok || op.ProviderDone()
+}
+
+func (r *memoryRepo) ReleaseOperation(_ context.Context, id, token uuid.UUID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.leased, id)
+	if r.leases[id] == token {
+		delete(r.leases, id)
+	}
 	return nil
+}
+
+func (r *memoryRepo) SettleProviderResult(ctx context.Context, t billing.Transaction, _ uuid.UUID) (billing.Transaction, error) {
+	stored := r.get(t.ID())
+	if providerDone(stored) || stored.Status() != billing.Created {
+		return stored, nil
+	}
+	return r.Save(ctx, t)
 }
 
 var _ billing.OperationStore = (*memoryRepo)(nil)
@@ -789,7 +854,7 @@ func (r *memoryRepo) MerchantAccounts(_ context.Context, gateway billing.Gateway
 }
 
 func newMemoryRepo() *memoryRepo {
-	return &memoryRepo{rows: map[uuid.UUID]billing.Transaction{}, pending: map[string]uuid.UUID{}, leased: map[uuid.UUID]bool{}}
+	return &memoryRepo{rows: map[uuid.UUID]billing.Transaction{}, operations: map[string]uuid.UUID{}, leases: map[uuid.UUID]uuid.UUID{}}
 }
 
 var _ billing.Repository = (*memoryRepo)(nil)
@@ -868,10 +933,8 @@ func (r *memoryRepo) Save(_ context.Context, tx billing.Transaction) (billing.Tr
 		return nil, err
 	}
 	r.rows[id] = saved
-	if op, ok := saved.Details().(billing.ProviderOperation); ok && op.ProviderDone() {
-		_, key := op.OperationKey()
-		delete(r.pending, operationKey(saved, key))
-		delete(r.leased, id)
+	if providerDone(saved) {
+		delete(r.leases, id)
 	}
 	return saved, nil
 }
@@ -982,21 +1045,13 @@ func rebindHarness(t *testing.T, src billing.CredentialsSource, repo *memoryRepo
 	h := newRotationHarness(t, src)
 	resolver := billing.NewCredentialsResolver(src)
 	service := services.NewBillingService(repo, nil, noopEventBus{}, services.WithCredentials(resolver))
-	paymeCtrl := &PaymeController{billingService: service, payme: paymentsconfig.PaymeConfig{User: "Paycom"}}
 	h.repo, h.service = repo, service
 	h.click = &ClickController{billingService: service}
 	h.octo = &OctoController{billingService: service, logTransport: h.octo.logTransport}
+	paymeCtrl := h.paymeController()
 	h.payme = func(ctx context.Context, t *testing.T, key, method string, params map[string]any) paymeResult {
 		t.Helper()
-		body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
-		require.NoError(t, err)
-		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/billing/payme", strings.NewReader(string(body)))
-		r.SetBasicAuth("Paycom", key)
-		w := httptest.NewRecorder()
-		paymeCtrl.Handle(r, w, logrus.NewEntry(logrus.New()))
-		var res paymeResult
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res), w.Body.String())
-		return res
+		return h.paymeWith(ctx, t, paymeCtrl, key, method, params)
 	}
 	return h
 }

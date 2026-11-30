@@ -66,23 +66,30 @@ callback — uses `billing.CredentialsResolver.ForTransaction`:
 Keep the versions of an account the company left until its last payment can no longer be called back or
 refunded.
 
-When the payment's details key the provider call (Octo `shop_transaction_id`, Click `merchant_trans_id`)
-and the repository is a `billing.OperationStore` (the SDK's is), `BillingService.Create` *claims* the
-operation before calling the provider: the bound payment is stored and committed on a transaction of its own
-— even when `Create` runs inside the caller's transaction — with the operation id in `pending_operation`
-(unique per company and gateway) and a lease (`services.OperationLease`, one minute).
+An Octo prepare is a remote operation keyed by `shop_transaction_id` (`billing.ProviderOperation`). With a
+repository that is a `billing.OperationStore` (the SDK's is), `BillingService.Create` *claims* the operation
+before calling Octo. The bound payment is stored and committed on a transaction of its own, even when `Create`
+runs inside the caller's transaction. The claim records `provider_operation`, which is unique per company and
+gateway and is kept after the result is saved, plus a lease with a token (`services.OperationLease`, one
+minute).
 
-- If the provider's answer is lost (a failed save, a caller transaction rolled back), the claimed payment and
-  its binding stay. A retry with the same operation id resumes that payment under the account it was bound to,
-  even if the company changed accounts meanwhile.
-- While an attempt holds the lease, another attempt gets `billing.ErrOperationInProgress` and does not call
-  the provider. A failure `Create` sees itself releases the lease at once. A caller rollback after `Create`
-  returned leaves it to expire.
-- An Octo notification for a claimed payment whose prepare result was lost is matched by
-  `shop_transaction_id` and accepted only when it is signed with the hash of the shop the payment is bound to.
-  The payment then takes the `octo_payment_UUID` Octo reports.
-- Saving the provider's result clears `pending_operation`, so a later payment with the same id is a new
-  operation.
+- If Octo's answer is lost (a failed save, a caller transaction rolled back), the claimed payment and its
+  binding stay. A retry with the same `shop_transaction_id` resumes the payment under the shop it was bound to,
+  even if the company changed shops meanwhile. A retry with another amount or currency is refused
+  (`billing.ErrOperationMismatch`).
+- A retry of an operation whose result is saved returns the stored payment and calls nothing.
+- While an attempt holds the lease, another attempt gets `billing.ErrOperationInProgress`. A failure `Create`
+  sees itself releases the lease at once, but only its own: a release by an attempt whose lease expired leaves
+  the next attempt's lease intact.
+- Octo's result is saved under a row lock (`SettleProviderResult`). It never overwrites an answer a
+  notification recorded while the call was in flight.
+- If the prepare's result was lost, a matching Octo notification can recover the payment. Its signature must
+  verify with the bound shop's hash. It is accepted only when Octo itself, asked with that shop's credentials
+  (`billing.StatusChecker`), reports the notification's uuid for the payment's `shop_transaction_id`, because
+  the signature does not cover `shop_transaction_id`.
+
+Click needs none of this: building a Click invoice calls nothing remote, so there is no lost result. A Click
+invoice is bound when it is created, and a retry of a stored invoice (`provider.Create`) keeps its binding.
 
 Payments created before bindings existed are served only while the company's current account is the one their
 details name.
@@ -98,10 +105,14 @@ companies' connections. Two lists feed this check:
 - the source's list of current connections (`billing.ConnectionLister`). `MemorySource` provides it, and so
   does `SecretsSource` when its locator implements `credentials.ConnectionEnumerator`. This list recognises
   a connection before it has any payment.
-- the connections and accounts payments are recorded under (`billing.MerchantDirectory`).
+- the connections and accounts payments are recorded under (`billing.MerchantDirectory`). The
+  `billing_merchant_accounts` table holds one row per company, connection and account; it is maintained on
+  insert and backfilled from older payments.
 
 Statement rows are matched by company, connection and account. An empty period answers an empty statement to
-the right key and a refusal to any other. A deployment that offers neither list refuses every statement.
+the right key and a refusal to any other. A deployment that offers neither list refuses every statement. Checking a key costs one credentials read per
+connection, and a process runs at most 30 such checks a minute; past that, a statement gets a system error and
+Payme retries.
 Implement `ConnectionEnumerator` on your locator so that new connections can reconcile. An unreadable store answers a
 system error, never a fallback.
 

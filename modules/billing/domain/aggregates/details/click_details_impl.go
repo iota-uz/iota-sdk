@@ -158,16 +158,6 @@ func (d *clickDetails) MerchantUserID() int64 {
 	return d.merchantUserID
 }
 
-// OperationKey is the merchant transaction id Click knows the invoice by.
-func (d *clickDetails) OperationKey() ([]string, string) {
-	return []string{"merchant_trans_id"}, d.merchantTransID
-}
-
-// ProviderDone reports whether the invoice link was built.
-func (d *clickDetails) ProviderDone() bool {
-	return d.link != ""
-}
-
 func (d *clickDetails) MerchantTransID() string {
 	return d.merchantTransID
 }
