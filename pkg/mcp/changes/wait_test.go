@@ -29,17 +29,20 @@ func TestWaitPlan_InstantWakeupOnApproveAndApply(t *testing.T) {
 	require.NotEmpty(t, esc.PlanID)
 
 	type waitOut struct {
-		res changes.PlanWaitResult
-		err *mcp.Failure
+		raw mcp.Result
 	}
 	ch := make(chan waitOut, 1)
 	started := time.Now()
 	go func() {
-		res, fail := call[changes.PlanWaitResult](t, h.engine, h.ctx, changes.ToolPlansWait, map[string]any{
+		body, err := json.Marshal(map[string]any{
 			"plan_id": esc.PlanID,
 			"wait_ms": 5000,
 		})
-		ch <- waitOut{res: res, err: fail}
+		if err != nil {
+			ch <- waitOut{raw: mcp.Failed(mcp.FailureFrom(err))}
+			return
+		}
+		ch <- waitOut{raw: h.engine.Call(h.ctx, changes.ToolPlansWait, body)}
 	}()
 
 	time.Sleep(30 * time.Millisecond)
@@ -50,14 +53,16 @@ func TestWaitPlan_InstantWakeupOnApproveAndApply(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, changes.OperationSucceeded, op.Status)
 
-	got := <-ch
+	gotRaw := <-ch
 	elapsed := time.Since(started)
-	require.Nil(t, got.err)
+	require.True(t, gotRaw.raw.OK, "expected OK wait result, got %+v", gotRaw.raw.Error)
+	var gotRes changes.PlanWaitResult
+	require.NoError(t, json.Unmarshal(gotRaw.raw.Data, &gotRes))
 	assert.Less(t, elapsed, time.Second, "PlanNotifier must wake WaitPlan immediately without waiting for timeout")
-	assert.Equal(t, changes.PlanStatusApplied, got.res.Status)
-	assert.Equal(t, op.ID, got.res.AppliedOperationID)
-	require.NotNil(t, got.res.Receipt)
-	require.Len(t, got.res.Receipt.Items, 1)
+	assert.Equal(t, changes.PlanStatusApplied, gotRes.Status)
+	assert.Equal(t, op.ID, gotRes.AppliedOperationID)
+	require.NotNil(t, gotRes.Receipt)
+	require.Len(t, gotRes.Receipt.Items, 1)
 	assert.Equal(t, 1, h.domain.count())
 }
 
@@ -76,12 +81,15 @@ func TestWaitPlan_InstantWakeupOnReject(t *testing.T) {
 	require.Nil(t, f)
 	require.Equal(t, changes.DirectStatusApprovalRequired, esc.Status)
 
-	ch := make(chan changes.PlanWaitResult, 1)
+	type rejectWaitOut struct {
+		res changes.PlanWaitResult
+		err error
+	}
+	ch := make(chan rejectWaitOut, 1)
 	started := time.Now()
 	go func() {
 		res, err := h.svc.WaitPlan(h.ctx, esc.PlanID, 5000)
-		require.NoError(t, err)
-		ch <- res
+		ch <- rejectWaitOut{res: res, err: err}
 	}()
 
 	time.Sleep(30 * time.Millisecond)
@@ -92,10 +100,11 @@ func TestWaitPlan_InstantWakeupOnReject(t *testing.T) {
 	require.NoError(t, err)
 
 	got := <-ch
+	require.NoError(t, got.err)
 	assert.Less(t, time.Since(started), time.Second)
-	assert.Equal(t, changes.PlanStatusRejected, got.Status)
-	assert.Equal(t, "user:77", got.RejectedBy)
-	assert.Equal(t, "wrong beneficiary account", got.RejectionNote)
+	assert.Equal(t, changes.PlanStatusRejected, got.res.Status)
+	assert.Equal(t, "user:77", got.res.RejectedBy)
+	assert.Equal(t, "wrong beneficiary account", got.res.RejectionNote)
 }
 
 func TestWaitPlan_TimeoutAndFallbackPolling(t *testing.T) {

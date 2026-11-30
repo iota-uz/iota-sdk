@@ -920,14 +920,17 @@ func renderTSSchema(root, s *jsonschema.Schema, depth int) string {
 		return refName(s.Ref)
 	}
 	if s.Const != nil {
-		b, _ := json.Marshal(*s.Const)
-		return string(b)
+		if b, err := json.Marshal(*s.Const); err == nil {
+			return string(b)
+		}
+		return "unknown"
 	}
 	if len(s.Enum) > 0 {
 		parts := make([]string, 0, len(s.Enum))
 		for _, v := range s.Enum {
-			b, _ := json.Marshal(v)
-			parts = append(parts, string(b))
+			if b, err := json.Marshal(v); err == nil {
+				parts = append(parts, string(b))
+			}
 		}
 		return strings.Join(parts, " | ")
 	}

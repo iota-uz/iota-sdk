@@ -99,7 +99,7 @@ func (m *memChangesStore) Plan(_ context.Context, tenantID, planID string) (chan
 func (m *memChangesStore) ListPlans(_ context.Context, tenantID string, filter changes.PlanFilter) ([]changes.Plan, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []changes.Plan
+	out := make([]changes.Plan, 0, len(m.plans))
 	for _, p := range m.plans {
 		if p.TenantID != tenantID {
 			continue
@@ -307,7 +307,7 @@ func (m *memChangesStore) DeletePolicyRule(_ context.Context, tenantID, ruleID s
 func (m *memChangesStore) ListPolicyGrants(_ context.Context, tenantID string, activeOnly bool, at time.Time) ([]changes.PolicyGrant, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []changes.PolicyGrant
+	out := make([]changes.PolicyGrant, 0, len(m.grants))
 	for _, g := range m.grants {
 		if g.TenantID != tenantID {
 			continue
@@ -397,8 +397,14 @@ func (k *invoiceUpdateKind) Plan(_ context.Context, c changes.Change) (changes.P
 		Status string `json:"status"`
 	}
 	_ = json.Unmarshal(c.Fields, &fields)
-	before, _ := json.Marshal(inv.Status)
-	after, _ := json.Marshal(fields.Status)
+	before, err := json.Marshal(inv.Status)
+	if err != nil {
+		return changes.Planned{}, err
+	}
+	after, err := json.Marshal(fields.Status)
+	if err != nil {
+		return changes.Planned{}, err
+	}
 	return changes.Planned{
 		Revision:      strconv.Itoa(inv.Rev),
 		NeedsApproval: true,

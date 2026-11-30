@@ -11,26 +11,26 @@ import (
 
 // VerifyReports is a CI parity gate ensuring every required UI report screen is
 // registered in reg with valid metadata and compilable parameter schemas.
-func VerifyReports(t testing.TB, reg *Registry, requiredScreenIDs []string) {
-	t.Helper()
+func VerifyReports(tb testing.TB, reg *Registry, requiredScreenIDs []string) {
+	tb.Helper()
 	if reg == nil {
-		t.Fatal("reports.VerifyReports: registry is nil")
+		tb.Fatal("reports.VerifyReports: registry is nil")
 	}
 	for _, id := range requiredScreenIDs {
 		if _, ok := reg.Get(id); !ok {
-			t.Errorf("reports.VerifyReports: required screen report %q is not registered", id)
+			tb.Errorf("reports.VerifyReports: required screen report %q is not registered", id)
 		}
 	}
 	for _, spec := range reg.List() {
 		if strings.TrimSpace(spec.ID()) == "" {
-			t.Errorf("reports.VerifyReports: registered spec has empty ID")
+			tb.Errorf("reports.VerifyReports: registered spec has empty ID")
 		}
 		if strings.TrimSpace(spec.TitleKey()) == "" {
-			t.Errorf("reports.VerifyReports: report %q has empty TitleKey", spec.ID())
+			tb.Errorf("reports.VerifyReports: report %q has empty TitleKey", spec.ID())
 		}
 		if schema := spec.ParamsSchema(); schema != nil {
 			if _, err := compileParamsSchema(schema); err != nil {
-				t.Errorf("reports.VerifyReports: report %q has invalid ParamsSchema: %v", spec.ID(), err)
+				tb.Errorf("reports.VerifyReports: report %q has invalid ParamsSchema: %v", spec.ID(), err)
 			}
 		}
 		// Ensure ScreenURL is safe to invoke with empty params.
@@ -41,13 +41,13 @@ func VerifyReports(t testing.TB, reg *Registry, requiredScreenIDs []string) {
 // ReconcileDrill is a CI parity helper verifying that every drillable cell in doc
 // resolves cleanly via drillFn and that non-truncated drill rows reconcile exactly
 // to the cell's Raw total.
-func ReconcileDrill(t testing.TB, doc *ReportDocument, drillFn func(token string) (*DrillResult, error)) {
-	t.Helper()
+func ReconcileDrill(tb testing.TB, doc *ReportDocument, drillFn func(token string) (*DrillResult, error)) {
+	tb.Helper()
 	if doc == nil {
-		t.Fatal("reports.ReconcileDrill: document is nil")
+		tb.Fatal("reports.ReconcileDrill: document is nil")
 	}
 	if drillFn == nil {
-		t.Fatal("reports.ReconcileDrill: drillFn is nil")
+		tb.Fatal("reports.ReconcileDrill: drillFn is nil")
 	}
 
 	checkCell := func(location string, c Cell) {
@@ -56,25 +56,25 @@ func ReconcileDrill(t testing.TB, doc *ReportDocument, drillFn func(token string
 		}
 		res, err := drillFn(c.Drill)
 		if err != nil {
-			t.Errorf("reports.ReconcileDrill: %s (token=%q) drill failed: %v", location, c.Drill, err)
+			tb.Errorf("reports.ReconcileDrill: %s (token=%q) drill failed: %v", location, c.Drill, err)
 			return
 		}
 		if res == nil {
-			t.Errorf("reports.ReconcileDrill: %s (token=%q) returned nil DrillResult", location, c.Drill)
+			tb.Errorf("reports.ReconcileDrill: %s (token=%q) returned nil DrillResult", location, c.Drill)
 			return
 		}
 		if doc.ReportID != "" && res.ReportID != "" && res.ReportID != doc.ReportID {
-			t.Errorf("reports.ReconcileDrill: %s report_id mismatch: got %q want %q", location, res.ReportID, doc.ReportID)
+			tb.Errorf("reports.ReconcileDrill: %s report_id mismatch: got %q want %q", location, res.ReportID, doc.ReportID)
 		}
 		if !rawValuesEqual(c.Raw, res.Total.Raw) {
-			t.Errorf("reports.ReconcileDrill: %s cell raw %q != drill total raw %q", location, c.Raw, res.Total.Raw)
+			tb.Errorf("reports.ReconcileDrill: %s cell raw %q != drill total raw %q", location, c.Raw, res.Total.Raw)
 		}
 		if !res.Truncated {
 			sum, ok := sumRawDecimals(res.Rows)
 			if ok {
 				want, err := decimal.NewFromString(strings.TrimSpace(res.Total.Raw))
 				if err == nil && !sum.Equal(want) {
-					t.Errorf("reports.ReconcileDrill: %s sum of %d drill rows (%s) != drill total (%s)",
+					tb.Errorf("reports.ReconcileDrill: %s sum of %d drill rows (%s) != drill total (%s)",
 						location, len(res.Rows), sum.String(), want.String())
 				}
 			}

@@ -178,9 +178,14 @@ func (c *OIDCController) handleRegisterClient(w http.ResponseWriter, r *http.Req
 		Scope:                   strings.Join(scopes, " "),
 		ApplicationType:         appType,
 	}
+	body, err := json.Marshal(resp)
+	if err != nil {
+		writeDCRError(w, http.StatusInternalServerError, "server_error", "failed to encode response")
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(resp)
+	_, _ = w.Write(body)
 }
 
 func validateDCRGrantTypes(grants []string) bool {
@@ -227,10 +232,15 @@ func generateDCRClientID() (string, error) {
 }
 
 func writeDCRError(w http.ResponseWriter, status int, code, desc string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(dcrError{
+	body, err := json.Marshal(dcrError{
 		Error:            code,
 		ErrorDescription: desc,
 	})
+	if err != nil {
+		http.Error(w, `{"error":"server_error"}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
 }

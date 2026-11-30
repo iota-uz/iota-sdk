@@ -170,8 +170,13 @@ func (c *OIDCController) handleDiscovery(w http.ResponseWriter, r *http.Request)
 	if !c.dcrDisabled {
 		cfg.RegistrationEndpoint = strings.TrimRight(c.oidcCfg.IssuerURL, "/") + "/register"
 	}
+	body, err := json.Marshal(cfg)
+	if err != nil {
+		http.Error(w, "failed to encode discovery metadata", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(cfg)
+	_, _ = w.Write(body)
 }
 
 func (c *OIDCController) withResourceIndicators(next http.Handler) http.Handler {

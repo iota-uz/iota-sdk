@@ -272,7 +272,7 @@ func TestHelp_LocalizedFreeTextSearchGuidesAndFuzzySuggestions(t *testing.T) {
 	assert.Equal(t, "Always call prepare_changes before apply_changes.", g.Body)
 
 	// Unknown topic returns Levenshtein did_you_mean suggestions.
-	missRes := callHelp(t, engine, ctx, map[string]any{"topic": "incom_statment"})
+	missRes := callHelp(t, engine, ctx, map[string]any{"topic": "incom_statemnt"})
 	require.True(t, missRes.OK)
 	var miss lookup.HelpNotFound
 	require.NoError(t, json.Unmarshal(missRes.Data, &miss))

@@ -1419,9 +1419,14 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		http.Error(w, `{"error":"internal serialization error","code":"internal"}`, http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	_, _ = w.Write(body)
 }
 
 func writeAPIError(w http.ResponseWriter, status int, message, code string) {
@@ -1442,8 +1447,10 @@ func writeServiceError(w http.ResponseWriter, err error) {
 			writeAPIError(w, http.StatusBadRequest, f.Message, string(f.Code))
 		case mcp.CodeForbidden:
 			writeAPIError(w, http.StatusForbidden, f.Message, string(f.Code))
-		case mcp.CodeConflict, mcp.CodePlanExpired, mcp.CodePlanRejected, mcp.CodeUndoConflict, mcp.CodeBusy:
+		case mcp.CodeConflict, mcp.CodePlanExpired, mcp.CodePlanRejected, mcp.CodeUndoConflict, mcp.CodeBusy, mcp.CodeApprovalRequired:
 			writeAPIError(w, http.StatusConflict, f.Message, string(f.Code))
+		case mcp.CodeDependencyUnavailable:
+			writeAPIError(w, http.StatusServiceUnavailable, f.Message, string(f.Code))
 		default:
 			writeAPIError(w, http.StatusInternalServerError, f.Message, string(f.Code))
 		}
@@ -1459,8 +1466,16 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusUnauthorized, err.Error(), "unauthenticated")
 	case serrors.PermissionDenied:
 		writeAPIError(w, http.StatusForbidden, err.Error(), "forbidden")
-	case serrors.AlreadyExists, serrors.Conflict:
+	case serrors.AlreadyExists, serrors.Conflict, serrors.FailedPrecondition:
 		writeAPIError(w, http.StatusConflict, err.Error(), "conflict")
+	case serrors.RateLimited:
+		writeAPIError(w, http.StatusTooManyRequests, err.Error(), "rate_limited")
+	case serrors.Unavailable, serrors.Timeout, serrors.Canceled:
+		writeAPIError(w, http.StatusServiceUnavailable, err.Error(), "unavailable")
+	case serrors.Unimplemented:
+		writeAPIError(w, http.StatusNotImplemented, err.Error(), "unimplemented")
+	case serrors.Internal:
+		writeAPIError(w, http.StatusInternalServerError, err.Error(), "internal")
 	default:
 		writeAPIError(w, http.StatusInternalServerError, err.Error(), "internal")
 	}

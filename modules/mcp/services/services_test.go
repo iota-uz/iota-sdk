@@ -91,7 +91,7 @@ func TestTokenService_LifecycleAndVerification(t *testing.T) {
 	assert.Equal(t, "ru", p.Locale)
 	assert.Equal(t, created.Record.ID.String(), p.TokenID)
 	assert.Equal(t, []string{"mcp:read", "mcp:write"}, p.Scopes.Granted())
-	assert.Equal(t, *created.Record.ExpiresAt, exp)
+	assert.Equal(t, exp, *created.Record.ExpiresAt)
 
 	// List returns both active tokens with last_used metadata populated on the first.
 	list, err := svc.List(ctx, tenantA, 42)

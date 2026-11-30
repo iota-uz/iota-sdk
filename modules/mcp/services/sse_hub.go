@@ -1,3 +1,5 @@
+// Package services implements MCP control-plane services: personal/contractor tokens,
+// OAuth connection management, and tenant-scoped SSE event fan-out.
 package services
 
 import (
@@ -40,11 +42,12 @@ func NewSSEHub() *SSEHub {
 // Subscribe registers a listener for tenantID and returns the event channel
 // together with an idempotent unsubscribe callback.
 func (h *SSEHub) Subscribe(tenantID uuid.UUID) (<-chan SSEEvent, func()) {
-	ch := make(chan SSEEvent, h.bufSize)
 	if h == nil || tenantID == uuid.Nil {
+		ch := make(chan SSEEvent)
 		close(ch)
 		return ch, func() {}
 	}
+	ch := make(chan SSEEvent, h.bufSize)
 	h.mu.Lock()
 	if h.subs[tenantID] == nil {
 		h.subs[tenantID] = make(map[chan SSEEvent]struct{})

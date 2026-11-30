@@ -822,7 +822,7 @@ func (k *kafigRuntime) buildResult(
 			res.Status = StatusFailed
 			res.Error = &RunError{Code: ErrorLimitExceeded, Message: "maximum call stack size exceeded"}
 			return res
-		case kafig.ErrorCodeDeadlineExceeded:
+		case kafig.ErrorCodeDeadlineExceeded, kafig.ErrorCodeCPULimitExceeded:
 			res.Status = StatusTimedOut
 			res.Error = &RunError{Code: ErrorTimeout, Message: "the run exceeded its time limit"}
 			return res
@@ -834,6 +834,10 @@ func (k *kafigRuntime) buildResult(
 			}
 			res.Status = StatusCancelled
 			res.Error = &RunError{Code: ErrorCancelled, Message: "the run was cancelled"}
+			return res
+		case kafig.ErrorCodeRuntimeError:
+			res.Status = StatusFailed
+			res.Error = &RunError{Code: ErrorJS, Message: rtErr.Error()}
 			return res
 		}
 	}

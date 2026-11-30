@@ -327,6 +327,9 @@ func (e *PolicyEngine) evaluateItem(p mcp.Principal, item PolicyEvalItem, batchS
 		return ModeAuto, nil, "", ""
 	case ModeDraft:
 		return ModeDraft, nil, "", ""
+	case ModeAutoGuarded:
+		mode, reasons := e.evalAutoGuarded(item, batchSize)
+		return mode, reasons, "", ""
 	default:
 		mode, reasons := e.evalAutoGuarded(item, batchSize)
 		return mode, reasons, "", ""

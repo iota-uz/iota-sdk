@@ -272,7 +272,10 @@ func (j *Journal) Observe(_ context.Context, ev mcp.CallEvent) {
 			detailsObj["args"] = parsed
 		}
 	}
-	detailsRaw, _ := json.Marshal(detailsObj)
+	detailsRaw, err := json.Marshal(detailsObj)
+	if err != nil {
+		detailsRaw = json.RawMessage("{}")
+	}
 
 	rec := RecordInput{
 		TenantID:    ev.TenantID,
@@ -447,7 +450,10 @@ func MaskJSON(raw json.RawMessage) json.RawMessage {
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.UseNumber()
 	if err := dec.Decode(&v); err != nil {
-		b, _ := json.Marshal(MaskSecrets(string(trimmed)))
+		b, mErr := json.Marshal(MaskSecrets(string(trimmed)))
+		if mErr != nil {
+			return json.RawMessage("{}")
+		}
 		return b
 	}
 	out, err := json.Marshal(maskJSONValue(v))

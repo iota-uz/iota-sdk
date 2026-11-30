@@ -32,15 +32,15 @@ type VerifyOptions struct {
 //   - no duplicate entity or operation names, and no missing handlers;
 //   - every declared LabelKey / NavKey / EnumLabelKey resolves non-empty via Localizer;
 //   - every Example validates cleanly against its operation or tool JSON schema.
-func VerifyRegistry(t testing.TB, opts VerifyOptions) {
-	t.Helper()
+func VerifyRegistry(tb testing.TB, opts VerifyOptions) {
+	tb.Helper()
 
 	maxInstr := opts.MaxInstructions
 	if maxInstr <= 0 {
 		maxInstr = DefaultMaxInstructionsChars
 	}
 	if n := utf8.RuneCountInString(opts.ServerInstructions); n > maxInstr {
-		t.Errorf("spec.VerifyRegistry: ServerInstructions length %d exceeds max %d chars", n, maxInstr)
+		tb.Errorf("spec.VerifyRegistry: ServerInstructions length %d exceeds max %d chars", n, maxInstr)
 	}
 
 	checkKey := func(owner, key string) {
@@ -48,7 +48,7 @@ func VerifyRegistry(t testing.TB, opts VerifyOptions) {
 			return
 		}
 		if strings.TrimSpace(opts.Localizer(key)) == "" {
-			t.Errorf("spec.VerifyRegistry: %s translation key %q resolved to empty string", owner, key)
+			tb.Errorf("spec.VerifyRegistry: %s translation key %q resolved to empty string", owner, key)
 		}
 	}
 
@@ -56,7 +56,7 @@ func VerifyRegistry(t testing.TB, opts VerifyOptions) {
 		seenEntities := make(map[string]bool)
 		for _, e := range opts.Catalog.Entities() {
 			if seenEntities[e.Name] {
-				t.Errorf("spec.VerifyRegistry: duplicate entity %q", e.Name)
+				tb.Errorf("spec.VerifyRegistry: duplicate entity %q", e.Name)
 			}
 			seenEntities[e.Name] = true
 
@@ -66,7 +66,7 @@ func VerifyRegistry(t testing.TB, opts VerifyOptions) {
 			seenFields := make(map[string]bool)
 			for _, f := range e.Fields {
 				if seenFields[f.Name] {
-					t.Errorf("spec.VerifyRegistry: duplicate field %s.%s", e.Name, f.Name)
+					tb.Errorf("spec.VerifyRegistry: duplicate field %s.%s", e.Name, f.Name)
 				}
 				seenFields[f.Name] = true
 				checkKey("field "+e.Name+"."+f.Name, f.LabelKey)
@@ -79,7 +79,7 @@ func VerifyRegistry(t testing.TB, opts VerifyOptions) {
 			for _, o := range e.Ops {
 				fullName := e.Name + "." + o.Name
 				if seenOps[o.Name] {
-					t.Errorf("spec.VerifyRegistry: duplicate op %s", fullName)
+					tb.Errorf("spec.VerifyRegistry: duplicate op %s", fullName)
 				}
 				seenOps[o.Name] = true
 				checkKey("op "+fullName, o.LabelKey)
@@ -103,9 +103,9 @@ func VerifyRegistry(t testing.TB, opts VerifyOptions) {
 					}
 				}
 				if o.Handler == nil && !hasRegistryTool {
-					t.Errorf("spec.VerifyRegistry: op %s is missing a handler", fullName)
+					tb.Errorf("spec.VerifyRegistry: op %s is missing a handler", fullName)
 				}
-				validateExamples(t, fullName, schema, o.Examples)
+				validateExamples(tb, fullName, schema, o.Examples)
 			}
 		}
 	}
@@ -114,26 +114,26 @@ func VerifyRegistry(t testing.TB, opts VerifyOptions) {
 		for toolName, examples := range opts.ToolExamples {
 			sp, ok := opts.Registry.Spec(toolName)
 			if !ok {
-				t.Errorf("spec.VerifyRegistry: tool %q in ToolExamples is not registered", toolName)
+				tb.Errorf("spec.VerifyRegistry: tool %q in ToolExamples is not registered", toolName)
 				continue
 			}
-			validateExamples(t, toolName, sp.Input, examples)
+			validateExamples(tb, toolName, sp.Input, examples)
 		}
 	}
 }
 
-func validateExamples(t testing.TB, owner string, schema *jsonschema.Schema, examples []Example) {
-	t.Helper()
+func validateExamples(tb testing.TB, owner string, schema *jsonschema.Schema, examples []Example) {
+	tb.Helper()
 	if len(examples) == 0 {
 		return
 	}
 	if schema == nil {
-		t.Errorf("spec.VerifyRegistry: %s has %d example(s) but no InputSchema", owner, len(examples))
+		tb.Errorf("spec.VerifyRegistry: %s has %d example(s) but no InputSchema", owner, len(examples))
 		return
 	}
 	compiled, err := compileSchema(schema)
 	if err != nil {
-		t.Errorf("spec.VerifyRegistry: %s InputSchema failed to compile: %v", owner, err)
+		tb.Errorf("spec.VerifyRegistry: %s InputSchema failed to compile: %v", owner, err)
 		return
 	}
 	for i, ex := range examples {
@@ -143,11 +143,11 @@ func validateExamples(t testing.TB, owner string, schema *jsonschema.Schema, exa
 		}
 		inst, err := validator.UnmarshalJSON(bytes.NewReader(raw))
 		if err != nil {
-			t.Errorf("spec.VerifyRegistry: %s example[%d] (%q) is invalid JSON: %v", owner, i, ex.Title, err)
+			tb.Errorf("spec.VerifyRegistry: %s example[%d] (%q) is invalid JSON: %v", owner, i, ex.Title, err)
 			continue
 		}
 		if err := compiled.Validate(inst); err != nil {
-			t.Errorf("spec.VerifyRegistry: %s example[%d] (%q) failed schema validation: %v", owner, i, ex.Title, err)
+			tb.Errorf("spec.VerifyRegistry: %s example[%d] (%q) failed schema validation: %v", owner, i, ex.Title, err)
 		}
 	}
 }

@@ -92,8 +92,8 @@ func TestGlossary_ForLocaleAndTermLookup(t *testing.T) {
 
 func TestGlossary_RegisterValidation(t *testing.T) {
 	reg := glossary.NewRegistry()
-	assert.Error(t, reg.Register(glossary.Term{ID: "", Kind: glossary.KindEntity}))
-	assert.Error(t, reg.Register(glossary.Term{ID: "x", Kind: "bogus"}))
+	require.Error(t, reg.Register(glossary.Term{ID: "", Kind: glossary.KindEntity}))
+	require.Error(t, reg.Register(glossary.Term{ID: "x", Kind: "bogus"}))
 	require.NoError(t, reg.Register(glossary.Term{ID: "x", Kind: glossary.KindEntity}))
-	assert.Error(t, reg.Register(glossary.Term{ID: "x", Kind: glossary.KindEntity}))
+	require.Error(t, reg.Register(glossary.Term{ID: "x", Kind: glossary.KindEntity}))
 }
