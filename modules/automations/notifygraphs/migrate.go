@@ -410,12 +410,14 @@ func (s *Service) Rollback(ctx context.Context, tenantID uuid.UUID) (bool, error
 	return deleted, serrors.Wrap(op, err)
 }
 
-// redeliver hands the rows after the cutover that the engine's router has not delivered back to the rules: a
-// row without a done receipt of the router's subscription (none yet, or failed or blocked and waiting for a
-// retry) is delivered by the rules now. The router's receipt is left alone: the router still delivers the row
-// to the other graphs and waits it concerns, and the migrated graphs, disabled before this runs, start
-// nothing for it. A row the router delivered (done) is left to the runs it started. The rules' delivery shares
-// the outbox bridge's identity, so the bridge delivering the row again is a no-op.
+// redeliver hands back to the rules every row after the cutover that no migrated graph has taken: a row is
+// the graphs' only when a run of a migrated graph started on it (it has an instance) or waits in its subject's
+// queue (it starts later); such a run finishes and delivers. Any other row (not routed yet, its routing
+// failed, or routed to a run that did not start: blocked without an owner, refused by its filter, cancelled)
+// is delivered by the rules now. The router's receipts are left alone: the router still delivers a row to the
+// other graphs and waits it concerns, and the migrated graphs, disabled before this runs (and the router
+// waiting for the cutover lock this transaction holds), start nothing for it. The rules' delivery shares the
+// outbox bridge's identity, so the bridge delivering the row again is a no-op.
 func (s *Service) redeliver(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, cutover int64) error {
 	if s.cfg.Redeliver == nil {
 		return nil
@@ -458,8 +460,12 @@ func redeliverPage(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, after int64
 	rows, err := tx.Query(ctx, `
 		SELECT id::text, seq, event, subject_entity, subject_key, payload, initiator_user_id, occurred_at
 		FROM extruntime.outbox_events o WHERE o.tenant_id = $1 AND o.seq > $2 AND o.event = ANY($3)
-		  AND NOT EXISTS (SELECT 1 FROM extruntime.subscription_receipts r WHERE r.subscription = $4 AND r.event_id = o.id AND r.status = 'done')
-		ORDER BY o.seq LIMIT $5`, tenant, after, routed, engine.ConsumerID, redeliverPageSize)
+		  AND NOT EXISTS (
+		    SELECT 1 FROM automation.runs r JOIN automation.automations a ON a.tenant_id = r.tenant_id AND a.id = r.automation_id
+		    WHERE r.tenant_id = o.tenant_id AND r.trigger_event_id = o.id::text
+		      AND a.created_origin = 'migration' AND a.scope = $4
+		      AND (r.instance_id IS NOT NULL OR r.start_state = 'queued'))
+		ORDER BY o.seq LIMIT $5`, tenant, after, routed, notify.ScopeName, redeliverPageSize)
 	if err != nil {
 		return nil, err
 	}

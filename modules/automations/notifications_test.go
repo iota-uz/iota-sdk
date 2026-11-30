@@ -330,7 +330,8 @@ func TestRuleMigration(t *testing.T) {
 	assert.True(t, rule.Enabled, "the rules are kept for a rollback")
 
 	// Events after the cutover: one the graphs' router has not taken (no background work runs here), one it
-	// failed to deliver and will retry, and one it delivered (its run delivers).
+	// failed to deliver and will retry, one it routed to a run that started (queued for its subject: it
+	// delivers), and one it routed to a run blocked without an owner (it delivers nothing).
 	outbox := func(key string) string {
 		var id string
 		require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `
@@ -344,9 +345,18 @@ func TestRuleMigration(t *testing.T) {
 			engine.ConsumerID, id, tenant, status)
 		require.NoError(t, err)
 	}
-	eventID, failedID, doneID := outbox("77"), outbox("78"), outbox("79")
+	run := func(id, state string) {
+		_, err := s.Env().Pool.Exec(context.Background(), `
+			INSERT INTO automation.runs (tenant_id, id, automation_id, version, start_state, start_reason, trigger_id, trigger_event_id, trigger_kind)
+			VALUES ($1, gen_random_uuid(), $2, 1, $3, 'test', 'core_role_created', $4, 'event')`, tenant, core.id, state, id)
+		require.NoError(t, err)
+	}
+	eventID, failedID, doneID, blockedID := outbox("77"), outbox("78"), outbox("79"), outbox("80")
 	receipt(failedID, "failed")
 	receipt(doneID, "done")
+	run(doneID, "queued")
+	receipt(blockedID, "done")
+	run(blockedID, "blocked")
 
 	rolled, err := svc.Rollback(context.Background(), tenant)
 	require.NoError(t, err)
@@ -363,7 +373,8 @@ func TestRuleMigration(t *testing.T) {
 	}
 	assert.Equal(t, 1, ruleJobs(eventID), "the rollback hands a row the graphs did not route back to the rules")
 	assert.Equal(t, 1, ruleJobs(failedID), "and one whose routing failed and waits for a retry")
-	assert.Zero(t, ruleJobs(doneID), "a routed row is left to the run it started")
+	assert.Zero(t, ruleJobs(doneID), "a row a migrated graph's run took is left to that run")
+	assert.Equal(t, 1, ruleJobs(blockedID), "a row routed to a run that never started (no owner) goes to the rules")
 	var receipts int
 	require.NoError(t, s.Env().Pool.QueryRow(context.Background(), `SELECT count(*) FROM extruntime.subscription_receipts WHERE subscription = $1 AND event_id = $2::uuid`,
 		engine.ConsumerID, eventID).Scan(&receipts))
