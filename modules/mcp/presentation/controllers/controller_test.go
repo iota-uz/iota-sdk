@@ -442,7 +442,10 @@ func (k *invoiceUpdateKind) ApplyWithUndo(_ context.Context, c changes.Change) (
 		Status string `json:"status"`
 	}
 	_ = json.Unmarshal(c.Fields, &fields)
-	undoRaw, _ := json.Marshal(map[string]string{"id": inv.ID, "status": inv.Status})
+	undoRaw, err := json.Marshal(map[string]string{"id": inv.ID, "status": inv.Status})
+	if err != nil {
+		return changes.Applied{}, nil, err
+	}
 	inv.Status = fields.Status
 	inv.Rev++
 	return changes.Applied{

@@ -636,7 +636,10 @@ func (k memCreateKind) PlanWithFacts(_ context.Context, c changes.Change) (chang
 	if err := json.Unmarshal(c.Fields, &f); err != nil {
 		return changes.Planned{}, changes.RiskFacts{}, err
 	}
-	raw, _ := json.Marshal(f.Body)
+	raw, err := json.Marshal(f.Body)
+	if err != nil {
+		return changes.Planned{}, changes.RiskFacts{}, err
+	}
 	return changes.Planned{
 			Diff: []fielddiff.Diff{{Field: "body", Before: fielddiff.Absent(), After: fielddiff.Present(raw)}},
 		}, changes.RiskFacts{
@@ -662,7 +665,11 @@ func (k memCreateKind) ApplyWithUndo(ctx context.Context, c changes.Change) (cha
 	k.d.set(memRecord{ID: id, Body: f.Body, Amount: f.Amount, Currency: f.Currency, Rev: 1})
 	var undo json.RawMessage
 	if k.undoable {
-		undo, _ = json.Marshal(map[string]string{"id": id, "body": f.Body})
+		var err error
+		undo, err = json.Marshal(map[string]string{"id": id, "body": f.Body})
+		if err != nil {
+			return changes.Applied{}, nil, err
+		}
 	}
 	return changes.Applied{ID: id, Revision: "1"}, undo, nil
 }

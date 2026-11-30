@@ -149,6 +149,12 @@ func (o OAuth) verifyPersonalToken(ctx context.Context, raw string) (*auth.Token
 	if !exp.IsZero() && time.Now().After(exp.Add(o.ClockSkew)) {
 		return nil, fmt.Errorf("%w: personal token expired", auth.ErrInvalidToken)
 	}
+	// go-sdk's RequireBearerToken treats a zero Expiration as expired; assign a
+	// short sliding window for non-expiring personal tokens (revocation is still
+	// checked live on every request by VerifyPersonalToken).
+	if exp.IsZero() {
+		exp = time.Now().Add(time.Hour)
+	}
 	scopes := p.Scopes.Granted()
 	if p.Scopes.All() && len(scopes) == 0 && len(o.RequiredScopes) > 0 {
 		scopes = slices.Clone(o.RequiredScopes)
