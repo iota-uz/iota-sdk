@@ -605,15 +605,22 @@ one graph serves any number of events (each run starts on one of them).
   tenant without a cutover (`automations.WithoutNotificationRuleMigration` turns
   it off): per module of the definitions one graph «Notifications: <module>»;
   rules with equal recipients, channels and level share a delivery node; a
-  disabled rule is a trigger that leads to the end node only. The graphs run as
-  the active user with `NotificationRules.Manage` with the lowest id; without one
-  they stay disabled under **Needs attention**. In the same transaction the
+  disabled rule is a trigger that leads to the end node only. The graphs that
+  deliver are enabled together, running as the active user with
+  `NotificationRules.Manage` with the lowest id, and in the same transaction the
   tenant's outbox position is stored in `core.notification_cutovers`: the outbox
   bridge delivers the tenant's rows up to it by the rules and leaves later rows of
   graph-routed events (`notifications.GraphRoutedEvents`: events a graph can start
-  on) to the graphs, whose triggers start after it. Events without a native event,
-  and events no graph can start, stay on rule routing and show as **Prior setup**.
+  on) to the graphs, whose triggers start after it. When they cannot all be
+  enabled (nobody may own them) the migration stays **pending**
+  (`automation.notification_migrations`): nothing is enabled, no cutover is
+  written, the rules keep delivering, and the graphs wait under **Needs
+  attention**. A person enabling one of them enables them all and writes the
+  cutover. Events without a native event, and events no graph can start, stay on
+  rule routing and show as **Prior setup**.
 - **Rollback.** `automations.NotificationGraphs.Service.Rollback(ctx, tenant)`
   deletes the tenant's cutover and disables the migrated graphs in one
-  transaction; the rules were never changed. A rolled back tenant is not migrated
-  again unless `Migrate` is called with `Force`.
+  transaction. Rows after the cutover the graphs have not routed yet are
+  delivered by the rules in that transaction; runs already started finish. The
+  rules were never changed. A rolled back tenant is not migrated again unless
+  `Migrate` is called with `Force`.
