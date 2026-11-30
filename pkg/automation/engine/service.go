@@ -93,7 +93,7 @@ func layoutJSON(l graph.Layout) ([]byte, error) {
 }
 
 func (s *service) Create(ctx context.Context, a Actor, in CreateInput) (Automation, Version, error) {
-	if err := s.authorize(a, PermAuthor); err != nil {
+	if err := s.authorizeScoped(a, PermAuthor, "", decodeForAuth(in.Graph)); err != nil {
 		return Automation{}, Version{}, err
 	}
 	if errs := graph.ValidateLayout(in.Layout); len(errs) > 0 {
@@ -103,6 +103,11 @@ func (s *service) Create(ctx context.Context, a Actor, in CreateInput) (Automati
 	if err != nil {
 		return Automation{}, Version{}, err
 	}
+	// The validated graph is judged again: validation may fill params, never change which nodes it has.
+	if err := s.authorizeScoped(a, PermAuthor, "", &v.g); err != nil {
+		return Automation{}, Version{}, err
+	}
+	scope := s.r.scopeOf(v.g)
 	id := uuid.New()
 	layout, err := layoutJSON(graph.LayoutOf(v.g, in.Layout))
 	if err != nil {
@@ -113,8 +118,8 @@ func (s *service) Create(ctx context.Context, a Actor, in CreateInput) (Automati
 	var ver versionRow
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO automation.automations (tenant_id, id, name, latest_version, layout, created_by, created_origin)
-			VALUES ($1, $2, $3, 1, $4, $5, $6)`, a.TenantID, id, v.g.Name, layout, a.UserID, string(a.Origin)); err != nil {
+			INSERT INTO automation.automations (tenant_id, id, name, latest_version, layout, created_by, created_origin, scope)
+			VALUES ($1, $2, $3, 1, $4, $5, $6, $7)`, a.TenantID, id, v.g.Name, layout, a.UserID, string(a.Origin), scope); err != nil {
 			return serrors.FromDB(opService, err)
 		}
 		if err := insertVersion(ctx, tx, a, id, 1, v, digest, in.Note); err != nil {
@@ -144,7 +149,7 @@ func insertVersion(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID, versio
 }
 
 func (s *service) SaveVersion(ctx context.Context, a Actor, id uuid.UUID, in SaveInput) (Version, error) {
-	if err := s.authorize(a, PermAuthor); err != nil {
+	if err := s.authorize(a); err != nil {
 		return Version{}, err
 	}
 	if in.Layout != nil {
@@ -152,11 +157,19 @@ func (s *service) SaveVersion(ctx context.Context, a Actor, id uuid.UUID, in Sav
 			return Version{}, &ValidationError{Errors: errs}
 		}
 	}
-	if _, err := loadAutomation(ctx, s.r.reader(ctx), a.TenantID, id, false); err != nil {
+	current, err := loadAutomation(ctx, s.r.reader(ctx), a.TenantID, id, false)
+	if err != nil {
+		return Version{}, err
+	}
+	// A scoped author saves only versions of the graph's scope (S5: the server refuses any other node).
+	if err := s.authorizeScoped(a, PermAuthor, current.Scope, decodeForAuth(in.Graph)); err != nil {
 		return Version{}, err
 	}
 	v, err := s.r.validate(ctx, a, in.Graph)
 	if err != nil {
+		return Version{}, err
+	}
+	if err := s.authorizeScoped(a, PermAuthor, current.Scope, &v.g); err != nil {
 		return Version{}, err
 	}
 	digest := codeDigest(s.r.codeNodes(v.g))
@@ -165,6 +178,11 @@ func (s *service) SaveVersion(ctx context.Context, a Actor, id uuid.UUID, in Sav
 		am, err := loadAutomation(ctx, tx, a.TenantID, id, true)
 		if err != nil {
 			return err
+		}
+		if am.Scope != current.Scope {
+			if err := s.authorizeScoped(a, PermAuthor, am.Scope, &v.g); err != nil {
+				return err
+			}
 		}
 		if in.BaseVersion != am.LatestVersion {
 			latest, err := loadVersion(ctx, tx, a.TenantID, id, am.LatestVersion)
@@ -196,8 +214,8 @@ func (s *service) SaveVersion(ctx context.Context, a Actor, id uuid.UUID, in Sav
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE automation.automations SET name = $3, latest_version = $4, layout = $5,
-			layout_revision = layout_revision + 1, updated_at = now() WHERE tenant_id = $1 AND id = $2`,
-			a.TenantID, id, v.g.Name, next, layout); err != nil {
+			layout_revision = layout_revision + 1, scope = $6, updated_at = now() WHERE tenant_id = $1 AND id = $2`,
+			a.TenantID, id, v.g.Name, next, layout, s.r.scopeOf(v.g)); err != nil {
 			return serrors.FromDB(opService, err)
 		}
 		// The response is read in the transaction: a failed read rolls the version back, so a retry
@@ -207,7 +225,7 @@ func (s *service) SaveVersion(ctx context.Context, a Actor, id uuid.UUID, in Sav
 		}
 		// A human who may enable switches a running graph to the new version when neither its code nor
 		// its run-as changed; an agent's version waits for a human's Enable.
-		if am.EnabledVersion == nil || a.Origin != OriginHuman || !a.Subject.Has(PermEnable) {
+		if am.EnabledVersion == nil || a.Origin != OriginHuman || s.authorizeScoped(a, PermEnable, am.Scope, &v.g) != nil {
 			return nil
 		}
 		enabled, err := loadVersion(ctx, tx, a.TenantID, id, *am.EnabledVersion)
@@ -217,7 +235,7 @@ func (s *service) SaveVersion(ctx context.Context, a Actor, id uuid.UUID, in Sav
 		if enabled.CodeDigest != digest || enabled.RunAs != string(v.g.RunAs) || !triggersReadable(v.view, v.g) {
 			return nil
 		}
-		err = s.r.enableTx(ctx, tx, a, id, next, v)
+		err = s.r.enableTx(ctx, tx, a, id, next, v, nil)
 		if errors.Is(err, errConnectionGone) {
 			// The connections the version uses changed since it was validated: the version is saved, the
 			// graph keeps running the version it runs until a human enables this one.
@@ -316,7 +334,10 @@ func lockConnections(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, v validat
 // enableTx pins a version: enabled_version, the owner (trigger_owners) and the version's triggers with
 // the current outbox watermark, so events published before do not start runs. The caller holds the
 // graph's row lock; the connections the version uses are locked first (lockConnections).
-func (r *Runtime) enableTx(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID, version int, v validated) error {
+//
+// afterSeq, when set, is the watermark the triggers start after instead of the current one (a migration's
+// cutover: the events up to it are delivered by another path).
+func (r *Runtime) enableTx(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID, version int, v validated, afterSeq *int64) error {
 	view, g := v.view, v.g
 	if err := lockConnections(ctx, tx, a.TenantID, v); err != nil {
 		return err
@@ -338,7 +359,7 @@ func (r *Runtime) enableTx(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID
 	if _, err := tx.Exec(ctx, `DELETE FROM automation.triggers WHERE tenant_id = $1 AND automation_id = $2`, a.TenantID, id); err != nil {
 		return serrors.FromDB(opService, err)
 	}
-	after, err := events.Watermark(ctx, tx)
+	after, err := watermarkOr(ctx, tx, afterSeq)
 	if err != nil {
 		return err
 	}
@@ -380,7 +401,7 @@ func (s *service) SaveLayoutAt(ctx context.Context, a Actor, id uuid.UUID, baseR
 
 // saveLayout merges l into the layout; base < 0 saves over any revision. It returns the new revision.
 func (s *service) saveLayout(ctx context.Context, a Actor, id uuid.UUID, base int, l graph.Layout) (int, error) {
-	if err := s.authorize(a, PermAuthor); err != nil {
+	if err := s.authorize(a); err != nil {
 		return 0, err
 	}
 	if errs := graph.ValidateLayout(l); len(errs) > 0 {
@@ -390,6 +411,9 @@ func (s *service) saveLayout(ctx context.Context, a Actor, id uuid.UUID, base in
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		am, err := loadAutomation(ctx, tx, a.TenantID, id, true)
 		if err != nil {
+			return err
+		}
+		if err := s.authorizeScoped(a, PermAuthor, am.Scope, nil); err != nil {
 			return err
 		}
 		if base >= 0 && base != am.LayoutRevision {
@@ -426,18 +450,37 @@ func (s *service) saveLayout(ctx context.Context, a Actor, id uuid.UUID, base in
 
 // Get and GetVersion admit an author as well: who edits a graph reads it.
 func (s *service) Get(ctx context.Context, a Actor, id uuid.UUID) (Automation, error) {
-	if err := s.authorizeAny(a, PermRead, PermAuthor); err != nil {
+	if err := s.authorize(a); err != nil {
 		return Automation{}, err
 	}
 	am, err := loadAutomation(ctx, s.r.reader(ctx), a.TenantID, id, false)
-	return am.Automation, err
+	if err != nil {
+		return Automation{}, s.hideScoped(a, err)
+	}
+	if err := s.authorizeRead(a, am.Scope); err != nil {
+		return Automation{}, err
+	}
+	return am.Automation, nil
+}
+
+// hideScoped answers a lookup error of an actor who reads no graph at all with ErrForbidden, as the
+// authorization before the lookup did when scopes did not exist.
+func (s *service) hideScoped(a Actor, err error) error {
+	if errors.Is(err, ErrNotFound) && !a.Subject.Has(PermRead) && !a.Subject.Has(PermAuthor) && len(s.r.scopesOf(a, true)) == 0 {
+		return ErrForbidden
+	}
+	return err
 }
 
 func (s *service) GetVersion(ctx context.Context, a Actor, id uuid.UUID, version int) (Version, error) {
-	if err := s.authorizeAny(a, PermRead, PermAuthor); err != nil {
+	if err := s.authorize(a); err != nil {
 		return Version{}, err
 	}
-	if _, err := loadAutomation(ctx, s.r.reader(ctx), a.TenantID, id, false); err != nil {
+	am, err := loadAutomation(ctx, s.r.reader(ctx), a.TenantID, id, false)
+	if err != nil {
+		return Version{}, s.hideScoped(a, err)
+	}
+	if err := s.authorizeRead(a, am.Scope); err != nil {
 		return Version{}, err
 	}
 	v, err := loadVersion(ctx, s.r.reader(ctx), a.TenantID, id, version)
@@ -485,8 +528,15 @@ func pageLimit(n int) int {
 }
 
 func (s *service) List(ctx context.Context, a Actor, f ListFilter) (Page[Automation], error) {
-	if err := s.authorize(a, PermRead); err != nil {
+	if err := s.authorize(a); err != nil {
 		return Page[Automation]{}, err
+	}
+	// Without Automations.Read an actor lists the graphs of the scopes it reads.
+	var scopes []string
+	if !a.Subject.Has(PermRead) {
+		if scopes = s.r.scopesOf(a, true); len(scopes) == 0 {
+			return Page[Automation]{}, fmt.Errorf("%w: %s is required", ErrForbidden, PermRead)
+		}
 	}
 	c, after, err := decodeCursor(f.Cursor)
 	if err != nil {
@@ -495,6 +545,14 @@ func (s *service) List(ctx context.Context, a Actor, f ListFilter) (Page[Automat
 	limit := pageLimit(f.Limit)
 	args := []any{a.TenantID}
 	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	if scopes != nil {
+		args = append(args, scopes)
+		where = append(where, fmt.Sprintf("scope = ANY($%d)", len(args)))
+	}
+	if f.Scope != "" {
+		args = append(args, f.Scope)
+		where = append(where, fmt.Sprintf("scope = $%d", len(args)))
+	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)+"%")
 		where = append(where, fmt.Sprintf("name ILIKE $%d", len(args)))
@@ -540,8 +598,17 @@ func (s *service) List(ctx context.Context, a Actor, f ListFilter) (Page[Automat
 }
 
 func (s *service) ListVersions(ctx context.Context, a Actor, id uuid.UUID) ([]VersionInfo, error) {
-	if err := s.authorize(a, PermRead); err != nil {
+	if err := s.authorize(a); err != nil {
 		return nil, err
+	}
+	if !a.Subject.Has(PermRead) {
+		am, err := loadAutomation(ctx, s.r.reader(ctx), a.TenantID, id, false)
+		if err != nil {
+			return nil, s.hideScoped(a, err)
+		}
+		if err := s.authorizeRead(a, am.Scope); err != nil || am.Scope == "" {
+			return nil, fmt.Errorf("%w: %s is required", ErrForbidden, PermRead)
+		}
 	}
 	// One statement, one snapshot at any isolation level: each version with whether it is the enabled one.
 	// A joined call reads the caller's transaction (WithTx). A graph always has a version, so no row is a
@@ -575,11 +642,15 @@ func (s *service) ListVersions(ctx context.Context, a Actor, id uuid.UUID) ([]Ve
 }
 
 func (s *service) EnableReview(ctx context.Context, a Actor, id uuid.UUID, version int) (EnableReview, error) {
-	if err := s.authorize(a, PermEnable); err != nil {
+	if err := s.authorize(a); err != nil {
 		return EnableReview{}, err
 	}
-	if _, err := loadAutomation(ctx, s.r.cfg.DB, a.TenantID, id, false); err != nil {
-		return EnableReview{}, err
+	am, err := loadAutomation(ctx, s.r.cfg.DB, a.TenantID, id, false)
+	if err != nil {
+		if a.Subject.Has(PermEnable) {
+			return EnableReview{}, err
+		}
+		return EnableReview{}, s.hideScoped(a, err)
 	}
 	v, err := loadVersion(ctx, s.r.cfg.DB, a.TenantID, id, version)
 	if err != nil {
@@ -588,6 +659,9 @@ func (s *service) EnableReview(ctx context.Context, a Actor, id uuid.UUID, versi
 	g, errs := graph.Decode(v.Graph)
 	if len(errs) > 0 {
 		return EnableReview{}, &ValidationError{Errors: errs}
+	}
+	if err := s.authorizeScoped(a, PermEnable, am.Scope, &g); err != nil {
+		return EnableReview{}, err
 	}
 	view, err := s.r.cfg.Catalog.ForTenant(ctx, a.TenantID, catalog.AsAuthor(a.Subject))
 	if err != nil {
@@ -612,11 +686,17 @@ func (s *service) Enable(ctx context.Context, a Actor, id uuid.UUID, in EnableIn
 	if a.Origin != OriginHuman {
 		return Automation{}, ErrHumanRequired
 	}
-	if err := s.authorize(a, PermEnable); err != nil {
+	if err := s.authorize(a); err != nil {
 		return Automation{}, err
 	}
 	current, err := loadAutomation(ctx, s.r.cfg.DB, a.TenantID, id, false)
 	if err != nil {
+		if a.Subject.Has(PermEnable) {
+			return Automation{}, err
+		}
+		return Automation{}, s.hideScoped(a, err)
+	}
+	if err := s.authorizeScoped(a, PermEnable, current.Scope, nil); err != nil {
 		return Automation{}, err
 	}
 	// A version superseded since the review is reviewed again before anything about it is judged (its
@@ -631,6 +711,10 @@ func (s *service) Enable(ctx context.Context, a Actor, id uuid.UUID, in EnableIn
 	g, errs := graph.Decode(v.Graph)
 	if len(errs) > 0 {
 		return Automation{}, &ValidationError{Errors: errs}
+	}
+	// A scoped enabler enables only a version its scope admits.
+	if err := s.authorizeScoped(a, PermEnable, current.Scope, &g); err != nil {
+		return Automation{}, err
 	}
 	if digest := codeDigest(s.r.codeNodes(g)); digest != "" && digest != in.CodeDigest {
 		return Automation{}, ErrReviewRequired
@@ -658,7 +742,12 @@ func (s *service) Enable(ctx context.Context, a Actor, id uuid.UUID, in EnableIn
 			if in.Latest && locked.LatestVersion != in.Version {
 				return ErrReviewRequired
 			}
-			if err := s.r.enableTx(ctx, tx, a, id, in.Version, checked); err != nil {
+			if locked.Scope != current.Scope {
+				if err := s.authorizeScoped(a, PermEnable, locked.Scope, &checked.g); err != nil {
+					return err
+				}
+			}
+			if err := s.r.enableTx(ctx, tx, a, id, in.Version, checked, nil); err != nil {
 				return err
 			}
 			am, err = loadAutomation(ctx, tx, a.TenantID, id, false)
@@ -678,20 +767,26 @@ func (s *service) Enable(ctx context.Context, a Actor, id uuid.UUID, in EnableIn
 }
 
 func (s *service) Disable(ctx context.Context, a Actor, id uuid.UUID) (Automation, error) {
-	if err := s.authorize(a, PermEnable); err != nil {
+	if err := s.authorize(a); err != nil {
 		return Automation{}, err
 	}
 	// Enable and Disable answer under their own authorization (the caller may lack Automations.Read),
 	// with the graph as their transaction committed it: an Enable after it is not this call's answer.
 	var am automationRow
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := loadAutomation(ctx, tx, a.TenantID, id, true); err != nil {
+		locked, err := loadAutomation(ctx, tx, a.TenantID, id, true)
+		if err != nil {
+			if a.Subject.Has(PermEnable) {
+				return err
+			}
+			return s.hideScoped(a, err)
+		}
+		if err := s.authorizeScoped(a, PermEnable, locked.Scope, nil); err != nil {
 			return err
 		}
 		if err := disableTx(ctx, tx, a.TenantID, id); err != nil {
 			return err
 		}
-		var err error
 		am, err = loadAutomation(ctx, tx, a.TenantID, id, false)
 		return err
 	})
@@ -733,15 +828,21 @@ func disableTx(ctx context.Context, tx pgx.Tx, tenant, id uuid.UUID) error {
 }
 
 func (s *service) Delete(ctx context.Context, a Actor, id uuid.UUID) error {
-	if err := s.authorize(a, PermAuthor); err != nil {
+	if err := s.authorize(a); err != nil {
 		return err
 	}
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		am, err := loadAutomation(ctx, tx, a.TenantID, id, true)
 		if err != nil {
+			if a.Subject.Has(PermAuthor) {
+				return err
+			}
+			return s.hideScoped(a, err)
+		}
+		if err := s.authorizeScoped(a, PermAuthor, am.Scope, nil); err != nil {
 			return err
 		}
-		if am.EnabledVersion != nil && !a.Subject.Has(PermEnable) {
+		if am.EnabledVersion != nil && s.authorizeScoped(a, PermEnable, am.Scope, nil) != nil {
 			return ErrForbidden
 		}
 		if err := disableTx(ctx, tx, a.TenantID, id); err != nil {

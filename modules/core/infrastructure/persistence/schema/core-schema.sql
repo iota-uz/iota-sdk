@@ -401,6 +401,14 @@ CREATE TABLE core.notification_channel_preferences (
     PRIMARY KEY (tenant_id, user_id, channel)
 );
 
+-- The outbox position at which a tenant's event notifications moved from rule
+-- routing to notification graphs (#1351).
+CREATE TABLE core.notification_cutovers (
+    tenant_id uuid PRIMARY KEY REFERENCES tenants (id) ON DELETE CASCADE,
+    cutover_seq bigint NOT NULL CHECK (cutover_seq >= 0),
+    migrated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE core.notification_dispatches (
     id uuid PRIMARY KEY,
     tenant_id uuid NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
@@ -418,7 +426,9 @@ CREATE TABLE core.notification_dispatches (
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     available_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     completed_at timestamptz,
-    UNIQUE (tenant_id, event_key, event_id)
+    -- '' for the outbox bridge and explicit sends; automation:<id>:<node> for a notifications.deliver_rule step.
+    source text NOT NULL DEFAULT '',
+    CONSTRAINT notification_dispatches_source_key UNIQUE (tenant_id, event_key, event_id, source)
 );
 
 CREATE INDEX notification_dispatches_ready_idx ON core.notification_dispatches (tenant_id, available_at, created_at)

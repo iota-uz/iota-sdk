@@ -37,6 +37,12 @@ type DispatchRequest struct {
 	Mode         NoticeMode
 	RecipientIDs []uint
 	Addressees   []Addressee
+	// Source names the producer of a rule-mode job when several producers
+	// deliver one event (a graph's notifications.deliver_rule node:
+	// "automation:<id>:<node>"). Each source has its own job; the notice and
+	// the deliveries stay the event's, one per recipient and channel. Empty
+	// for the outbox bridge and explicit sends.
+	Source string
 }
 
 // Total is the number of recipients the job walks.

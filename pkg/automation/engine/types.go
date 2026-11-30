@@ -199,6 +199,8 @@ type ListFilter struct {
 	Enabled *bool
 	// Attention keeps graphs with runs that need attention (failed, blocked or filter_failed).
 	Attention bool
+	// Scope keeps the graphs of one AuthorScope (Automation.Scope).
+	Scope string
 	Cursor    string
 	Limit     int // ≤ 100, default 50
 }
@@ -217,6 +219,9 @@ type Automation struct {
 	CreatedOrigin  Origin
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	// Scope is the AuthorScope that admits the latest version ("" for none): its holders author, enable
+	// and read the graph without Automations.Author, Enable or Read.
+	Scope string
 }
 
 // Version is one immutable version of a graph.

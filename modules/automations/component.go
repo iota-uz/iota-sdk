@@ -605,7 +605,16 @@ func (c *component) contributeNotifyNodes(b *composition.Builder, origin string)
 				return nil, err
 			}
 		}
-		return nil, notify.Register(reg, notify.Config{Sender: sender, Catalog: definitions, Pool: db, BaseURL: origin, Channels: channels})
+		// notifications.deliver_rule queues through core's dispatch service, the outbox bridge's own.
+		var rules notifications.RuleSender
+		if composition.Has[*coreservices.NotificationDispatchService](container) {
+			dispatch, err := composition.Resolve[*coreservices.NotificationDispatchService](container)
+			if err != nil {
+				return nil, err
+			}
+			rules = dispatch
+		}
+		return nil, notify.Register(reg, notify.Config{Sender: sender, Catalog: definitions, Pool: db, BaseURL: origin, Channels: channels, Rules: rules})
 	})
 }
 

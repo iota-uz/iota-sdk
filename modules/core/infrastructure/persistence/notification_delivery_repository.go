@@ -146,6 +146,20 @@ func (r *NotificationDeliveryRepository) Create(ctx context.Context, deliveries 
 		return serrors.Wrap(op, err)
 	}
 	for _, d := range deliveries {
+		// A delivery is unique per notice, recipient and channel (#1351): one
+		// event may be delivered by several producers (the notifications.
+		// deliver_rule nodes of several graphs), and a recipient both name gets
+		// one message per channel. The target key alone cannot tell: an
+		// unresolved row is replaced by its targets (Expand), after which a
+		// second intent would not conflict with them.
+		var exists bool
+		if err := db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM core.notification_deliveries WHERE tenant_id=$1 AND notice_id=$2 AND recipient_key=$3 AND channel=$4)`,
+			tenant, d.NoticeID, d.RecipientKey, string(d.Channel)).Scan(&exists); err != nil {
+			return serrors.Wrap(op, err)
+		}
+		if exists {
+			continue
+		}
 		if err := insertDelivery(ctx, db, tenant, d); err != nil {
 			return serrors.Wrap(op, err)
 		}

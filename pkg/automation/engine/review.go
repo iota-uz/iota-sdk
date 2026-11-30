@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -36,6 +37,9 @@ const (
 	fillParams validateMode = iota
 	// storedParams: a stored version being enabled: params that would change are an error.
 	storedParams
+	// systemView: validate against the system catalog instead of the actor's (Migrations.Create: a graph
+	// of rules a person configured, whose owner's permissions are judged when it is enabled).
+	systemView
 )
 
 // CodeParamsOutdated is a stored version whose node would get other params when saved now.
@@ -55,7 +59,11 @@ func (r *Runtime) validate(ctx context.Context, a Actor, raw json.RawMessage, mo
 	if err != nil {
 		return validated{}, err
 	}
-	view, err := r.cfg.Catalog.ForTenant(ctx, a.TenantID, catalog.AsAuthor(a.Subject))
+	var opts0 []catalog.ViewOption
+	if !slices.Contains(mode, systemView) {
+		opts0 = append(opts0, catalog.AsAuthor(a.Subject))
+	}
+	view, err := r.cfg.Catalog.ForTenant(ctx, a.TenantID, opts0...)
 	if err != nil {
 		return validated{}, err
 	}
@@ -76,7 +84,7 @@ func (r *Runtime) validate(ctx context.Context, a Actor, raw json.RawMessage, mo
 	if len(errs) > 0 {
 		return validated{}, &ValidationError{Errors: errs}
 	}
-	fill := len(mode) == 0 || mode[0] == fillParams
+	fill := !slices.Contains(mode, storedParams)
 	g, changed, errs, warnings, err := r.prepare(ctx, a, view, g, fill, opts)
 	if err != nil {
 		return validated{}, err

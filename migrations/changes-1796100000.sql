@@ -1,0 +1,100 @@
+-- Notifications as automation graphs (#1351).
+--
+-- core.notification_cutovers: the outbox position at which a tenant's event
+-- notifications moved from rule routing (the outbox bridge) to notification
+-- graphs. The bridge delivers the tenant's rows with seq <= cutover_seq, the
+-- migrated graphs' triggers start after it, so each outbox row is delivered by
+-- exactly one path. Deleting the row returns the tenant to rule routing.
+--
+-- core.notification_dispatches.source: who queued a rule-mode job. The outbox
+-- bridge and explicit sends keep '' (one job per event identity, as before); a
+-- notifications.deliver_rule step queues its own job per graph and node, so two
+-- graphs delivering one event to different people both deliver, while the
+-- notice and its deliveries stay shared and unique per recipient and channel.
+--
+-- automation.automations.scope: the author scope whose holders may author and
+-- enable the graph without Automations.Author ('notifications' for a graph of
+-- event triggers, branch, notifications.deliver_rule and end nodes only).
+--
+-- 'migration' is the origin of the graphs the rule migration creates and saves.
+
+-- +migrate Up
+CREATE TABLE core.notification_cutovers (
+    tenant_id uuid PRIMARY KEY REFERENCES tenants (id) ON DELETE CASCADE,
+    cutover_seq bigint NOT NULL CHECK (cutover_seq >= 0),
+    migrated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE core.notification_dispatches
+    ADD COLUMN source text NOT NULL DEFAULT '';
+
+ALTER TABLE core.notification_dispatches
+    DROP CONSTRAINT notification_dispatches_tenant_id_event_key_event_id_key;
+
+ALTER TABLE core.notification_dispatches
+    ADD CONSTRAINT notification_dispatches_source_key UNIQUE (tenant_id, event_key, event_id, source);
+
+ALTER TABLE automation.automations
+    ADD COLUMN scope text NOT NULL DEFAULT '';
+
+ALTER TABLE automation.automations
+    DROP CONSTRAINT automations_created_origin_check;
+
+ALTER TABLE automation.automations
+    ADD CONSTRAINT automations_created_origin_check CHECK (created_origin = ANY (ARRAY['human'::text, 'agent'::text, 'migration'::text]));
+
+ALTER TABLE automation.versions
+    DROP CONSTRAINT versions_saved_origin_check;
+
+ALTER TABLE automation.versions
+    ADD CONSTRAINT versions_saved_origin_check CHECK (saved_origin = ANY (ARRAY['human'::text, 'agent'::text, 'migration'::text]));
+
+CREATE INDEX automations_scope_idx ON automation.automations (tenant_id, scope)
+WHERE
+    scope <> '' AND deleted_at IS NULL;
+
+-- +migrate Down
+DROP INDEX automation.automations_scope_idx;
+
+ALTER TABLE automation.versions
+    DROP CONSTRAINT versions_saved_origin_check;
+
+UPDATE
+    automation.versions
+SET
+    saved_origin = 'human'
+WHERE
+    saved_origin = 'migration';
+
+ALTER TABLE automation.versions
+    ADD CONSTRAINT versions_saved_origin_check CHECK (saved_origin = ANY (ARRAY['human'::text, 'agent'::text]));
+
+ALTER TABLE automation.automations
+    DROP CONSTRAINT automations_created_origin_check;
+
+UPDATE
+    automation.automations
+SET
+    created_origin = 'human'
+WHERE
+    created_origin = 'migration';
+
+ALTER TABLE automation.automations
+    ADD CONSTRAINT automations_created_origin_check CHECK (created_origin = ANY (ARRAY['human'::text, 'agent'::text]));
+
+ALTER TABLE automation.automations
+    DROP COLUMN scope;
+
+DELETE FROM core.notification_dispatches
+WHERE source <> '';
+
+ALTER TABLE core.notification_dispatches
+    DROP CONSTRAINT notification_dispatches_source_key;
+
+ALTER TABLE core.notification_dispatches
+    ADD CONSTRAINT notification_dispatches_tenant_id_event_key_event_id_key UNIQUE (tenant_id, event_key, event_id);
+
+ALTER TABLE core.notification_dispatches
+    DROP COLUMN source;
+
+DROP TABLE core.notification_cutovers;

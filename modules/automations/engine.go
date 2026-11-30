@@ -10,7 +10,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	corePerms "github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/pkg/automation/backtest"
+	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/notify"
 	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/flow"
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
@@ -204,6 +206,8 @@ func defaultEngineConfig(db *pgxpool.Pool, wf *workflow.Engine, users host.Subje
 	return engine.Config{
 		DB: db, Workflows: wf, Users: users, Catalog: reg, Credentials: creds, Connectors: dir, Logger: slog.Default(),
 		Usage: connectors.NewUsageRecorder(db), MatchHooks: email.MatchHooks(),
+		// Graphs of notifications are the administrators' of notifications as well (#1351).
+		Scopes: []engine.AuthorScope{notify.NotificationScope(corePerms.NotificationRulesManage.Name(), corePerms.NotificationRulesRead.Name())},
 	}
 }
 

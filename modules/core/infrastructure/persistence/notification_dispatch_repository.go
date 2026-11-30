@@ -91,11 +91,17 @@ func (r *NotificationDispatchRepository) Enqueue(ctx context.Context, req notifi
 	// then ensures its notice, while an enqueue ensures the notice first. A
 	// locking upsert (DO UPDATE) here would wait on the claimed job while
 	// holding the notice the worker needs, and deadlock (40P01).
-	job, err := scanDispatch(db.QueryRow(ctx, `INSERT INTO core.notification_dispatches(id,tenant_id,event_key,event_id,event,rule,mode,recipient_ids,addressees,completed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN jsonb_array_length($8::jsonb)+jsonb_array_length($9::jsonb)=0 THEN NOW() ELSE NULL END) ON CONFLICT(tenant_id,event_key,event_id) DO NOTHING RETURNING `+dispatchColumns, uuid.New(), tenant, event.Key, identity, eventJSON, ruleJSON, string(req.Mode), idsJSON, addresseesJSON))
+	// Source separates the jobs of one event queued by different producers
+	// (a notifications.deliver_rule node of each graph); '' is the outbox
+	// bridge's and every explicit send's, one job per event identity.
+	if req.Source != "" && req.Mode != notifications.NoticeRule {
+		return notifications.DispatchJob{}, serrors.New(serrors.Invalid, "only rule-mode jobs have a source").WithOp(op)
+	}
+	job, err := scanDispatch(db.QueryRow(ctx, `INSERT INTO core.notification_dispatches(id,tenant_id,event_key,event_id,event,rule,mode,recipient_ids,addressees,source,completed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,CASE WHEN jsonb_array_length($8::jsonb)+jsonb_array_length($9::jsonb)=0 THEN NOW() ELSE NULL END) ON CONFLICT(tenant_id,event_key,event_id,source) DO NOTHING RETURNING `+dispatchColumns, uuid.New(), tenant, event.Key, identity, eventJSON, ruleJSON, string(req.Mode), idsJSON, addresseesJSON, req.Source))
 	if errors.Is(err, pgx.ErrNoRows) {
 		// ON CONFLICT waited for a concurrent insert to commit; this statement
 		// takes a new snapshot that sees it.
-		job, err = scanDispatch(db.QueryRow(ctx, `SELECT `+dispatchColumns+` FROM core.notification_dispatches WHERE tenant_id=$1 AND event_key=$2 AND event_id=$3`, tenant, event.Key, identity))
+		job, err = scanDispatch(db.QueryRow(ctx, `SELECT `+dispatchColumns+` FROM core.notification_dispatches WHERE tenant_id=$1 AND event_key=$2 AND event_id=$3 AND source=$4`, tenant, event.Key, identity, req.Source))
 	}
 	return job, serrors.Wrap(op, err)
 }
@@ -109,7 +115,7 @@ func (r *NotificationDispatchRepository) Find(ctx context.Context, eventKey, eve
 	if err != nil {
 		return notifications.DispatchJob{}, false, serrors.Wrap(op, err)
 	}
-	job, err := scanDispatch(db.QueryRow(ctx, `SELECT `+dispatchColumns+` FROM core.notification_dispatches WHERE tenant_id=$1 AND event_key=$2 AND event_id=$3`, tenant, eventKey, eventID))
+	job, err := scanDispatch(db.QueryRow(ctx, `SELECT `+dispatchColumns+` FROM core.notification_dispatches WHERE tenant_id=$1 AND event_key=$2 AND event_id=$3 AND source=''`, tenant, eventKey, eventID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return notifications.DispatchJob{}, false, nil
 	}

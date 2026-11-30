@@ -75,6 +75,8 @@ type Config struct {
 	Decisions DecisionCache
 	// Behaviors are the behaviors graphs run with; the registry's own (default graph.DefaultBehaviors).
 	Behaviors *graph.Behaviors
+	// Scopes let holders of other permissions author, enable and read kinds of graphs (AuthorScope).
+	Scopes []AuthorScope
 	// MatchHooks are the product's trigger matching hooks (graph.Options.MatchHooks).
 	MatchHooks map[string]func(params map[string]any, event graph.Event) bool
 	Limits     Limits
