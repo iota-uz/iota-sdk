@@ -1824,6 +1824,8 @@
     "Configure": "Sozlash"
   },
   "NotificationSettings": {
+      "ChannelsIntro": "Bildirishnomalar yuboriladigan kanallar, ularning ulanishlari va yetkazish navbati.",
+      "EventsInAutomations": "Qaysi voqealar kimni xabardor qilishi «Avtomatlashtirish» → «Bildirishnomalar» boʻlimida sozlanadi",
       "Connection": {
         "Choose": "Botni tanlang",
         "Title": "{{.Channel}} boti",

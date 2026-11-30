@@ -1825,6 +1825,8 @@
     "Configure": "Settings"
   },
   "NotificationSettings": {
+      "ChannelsIntro": "Channels the notifications are sent through, their connections and the delivery queue.",
+      "EventsInAutomations": "Which events notify whom is configured in Automations → Notifications",
       "Connection": {
         "Choose": "Choose a bot",
         "Title": "{{.Channel}} bot",
