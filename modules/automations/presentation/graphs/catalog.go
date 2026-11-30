@@ -36,6 +36,9 @@ type CatalogEvent struct {
 	Connected     bool            `json:"connected"`
 	// Requires are the connector kinds an inbound event comes from (its trigger picks a connection).
 	Requires []string `json:"requires,omitempty"`
+	// Participants are the recipient keys of the event's notification definition: what a notify or
+	// notifications.deliver_rule node may name for it.
+	Participants []string `json:"participants,omitempty"`
 }
 
 // ParamRef names a param (and a field of its items).
@@ -200,6 +203,7 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 			Key: e.Key, Title: e.Title, Group: groupTitle(ctx, eventGroup(e.Group)), Subject: e.Subject,
 			Payload: schemaMap(e.Payload), TriggerParams: optionalSchema(e.TriggerParams), Connected: true,
 			Manual: e.Key == engine.EventManual, Schedule: e.Key == engine.EventSchedule,
+			Participants: e.Participants,
 		}
 		for _, k := range view.EventRequires[e.Key] {
 			ev.Requires = append(ev.Requires, string(k))

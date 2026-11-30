@@ -392,12 +392,18 @@ func (n *deliverRuleNode) CheckNode(g graph.Graph, index int, view catalog.View)
 		if len(missing) == 0 {
 			continue
 		}
-		// The fix gives the event its own delivery node, without the keys it lacks.
+		e := graph.GraphError{Path: at + ".recipients.recipient_keys", Code: CodeRecipientKeyNotDeclared,
+			Message: fmt.Sprintf("event %q (trigger %s) has no recipient %s: move the event to its own delivery node", eventTitle(view, trigger.Event), trigger.ID, quoteAll(missing))}
+		// The fix gives the event its own delivery node without the keys it lacks. It is offered only when
+		// it resolves the error: the trigger leads straight to the node (a step between them is shared by
+		// other events, so moving it is the author's), and the copy still names somebody.
 		split := p
 		split.RecipientKeys = kept
-		out = append(out, graph.GraphError{Path: at + ".recipients.recipient_keys", Code: CodeRecipientKeyNotDeclared,
-			Message: fmt.Sprintf("event %q (trigger %s) has no recipient %s: move the event to its own delivery node", eventTitle(view, trigger.Event), trigger.ID, quoteAll(missing)),
-			Fix:     &graph.Fix{Label: "Move the event to its own delivery node", Split: &graph.SplitFix{Trigger: trigger.ID, Node: node.ID, Params: split.Params()}}})
+		if !split.Empty() && directEdge(g, trigger.ID, node.ID) {
+			e.Fix = &graph.Fix{Label: "Move the event to its own delivery node", Split: &graph.SplitFix{Trigger: trigger.ID, Node: node.ID,
+				Drop: map[string][]string{"recipients.recipient_keys": missing}}}
+		}
+		out = append(out, e)
 	}
 	return out
 }
@@ -428,6 +434,11 @@ func asStepError(err error, target **engine.StepError) bool {
 		*target = se
 	}
 	return ok
+}
+
+// directEdge reports whether an edge leads from one id straight to another.
+func directEdge(g graph.Graph, from, to string) bool {
+	return slices.ContainsFunc(g.Edges, func(e graph.Edge) bool { return e.From.Node == from && e.To == to })
 }
 
 func quoteAll(keys []string) string {

@@ -152,15 +152,18 @@ type Fix struct {
 	Remove string `json:"remove"`
 	Label  string `json:"label"`
 	// Split, instead of Remove, gives a trigger its own copy of a node: the copy takes the node's type,
-	// Params and outgoing edges, and the trigger's edges to the node go to the copy.
+	// current params (without the values Drop names) and outgoing edges, and the trigger's direct edges to
+	// the node go to the copy.
 	Split *SplitFix `json:"split,omitempty"`
 }
 
-// SplitFix moves Trigger off Node onto a copy of it whose params are Params.
+// SplitFix moves Trigger off Node onto a copy of it. Drop names, by the path of a list param
+// ("recipients.recipient_keys"), the values the copy leaves out of the node's params as they are when the
+// fix is applied, so edits made after the check are kept.
 type SplitFix struct {
-	Trigger string         `json:"trigger"`
-	Node    string         `json:"node"`
-	Params  map[string]any `json:"params"`
+	Trigger string              `json:"trigger"`
+	Node    string              `json:"node"`
+	Drop    map[string][]string `json:"drop"`
 }
 
 func (e GraphError) Error() string { return e.Path + ": " + e.Message }

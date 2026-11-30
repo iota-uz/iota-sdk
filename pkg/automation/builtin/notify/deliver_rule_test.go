@@ -207,9 +207,26 @@ func TestDeliverRuleRecipientKeyMustBeDeclaredByEveryEvent(t *testing.T) {
 	require.NotNil(t, e.Fix.Split, "the fix moves the event to its own delivery node")
 	assert.Equal(t, "claim", e.Fix.Split.Trigger)
 	assert.Equal(t, "deliver", e.Fix.Split.Node)
-	rec := e.Fix.Split.Params["recipients"].(map[string]any)
-	assert.NotContains(t, rec, "recipient_keys", "the copy keeps only what the event declares")
-	assert.Equal(t, []any{float64(4)}, rec["roles"])
+	assert.Equal(t, map[string][]string{"recipients.recipient_keys": {"buyer"}}, e.Fix.Split.Drop, "the copy drops only what the event lacks")
+
+	// A copy that would name nobody resolves nothing: the error stays, without the fix.
+	onlyKey := notify.DeliverRuleParams{RecipientKeys: []string{"buyer"}}.Params()
+	errs = s.check(t, kaskoGraph(onlyKey, policyIssued.ID(), policyPaid.ID(), claimFiled.ID()))
+	require.Len(t, errs, 1)
+	assert.Nil(t, errs[0].Fix)
+
+	// Through a shared branch the trigger has no edge of its own to move: no fix either.
+	g := kaskoGraph(params, policyIssued.ID(), policyPaid.ID(), claimFiled.ID())
+	g.Nodes = append(g.Nodes, graph.Node{ID: "vip", Type: "branch", Params: map[string]any{"expression": "true"}})
+	for i, ed := range g.Edges {
+		if ed.From.Node == "claim" {
+			g.Edges[i].To = "vip"
+		}
+	}
+	g.Edges = append(g.Edges, graph.Edge{From: graph.EdgeFrom{Node: "vip", Outcome: "true"}, To: "deliver"}, graph.Edge{From: graph.EdgeFrom{Node: "vip", Outcome: "false"}, To: "done"})
+	errs = s.check(t, g)
+	require.Len(t, errs, 1)
+	assert.Nil(t, errs[0].Fix)
 }
 
 func TestDeliverRuleNeedsRecipientsAndNotificationEvents(t *testing.T) {

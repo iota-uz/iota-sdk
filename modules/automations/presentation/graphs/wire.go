@@ -275,11 +275,11 @@ type GraphFix struct {
 	Split *GraphSplit `json:"split,omitempty"`
 }
 
-// GraphSplit moves a trigger off a node onto a copy of it with Params.
+// GraphSplit moves a trigger off a node onto a copy of it without the values Drop names (graph.SplitFix).
 type GraphSplit struct {
-	Trigger string         `json:"trigger"`
-	Node    string         `json:"node"`
-	Params  map[string]any `json:"params"`
+	Trigger string              `json:"trigger"`
+	Node    string              `json:"node"`
+	Drop    map[string][]string `json:"drop"`
 }
 
 // Conflict is VERSION_CONFLICT of a save: the latest version and who saved it.
