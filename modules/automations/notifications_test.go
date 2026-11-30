@@ -64,6 +64,41 @@ func notificationGraph(t *testing.T, s *itf.Suite, extra ...map[string]any) map[
 	}
 }
 
+// The validation response carries a split fix with the event it was judged for: the editor applies it
+// only while the trigger still has that event.
+func TestValidateSendsTheSplitWithItsEvent(t *testing.T) {
+	s, _ := app(t, notificationManager...)
+	params := notify.DeliverRuleParams{UserIDs: []uint{s.Env().User.ID()}, RecipientKeys: []string{"affected_user"}}.Params()
+	g := map[string]any{
+		"name": "Notifications: users", "run_as": "owner",
+		"triggers": []any{
+			map[string]any{"id": "blocked", "event": coreservices.UserBlockedEventID},
+			map[string]any{"id": "role_created", "event": coreservices.RoleCreatedEventID},
+		},
+		"nodes": []any{
+			map[string]any{"id": "deliver", "type": notify.NodeDeliverRule, "params": params},
+			map[string]any{"id": "done", "type": "end", "params": map[string]any{}},
+		},
+		"edges": []any{
+			map[string]any{"from": map[string]any{"node": "blocked", "outcome": "fired"}, "to": "deliver"},
+			map[string]any{"from": map[string]any{"node": "role_created", "outcome": "fired"}, "to": "deliver"},
+			map[string]any{"from": map[string]any{"node": "deliver", "outcome": "sent"}, "to": "done"},
+			map[string]any{"from": map[string]any{"node": "deliver", "outcome": "no_recipients"}, "to": "done"},
+			map[string]any{"from": map[string]any{"node": "deliver", "outcome": "failed"}, "to": "ignore"},
+		},
+	}
+	var validated graphs.ValidateResponse
+	require.Nil(t, rpc(t, s, graphs.MethodValidate, map[string]any{"graph": g}, &validated).Error)
+	require.False(t, validated.OK)
+	require.Len(t, validated.Errors, 1, "the role event declares no affected user")
+	fix := validated.Errors[0].Fix
+	require.NotNil(t, fix)
+	require.NotNil(t, fix.Split)
+	assert.Equal(t, "role_created", fix.Split.Trigger)
+	assert.Equal(t, coreservices.RoleCreatedEventID, fix.Split.Event, "the editor refuses the split once the trigger's event changed")
+	assert.Equal(t, map[string][]string{"recipients.recipient_keys": {"affected_user"}}, fix.Split.Drop)
+}
+
 // NP7: a manager of notification rules without Automations.Author creates, saves and enables notification
 // graphs; any other node is refused by the server with the reason; a reader has no actions.
 func TestNotificationManagerAuthorsOnlyNotificationGraphs(t *testing.T) {

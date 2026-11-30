@@ -191,7 +191,7 @@ func graphErrors(list []graph.GraphError) []GraphError {
 		if e.Fix != nil {
 			ge.Fix = &GraphFix{Remove: e.Fix.Remove, Label: e.Fix.Label}
 			if sp := e.Fix.Split; sp != nil {
-				ge.Fix.Split = &GraphSplit{Trigger: sp.Trigger, Node: sp.Node, Drop: sp.Drop, Require: sp.Require}
+				ge.Fix.Split = &GraphSplit{Trigger: sp.Trigger, Event: sp.Event, Node: sp.Node, Drop: sp.Drop, Require: sp.Require}
 			}
 		}
 		out = append(out, ge)

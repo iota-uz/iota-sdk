@@ -277,7 +277,9 @@ type GraphFix struct {
 
 // GraphSplit moves a trigger off a node onto a copy of it without the values Drop names (graph.SplitFix).
 type GraphSplit struct {
-	Trigger string              `json:"trigger"`
+	Trigger string `json:"trigger"`
+	// Event is the trigger's event the check judged: the editor does not apply the split once it changed.
+	Event   string              `json:"event"`
 	Node    string              `json:"node"`
 	Drop    map[string][]string `json:"drop"`
 	Require []string            `json:"require,omitempty"`
