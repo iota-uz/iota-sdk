@@ -178,3 +178,38 @@ func TestMemorySource_StoredVersionsCannotBeChangedThroughPointers(t *testing.T)
 	require.NoError(t, err)
 	assert.Equal(t, billing.PaymeCredentials{MerchantID: "m1", SecretKey: "k1"}, *first.Payme)
 }
+
+type enumeratingLocator struct {
+	credentials.ConnectionLocator
+	tenants []uuid.UUID
+}
+
+func (l enumeratingLocator) Connections(ctx context.Context, gateway billing.Gateway) ([]credentials.TenantConnection, error) {
+	out := make([]credentials.TenantConnection, 0, len(l.tenants))
+	for _, tenantID := range l.tenants {
+		conn, err := l.Current(ctx, tenantID, gateway)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, credentials.TenantConnection{TenantID: tenantID, Connection: conn})
+	}
+	return out, nil
+}
+
+func TestSecretsSource_ListsConnectionsOnlyThroughAnEnumeratingLocator(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a, b := uuid.New(), uuid.New()
+	store := &kv{}
+	store.put(a, "tenants/"+a.String()+"/billing/payme", map[string]string{"merchant_id": "ma", "secret_key": "ka"})
+
+	_, err := credentials.NewSecretsSource(store, credentials.DefaultLocator("")).Connections(ctx, billing.Payme)
+	require.ErrorIs(t, err, billing.ErrConnectionsNotListed)
+
+	listed, err := credentials.NewSecretsSource(store, enumeratingLocator{credentials.DefaultLocator(""), []uuid.UUID{a, b}}).
+		Connections(ctx, billing.Payme)
+	require.NoError(t, err)
+	require.Len(t, listed, 1, "a company whose connection holds no value is skipped")
+	assert.Equal(t, a, listed[0].TenantID)
+	assert.Equal(t, "ka", listed[0].Payme.SecretKey)
+}

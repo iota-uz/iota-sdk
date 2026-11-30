@@ -66,10 +66,23 @@ callback — uses `billing.CredentialsResolver.ForTransaction`:
 Keep the versions of an account the company left until its last payment can no longer be called back or
 refunded.
 
-When the payment's details key the provider call (Octo `shop_transaction_id`, Click `merchant_trans_id`),
-`BillingService.Create` stores the payment with its binding and commits it before calling the provider. If
-the provider's answer is lost (a failed save or commit), the bound payment stays; a retry with the same
-operation id resumes it under the account it was bound to, even if the company changed accounts meanwhile.
+When the payment's details key the provider call (Octo `shop_transaction_id`, Click `merchant_trans_id`)
+and the repository is a `billing.OperationStore` (the SDK's is), `BillingService.Create` *claims* the
+operation before calling the provider: the bound payment is stored and committed on a transaction of its own
+— even when `Create` runs inside the caller's transaction — with the operation id in `pending_operation`
+(unique per company and gateway) and a lease (`services.OperationLease`, one minute).
+
+- If the provider's answer is lost (a failed save, a caller transaction rolled back), the claimed payment and
+  its binding stay. A retry with the same operation id resumes that payment under the account it was bound to,
+  even if the company changed accounts meanwhile.
+- While an attempt holds the lease, another attempt gets `billing.ErrOperationInProgress` and does not call
+  the provider. A failure `Create` sees itself releases the lease at once. A caller rollback after `Create`
+  returned leaves it to expire.
+- An Octo notification for a claimed payment whose prepare result was lost is matched by
+  `shop_transaction_id` and accepted only when it is signed with the hash of the shop the payment is bound to.
+  The payment then takes the `octo_payment_UUID` Octo reports.
+- Saving the provider's result clears `pending_operation`, so a later payment with the same id is a new
+  operation.
 
 Payments created before bindings existed are served only while the company's current account is the one their
 details name.
@@ -79,9 +92,17 @@ details name.
 The Payme, Click and Octo controllers first find the transaction a request names, then verify the request with
 that transaction's credentials. When several companies' transactions match (the same Payme account value or Click
 `merchant_trans_id`), only the one whose account signed the request is processed; a Payme statement lists only the
-payments of the cashbox whose key asked for it: the key is first checked against the merchant accounts Payme
-payments are recorded under (`billing.MerchantDirectory`), independently of the requested period, so an empty
-period answers an empty statement to the right key and a refusal to any other. An unreadable store answers a
+payments of the connection whose key asked for it. The key is checked before the period is read, against the
+companies' connections. Two lists feed this check:
+
+- the source's list of current connections (`billing.ConnectionLister`). `MemorySource` provides it, and so
+  does `SecretsSource` when its locator implements `credentials.ConnectionEnumerator`. This list recognises
+  a connection before it has any payment.
+- the connections and accounts payments are recorded under (`billing.MerchantDirectory`).
+
+Statement rows are matched by company, connection and account. An empty period answers an empty statement to
+the right key and a refusal to any other. A deployment that offers neither list refuses every statement.
+Implement `ConnectionEnumerator` on your locator so that new connections can reconcile. An unreadable store answers a
 system error, never a fallback.
 
 Payme account keys are matched as data: JSON paths reach SQL as bound `text[]` parameters. Octo calls are logged

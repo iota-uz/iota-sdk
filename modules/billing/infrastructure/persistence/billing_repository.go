@@ -4,13 +4,16 @@ package persistence
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/billing"
 	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/persistence/models"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
+	"github.com/jackc/pgx/v5"
 	"github.com/pkg/errors"
 )
 
@@ -62,7 +65,9 @@ const (
 			updated_at = $7,
 			merchant_connection_id = COALESCE(merchant_connection_id, $9),
 			merchant_credentials_version = COALESCE(merchant_credentials_version, $10),
-			merchant_account = COALESCE(merchant_account, $11)
+			merchant_account = COALESCE(merchant_account, $11),
+			pending_operation = CASE WHEN $12 THEN NULL ELSE pending_operation END,
+			pending_lease_until = CASE WHEN $12 THEN NULL ELSE pending_lease_until END
 		WHERE id = $8`
 
 	deleteTransactionQuery = `DELETE FROM billing_transactions WHERE id = $1`
@@ -212,7 +217,7 @@ var detailsAccountPath = map[billing.Gateway][]string{
 }
 
 const merchantAccountsQuery = `
-	SELECT DISTINCT ON (tenant_id, account) tenant_id, connection_id, version, account
+	SELECT DISTINCT ON (tenant_id, connection_id, account) tenant_id, connection_id, version, account
 	FROM (
 		SELECT bt.tenant_id,
 		       bt.merchant_connection_id AS connection_id,
@@ -222,10 +227,10 @@ const merchantAccountsQuery = `
 		WHERE bt.gateway = $1
 	) accounts
 	WHERE account IS NOT NULL AND account <> '' AND account <> '0'
-	ORDER BY tenant_id, account, version DESC NULLS LAST`
+	ORDER BY tenant_id, connection_id, account, version DESC NULLS LAST`
 
-// MerchantAccounts lists the merchant accounts payments of gateway are recorded under, across companies:
-// each with its newest binding, or none when only unbound payments name it.
+// MerchantAccounts lists the merchant accounts payments of gateway are recorded under, across companies and
+// connections: each connection's account with its newest binding, and accounts only unbound payments name.
 func (r *BillingRepository) MerchantAccounts(ctx context.Context, gateway billing.Gateway) ([]billing.MerchantAccount, error) {
 	path, ok := detailsAccountPath[gateway]
 	if !ok {
@@ -263,6 +268,122 @@ func (r *BillingRepository) MerchantAccounts(ctx context.Context, gateway billin
 
 var _ billing.MerchantDirectory = (*BillingRepository)(nil)
 
+const (
+	selectPendingOperationQuery = selectTransactionQuery + `
+		WHERE bt.tenant_id = $1 AND bt.gateway = $2 AND bt.pending_operation = $3
+		FOR UPDATE`
+
+	leasePendingOperationQuery = `
+		UPDATE billing_transactions SET
+			pending_lease_until = NOW() + $2 * INTERVAL '1 millisecond',
+			quantity = $3,
+			currency = $4,
+			details = $5,
+			updated_at = NOW()
+		WHERE id = $1 AND (pending_lease_until IS NULL OR pending_lease_until < NOW())`
+
+	insertPendingOperationQuery = `
+		INSERT INTO billing_transactions (
+			tenant_id, status, quantity, currency, gateway, details, created_at,
+			merchant_connection_id, merchant_credentials_version, merchant_account,
+			pending_operation, pending_lease_until
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW() + $12 * INTERVAL '1 millisecond')
+		ON CONFLICT (tenant_id, gateway, pending_operation) WHERE pending_operation IS NOT NULL DO NOTHING
+		RETURNING id`
+
+	releasePendingOperationQuery = `
+		UPDATE billing_transactions SET pending_lease_until = NULL
+		WHERE id = $1 AND pending_operation IS NOT NULL`
+)
+
+// ClaimOperation implements billing.OperationStore on a transaction of its own, committed before it returns.
+func (r *BillingRepository) ClaimOperation(
+	ctx context.Context,
+	t billing.Transaction,
+	key string,
+	lease time.Duration,
+	bind func(context.Context) (billing.MerchantBinding, error),
+) (billing.Transaction, error) {
+	if key == "" {
+		return nil, errors.New("a provider operation needs a key")
+	}
+	pool, err := composables.UsePool(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "a provider operation is claimed on its own transaction, which needs a pool")
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to begin operation claim")
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	own := composables.WithTx(ctx, tx)
+
+	pending, err := r.queryTransactions(own, selectPendingOperationQuery, t.TenantID(), t.Gateway(), key)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to read pending operation")
+	}
+	d, err := ToDBDetails(t.Details())
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to serialize details")
+	}
+
+	var id uuid.UUID
+	if len(pending) == 1 {
+		id = pending[0].ID()
+		tag, err := tx.Exec(ctx, leasePendingOperationQuery, id, lease.Milliseconds(),
+			t.Amount().Quantity(), string(t.Amount().Currency()), d)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to lease pending operation")
+		}
+		if tag.RowsAffected() == 0 {
+			return nil, billing.ErrOperationInProgress
+		}
+	} else {
+		binding, err := bind(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if binding.IsZero() || binding.Version < 1 || binding.Version > math.MaxInt32 {
+			return nil, errors.New("a provider operation needs a complete merchant binding")
+		}
+		var inserted string
+		err = tx.QueryRow(ctx, insertPendingOperationQuery,
+			t.TenantID().String(), string(t.Status()), t.Amount().Quantity(), string(t.Amount().Currency()),
+			string(t.Gateway()), d, t.CreatedAt(),
+			binding.ConnectionID, int32(binding.Version), binding.Account,
+			key, lease.Milliseconds(),
+		).Scan(&inserted)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, billing.ErrOperationInProgress
+		}
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to store pending operation")
+		}
+		id = uuid.MustParse(inserted)
+	}
+
+	claimed, err := r.GetByID(own, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, errors.Wrap(err, "failed to commit operation claim")
+	}
+	return claimed, nil
+}
+
+// ReleaseOperation implements billing.OperationStore on a transaction of its own.
+func (r *BillingRepository) ReleaseOperation(ctx context.Context, id uuid.UUID) error {
+	pool, err := composables.UsePool(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = pool.Exec(ctx, releasePendingOperationQuery, id)
+	return errors.Wrap(err, "failed to release pending operation")
+}
+
+var _ billing.OperationStore = (*BillingRepository)(nil)
+
 func (r *BillingRepository) GetAll(ctx context.Context) ([]billing.Transaction, error) {
 	transactions, err := r.queryTransactions(ctx, selectTransactionQuery)
 	if err != nil {
@@ -299,7 +420,7 @@ func (r *BillingRepository) update(ctx context.Context, data billing.Transaction
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to convert to db transaction")
 	}
-	if err := r.updateTransaction(ctx, dbTransaction); err != nil {
+	if err := r.updateTransaction(ctx, data, dbTransaction); err != nil {
 		return nil, err
 	}
 	return r.GetByID(ctx, data.ID())
@@ -330,7 +451,15 @@ func (r *BillingRepository) insertTransaction(ctx context.Context, transaction *
 	return transaction.ID, nil
 }
 
-func (r *BillingRepository) updateTransaction(ctx context.Context, transaction *models.Transaction) error {
+// providerDone reports whether a payment's provider result is in: then a pending operation is settled.
+func providerDone(t billing.Transaction) bool {
+	if op, ok := t.Details().(billing.ProviderOperation); ok {
+		return op.ProviderDone()
+	}
+	return true
+}
+
+func (r *BillingRepository) updateTransaction(ctx context.Context, data billing.Transaction, transaction *models.Transaction) error {
 	tx, err := composables.UseTx(ctx)
 	if err != nil {
 		return errors.Wrap(err, "failed to get transaction")
@@ -350,6 +479,7 @@ func (r *BillingRepository) updateTransaction(ctx context.Context, transaction *
 		transaction.MerchantConnectionID,
 		transaction.MerchantCredentialsVersion,
 		transaction.MerchantAccount,
+		providerDone(data),
 	); err != nil {
 		return errors.Wrap(err, "failed to update transaction")
 	}

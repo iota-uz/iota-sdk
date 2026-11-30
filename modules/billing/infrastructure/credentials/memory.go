@@ -2,6 +2,7 @@ package credentials
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/google/uuid"
@@ -110,4 +111,30 @@ func clone(c billing.MerchantCredentials) billing.MerchantCredentials {
 		c.Octo = &o
 	}
 	return c
+}
+
+var _ billing.ConnectionLister = (*MemorySource)(nil)
+
+// Connections is the latest version of every company's current connection to gateway.
+func (s *MemorySource) Connections(ctx context.Context, gateway billing.Gateway) ([]billing.MerchantCredentials, error) {
+	s.mu.RLock()
+	keys := make([]memoryKey, 0, len(s.current))
+	for key := range s.current {
+		if key.gateway == gateway {
+			keys = append(keys, key)
+		}
+	}
+	s.mu.RUnlock()
+	out := make([]billing.MerchantCredentials, 0, len(keys))
+	for _, key := range keys {
+		c, err := s.Current(ctx, key.tenantID, gateway)
+		if errors.Is(err, billing.ErrCredentialsNotConfigured) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }

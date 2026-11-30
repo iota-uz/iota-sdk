@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -286,8 +287,9 @@ func checked(c MerchantCredentials, tenantID uuid.UUID, gateway Gateway) (Mercha
 	return c, nil
 }
 
-// MerchantAccount is one merchant account a company's payments of a gateway are recorded under: the newest
-// binding of that account, or a zero Binding when only payments without a binding name it.
+// MerchantAccount is one merchant account a company's payments of a gateway are recorded under on one
+// connection: the newest binding of that account on that connection, or a zero Binding for an account only
+// payments without a binding name.
 type MerchantAccount struct {
 	TenantID uuid.UUID
 	Binding  MerchantBinding
@@ -295,11 +297,41 @@ type MerchantAccount struct {
 }
 
 // MerchantDirectory is an optional capability of a Repository: the merchant accounts payments of gateway
-// are recorded under, one per company and account. A gateway request that names no payment (a Payme
+// are recorded under, one per company, connection and account. A gateway request that names no payment (a Payme
 // statement) is authenticated against these accounts rather than against the rows it asks for.
 type MerchantDirectory interface {
 	MerchantAccounts(ctx context.Context, gateway Gateway) ([]MerchantAccount, error)
 }
+
+// ErrOperationInProgress is returned when another attempt of the same provider operation holds it: its
+// provider call may still be under way, so this attempt must not call the provider too.
+var ErrOperationInProgress = errors.New("billing: another attempt of this provider operation is in progress")
+
+// OperationStore is an optional capability of a Repository that makes a provider call's merchant binding
+// durable before the call. BillingService.Create uses it for details that implement ProviderOperation.
+type OperationStore interface {
+	// ClaimOperation stores t — bound by bind, called only when the operation has no stored payment yet —
+	// as the pending payment of operation key, or resumes the payment already pending under key with its
+	// stored binding (taking t's amount and details). Either way the claim is committed on its own,
+	// whatever transaction ctx carries, so a rollback after the provider call cannot lose it; and it leases
+	// the operation to this attempt until lease passes: a concurrent attempt gets ErrOperationInProgress.
+	// The returned payment has its id and binding.
+	ClaimOperation(ctx context.Context, t Transaction, key string, lease time.Duration,
+		bind func(context.Context) (MerchantBinding, error)) (Transaction, error)
+	// ReleaseOperation ends this attempt's lease early (the provider call failed), on its own transaction.
+	ReleaseOperation(ctx context.Context, id uuid.UUID) error
+}
+
+// ConnectionLister is an optional capability of a CredentialsSource: the latest credentials of every
+// company's connection to gateway. A gateway request that names no payment (a Payme statement) is
+// authenticated against them, so a connection is recognised before it has any payment.
+type ConnectionLister interface {
+	// Connections answers ErrConnectionsNotListed when the source cannot enumerate companies.
+	Connections(ctx context.Context, gateway Gateway) ([]MerchantCredentials, error)
+}
+
+// ErrConnectionsNotListed is a ConnectionLister's answer when it cannot enumerate connections.
+var ErrConnectionsNotListed = errors.New("billing: the credentials source does not list connections")
 
 // ProviderOperation is implemented by gateway details whose provider call at creation is keyed by an id
 // the merchant chose and the gateway knows the payment by (Octo shop_transaction_id, Click

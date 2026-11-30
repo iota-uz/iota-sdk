@@ -49,6 +49,19 @@ type ConnectionLocator interface {
 	Find(ctx context.Context, tenantID uuid.UUID, gateway billing.Gateway, connectionID string) (Connection, error)
 }
 
+// TenantConnection is a company's current connection, as a ConnectionEnumerator lists it.
+type TenantConnection struct {
+	TenantID   uuid.UUID
+	Connection Connection
+}
+
+// ConnectionEnumerator is an optional capability of a ConnectionLocator: every company's current connection
+// to a gateway. With it SecretsSource lists connections (billing.ConnectionLister), and a Payme statement
+// recognises a connection before it has any payment.
+type ConnectionEnumerator interface {
+	Connections(ctx context.Context, gateway billing.Gateway) ([]TenantConnection, error)
+}
+
 // DefaultLocator gives each company one connection per gateway, at
 // "<prefix>tenants/<tenant>/billing/<gateway>", with the gateway's name as its id; prefix is the
 // environment ("prod/") and may be empty.
@@ -200,4 +213,32 @@ func parseInt(data map[string]string, key string, required bool) (int64, error) 
 		return 0, fmt.Errorf("%w: click %s is not a number", billing.ErrCredentialsInvalid, key)
 	}
 	return v, nil
+}
+
+var _ billing.ConnectionLister = (*SecretsSource)(nil)
+
+// Connections reads the latest version of every company's current connection to gateway when the locator
+// enumerates them (ConnectionEnumerator), and answers billing.ErrConnectionsNotListed otherwise. A company
+// whose connection holds no value is skipped; any other failure is an error, never a shorter list.
+func (s *SecretsSource) Connections(ctx context.Context, gateway billing.Gateway) ([]billing.MerchantCredentials, error) {
+	enumerator, ok := s.locator.(ConnectionEnumerator)
+	if !ok {
+		return nil, billing.ErrConnectionsNotListed
+	}
+	connections, err := enumerator.Connections(ctx, gateway)
+	if err != nil {
+		return nil, locatorError(err)
+	}
+	out := make([]billing.MerchantCredentials, 0, len(connections))
+	for _, tc := range connections {
+		c, err := s.read(ctx, tc.TenantID, gateway, tc.Connection, 0)
+		if errors.Is(err, billing.ErrCredentialsNotConfigured) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }

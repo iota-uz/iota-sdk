@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	paymeapi "github.com/iota-uz/payme"
@@ -260,6 +261,36 @@ func TestMerchantRotation_Octo_TwoCompanies(t *testing.T) {
 		"33 shop-tx-b2 secret-hash-b3",
 	}, octo.prepared())
 
+	// Another prepare of company B, now in shop 33, is accepted by Octo and its result lost; Octo's
+	// notification arrives before any retry. The claimed payment is recovered from it — signed with the
+	// hash of the shop it is bound to — and a hash of another shop does not recover it.
+	h.repo.failProvidedSave()
+	_, err = h.service.Create(ctx, octoCommand(companyB, "shop-tx-b9"))
+	require.Error(t, err)
+	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b9", "uuid-shop-tx-b9", "hash-b1"),
+		"another shop's hash does not recover the payment")
+	assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-b9", "uuid-shop-tx-b9", "hash-b3"))
+	recovered, err := h.service.GetByDetailsFields(ctx, billing.Octo, []billing.DetailsFieldFilter{
+		{Path: []string{"octo_payment_uuid"}, Operator: billing.OpEqual, Value: "uuid-shop-tx-b9"},
+	})
+	require.NoError(t, err)
+	require.Len(t, recovered, 1)
+	assert.Equal(t, billing.Completed, recovered[0].Status())
+	assert.Equal(t, billing.MerchantBinding{ConnectionID: "octo-b", Version: 2, Account: "33"}, recovered[0].Merchant())
+
+	// While an attempt holds an operation, another attempt does not call Octo a second time.
+	held, err := h.repo.ClaimOperation(ctx, billing.New(500, billing.UZS, billing.Octo,
+		details.NewOctoDetails("shop-tx-a7"), billing.WithTenantID(companyA)), "shop-tx-a7", time.Minute,
+		func(context.Context) (billing.MerchantBinding, error) {
+			return billing.MerchantBinding{ConnectionID: "octo-a", Version: 1, Account: "11"}, nil
+		})
+	require.NoError(t, err)
+	calls := len(octo.prepared())
+	_, err = h.service.Create(ctx, octoCommand(companyA, "shop-tx-a7"))
+	require.ErrorIs(t, err, billing.ErrOperationInProgress)
+	assert.Len(t, octo.prepared(), calls)
+	require.NoError(t, h.repo.ReleaseOperation(ctx, held.ID()))
+
 	// A notification is verified with the hash of the shop its payment was prepared in.
 	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-a1", "uuid-shop-tx-a1", "hash-b1"),
 		"company B's hash does not verify company A's payment")
@@ -278,6 +309,43 @@ func TestMerchantRotation_Octo_TwoCompanies(t *testing.T) {
 	assert.Equal(t, billing.Completed, h.repo.get(b1.ID()).Status())
 	assert.Equal(t, http.StatusBadRequest, h.octoNotify(ctx, t, "shop-tx-b2", "uuid-shop-tx-b2", "hash-b1"))
 	assert.Equal(t, http.StatusOK, h.octoNotify(ctx, t, "shop-tx-b2", "uuid-shop-tx-b2", "hash-b3"))
+}
+
+// A statement is authenticated by connection, before and independently of the period's payments.
+func TestMerchantRotation_PaymeStatementByConnection(t *testing.T) {
+	t.Parallel()
+
+	src := credentials.NewMemorySource()
+	putPayme(t, src, companyA, "payme-a", "merchant-a", "key-a")
+	putPayme(t, src, companyC, "payme-c", "merchant-c", "key-c")
+	h := newRotationHarness(t, src)
+	ctx, _ := newOutboxCtx()
+
+	// Company C is connected and has no payment at all: its key gets an empty statement.
+	res := h.payme(ctx, t, "key-c", "GetStatement", map[string]any{"from": 0, "to": 100})
+	require.Nil(t, res.Error)
+	assert.Empty(t, statementIDs(t, res))
+
+	// Company A pays through connection payme-a, then opens connection payme-a-alt for the same Payme
+	// merchant id with another key. Each key reaches only its own connection's payments.
+	h.createPayme(ctx, t, companyA, "order-1")
+	res = h.payme(ctx, t, "key-a", "CreateTransaction", map[string]any{"id": "pa-1", "time": 10, "amount": 12500, "account": map[string]any{"order_id": "order-1"}})
+	require.Nil(t, res.Error)
+	putPayme(t, src, companyA, "payme-a-alt", "merchant-a", "key-alt")
+	h.createPayme(ctx, t, companyA, "order-2")
+	res = h.payme(ctx, t, "key-alt", "CreateTransaction", map[string]any{"id": "pa-2", "time": 20, "amount": 12500, "account": map[string]any{"order_id": "order-2"}})
+	require.Nil(t, res.Error)
+
+	res = h.payme(ctx, t, "key-a", "GetStatement", map[string]any{"from": 0, "to": 100})
+	require.Nil(t, res.Error)
+	assert.Equal(t, []string{"pa-1"}, statementIDs(t, res))
+	res = h.payme(ctx, t, "key-alt", "GetStatement", map[string]any{"from": 0, "to": 100})
+	require.Nil(t, res.Error)
+	assert.Equal(t, []string{"pa-2"}, statementIDs(t, res))
+
+	res = h.payme(ctx, t, "key-unknown", "GetStatement", map[string]any{"from": 0, "to": 100})
+	require.NotNil(t, res.Error)
+	assert.Equal(t, paymeapi.InsufficientPrivilegesError().Code, res.Error.Code)
 }
 
 // A company without a connection opens no payment: nothing is taken from the environment or from another
@@ -633,7 +701,59 @@ type memoryRepo struct {
 	// failProvided fails the next save of a payment whose provider call completed: the provider accepted
 	// the call and its result is lost.
 	failProvided bool
+	// pending maps a claimed provider operation to its payment; leased marks an attempt holding it.
+	pending map[string]uuid.UUID
+	leased  map[uuid.UUID]bool
 }
+
+func operationKey(t billing.Transaction, key string) string {
+	return t.TenantID().String() + "/" + string(t.Gateway()) + "/" + key
+}
+
+// ClaimOperation is billing.OperationStore in memory: the claim survives whatever happens to the caller.
+func (r *memoryRepo) ClaimOperation(ctx context.Context, t billing.Transaction, key string, _ time.Duration,
+	bind func(context.Context) (billing.MerchantBinding, error)) (billing.Transaction, error) {
+	r.mu.Lock()
+	id, ok := r.pending[operationKey(t, key)]
+	if ok && r.leased[id] {
+		r.mu.Unlock()
+		return nil, billing.ErrOperationInProgress
+	}
+	r.mu.Unlock()
+	if ok {
+		stored := r.get(id)
+		resumed, err := r.Save(ctx, stored.SetAmount(t.Amount().Quantity(), t.Amount().Currency()).SetDetails(t.Details()))
+		if err != nil {
+			return nil, err
+		}
+		r.mu.Lock()
+		r.leased[id] = true
+		r.mu.Unlock()
+		return resumed, nil
+	}
+	binding, err := bind(ctx)
+	if err != nil {
+		return nil, err
+	}
+	saved, err := r.Save(ctx, t.SetMerchant(binding))
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	r.pending[operationKey(t, key)] = saved.ID()
+	r.leased[saved.ID()] = true
+	r.mu.Unlock()
+	return saved, nil
+}
+
+func (r *memoryRepo) ReleaseOperation(_ context.Context, id uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.leased, id)
+	return nil
+}
+
+var _ billing.OperationStore = (*memoryRepo)(nil)
 
 func (r *memoryRepo) failProvidedSave() {
 	r.mu.Lock()
@@ -669,7 +789,7 @@ func (r *memoryRepo) MerchantAccounts(_ context.Context, gateway billing.Gateway
 }
 
 func newMemoryRepo() *memoryRepo {
-	return &memoryRepo{rows: map[uuid.UUID]billing.Transaction{}}
+	return &memoryRepo{rows: map[uuid.UUID]billing.Transaction{}, pending: map[string]uuid.UUID{}, leased: map[uuid.UUID]bool{}}
 }
 
 var _ billing.Repository = (*memoryRepo)(nil)
@@ -748,6 +868,11 @@ func (r *memoryRepo) Save(_ context.Context, tx billing.Transaction) (billing.Tr
 		return nil, err
 	}
 	r.rows[id] = saved
+	if op, ok := saved.Details().(billing.ProviderOperation); ok && op.ProviderDone() {
+		_, key := op.OperationKey()
+		delete(r.pending, operationKey(saved, key))
+		delete(r.leased, id)
+	}
 	return saved, nil
 }
 

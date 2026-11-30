@@ -526,45 +526,87 @@ func (c *PaymeController) checkPerform(httpReq *http.Request, r *paymeapi.CheckP
 	}, nil
 }
 
-// merchantOf is a company's merchant account.
+// merchantOf is a company's merchant account on one of its connections ("" for payments recorded without a
+// binding, which are served by the company's current connection).
 type merchantOf struct {
-	tenantID uuid.UUID
-	account  string
+	tenantID     uuid.UUID
+	connectionID string
+	account      string
 }
 
 func accountOf(entity billing.Transaction) merchantOf {
-	account := entity.Merchant().Account
-	if entity.Merchant().IsZero() {
-		account = billing.DetailsAccount(entity)
+	if binding := entity.Merchant(); !binding.IsZero() {
+		return merchantOf{tenantID: entity.TenantID(), connectionID: binding.ConnectionID, account: binding.Account}
 	}
-	return merchantOf{tenantID: entity.TenantID(), account: account}
+	return merchantOf{tenantID: entity.TenantID(), account: billing.DetailsAccount(entity)}
 }
 
-// requesterAccounts is the merchant accounts, among those Payme payments are recorded under, whose key r
-// carries — each verified with its own credentials (CredentialsResolver.ForTransaction of its newest
-// binding). None is InsufficientPrivileges; an account whose credentials cannot be read is a system error,
-// never a partial answer.
-func (c *PaymeController) requesterAccounts(
+// requesterConnections is the company connections whose Payme key r carries, found without reading the
+// requested period:
+//
+//   - every company's current connection, when the credentials source lists them
+//     (billing.ConnectionLister) — a connection is recognised before it has any payment;
+//   - every connection and account Payme payments are recorded under (billing.MerchantDirectory), each
+//     verified with the credentials its newest payment resolves to — a cashbox the company has left still
+//     reconciles its own payments.
+//
+// None is InsufficientPrivileges, as is a deployment that offers neither listing: a statement is never
+// answered without verifying the key. A credentials outage is a system error, never a partial answer.
+func (c *PaymeController) requesterConnections(
 	r *http.Request,
-	accounts []billing.MerchantAccount,
 	logger *logrus.Entry,
 ) (map[merchantOf]bool, *paymeapi.JSONRPCErrorResponseError) {
+	systemError := func(err error, msg string) (map[merchantOf]bool, *paymeapi.JSONRPCErrorResponseError) {
+		logger.WithError(err).Error(msg)
+		errRPC := paymeapi.InternalSystemError()
+		return nil, &errRPC
+	}
 	matched := map[merchantOf]bool{}
-	for _, account := range accounts {
-		probe := billing.New(0, billing.UZS, billing.Payme,
-			details.NewPaymeDetails("", details.PaymeWithMerchantID(account.Account)),
-			billing.WithTenantID(account.TenantID),
-			billing.WithMerchant(account.Binding),
-		)
-		ok, err := c.verifies(r, probe)
-		if err != nil {
-			logger.WithError(err).WithField("merchant_account", account.Account).Error("Payme credentials of a merchant account cannot be resolved")
-			errRPC := paymeapi.InternalSystemError()
-			return nil, &errRPC
+	sources := 0
+
+	if lister, ok := c.billingService.Credentials().Source().(billing.ConnectionLister); ok {
+		connections, err := lister.Connections(r.Context(), billing.Payme)
+		switch {
+		case errors.Is(err, billing.ErrConnectionsNotListed):
+		case err != nil:
+			return systemError(err, "Failed to list Payme connections in GetStatement")
+		default:
+			sources++
+			for _, creds := range connections {
+				if creds.Gateway != billing.Payme || creds.Payme == nil || creds.Validate() != nil {
+					continue
+				}
+				if paymeauth.ValidateBasicAuth(r, c.payme.User, creds.Payme.SecretKey) == nil {
+					matched[merchantOf{tenantID: creds.TenantID, connectionID: creds.Binding.ConnectionID, account: creds.Binding.Account}] = true
+				}
+			}
 		}
-		if ok {
-			matched[merchantOf{tenantID: account.TenantID, account: account.Account}] = true
+	}
+
+	accounts, listed, err := c.billingService.MerchantAccounts(r.Context(), billing.Payme)
+	if err != nil {
+		return systemError(err, "Failed to list Payme merchant accounts in GetStatement")
+	}
+	if listed {
+		sources++
+		for _, account := range accounts {
+			probe := billing.New(0, billing.UZS, billing.Payme,
+				details.NewPaymeDetails("", details.PaymeWithMerchantID(account.Account)),
+				billing.WithTenantID(account.TenantID),
+				billing.WithMerchant(account.Binding),
+			)
+			ok, err := c.verifies(r, probe)
+			if err != nil {
+				return systemError(err, "Payme credentials of a merchant account cannot be resolved")
+			}
+			if ok {
+				matched[accountOf(probe)] = true
+			}
 		}
+	}
+
+	if sources == 0 {
+		logger.Error("GetStatement cannot authenticate: neither the credentials source nor the repository lists Payme connections")
 	}
 	if len(matched) == 0 {
 		logger.Error("Payme authentication failed in GetStatement")
@@ -572,55 +614,6 @@ func (c *PaymeController) requesterAccounts(
 		return nil, &errRPC
 	}
 	return matched, nil
-}
-
-// ownTransactions is the fallback of a repository that cannot list merchant accounts: it keeps, of a
-// statement's transactions, those of the merchant account whose key the request carries. Transactions are grouped by their merchant binding and each group is verified once with
-// its own credentials: a statement never lists another cashbox's or another company's payments. A
-// non-empty period none of whose accounts the key verifies is refused.
-func (c *PaymeController) ownTransactions(
-	r *http.Request,
-	entities []billing.Transaction,
-	logger *logrus.Entry,
-) ([]billing.Transaction, *paymeapi.JSONRPCErrorResponseError) {
-	type merchantKey struct {
-		tenantID uuid.UUID
-		binding  billing.MerchantBinding
-		account  string
-	}
-	verdicts := map[merchantKey]bool{}
-	own := make([]billing.Transaction, 0, len(entities))
-	unavailable := false
-	for _, entity := range entities {
-		key := merchantKey{tenantID: entity.TenantID(), binding: entity.Merchant()}
-		if key.binding.IsZero() {
-			key.account = billing.DetailsAccount(entity)
-		}
-		ok, seen := verdicts[key]
-		if !seen {
-			verified, err := c.verifies(r, entity)
-			if err != nil {
-				unavailable = true
-				logger.WithError(err).WithField("billing_transaction_id", entity.ID()).Error("Payme credentials of the transaction cannot be resolved")
-			}
-			ok = verified
-			verdicts[key] = ok
-		}
-		if ok {
-			own = append(own, entity)
-		}
-	}
-	if unavailable {
-		// A group that could not be resolved may be the requester's: never answer an incomplete statement.
-		errRPC := paymeapi.InternalSystemError()
-		return nil, &errRPC
-	}
-	if len(own) == 0 && len(entities) > 0 {
-		logger.Error("Payme authentication failed in GetStatement")
-		errRPC := paymeapi.InsufficientPrivilegesError()
-		return nil, &errRPC
-	}
-	return own, nil
 }
 
 func activePaymeTransactions(entities []billing.Transaction) []billing.Transaction {
@@ -808,21 +801,11 @@ func (c *PaymeController) perform(httpReq *http.Request, r *paymeapi.PerformTran
 }
 
 func (c *PaymeController) getStatement(httpReq *http.Request, r *paymeapi.GetStatementRequest, logger *logrus.Entry) (*paymeapi.GetStatementResponse, *paymeapi.JSONRPCErrorResponseError) {
-	// The requester is identified before the period is read: the merchant accounts whose key the request
-	// carries. A statement then lists only their payments, an empty one included.
-	accounts, listed, err := c.billingService.MerchantAccounts(httpReq.Context(), billing.Payme)
-	if err != nil {
-		logger.WithError(err).Error("Failed to list Payme merchant accounts in GetStatement")
-		errRPC := paymeapi.InternalSystemError()
-		return nil, &errRPC
-	}
-	var requester map[merchantOf]bool
-	if listed {
-		var errAuth *paymeapi.JSONRPCErrorResponseError
-		requester, errAuth = c.requesterAccounts(httpReq, accounts, logger)
-		if errAuth != nil {
-			return nil, errAuth
-		}
+	// The requester is identified before the period is read: the company connections whose key the
+	// request carries. A statement then lists only their payments, an empty one included.
+	requester, errAuth := c.requesterConnections(httpReq, logger)
+	if errAuth != nil {
+		return nil, errAuth
 	}
 
 	entities, err := c.billingService.GetByDetailsFields(
@@ -845,21 +828,13 @@ func (c *PaymeController) getStatement(httpReq *http.Request, r *paymeapi.GetSta
 		return nil, &errRPC
 	}
 
-	if listed {
-		own := make([]billing.Transaction, 0, len(entities))
-		for _, entity := range entities {
-			if requester[accountOf(entity)] {
-				own = append(own, entity)
-			}
-		}
-		entities = own
-	} else {
-		var errAuth *paymeapi.JSONRPCErrorResponseError
-		entities, errAuth = c.ownTransactions(httpReq, entities, logger)
-		if errAuth != nil {
-			return nil, errAuth
+	own := make([]billing.Transaction, 0, len(entities))
+	for _, entity := range entities {
+		if requester[accountOf(entity)] {
+			own = append(own, entity)
 		}
 	}
+	entities = own
 
 	sts := make([]paymeapi.StatementTransaction, 0, len(entities))
 	for _, entity := range entities {

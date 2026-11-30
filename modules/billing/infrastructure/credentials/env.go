@@ -88,3 +88,11 @@ func (s *EnvSource) Version(ctx context.Context, tenantID uuid.UUID, gateway bil
 	}
 	return s.Current(ctx, tenantID, gateway)
 }
+
+var _ billing.ConnectionLister = (*EnvSource)(nil)
+
+// Connections answers billing.ErrConnectionsNotListed: the environment's account belongs to no company in
+// particular.
+func (s *EnvSource) Connections(context.Context, billing.Gateway) ([]billing.MerchantCredentials, error) {
+	return nil, billing.ErrConnectionsNotListed
+}
