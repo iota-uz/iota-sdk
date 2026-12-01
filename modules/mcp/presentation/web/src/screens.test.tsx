@@ -206,7 +206,7 @@ describe('Policies', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await screen.findByText('Policy saved.')
     expect(server.calls.find((c) => c.method === 'POST')?.body).toEqual({
-      defaults: { mode: 'auto_guarded', max_batch_size: 10, max_amount_minor_by_currency: { UZS: 1_000_000_000, USD: 25_000 }, approval_ops: ['delete'] },
+      defaults: { mode: 'auto_guarded', max_batch_size: 100, max_amount_minor_by_currency: { UZS: 1_000_000_000, USD: 25_000 }, approval_ops: ['delete'] },
     })
     fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0]!)
     await waitFor(() => expect(document.querySelector('dialog[open] [data-test-id="dialog-confirm-btn"]')).toBeTruthy())
