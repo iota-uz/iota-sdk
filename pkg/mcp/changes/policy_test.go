@@ -108,15 +108,15 @@ func TestPolicyEngine_DefaultAutoGuarded(t *testing.T) {
 			substr: "delete",
 		},
 		{
-			name: "batch over 10 requires approval",
+			name: "batch over 100 requires approval",
 			items: func() []changes.PolicyEvalItem {
-				out := make([]changes.PolicyEvalItem, 11)
+				out := make([]changes.PolicyEvalItem, changes.DefaultAutoGuardedMaxBatch+1)
 				for i := range out {
 					out[i] = safeItem("client", "create")
 				}
 				return out
 			},
-			substr: "batch size 11",
+			substr: "batch size 101",
 		},
 		{
 			name: "UZS over 10M minor units requires approval",
@@ -275,5 +275,56 @@ func TestPolicyEngine_StandingGrantsPrecedence(t *testing.T) {
 	hugePayment := bigPayment
 	hugePayment.Facts.AmountMinor = maxAmt + 1
 	dec = engine.Evaluate(p, []changes.PolicyEvalItem{hugePayment}, nil, active, now)
+	assert.True(t, dec.RequireApproval)
+}
+
+func TestPolicyEngine_TenantDefaultsOverride(t *testing.T) {
+	t.Parallel()
+
+	engine := changes.DefaultAutoGuardedPolicy()
+	p := testPrincipal()
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+
+	makeBatch := func(n int) []changes.PolicyEvalItem {
+		out := make([]changes.PolicyEvalItem, n)
+		for i := range out {
+			out[i] = changes.PolicyEvalItem{
+				Change: changes.Change{Entity: "client", Op: "create"},
+			}
+		}
+		return out
+	}
+
+	// Stored tenant_defaults row (as persisted by modules/mcp UI with Enabled=false)
+	// overrides MaxBatchSize and MaxAmountMinorByCurrency.
+	tenantDefaults := []changes.PolicyRule{{
+		ID:          "defaults-1",
+		ScopeType:   changes.PolicyDefaultsScopeType,
+		Entity:      "*",
+		Op:          "*",
+		Mode:        changes.ModeAutoGuarded,
+		Description: `{"mode":"auto_guarded","max_batch_size":150,"max_amount_minor_by_currency":{"USD":500000}}`,
+		Enabled:     false,
+	}}
+
+	dec := engine.Evaluate(p, makeBatch(120), tenantDefaults, nil, now)
+	assert.Equal(t, changes.ModeAuto, dec.Mode)
+	assert.False(t, dec.RequireApproval)
+
+	dec = engine.Evaluate(p, makeBatch(151), tenantDefaults, nil, now)
+	assert.Equal(t, changes.ModeApprove, dec.Mode)
+	assert.True(t, dec.RequireApproval)
+	assert.Contains(t, dec.Reasons[0], "limit of 150")
+
+	// Amount override: 3,000 USD passes under 5,000 USD override, 6,000 USD escalates.
+	usdPayment := changes.PolicyEvalItem{
+		Change: changes.Change{Entity: "payment", Op: "create"},
+		Facts:  changes.RiskFacts{Currency: "USD", AmountMinor: 3_000_00},
+	}
+	dec = engine.Evaluate(p, []changes.PolicyEvalItem{usdPayment}, tenantDefaults, nil, now)
+	assert.False(t, dec.RequireApproval)
+
+	usdPayment.Facts.AmountMinor = 6_000_00
+	dec = engine.Evaluate(p, []changes.PolicyEvalItem{usdPayment}, tenantDefaults, nil, now)
 	assert.True(t, dec.RequireApproval)
 }

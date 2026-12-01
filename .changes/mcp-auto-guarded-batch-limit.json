@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Raise default MCP auto_guarded max batch size to 100 and apply tenant_defaults overrides from MCP Policies UI in PolicyEngine"
+}
