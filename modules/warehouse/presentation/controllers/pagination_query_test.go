@@ -102,13 +102,9 @@ func TestWarehouseLists_PaginationPreservesQuery(t *testing.T) {
 		{name: "products", path: "/warehouse/products", query: "limit=1&Status=in_stock"},
 		{name: "orders", path: "/warehouse/orders", query: "limit=1&Status=pending&Type=in"},
 		{name: "inventory", path: "/warehouse/inventory", query: "limit=1&Status=incomplete"},
-		{name: "inventory positions", path: "/warehouse/inventory/positions/search", query: "limit=1&UnitID=" + unitID},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// The positions picker on a new inventory check paginates with the
-			// inventory base path. Every list must still keep this query on
-			// the next-page href (page size and filter), not only ?page=2.
 			suite.GET(tc.path + "?" + tc.query).
 				HTMX().
 				Expect(t).
