@@ -231,8 +231,13 @@ func TestLookup_Rejections(t *testing.T) {
 	assert.Zero(t, f.prepared.Load(), "lookup must never reach a write handler")
 
 	side := failure(t, f.lookup(t, ctx, "prepare_changes", map[string]any{}))
-	assert.Contains(t, side.Message, "execute")
+	assert.Contains(t, side.Message, `execute({code: "emit(await tools.prepare_changes({...}))"})`)
 	assert.Equal(t, "side_effects", side.Issues[0].Code)
+
+	// An unauthorized read-only caller must not be told a write method exists.
+	readOnlyCtx := caller(uuid.New(), "app:read")
+	readOnlyWrite := failure(t, f.lookup(t, readOnlyCtx, "prepare_changes", map[string]any{}))
+	assert.Equal(t, mcp.CodeNotFound, readOnlyWrite.Code)
 }
 
 func TestLookup_RequiresItsOwnPolicyAndIdentity(t *testing.T) {

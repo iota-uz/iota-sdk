@@ -38,7 +38,8 @@ const (
 		SET transaction_id = $1, category_id = $2, updated_at = COALESCE($3, NOW())
 		WHERE id = $4 AND tenant_id = $5`
 
-	expenseDeleteQuery = `DELETE FROM expenses WHERE id = $1 AND tenant_id = $2`
+	expenseDeleteQuery        = `DELETE FROM expenses WHERE id = $1 AND tenant_id = $2`
+	expenseDeleteRelatedQuery = `DELETE FROM transactions WHERE id = $1 AND tenant_id = $2`
 
 	// Attachment queries
 	expenseAttachmentsQuery = `SELECT upload_id FROM expense_attachments WHERE expense_id = $1`
@@ -367,8 +368,17 @@ func (g *GormExpenseRepository) Delete(ctx context.Context, id uuid.UUID) error 
 	if err != nil {
 		return errors.Wrap(err, "failed to get transaction")
 	}
+	entity, err := g.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, expenseDeleteQuery, id, tenantID); err != nil {
 		return errors.Wrap(err, fmt.Sprintf("failed to delete expense with ID: %s", id))
+	}
+	if entity.TransactionID() != uuid.Nil {
+		if _, err := tx.Exec(ctx, expenseDeleteRelatedQuery, entity.TransactionID(), tenantID); err != nil {
+			return errors.Wrap(err, fmt.Sprintf("failed to delete transaction for expense with ID: %s", id))
+		}
 	}
 	return nil
 }

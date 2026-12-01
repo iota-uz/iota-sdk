@@ -188,12 +188,31 @@ func TestGormExpenseRepository_UpdateAndDelete_OtherTenantUntouched(t *testing.T
 
 	_, err := repo.Update(f.Ctx, foreign.SetComment("hijacked"))
 	require.ErrorIs(t, err, persistence.ErrExpenseNotFound)
-	require.NoError(t, repo.Delete(f.Ctx, foreign.ID()))
+	require.ErrorIs(t, repo.Delete(f.Ctx, foreign.ID()), persistence.ErrExpenseNotFound)
 
 	stored, err := repo.GetByID(otherCtx, foreign.ID())
 	require.NoError(t, err)
 	require.Equal(t, "before", stored.Comment())
 	require.Equal(t, foreign.UpdatedAt(), stored.UpdatedAt())
+}
+
+func TestGormExpenseRepository_Delete_RemovesLinkedTransaction(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t)
+	require.NoError(t, corepersistence.NewCurrencyRepository().Create(f.Ctx, currency.USD))
+	repo := newExpenseRepository()
+
+	created := newTestExpense(t, f.Ctx, repo)
+	require.NotEqual(t, uuid.Nil, created.TransactionID())
+
+	require.NoError(t, repo.Delete(f.Ctx, created.ID()))
+
+	_, err := repo.GetByID(f.Ctx, created.ID())
+	require.ErrorIs(t, err, persistence.ErrExpenseNotFound)
+
+	var txCount int
+	require.NoError(t, f.Tx.QueryRow(f.Ctx, "SELECT COUNT(*) FROM transactions WHERE id = $1", created.TransactionID()).Scan(&txCount))
+	require.Equal(t, 0, txCount, "linked transaction must be deleted when expense is deleted")
 }
 
 func TestGormPaymentRepository_RejectsCategoryOfOtherTenant(t *testing.T) {

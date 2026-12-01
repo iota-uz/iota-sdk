@@ -27,8 +27,8 @@ import (
 )
 
 const (
-	defaultPlanTTL           = 30 * time.Minute
-	defaultApprovalTTL       = 30 * time.Minute
+	defaultPlanTTL           = 24 * time.Hour
+	defaultApprovalTTL       = 24 * time.Hour
 	defaultMaxChanges        = 200
 	defaultMaxEffectAttempts = 5
 	pendingRetryAfter        = 2 * time.Second

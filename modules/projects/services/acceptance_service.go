@@ -15,10 +15,24 @@ type AcceptanceService struct {
 	repo          acceptance.Repository
 	projectRepo   project.Repository
 	historyWriter history.Writer
+	accrualHook   AcceptanceAccrualHook
 }
 
-func NewAcceptanceService(repo acceptance.Repository, projectRepo project.Repository, historyWriter history.Writer) *AcceptanceService {
-	return &AcceptanceService{repo: repo, projectRepo: projectRepo, historyWriter: historyWriter}
+func NewAcceptanceService(
+	repo acceptance.Repository,
+	projectRepo project.Repository,
+	historyWriter history.Writer,
+	accrualHook AcceptanceAccrualHook,
+) *AcceptanceService {
+	if accrualHook == nil {
+		accrualHook = NewNoAcceptanceAccrualHook()
+	}
+	return &AcceptanceService{
+		repo:          repo,
+		projectRepo:   projectRepo,
+		historyWriter: historyWriter,
+		accrualHook:   accrualHook,
+	}
 }
 
 func (s *AcceptanceService) GetByID(ctx context.Context, id uuid.UUID) (acceptance.Document, error) {
@@ -79,6 +93,9 @@ func (s *AcceptanceService) Update(
 		}); err != nil {
 			return err
 		}
+		if err := s.syncAccrual(txCtx, document, updated); err != nil {
+			return err
+		}
 		return publishAcceptanceSigned(txCtx, document, updated)
 	})
 	if err != nil {
@@ -99,8 +116,14 @@ func (s *AcceptanceService) Cancel(ctx context.Context, projectID, id uuid.UUID)
 
 func (s *AcceptanceService) Delete(ctx context.Context, projectID, id uuid.UUID) error {
 	return composables.InTx(ctx, func(txCtx context.Context) error {
+		if err := s.repo.Lock(txCtx, id); err != nil {
+			return err
+		}
 		document, err := s.projectDocument(txCtx, projectID, id)
 		if err != nil {
+			return err
+		}
+		if err := s.accrualHook.OnUnrecognized(txCtx, document); err != nil {
 			return err
 		}
 		if err := s.repo.Delete(txCtx, id); err != nil {
@@ -153,10 +176,23 @@ func (s *AcceptanceService) changeStatus(
 		}); err != nil {
 			return err
 		}
+		if err := s.syncAccrual(txCtx, document, updated); err != nil {
+			return err
+		}
 		return publishAcceptanceSigned(txCtx, document, updated)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return updated, nil
+}
+
+func (s *AcceptanceService) syncAccrual(ctx context.Context, before, after acceptance.Document) error {
+	if after.Status() == acceptance.StatusSigned {
+		return s.accrualHook.SyncSigned(ctx, after)
+	}
+	if before.Status() == acceptance.StatusSigned {
+		return s.accrualHook.OnUnrecognized(ctx, after)
+	}
+	return nil
 }
