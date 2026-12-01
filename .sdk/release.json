@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Add finance accruals and M:N payment allocations (accruals, payment_allocations) with automatic revenue recognition on signed project acceptance documents"
+    }
+  ],
+  "source": "ea6dc004c53b06916780418a480db451a21068c0",
+  "version": "0.63.0"
+}
