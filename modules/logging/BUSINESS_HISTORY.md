@@ -281,5 +281,6 @@ the deleted parent.
 | `crm/ChatService.SendMessage`, `crm/ChatService.AddMessageToChat`, `crm/ChatService.Save`, `crm/ChatService.Delete` | Correspondence threads, not business objects |
 | `crm/MessageTemplateService.Create`, `crm/MessageTemplateService.Update`, `crm/MessageTemplateService.Delete` | Message templates are configuration |
 | `finance/MoneyAccountService.RecalculateBalance` | Recomputes the balance from transactions inside the caller's transaction; the caller records the business event |
+| `finance/AccrualService.Create`, `finance/AccrualService.Update`, `finance/AccrualService.Post`, `finance/AccrualService.Cancel`, `finance/AccrualService.Delete`, `finance/AccrualService.UpsertFromSource`, `finance/AccrualService.CancelBySource` | Accrual ledger mutations; source-backed accruals are recorded by their owning document (acceptance/expense/payment) and manual accrual history will follow with UI |
 | `projects/ProjectStageService.UpdatePaidAmounts` | No-op: paid amounts are computed on read |
 | `warehouse/PositionService.LoadFromFilePath`, `warehouse/PositionService.UpdateWithFile` | No entry point calls them; nested position, unit and product events are still recorded in the caller's operation |

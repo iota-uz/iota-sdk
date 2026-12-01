@@ -58,9 +58,13 @@ func (s *AccrualService) publishAfterCommit(txCtx context.Context, event any) er
 	if s.publisher == nil || event == nil {
 		return nil
 	}
-	return composables.AfterCommit(txCtx, func() {
+	err := composables.AfterCommit(txCtx, func() {
 		s.publisher.Publish(event)
 	})
+	if errors.Is(err, composables.ErrNoCommitOwner) {
+		return nil
+	}
+	return err
 }
 
 func (s *AccrualService) Create(ctx context.Context, entity accrual.Accrual) (accrual.Accrual, error) {
