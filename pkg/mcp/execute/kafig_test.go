@@ -392,3 +392,35 @@ emit({
 	require.Len(t, out.Emitted, 1)
 	assert.JSONEq(t, `{"host":"undefined","fetch":"undefined","process":"undefined","require":"undefined","jsonFrozen":true,"toolsFrozen":true}`, string(out.Emitted[0]))
 }
+
+func TestKafig_ToolDescriptionAndJSErrorHints(t *testing.T) {
+	f := newKafigFixture(t)
+
+	desc := f.runner.Tool().Spec().Description
+	assert.Contains(t, desc, `await tools.<name>({ ... })`)
+
+	// Compile-time Python-style syntax error returns js_error with JS object call hint.
+	syntaxOut := f.run(t, f.ctx, execute.Input{Code: `await tools.apply_changes(changes=[{"op": "create"}], reason="test")`})
+	assert.Equal(t, execute.StatusFailed, syntaxOut.Status)
+	require.NotNil(t, syntaxOut.Error)
+	assert.Equal(t, execute.ErrorJS, syntaxOut.Error.Code)
+	assert.Contains(t, syntaxOut.Error.Message, `await tools.<name>({ ... })`)
+
+	// Runtime ReferenceError from Python keyword argument assignment returns js_error with JS object call hint.
+	kwargOut := f.run(t, f.ctx, execute.Input{Code: `await tools.automation_get(id="wf-1")`})
+	assert.Equal(t, execute.StatusFailed, kwargOut.Status)
+	require.NotNil(t, kwargOut.Error)
+	assert.Equal(t, execute.ErrorJS, kwargOut.Error.Code)
+	assert.Contains(t, kwargOut.Error.Message, `await tools.<name>({ ... })`)
+
+	// Ordinary JS syntax and ReferenceError do not include the Python hint.
+	jsTypo := f.run(t, f.ctx, execute.Input{Code: `const x = {`})
+	assert.Equal(t, execute.StatusFailed, jsTypo.Status)
+	require.NotNil(t, jsTypo.Error)
+	assert.NotContains(t, jsTypo.Error.Message, `not Python`)
+
+	jsRef := f.run(t, f.ctx, execute.Input{Code: `emit(undeclaredVar)`})
+	assert.Equal(t, execute.StatusFailed, jsRef.Status)
+	require.NotNil(t, jsRef.Error)
+	assert.NotContains(t, jsRef.Error.Message, `not Python`)
+}

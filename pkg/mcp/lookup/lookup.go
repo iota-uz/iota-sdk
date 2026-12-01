@@ -97,9 +97,13 @@ func (t *tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 			mcp.Issue{Path: "/method", Code: "not_found", Message: "unknown or unavailable method"})
 	}
 	if !spec.Annotations.ReadOnly {
-		return nil, mcp.Fail(mcp.CodeInvalidInput, mcp.RecoveryFixInput,
-			"method "+in.Method+" has side effects and runs only through execute: r = await tools."+in.Method+"(...)",
-			mcp.Issue{Path: "/method", Code: "side_effects", Message: "use execute"})
+		return nil, writeMethodViaExecuteError(in.Method)
 	}
 	return t.engine.Call(ctx, in.Method, in.Input), nil
+}
+
+func writeMethodViaExecuteError(method string) *mcp.Failure {
+	return mcp.Fail(mcp.CodeInvalidInput, mcp.RecoveryFixInput,
+		`method `+method+` is a write operation and must be called via execute({code: "emit(await tools.`+method+`({...}))"})`,
+		mcp.Issue{Path: "/method", Code: "side_effects", Message: "use execute"})
 }

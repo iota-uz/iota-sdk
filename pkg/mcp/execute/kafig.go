@@ -47,6 +47,7 @@ const (
 	kafigCompileCacheSize   = 64
 	kafigEntryHeader        = "\nvar __mcpEntry = async function(tools, emit, console) {\n"
 	kafigEntryFooter        = "\n};\n"
+	jsObjectCallHint        = `execute runs JavaScript/TypeScript, not Python; pass a single JS object argument, e.g. await tools.<name>({ ... })`
 )
 
 var (
@@ -130,6 +131,7 @@ type kafigRuntime struct {
 }
 
 type compiledScript struct {
+	source    string
 	script    string
 	sourceMap []byte
 }
@@ -336,9 +338,9 @@ func (k *kafigRuntime) compile(code string) (*compiledScript, *RunError) {
 		Plugins:   []esbuild.Plugin{noExecuteImports},
 	})
 	if len(res.Errors) > 0 {
-		return nil, formatCompileError(res.Errors)
+		return nil, formatCompileError(code, res.Errors)
 	}
-	out := &compiledScript{}
+	out := &compiledScript{source: code}
 	for _, f := range res.OutputFiles {
 		switch {
 		case strings.HasSuffix(f.Path, ".js.map"):
@@ -354,7 +356,7 @@ func (k *kafigRuntime) compile(code string) (*compiledScript, *RunError) {
 	return out, nil
 }
 
-func formatCompileError(msgs []esbuild.Message) *RunError {
+func formatCompileError(source string, msgs []esbuild.Message) *RunError {
 	for _, m := range msgs {
 		if strings.Contains(m.Text, ErrUnsupportedInExecute.Error()) {
 			return &RunError{Code: ErrorUnsupportedInExecute, Message: formatEsbuildMessage(m)}
@@ -365,7 +367,18 @@ func formatCompileError(msgs []esbuild.Message) *RunError {
 	if len(msgs) > 1 {
 		msg += " (and more errors)"
 	}
-	return &RunError{Code: ErrorJS, Message: "SyntaxError: " + msg}
+	out := "SyntaxError: " + msg
+	if looksLikePythonSyntax(source) {
+		out += " (" + jsObjectCallHint + ")"
+	}
+	return &RunError{Code: ErrorJS, Message: out}
+}
+
+var pythonCallKwargRe = regexp.MustCompile(`\btools\.[A-Za-z0-9_.]+\s*\([^)]*\b[A-Za-z_][A-Za-z0-9_]*\s*=[^=]`)
+var pythonKeywordRe = regexp.MustCompile(`(?m)^\s*(?:def\s+[A-Za-z_]|from\s+[A-Za-z_].*\s+import\s+|import\s+[A-Za-z_][A-Za-z0-9_]*\s*$)|\b(?:None|True|False)\b`)
+
+func looksLikePythonSyntax(source string) bool {
+	return pythonCallKwargRe.MatchString(source) || pythonKeywordRe.MatchString(source)
 }
 
 func formatEsbuildMessage(m esbuild.Message) string {
@@ -905,6 +918,9 @@ func classifyJSFailure(
 		if hints := st.formatKeyHints(); hints != "" {
 			full += "\n" + hints
 		}
+	}
+	if name == "ReferenceError" && strings.Contains(lower, "is not defined") && looksLikePythonSyntax(compiled.source) {
+		full += " (" + jsObjectCallHint + ")"
 	}
 	return StatusFailed, &RunError{Code: ErrorJS, Message: full}, mappedStack
 }

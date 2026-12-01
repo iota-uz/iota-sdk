@@ -54,6 +54,22 @@ CREATE INDEX IF NOT EXISTS payment_allocations_tenant_tx_idx
 CREATE INDEX IF NOT EXISTS payment_allocations_tenant_accrual_idx
     ON public.payment_allocations (tenant_id, accrual_id);
 
+CREATE TABLE IF NOT EXISTS public.debt_transactions (
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id      uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+    debt_id        uuid NOT NULL REFERENCES public.debts(id) ON DELETE CASCADE,
+    transaction_id uuid NOT NULL REFERENCES public.transactions(id) ON DELETE CASCADE,
+    kind           varchar(20) NOT NULL CHECK (kind IN ('ORIGINATION', 'REPAYMENT')),
+    amount         bigint NOT NULL CHECK (amount > 0),
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, debt_id, transaction_id)
+);
+
+CREATE INDEX IF NOT EXISTS debt_transactions_tenant_debt_idx
+    ON public.debt_transactions (tenant_id, debt_id);
+CREATE INDEX IF NOT EXISTS debt_transactions_tenant_tx_idx
+    ON public.debt_transactions (tenant_id, transaction_id);
+
 CREATE OR REPLACE VIEW analytics.accruals AS
 SELECT a.id, a.tenant_id, a.direction, a.status, a.accounting_period, a.due_date,
        a.amount, a.currency_code, a.expense_category_id, a.payment_category_id,
@@ -77,8 +93,16 @@ FROM public.payment_allocations pa
 WHERE pa.tenant_id = current_setting('app.tenant_id', true)::uuid;
 GRANT SELECT ON TABLE analytics.payment_allocations TO bichat_agent_role;
 
+CREATE OR REPLACE VIEW analytics.debt_transactions AS
+SELECT dt.id, dt.tenant_id, dt.debt_id, dt.transaction_id, dt.kind, dt.amount, dt.created_at
+FROM public.debt_transactions dt
+WHERE dt.tenant_id = current_setting('app.tenant_id', true)::uuid;
+GRANT SELECT ON TABLE analytics.debt_transactions TO bichat_agent_role;
+
 -- +migrate Down
+DROP VIEW IF EXISTS analytics.debt_transactions;
 DROP VIEW IF EXISTS analytics.payment_allocations;
 DROP VIEW IF EXISTS analytics.accruals;
+DROP TABLE IF EXISTS public.debt_transactions;
 DROP TABLE IF EXISTS public.payment_allocations;
 DROP TABLE IF EXISTS public.accruals;

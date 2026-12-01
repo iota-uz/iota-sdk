@@ -156,6 +156,17 @@ func TestReports_ToolsAndParityHelpers(t *testing.T) {
 	require.NoError(t, json.Unmarshal(runRes.Data, &doc))
 	assert.Equal(t, "/finance/reports/income-statement?from=2026-01-01&to=2026-01-31", doc.ScreenURL)
 
+	// reports_run accepts "report" as a forgiving alias for "report_id".
+	aliasRunRes := engine.Call(ctx, reports.ToolRun, json.RawMessage(`{"report":"income_statement","params":{"from":"2026-01-01","to":"2026-01-31"}}`))
+	require.True(t, aliasRunRes.OK, "%+v", aliasRunRes.Error)
+	var aliasDoc reports.ReportDocument
+	require.NoError(t, json.Unmarshal(aliasRunRes.Data, &aliasDoc))
+	assert.Equal(t, "income_statement", aliasDoc.ReportID)
+
+	// reports_drill also accepts "report" as a forgiving alias for "report_id".
+	aliasDrillRes := engine.Call(ctx, reports.ToolDrill, json.RawMessage(`{"report":"income_statement","token":"rev:q1"}`))
+	require.True(t, aliasDrillRes.OK, "%+v", aliasDrillRes.Error)
+
 	// ReconcileDrill parity check through reports_drill tool.
 	reports.ReconcileDrill(t, &doc, func(token string) (*reports.DrillResult, error) {
 		raw, err := json.Marshal(map[string]string{"report_id": "income_statement", "token": token})
