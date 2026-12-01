@@ -105,7 +105,7 @@ func (c *InventoryController) viewModelChecks(r *http.Request) (*InventoryCheckP
 		return nil, errors.Wrap(err, "Error counting inventory checks")
 	}
 	return &InventoryCheckPaginatedResponse{
-		PaginationState: pagination.New(c.basePath, paginationParams.Page, int(total), params.Limit),
+		PaginationState: pagination.NewWithQuery(c.basePath, r.URL.Query(), paginationParams.Page, int(total), params.Limit),
 		Checks:          viewChecks,
 	}, nil
 }
@@ -157,7 +157,7 @@ func (c *InventoryController) viewModelPositions(r *http.Request) (*PositionPagi
 		return nil, errors.Wrap(err, "Error counting positions")
 	}
 	return &PositionPaginatedResponse{
-		PaginationState: pagination.New(c.basePath, paginationParams.Page, int(total), params.Limit),
+		PaginationState: pagination.NewWithQuery(c.basePath, r.URL.Query(), paginationParams.Page, int(total), params.Limit),
 		Positions:       mapping.MapViewModels(entities, mappers.PositionToViewModel),
 	}, nil
 }

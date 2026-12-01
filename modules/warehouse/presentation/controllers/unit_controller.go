@@ -101,7 +101,7 @@ func (c *UnitsController) viewModelUnits(r *http.Request) (*UnitPaginatedRespons
 		return nil, errors.Wrap(err, "Error counting units")
 	}
 	return &UnitPaginatedResponse{
-		PaginationState: pagination.New(c.basePath, paginationParams.Page, int(total), params.Limit),
+		PaginationState: pagination.NewWithQuery(c.basePath, r.URL.Query(), paginationParams.Page, int(total), params.Limit),
 		Units:           viewUnits,
 	}, nil
 }

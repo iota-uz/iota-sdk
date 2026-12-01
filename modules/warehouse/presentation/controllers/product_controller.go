@@ -116,7 +116,7 @@ func (c *ProductsController) getViewModelProducts(r *http.Request) (*PaginatedRe
 
 	return &PaginatedResponse{
 		Products:        viewProducts,
-		PaginationState: pagination.New(c.basePath, paginationParams.Page, int(total), params.Limit),
+		PaginationState: pagination.NewWithQuery(c.basePath, r.URL.Query(), paginationParams.Page, int(total), params.Limit),
 	}, nil
 }
 
