@@ -374,7 +374,7 @@ func formatCompileError(source string, msgs []esbuild.Message) *RunError {
 	return &RunError{Code: ErrorJS, Message: out}
 }
 
-var pythonCallKwargRe = regexp.MustCompile(`\btools\.[A-Za-z0-9_.]+\s*\([^)]*\b[A-Za-z_][A-Za-z0-9_]*\s*=[^=]`)
+var pythonCallKwargRe = regexp.MustCompile(`\btools\.[A-Za-z0-9_.]+\s*\([^)]*\b[A-Za-z_][A-Za-z0-9_]*\s*=[^=>]`)
 var pythonKeywordRe = regexp.MustCompile(`(?m)^\s*(?:def\s+[A-Za-z_]|from\s+[A-Za-z_].*\s+import\s+|import\s+[A-Za-z_][A-Za-z0-9_]*\s*$)|\b(?:None|True|False)\b`)
 
 func looksLikePythonSyntax(source string) bool {

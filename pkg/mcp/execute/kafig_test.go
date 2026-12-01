@@ -423,4 +423,9 @@ func TestKafig_ToolDescriptionAndJSErrorHints(t *testing.T) {
 	assert.Equal(t, execute.StatusFailed, jsRef.Status)
 	require.NotNil(t, jsRef.Error)
 	assert.NotContains(t, jsRef.Error.Message, `not Python`)
+
+	jsArrow := f.run(t, f.ctx, execute.Input{Code: `await tools.automation_get({id: ["wf-1"].find(x => x === missingID)})`})
+	assert.Equal(t, execute.StatusFailed, jsArrow.Status)
+	require.NotNil(t, jsArrow.Error)
+	assert.NotContains(t, jsArrow.Error.Message, `not Python`)
 }

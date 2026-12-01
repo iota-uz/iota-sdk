@@ -248,6 +248,17 @@ func (s *AccrualService) UpsertFromSource(ctx context.Context, entity accrual.Ac
 		if err := s.repo.Lock(txCtx, existing.ID()); err != nil {
 			return err
 		}
+		existing, err = s.repo.GetByID(txCtx, existing.ID())
+		if err != nil {
+			return err
+		}
+		if existing.Status() == accrual.StatusCancelled {
+			result, err = s.repo.Create(txCtx, entity.Post())
+			if err != nil {
+				return err
+			}
+			return s.publishAfterCommit(txCtx, &accrual.CreatedEvent{Result: result})
+		}
 		allocated, err := s.repo.SumAllocatedForAccrual(txCtx, existing.ID())
 		if err != nil {
 			return err
@@ -296,6 +307,13 @@ func (s *AccrualService) CancelBySource(ctx context.Context, sourceType string, 
 		}
 		if err := s.repo.Lock(txCtx, existing.ID()); err != nil {
 			return err
+		}
+		existing, err = s.repo.GetByID(txCtx, existing.ID())
+		if err != nil {
+			return err
+		}
+		if existing.Status() == accrual.StatusCancelled {
+			return nil
 		}
 		allocated, err := s.repo.SumAllocatedForAccrual(txCtx, existing.ID())
 		if err != nil {
