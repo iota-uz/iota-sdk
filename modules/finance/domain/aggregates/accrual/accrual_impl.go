@@ -72,14 +72,24 @@ func WithUpdatedAt(t time.Time) Option {
 func New(direction Direction, amount *money.Money, accountingPeriod time.Time, opts ...Option) Accrual {
 	now := time.Now().UTC()
 	a := &accrual{
-		id:               uuid.New(),
-		direction:        direction,
-		status:           StatusPosted,
-		accountingPeriod: accountingPeriod,
-		amount:           amount,
-		sourceType:       SourceManual,
-		createdAt:        now,
-		updatedAt:        now,
+		id:                uuid.New(),
+		tenantID:          uuid.Nil,
+		direction:         direction,
+		status:            StatusPosted,
+		accountingPeriod:  accountingPeriod,
+		dueDate:           nil,
+		amount:            amount,
+		allocatedAmount:   0,
+		expenseCategoryID: nil,
+		paymentCategoryID: nil,
+		counterpartyID:    nil,
+		employeeID:        nil,
+		projectID:         nil,
+		sourceType:        SourceManual,
+		sourceID:          nil,
+		description:       "",
+		createdAt:         now,
+		updatedAt:         now,
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -266,11 +276,13 @@ func NewAllocation(transactionID, accrualID uuid.UUID, paymentAmount, accrualAmo
 	now := time.Now().UTC()
 	al := &allocation{
 		id:            uuid.New(),
+		tenantID:      uuid.Nil,
 		transactionID: transactionID,
 		accrualID:     accrualID,
 		paymentAmount: paymentAmount,
 		accrualAmount: accrualAmount,
 		allocatedAt:   now,
+		note:          "",
 		createdAt:     now,
 	}
 	for _, opt := range opts {

@@ -76,7 +76,7 @@ func (r *stubAccrualRepo) LockTransaction(context.Context, uuid.UUID) (accrual.T
 	return accrual.TransactionSummary{}, accrual.ErrTransactionNotFound
 }
 func (r *stubAccrualRepo) CreateAllocation(context.Context, accrual.Allocation) (accrual.Allocation, error) {
-	return nil, nil
+	return nil, accrual.ErrAllocationNotFound
 }
 func (r *stubAccrualRepo) DeleteAllocation(context.Context, uuid.UUID) error { return nil }
 func (r *stubAccrualRepo) DeleteAllocationsByTransaction(context.Context, uuid.UUID) error {
@@ -120,6 +120,24 @@ func TestFinanceAcceptanceAccrualHook_SignAndCancel(t *testing.T) {
 	assert.Equal(t, projectID, *created.ProjectID())
 	assert.Equal(t, "ACT-42: Stage 1", created.Description())
 
+	// Revising signed amount to zero cancels the previously posted accrual.
+	zeroDoc := acceptance.New(
+		projectID,
+		acceptance.KindAct,
+		"ACT-42",
+		time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC),
+		money.New(0, "USD"),
+		acceptance.WithID(doc.ID()),
+		acceptance.WithTenantID(tenantID),
+		acceptance.WithStatus(acceptance.StatusSigned),
+		acceptance.WithSignedOn(signedOn),
+	)
+	require.NoError(t, hook.SyncSigned(ctx, zeroDoc))
+	_, err = accrualSvc.GetBySource(ctx, accrual.SourceProjectAct, doc.ID())
+	require.ErrorIs(t, err, accrual.ErrNotFound)
+
+	// Re-sign and then explicitly unrecognize.
+	require.NoError(t, hook.SyncSigned(ctx, doc))
 	require.NoError(t, hook.OnUnrecognized(ctx, doc))
 	_, err = accrualSvc.GetBySource(ctx, accrual.SourceProjectAct, doc.ID())
 	require.ErrorIs(t, err, accrual.ErrNotFound)

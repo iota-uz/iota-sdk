@@ -3,6 +3,7 @@ package projects
 
 import (
 	"embed"
+	"errors"
 
 	"github.com/iota-uz/iota-sdk/modules/core/notifications"
 	financeservices "github.com/iota-uz/iota-sdk/modules/finance/services"
@@ -46,9 +47,15 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, services.NewProjectService)
 	composition.ProvideFunc(builder, services.NewProjectStageService)
 	composition.ProvideDefault[services.AcceptanceAccrualHook](builder, func(container *composition.Container) (services.AcceptanceAccrualHook, error) {
-		accruals, err := composition.Resolve[*financeservices.AccrualService](container)
-		if err != nil || accruals == nil {
+		if !composition.Has[*financeservices.AccrualService](container) {
 			return services.NewNoAcceptanceAccrualHook(), nil
+		}
+		accruals, err := composition.Resolve[*financeservices.AccrualService](container)
+		if err != nil {
+			return nil, err
+		}
+		if accruals == nil {
+			return nil, errors.New("projects: finance AccrualService resolved to nil")
 		}
 		projects, err := composition.Resolve[project.Repository](container)
 		if err != nil {

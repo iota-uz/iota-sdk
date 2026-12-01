@@ -54,6 +54,15 @@ func (s *AccrualService) ListAllocationsByTransaction(ctx context.Context, trans
 	return s.repo.ListAllocationsByTransaction(ctx, transactionID)
 }
 
+func (s *AccrualService) publishAfterCommit(txCtx context.Context, event any) error {
+	if s.publisher == nil || event == nil {
+		return nil
+	}
+	return composables.AfterCommit(txCtx, func() {
+		s.publisher.Publish(event)
+	})
+}
+
 func (s *AccrualService) Create(ctx context.Context, entity accrual.Accrual) (accrual.Accrual, error) {
 	const op serrors.Op = "AccrualService.Create"
 	if err := validateAccrual(entity); err != nil {
@@ -63,13 +72,13 @@ func (s *AccrualService) Create(ctx context.Context, entity accrual.Accrual) (ac
 	err := composables.InTx(ctx, func(txCtx context.Context) error {
 		var err error
 		created, err = s.repo.Create(txCtx, entity)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.publishAfterCommit(txCtx, &accrual.CreatedEvent{Result: created})
 	})
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
-	}
-	if s.publisher != nil {
-		s.publisher.Publish(&accrual.CreatedEvent{Result: created})
 	}
 	return created, nil
 }
@@ -92,21 +101,27 @@ func (s *AccrualService) Update(ctx context.Context, entity accrual.Accrual) (ac
 		if !before.Status().IsOpen() {
 			return accrual.ErrNotOpen
 		}
+		if entity.Status() != before.Status() {
+			return accrual.ErrStatusChangeNotAllowed
+		}
 		allocated, err := s.repo.SumAllocatedForAccrual(txCtx, entity.ID())
 		if err != nil {
 			return err
+		}
+		if allocated > 0 && !strings.EqualFold(before.Amount().Currency().Code, entity.Amount().Currency().Code) {
+			return accrual.ErrCurrencyChangeAllocated
 		}
 		if entity.Amount().Amount() < allocated {
 			return accrual.ErrAmountBelowAllocated
 		}
 		updated, err = s.repo.Update(txCtx, entity)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.publishAfterCommit(txCtx, &accrual.UpdatedEvent{Before: before, Result: updated})
 	})
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
-	}
-	if s.publisher != nil {
-		s.publisher.Publish(&accrual.UpdatedEvent{Before: before, Result: updated})
 	}
 	return updated, nil
 }
@@ -131,13 +146,13 @@ func (s *AccrualService) Post(ctx context.Context, id uuid.UUID) (accrual.Accrua
 			return nil
 		}
 		updated, err = s.repo.Update(txCtx, before.Post())
-		return err
+		if err != nil {
+			return err
+		}
+		return s.publishAfterCommit(txCtx, &accrual.UpdatedEvent{Before: before, Result: updated})
 	})
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
-	}
-	if s.publisher != nil && before.Status() != updated.Status() {
-		s.publisher.Publish(&accrual.UpdatedEvent{Before: before, Result: updated})
 	}
 	return updated, nil
 }
@@ -165,13 +180,13 @@ func (s *AccrualService) Cancel(ctx context.Context, id uuid.UUID) (accrual.Accr
 			return accrual.ErrHasAllocations
 		}
 		updated, err = s.repo.Update(txCtx, existing.Cancel())
-		return err
+		if err != nil {
+			return err
+		}
+		return s.publishAfterCommit(txCtx, &accrual.CancelledEvent{Result: updated})
 	})
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
-	}
-	if s.publisher != nil {
-		s.publisher.Publish(&accrual.CancelledEvent{Result: updated})
 	}
 	return updated, nil
 }
@@ -195,13 +210,13 @@ func (s *AccrualService) Delete(ctx context.Context, id uuid.UUID) error {
 		if allocated > 0 {
 			return accrual.ErrHasAllocations
 		}
-		return s.repo.Delete(txCtx, id)
+		if err := s.repo.Delete(txCtx, id); err != nil {
+			return err
+		}
+		return s.publishAfterCommit(txCtx, &accrual.DeletedEvent{Result: existing})
 	})
 	if err != nil {
 		return serrors.Wrap(op, err)
-	}
-	if s.publisher != nil {
-		s.publisher.Publish(&accrual.DeletedEvent{Result: existing})
 	}
 	return nil
 }
@@ -218,14 +233,14 @@ func (s *AccrualService) UpsertFromSource(ctx context.Context, entity accrual.Ac
 		return nil, serrors.Wrap(op, errors.New("source_id is required"))
 	}
 	var result accrual.Accrual
-	var created bool
-	var before accrual.Accrual
 	err := composables.InTx(ctx, func(txCtx context.Context) error {
 		existing, err := s.repo.GetBySource(txCtx, entity.SourceType(), *sourceID)
 		if errors.Is(err, accrual.ErrNotFound) {
-			created = true
 			result, err = s.repo.Create(txCtx, entity.Post())
-			return err
+			if err != nil {
+				return err
+			}
+			return s.publishAfterCommit(txCtx, &accrual.CreatedEvent{Result: result})
 		}
 		if err != nil {
 			return err
@@ -233,10 +248,12 @@ func (s *AccrualService) UpsertFromSource(ctx context.Context, entity accrual.Ac
 		if err := s.repo.Lock(txCtx, existing.ID()); err != nil {
 			return err
 		}
-		before = existing
 		allocated, err := s.repo.SumAllocatedForAccrual(txCtx, existing.ID())
 		if err != nil {
 			return err
+		}
+		if allocated > 0 && !strings.EqualFold(existing.Amount().Currency().Code, entity.Amount().Currency().Code) {
+			return accrual.ErrCurrencyChangeAllocated
 		}
 		if entity.Amount().Amount() < allocated {
 			return accrual.ErrAmountBelowAllocated
@@ -253,17 +270,13 @@ func (s *AccrualService) UpsertFromSource(ctx context.Context, entity accrual.Ac
 			UpdateDescription(entity.Description()).
 			Post()
 		result, err = s.repo.Update(txCtx, updated)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.publishAfterCommit(txCtx, &accrual.UpdatedEvent{Before: existing, Result: result})
 	})
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
-	}
-	if s.publisher != nil {
-		if created {
-			s.publisher.Publish(&accrual.CreatedEvent{Result: result})
-		} else {
-			s.publisher.Publish(&accrual.UpdatedEvent{Before: before, Result: result})
-		}
 	}
 	return result, nil
 }
@@ -273,7 +286,6 @@ func (s *AccrualService) UpsertFromSource(ctx context.Context, entity accrual.Ac
 // if payments have already been allocated to it.
 func (s *AccrualService) CancelBySource(ctx context.Context, sourceType string, sourceID uuid.UUID) error {
 	const op serrors.Op = "AccrualService.CancelBySource"
-	var cancelled accrual.Accrual
 	err := composables.InTx(ctx, func(txCtx context.Context) error {
 		existing, err := s.repo.GetBySource(txCtx, sourceType, sourceID)
 		if errors.Is(err, accrual.ErrNotFound) {
@@ -292,14 +304,14 @@ func (s *AccrualService) CancelBySource(ctx context.Context, sourceType string, 
 		if allocated > 0 {
 			return accrual.ErrHasAllocations
 		}
-		cancelled, err = s.repo.Update(txCtx, existing.Cancel())
-		return err
+		cancelled, err := s.repo.Update(txCtx, existing.Cancel())
+		if err != nil {
+			return err
+		}
+		return s.publishAfterCommit(txCtx, &accrual.CancelledEvent{Result: cancelled})
 	})
 	if err != nil {
 		return serrors.Wrap(op, err)
-	}
-	if s.publisher != nil && cancelled != nil {
-		s.publisher.Publish(&accrual.CancelledEvent{Result: cancelled})
 	}
 	return nil
 }
@@ -428,39 +440,37 @@ func (s *AccrualService) AllocateBatch(ctx context.Context, transactionID uuid.U
 			results = append(results, created)
 			events = append(events, accrual.AllocatedEvent{Allocation: created, Accrual: refreshed})
 		}
+		for i := range events {
+			ev := events[i]
+			if err := s.publishAfterCommit(txCtx, &ev); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
-	}
-	if s.publisher != nil {
-		for i := range events {
-			ev := events[i]
-			s.publisher.Publish(&ev)
-		}
 	}
 	return results, nil
 }
 
 func (s *AccrualService) Deallocate(ctx context.Context, allocationID uuid.UUID) error {
 	const op serrors.Op = "AccrualService.Deallocate"
-	var existing accrual.Allocation
 	err := composables.InTx(ctx, func(txCtx context.Context) error {
-		var err error
-		existing, err = s.repo.GetAllocationByID(txCtx, allocationID)
+		existing, err := s.repo.GetAllocationByID(txCtx, allocationID)
 		if err != nil {
 			return err
 		}
 		if err := s.repo.Lock(txCtx, existing.AccrualID()); err != nil {
 			return err
 		}
-		return s.repo.DeleteAllocation(txCtx, allocationID)
+		if err := s.repo.DeleteAllocation(txCtx, allocationID); err != nil {
+			return err
+		}
+		return s.publishAfterCommit(txCtx, &accrual.DeallocatedEvent{Allocation: existing})
 	})
 	if err != nil {
 		return serrors.Wrap(op, err)
-	}
-	if s.publisher != nil {
-		s.publisher.Publish(&accrual.DeallocatedEvent{Allocation: existing})
 	}
 	return nil
 }

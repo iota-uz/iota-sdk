@@ -7,11 +7,17 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/accrual"
-	financeservices "github.com/iota-uz/iota-sdk/modules/finance/services"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/acceptance"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
+
+// AccrualSyncer is the narrow finance contract needed to mirror signed
+// acceptance documents into revenue accruals.
+type AccrualSyncer interface {
+	UpsertFromSource(ctx context.Context, entity accrual.Accrual) (accrual.Accrual, error)
+	CancelBySource(ctx context.Context, sourceType string, sourceID uuid.UUID) error
+}
 
 // AcceptanceAccrualHook synchronizes revenue accruals when acceptance
 // documents are signed, revised, cancelled, or deleted.
@@ -30,7 +36,7 @@ func (noAcceptanceAccrualHook) SyncSigned(context.Context, acceptance.Document) 
 func (noAcceptanceAccrualHook) OnUnrecognized(context.Context, acceptance.Document) error { return nil }
 
 type financeAcceptanceAccrualHook struct {
-	accruals    *financeservices.AccrualService
+	accruals    AccrualSyncer
 	projectRepo project.Repository
 }
 
@@ -38,7 +44,7 @@ type financeAcceptanceAccrualHook struct {
 // when a project acceptance document is signed and cancels it when the
 // document is reverted to draft, cancelled, or deleted.
 func NewFinanceAcceptanceAccrualHook(
-	accruals *financeservices.AccrualService,
+	accruals AccrualSyncer,
 	projectRepo project.Repository,
 ) AcceptanceAccrualHook {
 	return &financeAcceptanceAccrualHook{
@@ -49,8 +55,11 @@ func NewFinanceAcceptanceAccrualHook(
 
 func (h *financeAcceptanceAccrualHook) SyncSigned(ctx context.Context, doc acceptance.Document) error {
 	const op serrors.Op = "financeAcceptanceAccrualHook.SyncSigned"
-	if doc == nil || doc.Status() != acceptance.StatusSigned || doc.Amount() == nil || doc.Amount().Amount() <= 0 {
+	if doc == nil || doc.Status() != acceptance.StatusSigned {
 		return nil
+	}
+	if doc.Amount() == nil || doc.Amount().Amount() <= 0 {
+		return h.OnUnrecognized(ctx, doc)
 	}
 	period := doc.SignedOn()
 	if period.IsZero() {

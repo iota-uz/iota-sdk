@@ -1,3 +1,4 @@
+// Package accrual defines the accrual and payment allocation domain aggregates.
 package accrual
 
 import (
@@ -63,6 +64,8 @@ var (
 	ErrNotOpen                     = errors.New("accrual is cancelled")
 	ErrNotPosted                   = errors.New("only posted accruals can be settled")
 	ErrAmountBelowAllocated        = errors.New("accrual amount cannot be less than already allocated")
+	ErrCurrencyChangeAllocated     = errors.New("accrual currency cannot be changed while allocations exist")
+	ErrStatusChangeNotAllowed      = errors.New("accrual status cannot be changed via update; use Post or Cancel")
 	ErrHasAllocations              = errors.New("accrual has active payment allocations")
 	ErrDirectionMismatch           = errors.New("transaction direction does not match accrual direction")
 	ErrTransactionOverAllocated    = errors.New("allocation exceeds remaining transaction amount")

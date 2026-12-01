@@ -116,6 +116,9 @@ func (s *AcceptanceService) Cancel(ctx context.Context, projectID, id uuid.UUID)
 
 func (s *AcceptanceService) Delete(ctx context.Context, projectID, id uuid.UUID) error {
 	return composables.InTx(ctx, func(txCtx context.Context) error {
+		if err := s.repo.Lock(txCtx, id); err != nil {
+			return err
+		}
 		document, err := s.projectDocument(txCtx, projectID, id)
 		if err != nil {
 			return err

@@ -78,7 +78,7 @@ func (r *memoryAccrualRepo) GetBySource(_ context.Context, sourceType string, so
 }
 
 func (r *memoryAccrualRepo) Find(_ context.Context, params accrual.FindParams) ([]accrual.Accrual, error) {
-	var out []accrual.Accrual
+	out := make([]accrual.Accrual, 0, len(r.accruals))
 	for _, item := range r.accruals {
 		enriched := r.withAllocated(item)
 		if params.Direction != "" && enriched.Direction() != params.Direction {
@@ -334,6 +334,12 @@ func TestAccrualService_PartialAndCrossCurrencyAndGuards(t *testing.T) {
 	require.ErrorIs(t, err, accrual.ErrHasAllocations)
 	err = svc.Delete(ctx, usdIncome.ID())
 	require.ErrorIs(t, err, accrual.ErrHasAllocations)
+
+	// Cannot change currency or status while allocations exist.
+	_, err = svc.Update(ctx, usdIncome.UpdateAmount(money.New(1_000_00, "UZS")))
+	require.ErrorIs(t, err, accrual.ErrCurrencyChangeAllocated)
+	_, err = svc.Update(ctx, usdIncome.Cancel())
+	require.ErrorIs(t, err, accrual.ErrStatusChangeNotAllowed)
 
 	// After deallocating, cancel succeeds.
 	require.NoError(t, svc.Deallocate(ctx, al1.ID()))
