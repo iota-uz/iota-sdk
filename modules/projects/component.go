@@ -5,6 +5,7 @@ import (
 	"embed"
 
 	"github.com/iota-uz/iota-sdk/modules/core/notifications"
+	financeservices "github.com/iota-uz/iota-sdk/modules/finance/services"
 
 	"github.com/iota-uz/iota-sdk/modules/logging/history"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project"
@@ -44,6 +45,17 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, persistence.NewAcceptanceRepository)
 	composition.ProvideFunc(builder, services.NewProjectService)
 	composition.ProvideFunc(builder, services.NewProjectStageService)
+	composition.ProvideDefault[services.AcceptanceAccrualHook](builder, func(container *composition.Container) (services.AcceptanceAccrualHook, error) {
+		accruals, err := composition.Resolve[*financeservices.AccrualService](container)
+		if err != nil || accruals == nil {
+			return services.NewNoAcceptanceAccrualHook(), nil
+		}
+		projects, err := composition.Resolve[project.Repository](container)
+		if err != nil {
+			return nil, err
+		}
+		return services.NewFinanceAcceptanceAccrualHook(accruals, projects), nil
+	})
 	composition.ProvideFunc(builder, services.NewAcceptanceService)
 	composition.ProvideDefault[services.InvoiceSource](builder, services.NewNoInvoices())
 	composition.ProvideDefault[services.AcceptanceKinds](builder, services.NewDefaultAcceptanceKinds())
