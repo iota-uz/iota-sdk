@@ -1,0 +1,14 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Add the OpenBao KV v2 adapter for automation tenant secrets (pkg/automation/secrets/openbao) with renewable service auth (AppRole, Kubernetes, JWT, token), separate writer and reader identities configured by AUTOMATION_SECRETS_*, and compose the secrets manager over secrets.Writer and the resolver over secrets.Reader."
+    },
+    {
+      "bump": "patch",
+      "summary": "Raise default MCP auto_guarded max batch size to 100 and apply tenant_defaults overrides from MCP Policies UI in PolicyEngine"
+    }
+  ],
+  "source": "352ae5ac4acfdcfa7d57659e253632d56ca3e7a3",
+  "version": "0.62.0"
+}
