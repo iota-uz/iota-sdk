@@ -340,9 +340,11 @@ disk and fails with `upload.ErrHashMismatch`, `upload.ErrSourceMissing` or
 reports belong to the consumer.
 
 `UploadService.GetByLayoutPath(ctx, "static/<file>")` finds an upload by its
-filesystem layout before and after relocation, so a consumer can keep answering
-legacy `/static/<file>` URLs: a permanent redirect to the public URL for a
-public upload, a redirect to `/uploads/{id}` for a private one.
+filesystem layout before and after relocation. With S3 configured, the public
+file handler uses it for legacy `/<UPLOADS_PATH>/<file>` URLs of relocated
+uploads: a public upload answers `301` to its public URL, a private one `302`
+to `/uploads/{id}`, where access is checked. Uploads still on disk are served
+from disk as before.
 
 Upgrading: the core upload storage now depends on `*uploadsconfig.StorageConfig`
 as well as `*uploadsconfig.Config`. Compositions built with a config Source get

@@ -230,11 +230,15 @@ func (g *GormUploadRepository) GetBySlug(ctx context.Context, slug string) (uplo
 }
 
 func (g *GormUploadRepository) GetByLayoutPath(ctx context.Context, layoutPath string) (upload.Upload, error) {
-	tenantID, err := composables.UseTenantID(ctx)
-	if err != nil {
-		return nil, err
+	// Files on disk share one namespace across tenants, so an anonymous
+	// legacy URL names its upload by path alone.
+	tenantFilter := "($1::uuid IS NULL OR tenant_id = $1::uuid)"
+	var tenant *string
+	if tenantID, err := composables.UseTenantID(ctx); err == nil {
+		value := tenantID.String()
+		tenant = &value
 	}
-	uploads, err := g.queryUploads(ctx, repo.Join(selectUploadQuery, "WHERE tenant_id = $1 AND", layoutPathCondition, "ORDER BY id LIMIT 1"), tenantID.String(), layoutPath)
+	uploads, err := g.queryUploads(ctx, repo.Join(selectUploadQuery, "WHERE", tenantFilter, "AND", layoutPathCondition, "ORDER BY id LIMIT 1"), tenant, layoutPath)
 	if err != nil {
 		return nil, err
 	}

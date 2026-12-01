@@ -4,6 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+
 	"github.com/gabriel-vasile/mimetype"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
@@ -490,6 +493,12 @@ func TestGormUploadRepository_VisibilityUploaderAndLayoutPath(t *testing.T) {
 	found, err = uploadRepository.GetByLayoutPath(f.Ctx, "static/rules.pdf")
 	require.NoError(t, err)
 	assert.Equal(t, inS3.ID(), found.ID())
+	anonymous := composables.WithTenantID(f.Ctx, uuid.Nil)
+	found, err = uploadRepository.GetByLayoutPath(anonymous, "static/rules.pdf")
+	require.NoError(t, err)
+	assert.Equal(t, inS3.ID(), found.ID())
+	_, err = uploadRepository.GetByLayoutPath(composables.WithTenantID(f.Ctx, uuid.New()), "static/rules.pdf")
+	require.ErrorIs(t, err, persistence.ErrUploadNotFound, "another tenant does not see the upload")
 	for _, miss := range []string{"static/other.pdf", "rules.pdf", "granite-public/static/rules.pdf", "static/%"} {
 		_, err = uploadRepository.GetByLayoutPath(f.Ctx, miss)
 		require.ErrorIs(t, err, persistence.ErrUploadNotFound, miss)

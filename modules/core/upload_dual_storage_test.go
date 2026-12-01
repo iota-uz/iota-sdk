@@ -381,6 +381,15 @@ func (r *uploadsByID) GetByID(_ context.Context, id uint) (upload.Upload, error)
 	return nil, persistence.ErrUploadNotFound
 }
 
+func (r *uploadsByID) GetByLayoutPath(_ context.Context, layoutPath string) (upload.Upload, error) {
+	for _, entity := range r.uploads {
+		if upload.LayoutPath(entity.Path()) == layoutPath {
+			return entity, nil
+		}
+	}
+	return nil, persistence.ErrUploadNotFound
+}
+
 func newUploadEntity(t *testing.T, id uint, storedPath string, content []byte) upload.Upload {
 	t.Helper()
 	entity, _, err := (&upload.CreateDTO{File: bytes.NewReader(content), Name: filepath.Base(storedPath), Size: len(content)}).ToEntity()

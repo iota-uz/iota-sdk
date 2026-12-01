@@ -75,8 +75,10 @@ func (s *UploadService) CanRead(ctx context.Context, u user.User, up upload.Uplo
 	return u.Can(permissions.UploadReadAll), nil
 }
 
-// GetByLayoutPath finds the current tenant's upload by its filesystem-layout
-// path ("static/<file>"), before and after it is relocated to S3.
+// GetByLayoutPath finds an upload by its filesystem-layout path
+// ("static/<file>"), before and after it is relocated to S3: the current
+// tenant's upload, or without a tenant in ctx (an anonymous legacy URL) the
+// oldest upload stored at that path.
 func (s *UploadService) GetByLayoutPath(ctx context.Context, layoutPath string) (upload.Upload, error) {
 	const op serrors.Op = "UploadService.GetByLayoutPath"
 	entity, err := s.repo.GetByLayoutPath(ctx, cleanLayoutPath(layoutPath))
@@ -142,6 +144,12 @@ func (s *UploadService) Relocate(ctx context.Context, id uint) (upload.Upload, e
 		return nil, serrors.Wrap(op, err)
 	}
 	return moved, nil
+}
+
+// S3Configured reports whether the private S3 bucket is configured, whatever
+// backend new uploads are written to.
+func (s *UploadService) S3Configured() bool {
+	return s.visibilityLocation(upload.VisibilityPrivate) != ""
 }
 
 func (s *UploadService) tenantUpload(ctx context.Context, id uint) (upload.Upload, error) {

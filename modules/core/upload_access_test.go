@@ -378,3 +378,39 @@ func TestUploadService_CreateRecordsTheSignedInUploader(t *testing.T) {
 	require.Equal(t, uint(11), uploader)
 	require.Equal(t, upload.VisibilityPrivate, created.Visibility())
 }
+
+func TestUploadController_LegacyPathRedirectsRelocatedUploads(t *testing.T) {
+	// Falsely green if every legacy URL redirected: the upload still on disk
+	// is served from disk and an unknown file stays a 404.
+	f := newPublishingFixture(t)
+	diskContent := []byte("%PDF-1.7\nstill on disk")
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "disk.pdf"), diskContent, 0o644))
+	content := []byte("%PDF-1.7\nrelocated")
+	public := withVisibility(newUploadEntity(t, 1, upload.S3Path(testPublicBucket, f.root+"/offer.pdf"), content), upload.VisibilityPublic, 0)
+	private := newUploadEntity(t, 2, upload.S3Path(testBucket, f.root+"/claim.pdf"), content)
+	onDisk := newUploadEntity(t, 3, filepath.Join(f.root, "disk.pdf"), diskContent)
+	service := services.NewConfiguredUploadService(newMemoryUploads(public, private, onDisk), f.storage, eventbus.NewEventPublisher(logrus.New()), f.cfg)
+	router := mux.NewRouter()
+	controllers.NewUploadController(service, f.cfg).Register(router)
+
+	get := func(name string) *httptest.ResponseRecorder {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+f.root+"/"+name, nil)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+		return recorder
+	}
+
+	response := get("offer.pdf")
+	require.Equal(t, http.StatusMovedPermanently, response.Code)
+	require.Equal(t, testPublicBaseURL+"/"+f.root+"/offer.pdf", response.Header().Get("Location"))
+
+	response = get("claim.pdf")
+	require.Equal(t, http.StatusFound, response.Code)
+	require.Equal(t, "/uploads/2", response.Header().Get("Location"))
+
+	response = get("disk.pdf")
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, diskContent, response.Body.Bytes())
+
+	require.Equal(t, http.StatusNotFound, get("unknown.pdf").Code)
+}
