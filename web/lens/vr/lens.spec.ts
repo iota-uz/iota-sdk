@@ -220,6 +220,8 @@ const storyIds = [
   'panel-failure--failure-reasons--light',
   'panel-matrix--all-kinds-and-states--dark',
   'panel-matrix--all-kinds-and-states--light',
+  'panel-matrix--resolved-chart-caption--dark',
+  'panel-matrix--resolved-chart-caption--light',
   'panel-matrix--sparkline-and-coverage-target--dark',
   'panel-matrix--sparkline-and-coverage-target--light',
   'panel-matrix--unknown-cascade-stage--dark',
@@ -558,6 +560,8 @@ const staticStories = [
   ['panel-failure--failure-reasons--light', 0, 50],
   ['panel-matrix--all-kinds-and-states--dark', 0],
   ['panel-matrix--all-kinds-and-states--light', 0],
+  ['panel-matrix--resolved-chart-caption--dark', 0],
+  ['panel-matrix--resolved-chart-caption--light', 0],
   // Card-edge antialiasing alternates between two stable rasters (#932).
   ['panel-matrix--sparkline-and-coverage-target--dark', 0, 50],
   ['panel-matrix--sparkline-and-coverage-target--light', 0, 50],

@@ -1109,6 +1109,7 @@ func buildPanelFrame(spec panel.Spec, source *frame.Frame, extra ...frameDepende
 			return Frame{}, err
 		}
 		built.Total = frameTotal(spec)
+		built.Caption = strings.TrimSpace(spec.Description)
 		// A served frame's presentation outranks the panel's in the runtime, so
 		// the two are built the same way. Anything less and a frame that
 		// carries one hint silently drops every other: a stack becomes a
@@ -1235,6 +1236,7 @@ func buildPanelFrame(spec panel.Spec, source *frame.Frame, extra ...frameDepende
 		result.Rows[rowIndex] = row
 	}
 	result.Total = frameTotal(spec)
+	result.Caption = strings.TrimSpace(spec.Description)
 	return result, nil
 }
 
@@ -1479,6 +1481,9 @@ func buildExplorer(doc *DashboardDocument, spec explore.Spec, result *runtime.Re
 						)
 						if err != nil {
 							return fmt.Errorf("explorer %s node %s: %w", spec.ID, nodeSpec.Key, err)
+						}
+						if caption := strings.TrimSpace(panelResult.Panel.Description); caption != "" {
+							wireFrame.Caption = caption
 						}
 						// Children are resolved before the frame is stored: the map
 						// holds the frame by value, so a later resolve would leave the

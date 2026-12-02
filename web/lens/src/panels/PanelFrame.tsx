@@ -178,7 +178,7 @@ export function PanelFrame(props: PanelFrameProps) {
   // Charts are the default variant; only the stat headline opts out.
   const variant = props.variant ?? 'chart'
   const translate = useTranslate()
-  const { document: dashboard } = useDashboard()
+  const { document: dashboard, navigation } = useDashboard()
   const chrome = usePanelChrome()
   const [expanded, setExpanded] = createSignal(false)
   let expandRef: HTMLButtonElement | undefined
@@ -212,15 +212,13 @@ export function PanelFrame(props: PanelFrameProps) {
   const expandable = props.panel.presentation?.expandable !== false
   const exportGate = useExportAllowed()
   const exportable = () => props.panel.presentation?.exportable !== false && chrome?.exportable !== false && exportGate()
-  // A stat headline reads number-first: the value leads, and its supporting
-  // caption (exact figure, then the muted explainer + period) sits beneath it
-  // rather than pushing the number below the fold.
-  //
-  // A chart panel gets no caption band at all: on a card whose whole job is a
-  // plot, a paragraph of prose above it is a permanent tax that pushes the
-  // figure below the fold. The caption joins `info` behind the header's ⓘ,
-  // which is what the templ runtime already does for stat descriptions.
-  const captionBelow = variant === 'stat'
+  const declaredCaption = () => props.panel.caption?.trim()
+  const frameCaption = () => props.frame.data?.caption?.trim()
+  const caption = () => frameCaption() || declaredCaption()
+  const atLevel = () => navigation.panelId === props.panel.id && navigation.path.length > 0
+  // A level or a newly calculated caption can explain the data on screen.
+  // Static chart captions stay in the header's info tip.
+  const captionBelow = () => variant === 'stat' || Boolean(frameCaption() && (atLevel() || frameCaption() !== declaredCaption()))
   const calculationInfo = () => props.frame.calculation
     ? translate('panel.calculation', 'Calculated in {duration} · cache {cache}', {
       duration: props.frame.calculation.durationMs < 1000
@@ -237,7 +235,7 @@ export function PanelFrame(props: PanelFrameProps) {
   const pendingCalculation = () => props.panel.deferred && props.frame.isLoading && !props.frame.calculation
     ? translate('panel.updating', 'Updating')
     : ''
-  const infoText = () => [variant === 'chart' ? props.panel.caption : '', props.panel.info, calculationInfo() || pendingCalculation()]
+  const infoText = () => [captionBelow() ? '' : caption(), props.panel.info, calculationInfo() || pendingCalculation()]
     .map((part) => part?.trim() ?? '')
     .filter(Boolean)
     .join('\n\n')
@@ -386,8 +384,8 @@ export function PanelFrame(props: PanelFrameProps) {
           <PanelSkeletonBody kind={props.panel.kind} />
         </Show>
       </div>
-      <Show when={captionBelow && props.panel.caption}>
-        <p class="lens-panel-caption">{props.panel.caption}</p>
+      <Show when={captionBelow() && caption()}>
+        {(text) => <p class="lens-panel-caption">{text()}</p>}
       </Show>
       <Show when={props.panel.trend && hasRows()}>
         <footer class="lens-panel-footer"><TrendChip panel={props.panel} frame={props.frame.data} /></footer>

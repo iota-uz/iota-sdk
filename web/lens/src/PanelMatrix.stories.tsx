@@ -634,3 +634,30 @@ UnknownCascadeLight.storyName = 'Unknown cascade stage - light'
 
 export const UnknownCascadeDark = () => <VariantMatrix theme="dark" variants={unknownCascadeVariants} />
 UnknownCascadeDark.storyName = 'Unknown cascade stage - dark'
+
+const resolvedCaptionVariant: PanelVariant = {
+  label: 'Outward reinsurance',
+  panel: { ...storyPanel('donut'), title: 'Outward reinsurance by reinsurer', caption: 'Expense breakdown by reinsurer.' },
+  frame: {
+    ...chartFrame,
+    rows: [
+      ['root/north', 'Reinsurer A', '2026-04-01T00:00:00Z', 'Actual', 25],
+      ['root/south', 'Reinsurer B', '2026-04-01T00:00:00Z', 'Actual', 15],
+    ],
+    caption: 'The breakdown totals $40. The parent expense total is $100.',
+  },
+}
+
+function ResolvedCaption({ theme }: { theme: 'light' | 'dark' }) {
+  return (
+    <div class="lens-root lens-story-matrix" data-theme={theme}>
+      <VariantCell variant={resolvedCaptionVariant} state="data" />
+    </div>
+  )
+}
+
+export const ResolvedCaptionLight = () => <ResolvedCaption theme="light" />
+ResolvedCaptionLight.storyName = 'Resolved chart caption - light'
+
+export const ResolvedCaptionDark = () => <ResolvedCaption theme="dark" />
+ResolvedCaptionDark.storyName = 'Resolved chart caption - dark'

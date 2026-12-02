@@ -320,6 +320,9 @@ func (h *Handlers) executeLevel(ctx context.Context, base lensruntime.Request, p
 		result.Panel = target.panel
 		result.Panel.Presentation = resolved.Presentation
 		result.Panel.Colors = resolved.Colors
+		if strings.TrimSpace(resolved.Description) != "" {
+			result.Panel.Description = resolved.Description
+		}
 		return &result, nil
 	}
 	result, err := h.engine.Execute(ctx, levelSpec(h.spec, target.panel), req, lensruntime.PanelScope(target.panel.ID))

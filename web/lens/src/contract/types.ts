@@ -336,6 +336,7 @@ export interface Frame {
   columns: Array<Column>
   rows: Array<Array<unknown>>
   children?: Array<Node>
+  caption?: string
   total?: number
   presentation?: Presentation
   colors?: Array<string>
