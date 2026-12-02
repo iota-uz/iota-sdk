@@ -320,7 +320,7 @@ func (h *Handlers) executeLevel(ctx context.Context, base lensruntime.Request, p
 		result.Panel = target.panel
 		result.Panel.Presentation = resolved.Presentation
 		result.Panel.Colors = resolved.Colors
-		if resolved.Description != "" {
+		if strings.TrimSpace(resolved.Description) != "" {
 			result.Panel.Description = resolved.Description
 		}
 		return &result, nil

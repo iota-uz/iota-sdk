@@ -204,12 +204,13 @@ export function StatMetric(props: StatPanelProps) {
   const loading = () => frame.isLoading && !frame.data
   let captionRef: HTMLParagraphElement | undefined
   const captionClamped = useIsClamped(() => captionRef)
+  const description = () => frame.data?.caption?.trim() || panel.caption
   // The note the ⓘ carries is the producer's explanation, plus the caption when
   // — and only when — the strip's two-line slot cut it. What the clamp hides
   // has to be readable somewhere, and this affordance is already here,
   // keyboard-reachable and portalled; what the clamp did *not* hide is on the
   // card already and does not need saying twice.
-  const note = () => [panel.info, captionClamped() ? panel.caption : undefined]
+  const note = () => [panel.info, captionClamped() ? description() : undefined]
     .map((part) => part?.trim() ?? '')
     .filter(Boolean)
     .join('\n\n')
@@ -259,7 +260,7 @@ export function StatMetric(props: StatPanelProps) {
           A strip where one card carries a note and its neighbour does not used
           to end up two different heights; now the slot is reserved for the
           whole strip or for none of it (see the `:has` rules in the sheet). */}
-        <p class="lens-stat-metric-caption" ref={(el) => { captionRef = el }}>{panel.caption}</p>
+        <p class="lens-stat-metric-caption" ref={(el) => { captionRef = el }}>{description()}</p>
       </div>
     </StatLink>
   )

@@ -1482,8 +1482,8 @@ func buildExplorer(doc *DashboardDocument, spec explore.Spec, result *runtime.Re
 						if err != nil {
 							return fmt.Errorf("explorer %s node %s: %w", spec.ID, nodeSpec.Key, err)
 						}
-						if panelResult.Panel.Description != "" {
-							wireFrame.Caption = strings.TrimSpace(panelResult.Panel.Description)
+						if caption := strings.TrimSpace(panelResult.Panel.Description); caption != "" {
+							wireFrame.Caption = caption
 						}
 						// Children are resolved before the frame is stored: the map
 						// holds the frame by value, so a later resolve would leave the

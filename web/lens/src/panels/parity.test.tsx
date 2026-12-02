@@ -59,6 +59,17 @@ const statFrame: Frame = {
 }
 
 describe('stat panels', () => {
+  it.each([StatPanel, StatMetric])('renders the executed caption in %s', (Renderer) => {
+    const panel = { ...statPanel, caption: 'Declared caption' }
+    renderDocument(
+      documentWith([panel], { [panel.frame]: { ...statFrame, caption: 'Executed caption' } }),
+      () => <Renderer panel={panel} />,
+    )
+
+    expect(screen.getByText('Executed caption')).toBeVisible()
+    expect(screen.queryByText('Declared caption')).toBeNull()
+  })
+
   it('renders the metric form with an uppercase label and status chip, and no accent bullet', () => {
     const { container } = renderDocument(
       documentWith([statPanel], { 'stat:root': statFrame }),
@@ -206,6 +217,17 @@ const coverageFrame: Frame = {
 }
 
 describe('coverage panel', () => {
+  it('shows the caption of the frame being rendered', () => {
+    const caption = 'Breakdown totals 40. The parent total is 100.'
+    renderDocument(
+      documentWith([coveragePanel], { [coveragePanel.frame]: { ...coverageFrame, caption } }),
+      () => <CoveragePanel panel={coveragePanel} />,
+    )
+
+    expect(screen.getByText(caption)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'About Claims paid' })).toBeNull()
+  })
+
   it('renders a headline, caption, segmented track and legend rows with shares', () => {
     const { container } = renderDocument(
       documentWith([coveragePanel], { 'coverage:root': coverageFrame }),

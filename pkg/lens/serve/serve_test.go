@@ -293,6 +293,7 @@ func TestExecuteLevelUsesGenericExplorationRuntime(t *testing.T) {
 	}{
 		{name: "loader description", description: "Breakdown totals 40, parent totals 100.", want: "Breakdown totals 40, parent totals 100."},
 		{name: "declared fallback", want: "Declared caption"},
+		{name: "whitespace fallback", description: " \t\n", want: "Declared caption"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
