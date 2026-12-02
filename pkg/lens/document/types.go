@@ -1360,6 +1360,8 @@ type Frame struct {
 	Columns  []Column `json:"columns"`
 	Rows     [][]any  `json:"rows"`
 	Children []Node   `json:"children,omitempty"`
+	// Caption carries the executed panel description when a level is served as a frame.
+	Caption string `json:"caption,omitempty"`
 	// Total is the authoritative whole this frame's rows are shares of, as
 	// the producer computed it — not the sum of the rows shipped here.
 	//

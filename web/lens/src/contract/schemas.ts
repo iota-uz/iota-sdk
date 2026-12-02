@@ -359,6 +359,7 @@ export const FrameSchema: z.ZodType<Contract.Frame> = z.lazy(() => z.object({
   columns: z.array(z.lazy(() => ColumnSchema)),
   rows: z.array(z.array(z.unknown())),
   children: z.array(z.lazy(() => NodeSchema)).optional(),
+  caption: z.string().optional(),
   total: z.number().optional(),
   presentation: z.lazy(() => PresentationSchema).optional(),
   colors: z.array(z.string()).optional(),
