@@ -22,7 +22,7 @@ func tableFrameView(spec panel.Spec, source document.Frame, search string, order
 		full.Rows[index] = append([]any(nil), row...)
 	}
 	recomputeShares(spec, &full)
-	view := document.Frame{Columns: append([]document.Column(nil), full.Columns...), Rows: make([][]any, 0, len(full.Rows)), Children: full.Children}
+	view := document.Frame{Columns: append([]document.Column(nil), full.Columns...), Rows: make([][]any, 0, len(full.Rows)), Children: full.Children, Caption: source.Caption}
 	search = strings.ToLower(strings.TrimSpace(search))
 	searchIndexes := tableSearchIndexes(spec, source)
 	for _, sourceRow := range full.Rows {

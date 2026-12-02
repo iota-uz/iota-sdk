@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Preserve loader-resolved Lens exploration captions in served level frames, with the declared panel description as a fallback."
+}

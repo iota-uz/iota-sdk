@@ -23,6 +23,9 @@ func wireFrame(
 	if result == nil || result.Frames == nil || result.Frames.Primary() == nil {
 		return document.Frame{}, serrors.Wrap(op, fmt.Errorf("frame %q has no primary frame", ref))
 	}
+	if result.Panel.Description != "" {
+		spec.Description = result.Panel.Description
+	}
 	wire, err := document.ProjectPanelFrame(spec, result.Frames.Primary(), dynamicChildren)
 	if err != nil {
 		return document.Frame{}, serrors.Wrap(op, fmt.Errorf("frame %q: %w", ref, err))
