@@ -1334,6 +1334,24 @@ describe('chart encoding and drill behavior', () => {
     expect(screen.getByText('42')).toBeInTheDocument()
   })
 
+  it('offers the full caption when refreshed text overflows the same metric box', () => {
+    const longCaption = 'Quarter to date, including adjustments booked after period close.'
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(28)
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.textContent === longCaption ? 56 : 28
+    })
+    runtime.frame = { ...state('data'), data: { ...dataFrame, caption: 'Quarter to date' } }
+    render(() => <StatMetric panel={panel('stat')} />)
+    expect(screen.queryByRole('button')).toBeNull()
+
+    runtime.frame = { ...runtime.frame, data: { ...dataFrame, caption: longCaption } }
+    setFrameRevision(value => value + 1)
+
+    const info = screen.getByRole('button', { name: longCaption })
+    fireEvent.mouseEnter(info.closest('.lens-info-tip')!)
+    expect(screen.getByRole('tooltip')).toHaveTextContent(longCaption)
+  })
+
   it.each([
     { absolute: 42, expected: 'New' },
     { absolute: 0, expected: 'N/A' },

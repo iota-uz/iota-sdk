@@ -203,8 +203,8 @@ export function StatMetric(props: StatPanelProps) {
   const prefetch = usePrefetch(href, () => navigation.action, navigation.prefetchIdle)
   const loading = () => frame.isLoading && !frame.data
   let captionRef: HTMLParagraphElement | undefined
-  const captionClamped = useIsClamped(() => captionRef)
   const description = () => frame.data?.caption?.trim() || panel.caption
+  const captionClamped = useIsClamped(() => captionRef, description)
   // The note the ⓘ carries is the producer's explanation, plus the caption when
   // — and only when — the strip's two-line slot cut it. What the clamp hides
   // has to be readable somewhere, and this affordance is already here,

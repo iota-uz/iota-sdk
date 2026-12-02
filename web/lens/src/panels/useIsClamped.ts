@@ -13,11 +13,13 @@ import { createEffect, createSignal, onCleanup, type Accessor } from 'solid-js'
  * same thing of its native tooltip: the tooltip is the full name behind a clamp,
  * so where there is no clamp there is nothing for it to say.
  */
-export function useIsClamped(target: () => HTMLElement | null | undefined): Accessor<boolean> {
+export function useIsClamped(target: () => HTMLElement | null | undefined, text?: Accessor<string | undefined>): Accessor<boolean> {
   const [clamped, setClamped] = createSignal(false)
   createEffect(() => {
     const element = target()
     if (!element) return
+    // A text change can overflow a fixed-height box without resizing it.
+    text?.()
     const measure = () => setClamped(element.scrollHeight - element.clientHeight > 1)
     measure()
     if (typeof ResizeObserver === 'undefined') return
