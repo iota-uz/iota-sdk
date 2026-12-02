@@ -1,6 +1,7 @@
 package controllers_test
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -15,7 +16,7 @@ import (
 // The shared search box submits its text as "Search" and the column as "Field".
 func TestFindParams_SearchBoxQueryIsDecoded(t *testing.T) {
 	t.Parallel()
-	r := httptest.NewRequest("GET", "/?Search=bolt&Field=title", nil)
+	r := httptest.NewRequest(http.MethodGet, "/?Search=bolt&Field=title", nil)
 
 	pos, err := composables.UseQuery(&position.FindParams{}, r)
 	require.NoError(t, err)
