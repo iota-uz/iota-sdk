@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"bichat schema_list now pages through the catalog instead of stopping at the executor row cap, so allowlists with more than 200 relations are listed in full."}
