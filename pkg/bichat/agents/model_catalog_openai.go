@@ -7,18 +7,19 @@ package agents
 const ProviderOpenAI = "openai"
 
 // DefaultOpenAIModelSnapshot is the pinned OpenAI default. Currently
-// "gpt-6.0-sol" — replace with a dated snapshot (e.g. "gpt-6.0-YYYY-MM-DD")
-// once OpenAI publishes one to immunize against floating-alias rollovers.
-const DefaultOpenAIModelSnapshot = "gpt-6.0-sol"
+// "gpt-6-sol", the id OpenAI publishes (there is no "gpt-6.0-sol"; the API
+// answers it with 404 model_not_found). Replace with a dated snapshot once
+// OpenAI publishes one to immunize against floating-alias rollovers.
+const DefaultOpenAIModelSnapshot = "gpt-6-sol"
 
 var (
-	// SpecGPT60Sol is the canonical spec for GPT-6.0 Sol.
+	// SpecGPT60Sol is the canonical spec for GPT-6 Sol (API id "gpt-6-sol").
 	//
 	// Pricing per developers.openai.com/api/docs/pricing, standard tier
 	// (Input $2.00 / Cached input $0.20 / Cache writes $2.50 /
 	// Output $10.00 per 1M tokens).
 	SpecGPT60Sol = ModelSpec{
-		Name:          "gpt-6.0-sol",
+		Name:          "gpt-6-sol",
 		Provider:      ProviderOpenAI,
 		ContextWindow: 1_050_000,
 		Capabilities: []Capability{
@@ -39,13 +40,13 @@ var (
 		},
 	}
 
-	// SpecGPT60Luna is the canonical spec for GPT-6.0 Luna.
+	// SpecGPT60Luna is the canonical spec for GPT-6 Luna (API id "gpt-6-luna").
 	//
 	// Pricing per developers.openai.com/api/docs/pricing, standard tier
 	// (Input $0.10 / Cached input $0.01 / Cache writes $0.125 /
 	// Output $0.50 per 1M tokens).
 	SpecGPT60Luna = ModelSpec{
-		Name:          "gpt-6.0-luna",
+		Name:          "gpt-6-luna",
 		Provider:      ProviderOpenAI,
 		ContextWindow: 1_050_000,
 		Capabilities: []Capability{
@@ -168,14 +169,13 @@ var (
 )
 
 func init() {
-	// GPT-6.0 Sol is the flagship model; "gpt-6.0" is its floating alias.
-	// It is also the provider default; DefaultOpenAIModelSnapshot is the
-	// canonical name. Add dated snapshots ("gpt-6.0-YYYY-MM-DD") to the alias
-	// list once OpenAI publishes them.
-	RegisterModelSpec(ProviderOpenAI, []string{"gpt-6.0-sol", "gpt-6.0"}, SpecGPT60Sol, true)
+	// GPT-6 Sol is the flagship model and the provider default;
+	// DefaultOpenAIModelSnapshot is its canonical name. Add dated snapshots
+	// to the alias list once OpenAI publishes them.
+	RegisterModelSpec(ProviderOpenAI, []string{"gpt-6-sol"}, SpecGPT60Sol, true)
 
-	// GPT-6.0 Luna is the cost-sensitive model in the GPT-6.0 family.
-	RegisterModelSpec(ProviderOpenAI, []string{"gpt-6.0-luna"}, SpecGPT60Luna, false)
+	// GPT-6 Luna is the cost-sensitive model in the GPT-6 family.
+	RegisterModelSpec(ProviderOpenAI, []string{"gpt-6-luna"}, SpecGPT60Luna, false)
 
 	// GPT-5.5: canonical name; no longer the provider default. Add dated
 	// snapshots ("gpt-5.5-YYYY-MM-DD") to the alias list once OpenAI

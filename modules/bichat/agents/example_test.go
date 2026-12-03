@@ -33,7 +33,7 @@ func ExampleNewDefaultBIAgent() {
 
 	// Output:
 	// Agent name: bi_agent
-	// Agent model: gpt-6.0-sol
+	// Agent model: gpt-6-sol
 	// Number of tools: 9
 }
 
