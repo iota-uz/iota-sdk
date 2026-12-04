@@ -23,9 +23,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
@@ -379,6 +381,15 @@ func (r *uploadsByID) GetByID(_ context.Context, id uint) (upload.Upload, error)
 	return nil, persistence.ErrUploadNotFound
 }
 
+func (r *uploadsByID) GetByLayoutPath(_ context.Context, layoutPath string) (upload.Upload, error) {
+	for _, entity := range r.uploads {
+		if upload.LayoutPath(entity.Path()) == layoutPath {
+			return entity, nil
+		}
+	}
+	return nil, persistence.ErrUploadNotFound
+}
+
 func newUploadEntity(t *testing.T, id uint, storedPath string, content []byte) upload.Upload {
 	t.Helper()
 	entity, _, err := (&upload.CreateDTO{File: bytes.NewReader(content), Name: filepath.Base(storedPath), Size: len(content)}).ToEntity()
@@ -454,7 +465,7 @@ func TestUploadController_DownloadStreamsS3UploadsToSignedInUsers(t *testing.T) 
 	controllers.NewUploadController(service, f.cfg).Register(router)
 	email, err := internet.NewEmail("viewer@example.com")
 	require.NoError(t, err)
-	viewer := user.New("View", "Er", email, user.UILanguageEN)
+	viewer := user.New("View", "Er", email, user.UILanguageEN, user.WithPermissions([]permission.Permission{permissions.UploadReadAll}))
 
 	serve := func(requestPath string, signedIn bool) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodGet, requestPath, nil)

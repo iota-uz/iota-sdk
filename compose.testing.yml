@@ -30,6 +30,17 @@ services:
     image: redis:latest
     restart: always
 
+  # S3-compatible store for the upload integration tests:
+  # UPLOAD_S3_TEST_ENDPOINT=localhost:9000 UPLOAD_S3_TEST_ACCESS_KEY=rustfsadmin UPLOAD_S3_TEST_SECRET_KEY=rustfsadmin
+  s3:
+    image: rustfs/rustfs:latest
+    restart: always
+    ports:
+      - "9000:9000"
+    environment:
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+
   meilisearch:
     image: getmeili/meilisearch:v1.12
     restart: always

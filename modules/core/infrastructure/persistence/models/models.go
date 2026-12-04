@@ -25,18 +25,20 @@ type Tenant struct {
 }
 
 type Upload struct {
-	ID        uint
-	TenantID  string
-	Hash      string
-	Path      string
-	Slug      string
-	Name      string
-	Size      int
-	Mimetype  string
-	Type      string
-	GeoPoint  *Point
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID         uint
+	TenantID   string
+	Hash       string
+	Path       string
+	Slug       string
+	Name       string
+	Size       int
+	Mimetype   string
+	Type       string
+	GeoPoint   *Point
+	Visibility string
+	UploadedBy sql.NullInt64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type Currency struct {

@@ -4,6 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+
 	"github.com/gabriel-vasile/mimetype"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
@@ -457,4 +460,58 @@ func TestGormUploadRepository_CRUD(t *testing.T) {
 			assert.True(t, returnedIDMap[id], "ID %d should be in results", id)
 		}
 	})
+}
+
+func TestGormUploadRepository_VisibilityUploaderAndLayoutPath(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t)
+	uploadRepository := persistence.NewUploadRepository()
+
+	var uploaderID uint
+	require.NoError(t, f.Tx.QueryRow(f.Ctx, `INSERT INTO users (first_name, last_name, email, ui_language, type, tenant_id)
+		VALUES ('Up', 'Loader', 'uploader-layout@example.com', 'en', 'user', $1) RETURNING id`, f.TenantID()).Scan(&uploaderID))
+
+	mime := mimetype.Lookup("application/pdf")
+	onDisk := upload.New("layout-disk-hash", "static/offer.pdf", "offer.pdf", "", 10, mime)
+	onDisk.SetUploadedBy(uploaderID)
+	created, err := uploadRepository.Create(f.Ctx, onDisk)
+	require.NoError(t, err)
+	assert.Equal(t, upload.VisibilityPrivate, created.Visibility())
+	gotUploader, ok := created.UploadedBy()
+	require.True(t, ok)
+	assert.Equal(t, uploaderID, gotUploader)
+
+	inS3, err := uploadRepository.Create(f.Ctx, upload.New("layout-s3-hash", upload.S3Path("granite-public", "static/rules.pdf"), "rules.pdf", "", 10, mime, upload.WithVisibility(upload.VisibilityPublic)))
+	require.NoError(t, err)
+	assert.Equal(t, upload.VisibilityPublic, inS3.Visibility())
+	_, ok = inS3.UploadedBy()
+	assert.False(t, ok)
+
+	found, err := uploadRepository.GetByLayoutPath(f.Ctx, "static/offer.pdf")
+	require.NoError(t, err)
+	assert.Equal(t, created.ID(), found.ID())
+	found, err = uploadRepository.GetByLayoutPath(f.Ctx, "static/rules.pdf")
+	require.NoError(t, err)
+	assert.Equal(t, inS3.ID(), found.ID())
+	anonymous := composables.WithTenantID(f.Ctx, uuid.Nil)
+	found, err = uploadRepository.GetByLayoutPath(anonymous, "static/rules.pdf")
+	require.NoError(t, err)
+	assert.Equal(t, inS3.ID(), found.ID())
+	_, err = uploadRepository.GetByLayoutPath(composables.WithTenantID(f.Ctx, uuid.New()), "static/rules.pdf")
+	require.ErrorIs(t, err, persistence.ErrUploadNotFound, "another tenant does not see the upload")
+	for _, miss := range []string{"static/other.pdf", "rules.pdf", "granite-public/static/rules.pdf", "static/%"} {
+		_, err = uploadRepository.GetByLayoutPath(f.Ctx, miss)
+		require.ErrorIs(t, err, persistence.ErrUploadNotFound, miss)
+	}
+
+	moved := upload.NewWithID(created.ID(), created.TenantID(), created.Hash(), upload.S3Path("granite-private", "static/offer.pdf"), created.Name(), created.Slug(), 10, mime, created.Type(), created.CreatedAt(), time.Now(), upload.WithVisibility(upload.VisibilityPublic))
+	moved.SetUploadedBy(uploaderID)
+	require.NoError(t, uploadRepository.Update(f.Ctx, moved))
+	found, err = uploadRepository.GetByLayoutPath(f.Ctx, "static/offer.pdf")
+	require.NoError(t, err)
+	assert.Equal(t, upload.S3Path("granite-private", "static/offer.pdf"), found.Path())
+	assert.Equal(t, upload.VisibilityPublic, found.Visibility())
+	gotUploader, ok = found.UploadedBy()
+	require.True(t, ok)
+	assert.Equal(t, uploaderID, gotUploader)
 }
