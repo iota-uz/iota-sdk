@@ -428,3 +428,45 @@ func TestSafeQueryExecutor_ReadsLiteralsTheStandardWayWhateverTheRoleDefault(t *
 		}
 	}
 }
+
+func TestQueryExecutorSchemaLister_ListsMoreRelationsThanTheRowCap(t *testing.T) {
+	pool := requirePostgresPool(t)
+	ctx := context.Background()
+
+	schema := "bichat_schema_list_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	if _, err := pool.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+	})
+	const relations = 205
+	for i := range relations {
+		if _, err := pool.Exec(ctx, fmt.Sprintf("CREATE TABLE %s.t%03d (id int)", schema, i)); err != nil {
+			t.Fatalf("create table %d: %v", i, err)
+		}
+	}
+
+	executor := bichatsql.NewSafeQueryExecutor(pool, bichatsql.BIChatDefaults(nil)...)
+	for name, opt := range map[string]bichatsql.SchemaListerOption{
+		"static allowlist": bichatsql.WithSchemaAllowlist([]string{schema}),
+		"allowlist func": bichatsql.WithSchemaAllowlistFunc(func(context.Context) ([]string, error) {
+			return []string{schema}, nil
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			tables, err := bichatsql.NewQueryExecutorSchemaLister(executor, opt).SchemaList(ctx)
+			if err != nil {
+				t.Fatalf("SchemaList: %v", err)
+			}
+			if len(tables) != relations {
+				t.Fatalf("SchemaList returned %d relations, want %d", len(tables), relations)
+			}
+			for i, ti := range tables {
+				if want := fmt.Sprintf("t%03d", i); ti.Schema != schema || ti.Name != want {
+					t.Fatalf("tables[%d] = %s.%s, want %s.%s", i, ti.Schema, ti.Name, schema, want)
+				}
+			}
+		})
+	}
+}
