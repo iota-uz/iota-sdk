@@ -762,6 +762,10 @@ func (s *service) Enable(ctx context.Context, a Actor, id uuid.UUID, in EnableIn
 	if !triggersReadable(view, g) {
 		return Automation{}, fmt.Errorf("%w: the triggers' events need a permission you do not have", ErrForbidden)
 	}
+	owner, err := s.enablingOwner(ctx, a, current, in, g)
+	if err != nil {
+		return Automation{}, err
+	}
 	// Enable and Disable answer under their own authorization (the caller may lack Automations.Read),
 	// with the graph as their transaction committed it.
 	var am automationRow
@@ -783,7 +787,10 @@ func (s *service) Enable(ctx context.Context, a Actor, id uuid.UUID, in EnableIn
 					return err
 				}
 			}
-			if err := s.r.enableTx(ctx, tx, a, id, in.Version, checked, nil); err != nil {
+			if locked.OwnerUserID != current.OwnerUserID && (locked.OwnerUserID == nil || current.OwnerUserID == nil || *locked.OwnerUserID != *current.OwnerUserID) {
+				return fmt.Errorf("%w: the graph's owner changed meanwhile: enable it again", ErrInvalidInput)
+			}
+			if err := s.r.enableTx(ctx, tx, owner, id, in.Version, checked, nil); err != nil {
 				return err
 			}
 			am, err = loadAutomation(ctx, tx, a.TenantID, id, false)
@@ -1320,4 +1327,32 @@ func restartable(r runRow) error {
 	case RunQueued, RunRunning, RunWaiting, RunFilterFailed:
 	}
 	return fmt.Errorf("%w: a %s run does not restart", ErrInvalidInput, r.status())
+}
+
+// enablingOwner is who a graph runs as once a enables a version of it: a, unless the graph's scope keeps its
+// owner (AuthorScope.KeepsOwner) and admits the version, the graph has an owner other than a, and a does
+// not take it over. The kept owner must still hold the scope's permission (or Automations.Enable) and read
+// the triggers' events; else the enable is refused and a takes the graph over to enable it.
+func (s *service) enablingOwner(ctx context.Context, a Actor, current automationRow, in EnableInput, g graph.Graph) (Actor, error) {
+	sc, ok := s.r.scope(current.Scope)
+	if !ok || !sc.KeepsOwner || in.TakeOwnership || current.OwnerUserID == nil || *current.OwnerUserID == a.UserID || sc.Admits == nil || !sc.Admits(g) {
+		return a, nil
+	}
+	refused := fmt.Errorf("%w: the graph runs as its owner, who may no longer run it: take it over to enable it", ErrForbidden)
+	if s.r.cfg.Users == nil {
+		return Actor{}, refused
+	}
+	sub, err := s.r.cfg.Users.LoadSubject(ctx, a.TenantID, *current.OwnerUserID, spi.SubjectOwner)
+	// An owner whose rights cannot be loaded cannot run the graph either.
+	if err != nil || (!sub.Has(sc.Permission) && !sub.Has(PermEnable)) {
+		return Actor{}, refused
+	}
+	view, err := s.r.cfg.Catalog.ForTenant(ctx, a.TenantID, catalog.AsAuthor(sub))
+	if err != nil {
+		return Actor{}, err
+	}
+	if !triggersReadable(view, g) {
+		return Actor{}, refused
+	}
+	return Actor{TenantID: a.TenantID, UserID: *current.OwnerUserID, Origin: a.Origin, Subject: sub}, nil
 }

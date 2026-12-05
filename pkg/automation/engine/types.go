@@ -283,6 +283,8 @@ type EnableInput struct {
 	// Latest: the version must still be the graph's latest when the enable takes the graph's lock (a
 	// person enables what they reviewed; a version saved meanwhile → ErrReviewRequired).
 	Latest bool
+	// TakeOwnership makes the enabler the owner of a graph whose scope keeps its owner (AuthorScope.KeepsOwner).
+	TakeOwnership bool
 }
 
 // ManualStart starts a run from a manual trigger.

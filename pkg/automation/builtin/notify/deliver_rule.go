@@ -225,7 +225,12 @@ const ScopeName = "notifications"
 // read them, without Automations.Author, Enable or Read.
 func NotificationScope(permission, readPermission string) engine.AuthorScope {
 	return engine.AuthorScope{
-		Name: ScopeName, Permission: permission, ReadPermission: readPermission,
+		// A notification graph runs as the person who set it up (or took it over): another manager's
+		// enable keeps that owner.
+		KeepsOwner: true,
+		// A module's notification graph starts on each of its events, however many the module declares.
+		Limits: &graph.HardLimits,
+		Name:   ScopeName, Permission: permission, ReadPermission: readPermission,
 		Admits: IsNotificationGraph, Refusal: notificationGraphRefusal,
 	}
 }

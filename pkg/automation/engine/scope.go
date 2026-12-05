@@ -37,6 +37,14 @@ type AuthorScope struct {
 	// Refusal says why a version does not belong to the scope (S5: the node that leaves it), in words an
 	// author acts on; nil or "": a generic reason.
 	Refusal func(g graph.Graph) string
+	// KeepsOwner: a graph of the scope runs as the owner who set it up. Enabling a version the scope admits
+	// keeps the graph's owner, who must still hold Permission (or Automations.Enable) and read the triggers'
+	// events; only EnableInput.TakeOwnership makes the enabler the owner. A graph without an owner gets the
+	// enabler, as any graph does.
+	KeepsOwner bool
+	// Limits bound a version the scope admits instead of graph.DefaultLimits (at most graph.HardLimits);
+	// nil: the default.
+	Limits *graph.SizeLimits
 }
 
 func (sc AuthorScope) readPermission() string {

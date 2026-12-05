@@ -878,7 +878,7 @@ func (s *Service) TakeOwnership(ctx context.Context, a engine.Actor, automationI
 	if am.Scope != notify.ScopeName {
 		return serrors.Wrap(op, ErrForbidden)
 	}
-	_, err = s.cfg.Engine.Enable(ctx, a, automationID, engine.EnableInput{Version: am.LatestVersion, Latest: true})
+	_, err = s.cfg.Engine.Enable(ctx, a, automationID, engine.EnableInput{Version: am.LatestVersion, Latest: true, TakeOwnership: true})
 	return serrors.Wrap(op, err)
 }
 

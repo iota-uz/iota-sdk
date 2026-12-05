@@ -77,6 +77,7 @@ func (r *Runtime) validate(ctx context.Context, a Actor, raw json.RawMessage, mo
 		out = append(out, collectRule(view, g)...)
 		out = append(out, r.nodeRule(ctx, view, g)...)
 		out = append(out, r.nodeRules(view, g)...)
+		out = append(out, r.limitRule(g)...)
 		return append(out, runAsRule(view, g)...)
 	}
 	errs = graph.Validate(view.Catalog, g, opts)
@@ -488,4 +489,14 @@ func triggerReviews(view catalog.View, g graph.Graph) []TriggerReview {
 		out = append(out, tr)
 	}
 	return out
+}
+
+// limitRule holds a graph to the limits of the scope that admits it (AuthorScope.Limits), else to
+// graph.DefaultLimits; the format itself holds graph.HardLimits.
+func (r *Runtime) limitRule(g graph.Graph) []graph.GraphError {
+	limits := graph.DefaultLimits
+	if sc, ok := r.scope(r.scopeOf(g)); ok && sc.Limits != nil {
+		limits = *sc.Limits
+	}
+	return limits.Check(g)
 }

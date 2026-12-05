@@ -613,8 +613,12 @@ one graph serves any number of events (each run starts on one of them).
   on) handed over at it in `core.notification_cutover_events`: the outbox bridge
   delivers a handed-over event's rows up to its position by the rules and leaves
   later ones to the graphs, whose triggers start after it. A module's events fit
-  one graph whatever their audiences (`graph.MaxTriggers` 200 triggers,
-  `MaxNodes` 250, `MaxEdges` 1000: a delivery node per event and its outcomes).
+  one graph whatever their number and audiences: the notification scope allows
+  `graph.HardLimits` (1000 triggers, 1001 nodes, 4000 edges: a delivery node per
+  event and its outcomes), past an ordinary graph's `graph.DefaultLimits`. A
+  notification graph runs as its owner: another manager's enable keeps that
+  owner while the owner may still run it (else it is refused), and only taking
+  it over («Take over») makes the manager the owner (`AuthorScope.KeepsOwner`).
   The cutover hands over the events the migration was planned for
   (`automation.notification_migrations.events`). An event that becomes
   graph-routed later (a later deployment adds it to the automation catalog, also

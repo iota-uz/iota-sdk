@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -461,6 +462,125 @@ func TestRuleMigrationTakesTheLargestRule(t *testing.T) {
 	p, err := notify.ParseDeliverRuleParams(deliver)
 	require.NoError(t, err)
 	assert.Len(t, p.RoleIDs, 201, "every role of the rule is the node's")
+}
+
+// A notification graph runs as the manager who set it up: another manager's enable keeps that owner while
+// the owner may still run it, is refused once they may not, and only taking the graph over makes the
+// other manager its owner.
+func TestNotificationGraphKeepsItsOwnerOnAnotherManagersEnable(t *testing.T) {
+	s, _ := app(t, notificationManager...)
+	managers := append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)
+	ownerUser := persistedUser(t, s, managers...)
+	other := persistedUser(t, s, managers...)
+	// AsUser switches the suite's user in place: each call names who acts.
+	asOwner := func() *itf.Suite { return s.AsUser(ownerUser) }
+	asOther := func() *itf.Suite { return s.AsUser(other) }
+	var created graphs.NotificationsSaveResult
+	require.Nil(t, rpc(t, asOwner(), graphs.MethodNotificationsCreate, map[string]any{"name": "Roles", "event_keys": []string{coreservices.RoleCreatedEventID},
+		"params": map[string]any{"users": []int64{int64(ownerUser.ID())}, "groups": []string{}, "roles": []int64{}, "recipient_keys": []string{}, "channels": []string{}, "level": ""}}, &created).Error)
+	require.True(t, created.OK, "%+v", created)
+	owner := func() int64 {
+		var get graphs.GetResponse
+		require.Nil(t, rpc(t, asOther(), graphs.MethodGet, map[string]any{"id": created.ID}, &get).Error)
+		require.NotNil(t, get.Automation.Owner)
+		return get.Automation.Owner.UserID
+	}
+	require.EqualValues(t, ownerUser.ID(), owner())
+
+	enable := func(as func() *itf.Suite) graphs.EnableResponse {
+		var get graphs.GetResponse
+		require.Nil(t, rpc(t, as(), graphs.MethodGet, map[string]any{"id": created.ID}, &get).Error)
+		var review graphs.ReviewResponse
+		require.Nil(t, rpc(t, as(), graphs.MethodEnableReview, map[string]any{"id": created.ID, "version": get.Version}, &review).Error)
+		var enabled graphs.EnableResponse
+		require.Nil(t, rpc(t, as(), graphs.MethodEnable, map[string]any{"id": created.ID, "version": get.Version, "code_digest": review.CodeDigest}, &enabled).Error)
+		return enabled
+	}
+	require.Nil(t, rpc(t, asOther(), graphs.MethodDisable, map[string]any{"id": created.ID}, nil).Error)
+	require.True(t, enable(asOther).OK)
+	assert.EqualValues(t, ownerUser.ID(), owner(), "another manager's enable keeps the owner the graph runs as")
+
+	// The owner no longer manages notification rules: the graph cannot run as them.
+	_, err := s.Env().Pool.Exec(context.Background(), `DELETE FROM user_permissions WHERE user_id = $1`, int64(ownerUser.ID()))
+	require.NoError(t, err)
+	require.Nil(t, rpc(t, asOther(), graphs.MethodDisable, map[string]any{"id": created.ID}, nil).Error)
+	refused := enable(asOther)
+	assert.False(t, refused.OK, "the owner may no longer run it: the enable is refused, not quietly reassigned")
+	var own graphs.EnableResponse
+	require.Nil(t, rpc(t, asOther(), graphs.MethodNotificationsOwn, map[string]any{"id": created.ID}, &own).Error)
+	require.True(t, own.OK, "%+v", own)
+	assert.EqualValues(t, other.ID(), owner(), "taking it over makes the other manager the owner")
+}
+
+// bulkTriggers declares a module's events in the automation catalog.
+type bulkTriggers struct{ keys []string }
+
+func (b bulkTriggers) Events() []graph.EventSpec {
+	out := make([]graph.EventSpec, 0, len(b.keys))
+	for _, k := range b.keys {
+		out = append(out, graph.EventSpec{Key: k, Title: k, Group: "bulk", Subject: "core.role"})
+	}
+	return out
+}
+
+func (bulkTriggers) Requires() []catalog.ConnectorKind { return nil }
+
+// A module that declares more events than an ordinary graph holds still migrates into one notification
+// graph (its scope's limits are the format's); an ordinary graph over the same events stays at the
+// ordinary limit.
+func TestRuleMigrationKeepsALargeModuleInOneGraph(t *testing.T) {
+	s, container := app(t, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...)
+	ctx := tenantCtx(s)
+	router, err := composition.Resolve[*coreservices.NotificationRoutingService](container)
+	require.NoError(t, err)
+	reg, err := composition.Resolve[catalog.Registry](container)
+	require.NoError(t, err)
+	me := persistedUser(t, s, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...).ID()
+	role, ok := router.Catalog().Get(coreservices.RoleCreatedEventID)
+	require.True(t, ok)
+	stamp := time.Now().UnixNano()
+	keys := make([]string, 0, graph.MaxTriggers+1)
+	for i := range graph.MaxTriggers + 1 {
+		key := fmt.Sprintf("bulk%d.event%03d.v1", stamp, i)
+		def := role
+		def.Key, def.Event, def.Module = key, claimEvent{key: key, res: role.Event}, fmt.Sprintf("bulk%d", stamp)
+		require.NoError(t, router.Catalog().Register(def))
+		keys = append(keys, key)
+	}
+	require.NoError(t, reg.RegisterTriggers(bulkTriggers{keys: keys}))
+	for _, key := range keys {
+		require.NoError(t, router.SaveRule(ctx, notifications.Rule{EventKey: key, Enabled: true, UserIDs: []uint{me}}))
+	}
+	res, err := notificationGraphsOf(t, container).Migrate(context.Background(), s.Env().Tenant.ID, notifygraphs.MigrateOptions{})
+	require.NoError(t, err)
+	require.Equal(t, notifygraphs.StatusMigrated, res.Status)
+	bulk := graphNamed(t, migratedGraphs(t, s.Env().Pool, s.Env().Tenant.ID), fmt.Sprintf("Уведомления: bulk%d", stamp))
+	assert.Len(t, bulk.g.Triggers, graph.MaxTriggers+1, "one graph for every event of the module")
+	assert.True(t, bulk.enabled)
+	deliver := 0
+	for _, n := range bulk.g.Nodes {
+		if n.Type == notify.NodeDeliverRule {
+			deliver++
+		}
+	}
+	assert.Equal(t, 1, deliver, "identical rules share one delivery node")
+
+	// An ordinary graph is held to the ordinary limit.
+	triggers := make([]any, 0, len(keys))
+	edges := []any{map[string]any{"from": map[string]any{"node": "code", "outcome": "done"}, "to": "fin"}}
+	for i, key := range keys {
+		id := fmt.Sprintf("t%03d", i)
+		triggers = append(triggers, map[string]any{"id": id, "event": key})
+		edges = append(edges, map[string]any{"from": map[string]any{"node": id, "outcome": "fired"}, "to": "code"})
+	}
+	general := map[string]any{"name": "Everything", "run_as": "owner", "triggers": triggers,
+		"nodes": []any{map[string]any{"id": "code", "type": "acme.code", "params": map[string]any{"source": "return 1"}}, map[string]any{"id": "fin", "type": "end", "params": map[string]any{}}},
+		"edges": edges}
+	author := s.AsUser(sameTenant(s, allAutomations...))
+	var validated graphs.ValidateResponse
+	require.Nil(t, rpc(t, author, graphs.MethodValidate, map[string]any{"graph": general}, &validated).Error)
+	require.False(t, validated.OK)
+	assert.True(t, slices.ContainsFunc(validated.Errors, func(e graphs.GraphError) bool { return e.Code == graph.CodeLimit && e.Path == "triggers" }), "%+v", validated.Errors)
 }
 
 // claimEvent is an event a deployment adds to the automation catalog after the tenant migrated: its

@@ -12,7 +12,8 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/automation/graph"
 )
 
-// A module is one graph, however many of its events have rules: up to graph.MaxTriggers, its events' count.
+// A module is one graph, however many of its events have rules: a notification graph holds up to
+// graph.HardLimits (its scope's limits), past an ordinary graph's.
 func TestPlanGraphsKeepsAModuleInOneGraph(t *testing.T) {
 	rules := make([]rule, 0, 42)
 	for i := range 41 {
@@ -46,7 +47,7 @@ func TestPlanGraphsKeepsAModuleInOneGraph(t *testing.T) {
 	assert.Empty(t, errs, "a module with as many events as a graph has triggers is one valid graph")
 
 	// Every rule to another audience: a delivery node per event, each with its three outcomes.
-	for _, n := range []int{126, graph.MaxTriggers} {
+	for _, n := range []int{126, graph.MaxTriggers, graph.HardLimits.Triggers} {
 		distinct := make([]rule, 0, n)
 		for i := range n {
 			distinct = append(distinct, rule{def: notifications.Definition{Module: "wide", Key: fmt.Sprintf("wide.event%03d.v1", i)}, rule: notifications.Rule{Enabled: true, UserIDs: []uint{uint(i + 1)}}})
