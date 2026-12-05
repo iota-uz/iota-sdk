@@ -634,6 +634,9 @@ type TriggerEvent struct {
 	Key     string
 	ID      string
 	Payload json.RawMessage
+	// Seq is the event's outbox position, kept with the run (0: unknown: a test or a run started before it
+	// was kept). It outlives the outbox row's retention.
+	Seq int64
 	// ActorUserID is the user who initiated the event (the run's initiator); 0 for a system event. It is
 	// what the event's actor recipient resolves to.
 	ActorUserID int64

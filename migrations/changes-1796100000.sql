@@ -24,6 +24,9 @@
 --
 -- 'migration' is the origin of the graphs the rule migration creates and saves.
 --
+-- automation.runs.trigger_event_seq: the outbox position of the run's trigger event (trigger_event_id), so a
+-- step that runs after the outbox row was pruned still knows which path delivers the event's notification.
+--
 -- automation.notification_migrations: where a tenant's rule migration stands.
 -- pending: its graphs exist and are not all enabled yet (nobody may own them):
 -- the rules keep delivering until they are and the cutover is written.
@@ -67,6 +70,9 @@ ALTER TABLE automation.versions
 
 ALTER TABLE automation.versions
     ADD CONSTRAINT versions_saved_origin_check CHECK (saved_origin = ANY (ARRAY['human'::text, 'agent'::text, 'migration'::text]));
+
+ALTER TABLE automation.runs
+    ADD COLUMN trigger_event_seq bigint;
 
 CREATE INDEX automations_scope_idx ON automation.automations (tenant_id, scope)
 WHERE
@@ -115,6 +121,9 @@ $$;
 -- +migrate StatementEnd
 
 DROP TABLE automation.notification_migrations;
+
+ALTER TABLE automation.runs
+    DROP COLUMN trigger_event_seq;
 
 DROP INDEX automation.automations_scope_idx;
 

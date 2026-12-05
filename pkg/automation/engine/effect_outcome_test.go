@@ -131,6 +131,9 @@ func TestEffectNodeTakesTheOutcomeItPicks(t *testing.T) {
 			assert.NotEmpty(t, steps[0].trigger.ID)
 			assert.JSONEq(t, `{"amount": 7, "note": "", "secret": ""}`, string(steps[0].trigger.Payload), "the engine's own fields are left out")
 			assert.EqualValues(t, 2, steps[0].trigger.ActorUserID, "the initiator of the event is the actor of the trigger")
+			var seq int64
+			require.NoError(t, e.db.QueryRow(context.Background(), `SELECT seq FROM extruntime.outbox_events WHERE id::text = $1`, steps[0].trigger.ID).Scan(&seq))
+			assert.Equal(t, seq, steps[0].trigger.Seq, "the run keeps its event's outbox position, which outlives the row")
 		})
 	}
 }

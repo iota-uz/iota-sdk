@@ -297,22 +297,27 @@ func TestNotificationGraphs_DeliverOnlyRowsHandedToGraphs(t *testing.T) {
 		return err
 	}))
 	sender := services.NewHandedOverRuleSender(dispatch, cutovers, notifications.GraphRoutedFunc(func(context.Context, string) (bool, error) { return true, nil }))
-	send := func(ev notifications.Event) notifications.RuleReceipt {
+	send := func(ev notifications.Event, source string, seq int64) notifications.RuleReceipt {
 		var receipt notifications.RuleReceipt
 		require.NoError(t, composables.InTx(ctx, func(txCtx context.Context) error {
 			var err error
-			receipt, err = sender.EnqueueRule(txCtx, notifications.RuleDelivery{Event: ev, Rule: notifications.Rule{UserIDs: []uint{alice.ID()}}, Source: "automation:a:deliver"})
+			receipt, err = sender.EnqueueRule(txCtx, notifications.RuleDelivery{Event: ev, Rule: notifications.Rule{UserIDs: []uint{alice.ID()}}, Source: source, Seq: seq})
 			return err
 		}))
 		return receipt
 	}
-	require.Zero(t, send(before).Recipients, "a row at the hand-over is the rules'")
-	require.Equal(t, 1, send(after).Recipients, "a row after it is the graphs'")
-	require.Zero(t, send(other).Recipients, "an event not handed over is the rules'")
+	require.Zero(t, send(before, "automation:a:deliver", 0).Recipients, "a row at the hand-over is the rules'")
+	require.Equal(t, 1, send(after, "automation:a:deliver", 0).Recipients, "a row after it is the graphs'")
+	require.Zero(t, send(other, "automation:a:deliver", 0).Recipients, "an event not handed over is the rules'")
+	// A step delayed past the outbox retention: the position kept with its run decides.
+	pruned := graphEvent(t, f, services.RoleCreatedEventID, json.RawMessage(`{"roleId":"9","name":"Underwriters"}`), notifications.SubjectReference{})
+	require.Zero(t, send(pruned, "automation:b:deliver", at).Recipients, "a pruned row the rules delivered stays theirs")
+	require.Equal(t, 1, send(pruned, "automation:c:deliver", at+1).Recipients, "a pruned row after the hand-over is the graphs'")
+	gone := graphEvent(t, f, services.RoleCreatedEventID, json.RawMessage(`{"roleId":"9","name":"Underwriters"}`), notifications.SubjectReference{})
+	require.Zero(t, send(gone, "automation:d:deliver", 0).Recipients, "a pruned row without a kept position is left to the rules")
 	test := graphEvent(t, f, services.RoleCreatedEventID, json.RawMessage(`{"roleId":"9","name":"Underwriters"}`), notifications.SubjectReference{})
-	test.ID = "test:" + test.ID
-	require.Equal(t, 1, send(test).Recipients, "a delivery of no outbox row goes through")
+	require.Equal(t, 1, send(test, "test:deliver:1", 0).Recipients, "a test of the node goes through")
 	var jobs int
 	require.NoError(t, f.Pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_dispatches WHERE tenant_id = $1 AND source <> ''`, f.TenantID()).Scan(&jobs))
-	require.Equal(t, 2, jobs, "only the graphs' rows queued")
+	require.Equal(t, 3, jobs, "only the graphs' rows and the test queued")
 }

@@ -19,8 +19,13 @@ type RuleDelivery struct {
 	// by the sender. Empty Channels: in-app.
 	Rule Rule
 	// Source identifies the producer ("automation:<id>:<node>"): one dispatch
-	// job per source, so a repeated step queues nothing new.
+	// job per source, so a repeated step queues nothing new. A step run
+	// outside an automation (a test of the node) has a "test:" source.
 	Source string
+	// Seq is Event's outbox position, kept with the run that delivers it
+	// (0: unknown). It decides which path delivers the event when the outbox
+	// row is pruned.
+	Seq int64
 }
 
 // RuleReceipt reports what a rule-mode delivery queued.

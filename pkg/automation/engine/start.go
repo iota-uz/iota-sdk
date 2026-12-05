@@ -29,8 +29,11 @@ type startRequest struct {
 	triggerID    string
 	kind         string
 	eventID      string
-	key          string
-	event        graph.Event
+	// triggerSeq is the outbox position of the event eventID names (0: none): what a step reads as
+	// TriggerEvent.Seq, also after the outbox row is pruned.
+	triggerSeq int64
+	key        string
+	event      graph.Event
 	// events are the events a trigger's collect merged into the run (event is the last); nil: one.
 	events      []graph.Event
 	subject     SubjectRef
@@ -237,12 +240,12 @@ func (r *Runtime) startRun(ctx context.Context, tx pgx.Tx, req startRequest) (Ru
 	err = tx.QueryRow(ctx, `
 		INSERT INTO automation.runs (tenant_id, id, automation_id, version, start_key, start_state, start_reason, trigger_id,
 			trigger_event_id, trigger_kind, input, subject_entity, subject_key, run_as_user_id, run_as_kind, initiator_user_id,
-			depth, cause_run_id, restarted_from, sensitive, events, inherited)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+			depth, cause_run_id, restarted_from, sensitive, events, inherited, trigger_event_seq)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, NULLIF($23::bigint, 0))
 		ON CONFLICT (tenant_id, start_key) DO NOTHING
 		RETURNING id`,
 		req.tenant, id, req.automationID, req.version, key, state, reason, req.triggerID, eventID, req.kind, input,
-		subject.Entity, subject.Key, runAsUser, runAsKind, req.initiator, req.depth, req.cause, req.restarted, sensitive, evs, inherited).Scan(&got)
+		subject.Entity, subject.Key, runAsUser, runAsKind, req.initiator, req.depth, req.cause, req.restarted, sensitive, evs, inherited, req.triggerSeq).Scan(&got)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, err := r.runByKey(ctx, tx, req.tenant, req.key)
 		if err != nil {

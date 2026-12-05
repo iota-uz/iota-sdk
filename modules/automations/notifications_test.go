@@ -17,6 +17,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/automations/notifygraphs"
 	automationsperms "github.com/iota-uz/iota-sdk/modules/automations/permissions"
 	"github.com/iota-uz/iota-sdk/modules/automations/presentation/graphs"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/role"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
@@ -428,6 +429,38 @@ func TestRuleMigration(t *testing.T) {
 	back, err := svc.Migrate(context.Background(), tenant, notifygraphs.MigrateOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, notifygraphs.StatusRolledBack, back.Status, "a rolled back tenant stays on rule routing")
+}
+
+// A rule as large as a rule may be (here 201 existing roles, more than a node held before) migrates into a
+// valid delivery node: the node takes each recipient list up to the rule's aggregate cap.
+func TestRuleMigrationTakesTheLargestRule(t *testing.T) {
+	s, container := app(t, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...)
+	ctx := tenantCtx(s)
+	router, err := composition.Resolve[*coreservices.NotificationRoutingService](container)
+	require.NoError(t, err)
+	persistedUser(t, s, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...)
+	roles := persistence.NewRoleRepository()
+	ids := make([]uint, 0, 201)
+	for i := range 201 {
+		r, err := roles.Create(ctx, role.New(fmt.Sprintf("Migrated %d %s", i, uuid.NewString()[:8]), role.WithTenantID(s.Env().Tenant.ID)))
+		require.NoError(t, err)
+		ids = append(ids, r.ID())
+	}
+	require.NoError(t, router.SaveRule(ctx, notifications.Rule{EventKey: coreservices.RoleCreatedEventID, Enabled: true, RoleIDs: ids}))
+	res, err := notificationGraphsOf(t, container).Migrate(context.Background(), s.Env().Tenant.ID, notifygraphs.MigrateOptions{})
+	require.NoError(t, err)
+	require.Equal(t, notifygraphs.StatusMigrated, res.Status)
+	core := graphNamed(t, migratedGraphs(t, s.Env().Pool, s.Env().Tenant.ID), "Уведомления: core")
+	var deliver map[string]any
+	for _, n := range core.g.Nodes {
+		if n.Type == notify.NodeDeliverRule {
+			deliver = n.Params
+		}
+	}
+	require.NotNil(t, deliver)
+	p, err := notify.ParseDeliverRuleParams(deliver)
+	require.NoError(t, err)
+	assert.Len(t, p.RoleIDs, 201, "every role of the rule is the node's")
 }
 
 // claimEvent is an event a deployment adds to the automation catalog after the tenant migrated: its

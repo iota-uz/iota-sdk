@@ -44,7 +44,8 @@ const (
 	CodeNoRecipients = "no_recipients"
 )
 
-// MaxDeliverRecipients bounds the users, groups, roles and recipient keys of one node, as a rule's.
+// MaxDeliverRecipients bounds the users, groups, roles and recipient keys of one node together, as a rule's
+// (NotificationRoutingService.SaveRule): each list may hold up to it, so every rule migrates to a node.
 const MaxDeliverRecipients = 1000
 
 const deliverRuleParamsSchema = `{
@@ -54,9 +55,9 @@ const deliverRuleParamsSchema = `{
       "type": "object",
       "properties": {
         "users": {"type": "array", "maxItems": 1000, "items": {"type": "integer", "minimum": 1, "maximum": 4294967295}, "description": "user IDs"},
-        "groups": {"type": "array", "maxItems": 200, "items": {"type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"}, "description": "group IDs"},
-        "roles": {"type": "array", "maxItems": 200, "items": {"type": "integer", "minimum": 1, "maximum": 4294967295}, "description": "role IDs"},
-        "recipient_keys": {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 100}, "x-event-participants": true, "description": "recipient keys every trigger event that reaches the node declares"}
+        "groups": {"type": "array", "maxItems": 1000, "items": {"type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"}, "description": "group IDs"},
+        "roles": {"type": "array", "maxItems": 1000, "items": {"type": "integer", "minimum": 1, "maximum": 4294967295}, "description": "role IDs"},
+        "recipient_keys": {"type": "array", "maxItems": 1000, "items": {"type": "string", "minLength": 1, "maxLength": 100}, "x-event-participants": true, "description": "recipient keys every trigger event that reaches the node declares"}
       },
       "additionalProperties": false
     },
@@ -302,7 +303,7 @@ func (n *deliverRuleNode) delivery(run engine.StepContext, node graph.Node, para
 	if run.AutomationID == uuid.Nil {
 		source = "test:" + node.ID + ":" + uuid.NewString()
 	}
-	return notifications.RuleDelivery{Event: ev, Rule: p.Rule(), Source: source}, nil
+	return notifications.RuleDelivery{Event: ev, Rule: p.Rule(), Source: source, Seq: t.Seq}, nil
 }
 
 // ApplyEffect is ApplyEffectResult without the outcome.

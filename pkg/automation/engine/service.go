@@ -1194,6 +1194,9 @@ func (s *service) Restart(ctx context.Context, a Actor, runID uuid.UUID, version
 		key: "restart:" + uuid.NewString(), subject: old.Subject, initiator: old.InitiatorID,
 		depth: old.Depth, cause: old.CauseRunID, restarted: &old.ID, predecessor: old.InstanceID, restartOf: old.Version,
 	}
+	if old.TriggerEventSeq != nil {
+		req.triggerSeq = *old.TriggerEventSeq
+	}
 	if old.TriggerEventID != nil {
 		req.eventID = *old.TriggerEventID
 	}

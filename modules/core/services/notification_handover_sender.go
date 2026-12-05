@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -18,9 +19,12 @@ import (
 // The outbox bridge delivers every other row by the rules, so a step that runs
 // on one (a trigger kept from before the event was handed over, whose position
 // lies below the hand-over) queues nothing: its receipt names no recipient and
-// the rest of the run goes on. Without a cutover, for an event no graph can
-// start on, and for an event that is not an outbox row (a test send), the
-// delivery goes through unchanged.
+// the rest of the run goes on. The row's position is the one kept with the run
+// (RuleDelivery.Seq), so a step delayed past the outbox retention still knows
+// it; a run without one is looked up in the outbox, and a row that is gone
+// then is left to the rules (which path delivered it cannot be told). Without
+// a cutover, for an event no graph can start on, and for a step run outside an
+// automation (a "test:" source: no outbox row), the delivery goes through.
 func NewHandedOverRuleSender(inner notifications.RuleSender, cutovers notifications.CutoverRepository, routed notifications.GraphRoutedEvents) notifications.RuleSender {
 	return &handedOverRuleSender{RuleSender: inner, cutovers: cutovers, routed: routed}
 }
@@ -45,9 +49,8 @@ func (s *handedOverRuleSender) EnqueueRule(ctx context.Context, d notifications.
 
 // rulesDeliver reports whether the outbox bridge delivers the delivery's event row by the rules.
 func (s *handedOverRuleSender) rulesDeliver(ctx context.Context, d notifications.RuleDelivery) (bool, error) {
-	id, err := uuid.Parse(d.Event.ID)
-	if err != nil || s.cutovers == nil || s.routed == nil {
-		return false, nil //nolint:nilerr // not an outbox row: nothing the bridge delivers
+	if s.cutovers == nil || s.routed == nil || strings.HasPrefix(d.Source, "test:") {
+		return false, nil
 	}
 	if routed, err := s.routed.GraphRouted(ctx, d.Event.Key); err != nil || !routed {
 		return false, err
@@ -56,17 +59,23 @@ func (s *handedOverRuleSender) rulesDeliver(ctx context.Context, d notifications
 	if err != nil || !found {
 		return false, err
 	}
-	db, err := composables.UseTx(ctx)
-	if err != nil {
-		return false, err
-	}
-	var seq int64
-	err = db.QueryRow(ctx, `SELECT seq FROM extruntime.outbox_events WHERE tenant_id = $1 AND id = $2`, d.Event.TenantID, id).Scan(&seq)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
+	seq := d.Seq
+	if seq <= 0 {
+		id, err := uuid.Parse(d.Event.ID)
+		if err != nil {
+			return true, nil //nolint:nilerr // no outbox row and no kept position: the graphs cannot own it
+		}
+		db, err := composables.UseTx(ctx)
+		if err != nil {
+			return false, err
+		}
+		err = db.QueryRow(ctx, `SELECT seq FROM extruntime.outbox_events WHERE tenant_id = $1 AND id = $2`, d.Event.TenantID, id).Scan(&seq)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return true, nil // pruned, position unknown: the rules may have delivered it
+		}
+		if err != nil {
+			return false, err
+		}
 	}
 	return !cutover.GraphsDeliver(d.Event.Key, seq), nil
 }

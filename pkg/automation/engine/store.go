@@ -121,23 +121,25 @@ type runRow struct {
 	StartReason    *string
 	TriggerID      string
 	TriggerEventID *string
-	TriggerKind    string
-	Input          json.RawMessage
-	Subject        SubjectRef
-	RunAsUserID    *int64
-	RunAsKind      *string
-	InitiatorID    *int64
-	InboxSeq       int64
-	TxSeq          int64
-	StepsCount     int
-	Depth          int
-	CauseRunID     *uuid.UUID
-	RestartedFrom  *uuid.UUID
-	Output         json.RawMessage
-	Error          json.RawMessage
-	Sensitive      []sensitiveRef
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// TriggerEventSeq is the outbox position of TriggerEventID (nil: unknown, a run started before it was kept).
+	TriggerEventSeq *int64
+	TriggerKind     string
+	Input           json.RawMessage
+	Subject         SubjectRef
+	RunAsUserID     *int64
+	RunAsKind       *string
+	InitiatorID     *int64
+	InboxSeq        int64
+	TxSeq           int64
+	StepsCount      int
+	Depth           int
+	CauseRunID      *uuid.UUID
+	RestartedFrom   *uuid.UUID
+	Output          json.RawMessage
+	Error           json.RawMessage
+	Sensitive       []sensitiveRef
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 	// joined from the instance
 	InstanceStatus  *string
 	BlockedReason   *string
@@ -153,7 +155,7 @@ const runCols = `r.tenant_id, r.id, r.automation_id, r.version, r.instance_id, r
 	r.trigger_id, r.trigger_event_id, r.trigger_kind, r.input, r.subject_entity, r.subject_key, r.run_as_user_id, r.run_as_kind,
 	r.initiator_user_id, r.inbox_seq, r.tx_seq, r.steps_count, r.depth, r.cause_run_id, r.restarted_from, r.output, r.error,
 	r.sensitive, r.created_at, r.updated_at, i.status, i.blocked_reason, i.blocked_detail, i.updated_at, r.events,
-	` + childBlockedSQL
+	r.trigger_event_seq, ` + childBlockedSQL
 
 // childBlockedSQL is the blocked call of a waiting run r: its node and why, NULL when no call blocks.
 const childBlockedSQL = `(SELECT w.node_id || ': ' || c.blocked_detail FROM automation.waits w
@@ -169,7 +171,7 @@ func scanRun(row pgx.Row) (runRow, error) {
 	err := row.Scan(&r.TenantID, &r.ID, &r.AutomationID, &r.Version, &r.InstanceID, &r.StartKey, &r.StartState, &r.StartReason,
 		&r.TriggerID, &r.TriggerEventID, &r.TriggerKind, &input, &r.Subject.Entity, &r.Subject.Key, &r.RunAsUserID, &r.RunAsKind,
 		&r.InitiatorID, &r.InboxSeq, &r.TxSeq, &r.StepsCount, &r.Depth, &r.CauseRunID, &r.RestartedFrom, &output, &errj,
-		&sens, &r.CreatedAt, &r.UpdatedAt, &r.InstanceStatus, &r.BlockedReason, &r.BlockedDetail, &r.InstanceUpdated, &evs, &r.ChildBlocked)
+		&sens, &r.CreatedAt, &r.UpdatedAt, &r.InstanceStatus, &r.BlockedReason, &r.BlockedDetail, &r.InstanceUpdated, &evs, &r.TriggerEventSeq, &r.ChildBlocked)
 	r.Input, r.Output, r.Error, r.Sensitive, r.Events = input, output, errj, decodeRefs(sens), evs
 	return r, err
 }

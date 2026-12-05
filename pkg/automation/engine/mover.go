@@ -380,6 +380,9 @@ func triggerEventOf(run runRow) *TriggerEvent {
 	if t != nil && run.InitiatorID != nil {
 		t.ActorUserID = *run.InitiatorID
 	}
+	if t != nil && run.TriggerEventSeq != nil {
+		t.Seq = *run.TriggerEventSeq
+	}
 	return t
 }
 
