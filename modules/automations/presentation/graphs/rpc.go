@@ -83,6 +83,12 @@ func (c *Controller) bindings() []solid.Binding {
 		bind(MethodBacktestReport, c.backtestReport),
 		bind(MethodBacktestResults, c.backtestResults),
 		bind(MethodBacktestCompare, c.backtestCompare),
+		bind(MethodNotifications, c.notifications),
+		bind(MethodNotificationsAdd, c.notificationsAdd),
+		bind(MethodNotificationsCreate, c.notificationsCreate),
+		bind(MethodNotificationsTest, c.notificationsTest),
+		bind(MethodNotificationsOwn, c.notificationsOwn),
+		bind(MethodRecipients, c.recipients),
 	}
 }
 
@@ -184,6 +190,9 @@ func graphErrors(list []graph.GraphError) []GraphError {
 		ge := GraphError{Path: e.Path, Message: e.Message, Code: e.Code}
 		if e.Fix != nil {
 			ge.Fix = &GraphFix{Remove: e.Fix.Remove, Label: e.Fix.Label}
+			if sp := e.Fix.Split; sp != nil {
+				ge.Fix.Split = &GraphSplit{Trigger: sp.Trigger, Event: sp.Event, Node: sp.Node, Drop: sp.Drop, Require: sp.Require}
+			}
 		}
 		out = append(out, ge)
 	}
@@ -263,7 +272,7 @@ func triggerKind(k string) TriggerKind {
 }
 
 func (c *Controller) list(ctx context.Context, req ListRequest) (ListResponse, error) {
-	a, err := actor(ctx, permRead)
+	a, err := c.readActor(ctx)
 	if err != nil {
 		return ListResponse{}, err
 	}
@@ -354,7 +363,7 @@ func layoutOf(m map[string]XY) graph.Layout {
 }
 
 func (c *Controller) get(ctx context.Context, req GetRequest) (GetResponse, error) {
-	a, err := actor(ctx, permRead)
+	a, err := c.readActor(ctx)
 	if err != nil {
 		return GetResponse{}, err
 	}
@@ -390,7 +399,6 @@ func (c *Controller) get(ctx context.Context, req GetRequest) (GetResponse, erro
 		ids = append(ids, vi.SavedBy)
 	}
 	names := c.names(ctx, a.TenantID, ids...)
-	agent := a.Origin != engine.OriginHuman
 	out := GetResponse{
 		Automation: AutomationView{
 			ID: am.ID.String(), Name: am.Name, Enabled: am.EnabledVersion != nil, EnabledVersion: am.EnabledVersion,
@@ -401,7 +409,7 @@ func (c *Controller) get(ctx context.Context, req GetRequest) (GetResponse, erro
 		Versions:    make([]VersionEntry, 0, len(versions)),
 		Catalog:     editorCatalog(ctx, view, c.cfg.Behaviors, c.cfg.Catalog),
 		Connections: connectionOptions(view),
-		Can:         canOf(a.Subject, agent),
+		Can:         c.canOn(a, am.Scope),
 	}
 	if am.OwnerUserID != nil {
 		out.Automation.Owner = &UserRef{UserID: *am.OwnerUserID, Name: nameOf(names, *am.OwnerUserID)}
@@ -432,7 +440,8 @@ func (c *Controller) get(ctx context.Context, req GetRequest) (GetResponse, erro
 }
 
 func (c *Controller) catalog(ctx context.Context, _ CatalogRequest) (CatalogResponse, error) {
-	a, err := actor(ctx, permRead, permAuthor)
+	manage, _ := c.notifPerms()
+	a, err := actorAny(ctx, []string{permRead, permAuthor}, []string{manage})
 	if err != nil {
 		return CatalogResponse{}, err
 	}
@@ -461,7 +470,7 @@ func (c *Controller) saveResult(ctx context.Context, a engine.Actor, err error) 
 }
 
 func (c *Controller) create(ctx context.Context, req CreateRequest) (SaveResult, error) {
-	a, err := actor(ctx, permAuthor)
+	a, err := c.authorActor(ctx)
 	if err != nil {
 		return SaveResult{}, err
 	}
@@ -473,7 +482,7 @@ func (c *Controller) create(ctx context.Context, req CreateRequest) (SaveResult,
 }
 
 func (c *Controller) save(ctx context.Context, req SaveRequest) (SaveResult, error) {
-	a, err := actor(ctx, permAuthor)
+	a, err := c.authorActor(ctx)
 	if err != nil {
 		return SaveResult{}, err
 	}
@@ -506,7 +515,7 @@ func (c *Controller) save(ctx context.Context, req SaveRequest) (SaveResult, err
 }
 
 func (c *Controller) saveLayout(ctx context.Context, req SaveLayoutRequest) (SaveLayoutResponse, error) {
-	a, err := actor(ctx, permAuthor)
+	a, err := c.authorActor(ctx)
 	if err != nil {
 		return SaveLayoutResponse{}, err
 	}
@@ -526,7 +535,7 @@ func (c *Controller) saveLayout(ctx context.Context, req SaveLayoutRequest) (Sav
 }
 
 func (c *Controller) validate(ctx context.Context, req ValidateRequest) (ValidateResponse, error) {
-	a, err := actor(ctx, permAuthor)
+	a, err := c.authorActor(ctx)
 	if err != nil {
 		return ValidateResponse{}, err
 	}
@@ -542,7 +551,7 @@ func (c *Controller) validate(ctx context.Context, req ValidateRequest) (Validat
 }
 
 func (c *Controller) enableReview(ctx context.Context, req ReviewRequest) (ReviewResponse, error) {
-	a, err := actor(ctx, permEnable)
+	a, err := c.enableActor(ctx)
 	if err != nil {
 		return ReviewResponse{}, err
 	}
@@ -606,7 +615,7 @@ func (c *Controller) enableReview(ctx context.Context, req ReviewRequest) (Revie
 }
 
 func (c *Controller) enable(ctx context.Context, req EnableRequest) (EnableResponse, error) {
-	a, err := actor(ctx, permEnable)
+	a, err := c.enableActor(ctx)
 	if err != nil {
 		return EnableResponse{Error: ErrForbidden}, nil //nolint:nilerr // the refusal is a result of the contract
 	}
@@ -643,7 +652,8 @@ func (c *Controller) enable(ctx context.Context, req EnableRequest) (EnableRespo
 // readAs is the actor reading the graph a review or an enable is about: a person who may enable
 // automations reads the graph they enable, with or without Automations.Read.
 func readAs(a engine.Actor) engine.Actor {
-	if a.Subject.Has(permRead) {
+	// Only an enabler reads as one: a manager of notification graphs reads through its scope.
+	if a.Subject.Has(permRead) || !a.Subject.Has(permEnable) {
 		return a
 	}
 	s := a.Subject
@@ -653,7 +663,7 @@ func readAs(a engine.Actor) engine.Actor {
 }
 
 func (c *Controller) disable(ctx context.Context, req IDRequest) (DisableResponse, error) {
-	a, err := actor(ctx, permEnable)
+	a, err := c.enableActor(ctx)
 	if err != nil {
 		return DisableResponse{}, err
 	}
@@ -672,7 +682,7 @@ func (c *Controller) disable(ctx context.Context, req IDRequest) (DisableRespons
 }
 
 func (c *Controller) delete(ctx context.Context, req IDRequest) (OKResponse, error) {
-	a, err := actor(ctx, permAuthor)
+	a, err := c.authorActor(ctx)
 	if err != nil {
 		return OKResponse{}, err
 	}
@@ -687,7 +697,7 @@ func (c *Controller) delete(ctx context.Context, req IDRequest) (OKResponse, err
 }
 
 func (c *Controller) live(ctx context.Context, req IDRequest) (LiveView, error) {
-	a, err := actor(ctx, permRead)
+	a, err := c.readActor(ctx)
 	if err != nil {
 		return LiveView{}, err
 	}

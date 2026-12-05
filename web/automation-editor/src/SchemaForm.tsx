@@ -205,9 +205,14 @@ export function SchemaForm(props: SchemaFormProps) {
       </Show>}>
         <For each={entries()}>{([name, schema]) => {
           const onChange = (v: unknown) => props.onChange(withKey(props.value, name, v))
+          // The value, params, read-only state and graph are read through getters: the host's control stays
+          // mounted while they change (a picker keeps its search and focus) and reads them reactively.
           const slot = createMemo(() => props.fieldSlot?.({
-            nodeType: props.nodeType, nodeId: props.nodeId, param: name, value: props.value[name], onChange,
-            params: props.value, onParamsChange: props.onChange, readOnly: props.readOnly, graph: props.graph,
+            nodeType: props.nodeType, nodeId: props.nodeId, param: name, onChange, onParamsChange: props.onChange,
+            get value() { return props.value[name] },
+            get params() { return props.value },
+            get readOnly() { return props.readOnly },
+            get graph() { return props.graph },
           }))
           return (
             <Show when={!fieldHidden(props, schema, props.value[name])}>

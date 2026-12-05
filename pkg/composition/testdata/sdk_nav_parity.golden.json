@@ -298,7 +298,7 @@
         {
           "key": "core.notification_settings",
           "name": "NotificationSettings.Title",
-          "href": "/settings/notifications",
+          "href": "/settings/notifications/channels",
           "order": 6,
           "permissions": [
             "NotificationRules.Read"
@@ -864,7 +864,7 @@
     },
     {
       "tr_key": "NotificationSettings.Title",
-      "link": "/settings/notifications",
+      "link": "/settings/notifications/channels",
       "access": {
         "visibility": "restricted",
         "owner_id": "",

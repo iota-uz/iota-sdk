@@ -184,6 +184,7 @@ func (c *component) Build(builder *composition.Builder) error {
 		return persistence.NewNotificationRecipientDirectory(c.options.NotificationRecipientGroups...)
 	})
 	composition.ProvideFunc(builder, persistence.NewNotificationDispatchRepository)
+	composition.ProvideFunc(builder, persistence.NewNotificationCutoverRepository)
 	composition.ProvideFunc(builder, persistence.NewRoleRepository)
 	composition.ProvideFunc(builder, persistence.NewTenantRepository)
 	composition.ProvideFunc(builder, persistence.NewPermissionRepository)

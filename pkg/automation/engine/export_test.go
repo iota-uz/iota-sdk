@@ -16,6 +16,8 @@ import (
 // run (step, consume, timeout, task, release, fail, subject, catchup) it runs at the end, before the
 // counters and the receipt, with that transaction; its error rolls the transaction back.
 //
+// "route-selected" runs in an event's delivery after the triggers are selected, before any run starts.
+//
 // Two labels are called outside any transaction, with tx == nil: "timer-fired" between a timer's receipt
 // and the timeout's transaction (an error aborts the run's pass; the timer is already fired, so the
 // next pass applies the timeout), and "prune-runs" in Prune between the step and the run deletes (an

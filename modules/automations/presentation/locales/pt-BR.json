@@ -792,6 +792,153 @@
           "Became": "virou",
           "ParamsChanged": "{effects}: o mesmo efeito com outro conteúdo"
         }
+      },
+      "Notifications": {
+        "Title": "Notificações",
+        "Lead": "Cada evento abaixo pode ser entregue por grafos de notificação: o evento inicia o grafo e uma etapa de entrega envia o aviso aos destinatários.",
+        "Path": "Caminho",
+        "LoadFailed": "Não foi possível carregar a seção de notificações.",
+        "Channels": "Canais e entrega",
+        "Search": "Pesquisar eventos",
+        "ResetSearch": "Limpar pesquisa",
+        "EmptyTitle": "Ainda não há eventos com notificações",
+        "EmptyText": "Os eventos aparecem aqui quando os módulos declaram suas notificações.",
+        "ReadOnly": "Você pode ver esta seção. Para alterá-la é preciso a permissão «Gerenciar configurações de notificação».",
+        "NotConfigured": "Não configurado",
+        "GraphOn": "Ativo",
+        "GraphOff": "Inativo",
+        "NotDelivering": "o evento não está ligado a uma etapa de entrega",
+        "Configure": "Configurar",
+        "ConfigureTitle": "Configurar «{event}»",
+        "OpenGraph": "Abrir grafo",
+        "How": "Como entregar",
+        "ModeAdd": "Adicionar a um grafo de notificação existente",
+        "ModeCreate": "Criar um novo grafo a partir do modelo",
+        "NoGraphs": "Ainda não há grafos de notificação.",
+        "Graph": "Grafo",
+        "Step": "Etapa de entrega",
+        "StepName": "Etapa de entrega {n}",
+        "StepFeeds": "Entrega: {events}",
+        "StepNoEvents": "Nenhum evento chega a ela ainda",
+        "StepKeys": "Destinatários do evento: {keys}",
+        "StepAlready": "Já entrega este evento.",
+        "StepNoKey": "Indisponível: este evento não tem o destinatário {keys}. Crie um novo grafo ou escolha outra etapa.",
+        "NoSteps": "Este grafo não tem etapa de entrega.",
+        "Name": "Nome do grafo",
+        "DefaultName": "Notificações: {module}",
+        "Recipients": "Destinatários",
+        "NobodyHint": "Escolha pelo menos um destinatário.",
+        "Add": "Adicionar ao grafo",
+        "Adding": "Adicionando…",
+        "Create": "Criar grafo",
+        "Creating": "Criando…",
+        "Added": "«{event}» foi adicionado a «{name}»",
+        "Created": "«{name}» foi criado e ativado",
+        "CreatedOff": "«{name}» foi criado mas não ativado: abra-o para ver o motivo",
+        "Conflict": "Alterado por {by}. Recarregue os grafos e escolha novamente.",
+        "ConflictAt": "Alterado por {by} em {time}. Recarregue os grafos e escolha novamente.",
+        "Reload": "Recarregar",
+        "ReloadFailed": "Não foi possível recarregar os grafos. Tente novamente em um minuto.",
+        "StillWaiting": "Ainda aguardando o servidor. Nada será salvo duas vezes.",
+        "Columns": {
+          "Event": "Evento",
+          "Delivery": "Entregue por",
+          "Actions": "Ações"
+        },
+        "Actions": {
+          "Load": "carregar as notificações",
+          "Add": "adicionar o evento ao grafo",
+          "Create": "criar o grafo",
+          "Test": "enviar um teste",
+          "Own": "ativar o grafo"
+        },
+        "Legacy": {
+          "Title": "Configuração anterior",
+          "Recipients": "Destinatários",
+          "Channels": "Canais",
+          "State": "Estado",
+          "Off": "Desativada"
+        },
+        "Test": {
+          "Send": "Enviar teste",
+          "Sending": "Enviando…",
+          "Sent": {
+            "Singular": "Enviado para {count} destinatário.",
+            "Paucal": "Enviado para {count} destinatários.",
+            "Multiple": "Enviado para {count} destinatários.",
+            "Plural": "Enviado para {count} destinatários."
+          },
+          "ToSelf": "Nada entrega este evento ainda: o teste foi enviado para você.",
+          "Skipped": "Ignorados (um teste não tem esse participante): {keys}."
+        },
+        "Attention": {
+          "Title": "Precisam de atenção",
+          "NoOwner": "Inativo: ninguém que gerencia notificações é dono dele, por isso não pode ser executado.",
+          "OwnerLost": "Inativo: o dono não tem mais permissão para gerenciar notificações.",
+          "OwnerLostNamed": "Inativo: o dono {name} não tem mais permissão para gerenciar notificações.",
+          "OtherReason": "Inativo: não pode iniciar.",
+          "Own": "Tornar-se dono e ativar",
+          "Owning": "Ativando…",
+          "Enabled": "«{name}» está ativo; você é o dono",
+          "Invalid": "O grafo tem erros: abra-o e corrija-os primeiro."
+        },
+        "Errors": {
+          "KeyNotDeclared": "Um evento desta etapa não tem um destinatário que a etapa indica. Escolha outra etapa ou crie um novo grafo.",
+          "NoRecipients": "Escolha pelo menos um destinatário.",
+          "OutsideScope": "Este grafo tem etapas além de notificações: para alterá-lo é preciso a permissão de editar automações.",
+          "NoDefinition": "Este evento não tem notificação própria e não pode ser entregue por um grafo.",
+          "Invalid": "O grafo não passou na verificação. Abra-o para ver o que corrigir."
+        },
+        "ConfigureNamed": "Configurar «{event}»",
+        "TestNamed": "Enviar teste de «{event}»"
+      },
+      "Recipients": {
+        "Users": "Pessoas",
+        "Groups": "Grupos",
+        "Roles": "Funções",
+        "Keys": "Do evento",
+        "KeysHint": "São oferecidos apenas os destinatários que todos os eventos desta etapa indicam.",
+        "NoCommonKeys": "Os eventos desta etapa não têm destinatários em comum.",
+        "KeyNotCommon": "Nem todos os eventos desta etapa têm este destinatário: remova-o ou mova o evento para uma etapa própria.",
+        "Channels": "Canais",
+        "ChannelsDefault": "Sem canal escolhido, o aviso vai apenas para o aplicativo.",
+        "Level": "Nível",
+        "LevelDefault": "Como o evento define",
+        "Levels": {
+          "info": "Informação",
+          "success": "Sucesso",
+          "warning": "Aviso",
+          "error": "Erro"
+        },
+        "Search": {
+          "users": "Encontre uma pessoa pelo nome ou e-mail",
+          "groups": "Encontre um grupo",
+          "roles": "Encontre uma função"
+        },
+        "None": {
+          "users": "Ninguém para escolher",
+          "groups": "Não há grupos",
+          "roles": "Não há funções"
+        },
+        "Unknown": {
+          "users": "Um usuário removido",
+          "groups": "Um grupo removido",
+          "roles": "Uma função removida"
+        },
+        "NothingFor": "Nada corresponde a «{query}»",
+        "Count": "Encontrados: {shown}",
+        "CountMore": "Exibidos: {shown}, há mais",
+        "CountOf": "{shown} de {total}",
+        "More": "Mostrar mais",
+        "Load": "carregar a lista",
+        "Chosen": "Escolhidos: {label}",
+        "Remove": "Remover {name}",
+        "Resolving": "Carregando…",
+        "Selected": "Escolhido",
+        "Nobody": "Ninguém",
+        "NameFailed": "O nome não carregou",
+        "NamesFailed": "Alguns nomes não carregaram.",
+        "ChannelsFailed": "Não foi possível carregar os canais."
       }
     },
     "Title": "Automações",

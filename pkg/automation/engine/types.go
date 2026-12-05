@@ -199,8 +199,10 @@ type ListFilter struct {
 	Enabled *bool
 	// Attention keeps graphs with runs that need attention (failed, blocked or filter_failed).
 	Attention bool
-	Cursor    string
-	Limit     int // ≤ 100, default 50
+	// Scope keeps the graphs of one AuthorScope (Automation.Scope).
+	Scope  string
+	Cursor string
+	Limit  int // ≤ 100, default 50
 }
 
 // Automation is a graph: its versions, the one that runs and its layout.
@@ -217,6 +219,9 @@ type Automation struct {
 	CreatedOrigin  Origin
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	// Scope is the AuthorScope that admits the latest version ("" for none): its holders author, enable
+	// and read the graph without Automations.Author, Enable or Read.
+	Scope string
 }
 
 // Version is one immutable version of a graph.
@@ -278,6 +283,8 @@ type EnableInput struct {
 	// Latest: the version must still be the graph's latest when the enable takes the graph's lock (a
 	// person enables what they reviewed; a version saved meanwhile → ErrReviewRequired).
 	Latest bool
+	// TakeOwnership makes the enabler the owner of a graph whose scope keeps its owner (AuthorScope.KeepsOwner).
+	TakeOwnership bool
 }
 
 // ManualStart starts a run from a manual trigger.
@@ -629,6 +636,9 @@ type TriggerEvent struct {
 	Key     string
 	ID      string
 	Payload json.RawMessage
+	// Seq is the event's outbox position, kept with the run (0: unknown: a test or a run started before it
+	// was kept). It outlives the outbox row's retention.
+	Seq int64
 	// ActorUserID is the user who initiated the event (the run's initiator); 0 for a system event. It is
 	// what the event's actor recipient resolves to.
 	ActorUserID int64

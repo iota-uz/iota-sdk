@@ -27,7 +27,7 @@ type Graph struct {
 	Name        string    `json:"name"`                  // 1..120 after trim
 	Description string    `json:"description,omitempty"` // ≤ 2000
 	RunAs       RunAs     `json:"run_as"`                // owner (default) | initiator
-	Triggers    []Trigger `json:"triggers"`              // 1..40
+	Triggers    []Trigger `json:"triggers"`              // 1..SizeLimits.Triggers
 	Nodes       []Node    `json:"nodes"`                 // ≤ 200
 	Edges       []Edge    `json:"edges"`                 // ≤ 500
 	// OutputSchema is the JSON Schema (an object) of the run's output: what each end node's output gives,
@@ -126,8 +126,20 @@ const (
 	Ignore = "ignore"
 	// TriggerOutcome is the one outcome of a trigger.
 	TriggerOutcome = "fired"
-	// MaxLayoutPlaces is the most places a layout holds: one per node (200) and trigger (40).
-	MaxLayoutPlaces = 240
+	// MaxTriggers, MaxNodes and MaxEdges bound an ordinary graph (DefaultLimits); an author scope may allow
+	// more, up to HardLimits (engine.AuthorScope.Limits).
+	MaxTriggers = 200
+	MaxNodes    = 250
+	MaxEdges    = 1000
+	// MaxLayoutPlaces is the most places a layout holds: one per node and trigger of the largest graph.
+	MaxLayoutPlaces = hardNodes + hardTriggers
+
+	// The largest graph the format holds (HardLimits): a notification graph of a module with that many events,
+	// whatever their audiences: a delivery node per trigger and the end, an edge from each trigger and the
+	// three outcomes of each delivery node (#1351).
+	hardTriggers = 1000
+	hardNodes    = hardTriggers + 1
+	hardEdges    = 4 * hardTriggers
 )
 
 var idRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
@@ -151,6 +163,24 @@ type GraphError struct {
 type Fix struct {
 	Remove string `json:"remove"`
 	Label  string `json:"label"`
+	// Split, instead of Remove, gives a trigger its own copy of a node: the copy takes the node's type,
+	// current params (without the values Drop names) and outgoing edges, and the trigger's direct edges to
+	// the node go to the copy.
+	Split *SplitFix `json:"split,omitempty"`
+}
+
+// SplitFix moves Trigger off Node onto a copy of it. Drop names, by the path of a list param
+// ("recipients.recipient_keys"), the values the copy leaves out of the node's params as they are when the
+// fix is applied, so edits made after the check are kept.
+type SplitFix struct {
+	Trigger string `json:"trigger"`
+	// Event is the trigger's event the check judged: a split of a trigger whose event changed since is not applied.
+	Event string              `json:"event"`
+	Node  string              `json:"node"`
+	Drop  map[string][]string `json:"drop"`
+	// Require names list params ("recipients.users") of which the copy must keep at least one non-empty
+	// once Drop is applied; otherwise the split resolves nothing and is not applied. Empty: no condition.
+	Require []string `json:"require,omitempty"`
 }
 
 func (e GraphError) Error() string { return e.Path + ": " + e.Message }
@@ -184,7 +214,7 @@ const graphSchema = `{
     "description": {"type": "string", "maxLength": 2000},
     "run_as": {"enum": ["owner", "initiator"], "default": "owner"},
     "triggers": {
-      "type": "array", "minItems": 1, "maxItems": 40,
+      "type": "array", "minItems": 1, "maxItems": 1000,
       "items": {
         "type": "object",
         "properties": {
@@ -210,7 +240,7 @@ const graphSchema = `{
       }
     },
     "nodes": {
-      "type": "array", "maxItems": 200,
+      "type": "array", "maxItems": 1001,
       "items": {
         "type": "object",
         "properties": {
@@ -223,7 +253,7 @@ const graphSchema = `{
       }
     },
     "edges": {
-      "type": "array", "maxItems": 500,
+      "type": "array", "maxItems": 4000,
       "items": {
         "type": "object",
         "properties": {
@@ -446,4 +476,32 @@ func FreeID(g Graph, base string) string {
 			return id
 		}
 	}
+}
+
+// SizeLimits bound the triggers, nodes and edges of a graph.
+type SizeLimits struct {
+	Triggers int
+	Nodes    int
+	Edges    int
+}
+
+var (
+	// DefaultLimits bound an ordinary graph.
+	DefaultLimits = SizeLimits{Triggers: MaxTriggers, Nodes: MaxNodes, Edges: MaxEdges}
+	// HardLimits are the largest graph the format holds (the schema's): what a scope may allow at most.
+	HardLimits = SizeLimits{Triggers: hardTriggers, Nodes: hardNodes, Edges: hardEdges}
+)
+
+// Check reports, with CodeLimit, each of the graph's lists longer than the limits allow.
+func (l SizeLimits) Check(g Graph) []GraphError {
+	var out []GraphError
+	for _, c := range []struct {
+		path, what string
+		n, most    int
+	}{{"triggers", "triggers", len(g.Triggers), l.Triggers}, {"nodes", "nodes", len(g.Nodes), l.Nodes}, {"edges", "edges", len(g.Edges), l.Edges}} {
+		if c.most > 0 && c.n > c.most {
+			out = append(out, GraphError{Path: c.path, Code: CodeLimit, Message: fmt.Sprintf("%d %s, at most %d", c.n, c.what, c.most)})
+		}
+	}
+	return out
 }

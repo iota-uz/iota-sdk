@@ -33,6 +33,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/automation/code"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
 	"github.com/iota-uz/iota-sdk/pkg/automation/graph"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/events"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/host"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/manifest"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/triggerowner"
@@ -75,6 +76,17 @@ type Config struct {
 	Decisions DecisionCache
 	// Behaviors are the behaviors graphs run with; the registry's own (default graph.DefaultBehaviors).
 	Behaviors *graph.Behaviors
+	// Scopes let holders of other permissions author, enable and read kinds of graphs (AuthorScope).
+	Scopes []AuthorScope
+	// OnEnable runs in every enable's transaction (EnableHook); nil: none.
+	OnEnable EnableHook
+	// OnDelete runs in a delete's transaction, with the graph's row locked, before the graph is deleted; its
+	// error refuses the delete (a product keeps a graph its own state still needs). Nil: none.
+	OnDelete func(ctx context.Context, tx pgx.Tx, a Actor, id uuid.UUID) error
+	// BeforeRoute runs in the delivery of an outbox event to the engine, before its triggers are read; it may
+	// wait for a product's lock (the notification cutover: a migration that adds triggers commits first, so
+	// they are seen). Nil: none.
+	BeforeRoute func(ctx context.Context, tx pgx.Tx, ev events.Envelope) error
 	// MatchHooks are the product's trigger matching hooks (graph.Options.MatchHooks).
 	MatchHooks map[string]func(params map[string]any, event graph.Event) bool
 	Limits     Limits

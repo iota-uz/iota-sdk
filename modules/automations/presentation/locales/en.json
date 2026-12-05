@@ -792,6 +792,153 @@
           "Became": "became",
           "ParamsChanged": "{effects}: the same effect with other content"
         }
+      },
+      "Notifications": {
+        "Title": "Notifications",
+        "Lead": "Each event below can be delivered by notification graphs: an event starts the graph and a delivery step sends its notice to the recipients.",
+        "Path": "Path",
+        "LoadFailed": "Could not load the notifications section.",
+        "Channels": "Channels and delivery",
+        "Search": "Search events",
+        "ResetSearch": "Reset search",
+        "EmptyTitle": "No events with notifications yet",
+        "EmptyText": "Events appear here when modules declare their notifications.",
+        "ReadOnly": "You can view this section. Changing it needs the right «Manage notification settings».",
+        "NotConfigured": "Not configured",
+        "GraphOn": "On",
+        "GraphOff": "Off",
+        "NotDelivering": "the event is not connected to a delivery step",
+        "Configure": "Configure",
+        "ConfigureTitle": "Configure «{event}»",
+        "OpenGraph": "Open graph",
+        "How": "How to deliver it",
+        "ModeAdd": "Add to an existing notification graph",
+        "ModeCreate": "Create a new graph from the template",
+        "NoGraphs": "There are no notification graphs yet.",
+        "Graph": "Graph",
+        "Step": "Delivery step",
+        "StepName": "Delivery step {n}",
+        "StepFeeds": "Delivers: {events}",
+        "StepNoEvents": "No event reaches it yet",
+        "StepKeys": "Recipients from the event: {keys}",
+        "StepAlready": "Already delivers this event.",
+        "StepNoKey": "Not available: this event has no recipient {keys}. Create a new graph or choose another step.",
+        "NoSteps": "This graph has no delivery step.",
+        "Name": "Graph name",
+        "DefaultName": "Notifications: {module}",
+        "Recipients": "Recipients",
+        "NobodyHint": "Choose at least one recipient.",
+        "Add": "Add to graph",
+        "Adding": "Adding…",
+        "Create": "Create graph",
+        "Creating": "Creating…",
+        "Added": "«{event}» is added to «{name}»",
+        "Created": "«{name}» is created and on",
+        "CreatedOff": "«{name}» is created but not on: open it to see why",
+        "Conflict": "Changed by {by}. Reload the graphs and choose again.",
+        "ConflictAt": "Changed by {by} at {time}. Reload the graphs and choose again.",
+        "Reload": "Reload",
+        "ReloadFailed": "Could not reload the graphs. Try again in a minute.",
+        "StillWaiting": "Still waiting for the server. Nothing will be saved twice.",
+        "Columns": {
+          "Event": "Event",
+          "Delivery": "Delivered by",
+          "Actions": "Actions"
+        },
+        "Actions": {
+          "Load": "load the notifications",
+          "Add": "add the event to the graph",
+          "Create": "create the graph",
+          "Test": "send a test",
+          "Own": "enable the graph"
+        },
+        "Legacy": {
+          "Title": "Prior setup",
+          "Recipients": "Recipients",
+          "Channels": "Channels",
+          "State": "State",
+          "Off": "Turned off"
+        },
+        "Test": {
+          "Send": "Send a test",
+          "Sending": "Sending…",
+          "Sent": {
+            "Singular": "Sent to {count} recipient.",
+            "Paucal": "Sent to {count} recipients.",
+            "Multiple": "Sent to {count} recipients.",
+            "Plural": "Sent to {count} recipients."
+          },
+          "ToSelf": "Nothing delivers this event yet: the test was sent to you.",
+          "Skipped": "Skipped (a test has no such participant): {keys}."
+        },
+        "Attention": {
+          "Title": "Need attention",
+          "NoOwner": "Off: nobody who manages notifications owns it, so it cannot run.",
+          "OwnerLost": "Off: its owner no longer has the right to manage notifications.",
+          "OwnerLostNamed": "Off: its owner {name} no longer has the right to manage notifications.",
+          "OtherReason": "Off: it cannot start.",
+          "Own": "Become the owner and turn on",
+          "Owning": "Turning on…",
+          "Enabled": "«{name}» is on; you are its owner",
+          "Invalid": "The graph has errors: open it and fix them first."
+        },
+        "Errors": {
+          "KeyNotDeclared": "An event of this step has no recipient the step names. Choose another step or create a new graph.",
+          "NoRecipients": "Choose at least one recipient.",
+          "OutsideScope": "This graph has steps other than notifications: changing it needs the right to edit automations.",
+          "NoDefinition": "This event has no notification of its own and cannot be delivered by a graph.",
+          "Invalid": "The graph did not pass the check. Open it to see what to fix."
+        },
+        "ConfigureNamed": "Configure «{event}»",
+        "TestNamed": "Send a test of «{event}»"
+      },
+      "Recipients": {
+        "Users": "People",
+        "Groups": "Groups",
+        "Roles": "Roles",
+        "Keys": "From the event",
+        "KeysHint": "Only recipients every event of this step names are offered.",
+        "NoCommonKeys": "The events of this step have no recipient in common.",
+        "KeyNotCommon": "Not every event of this step has this recipient: take it off or move the event to its own step.",
+        "Channels": "Channels",
+        "ChannelsDefault": "With no channel chosen the notice goes to the app only.",
+        "Level": "Level",
+        "LevelDefault": "As the event sets it",
+        "Levels": {
+          "info": "Information",
+          "success": "Success",
+          "warning": "Warning",
+          "error": "Error"
+        },
+        "Search": {
+          "users": "Find a person by name or email",
+          "groups": "Find a group",
+          "roles": "Find a role"
+        },
+        "None": {
+          "users": "Nobody to choose",
+          "groups": "There are no groups",
+          "roles": "There are no roles"
+        },
+        "Unknown": {
+          "users": "A removed user",
+          "groups": "A removed group",
+          "roles": "A removed role"
+        },
+        "NothingFor": "Nothing matches «{query}»",
+        "Count": "Found: {shown}",
+        "CountMore": "Shown: {shown}, there are more",
+        "CountOf": "{shown} of {total}",
+        "More": "Show more",
+        "Load": "load the list",
+        "Chosen": "Chosen: {label}",
+        "Remove": "Remove {name}",
+        "Resolving": "Loading…",
+        "Selected": "Chosen",
+        "Nobody": "Nobody",
+        "NameFailed": "Name did not load",
+        "NamesFailed": "Some names did not load.",
+        "ChannelsFailed": "Could not load the channels."
       }
     },
     "Title": "Automations",

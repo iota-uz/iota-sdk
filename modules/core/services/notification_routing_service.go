@@ -249,13 +249,48 @@ func (s *NotificationRoutingService) ResolveRecipients(ctx context.Context, even
 	if !rule.Enabled {
 		return rule, nil, nil
 	}
+	ids, err := s.ruleAudience(ctx, event, rule)
+	return rule, ids, err
+}
+
+// ResolveRule resolves the audience of a rule a producer names (a graph's
+// notifications.deliver_rule node) for an event, as ResolveRecipients does for
+// the tenant's stored rule.
+func (s *NotificationRoutingService) ResolveRule(ctx context.Context, event notifications.Event, rule notifications.Rule) ([]uint, error) {
+	const op = "NotificationRoutingService.ResolveRule"
+	tenant, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	event, err = s.catalog.Normalize(event)
+	if err != nil || tenant != event.TenantID {
+		return nil, serrors.New(serrors.Invalid, "invalid notification event envelope").WithOp(op)
+	}
+	// As for a committed business event of the outbox: an actor who has left
+	// the tenant is left out of the participants.
+	available, err := s.actorAvailable(ctx, event)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	if !available {
+		event.ActorUserID = 0
+	}
+	if !rule.Enabled {
+		return nil, nil
+	}
+	return s.ruleAudience(ctx, event, rule)
+}
+
+// ruleAudience expands the recipients of an enabled rule for an event.
+func (s *NotificationRoutingService) ruleAudience(ctx context.Context, event notifications.Event, rule notifications.Rule) ([]uint, error) {
+	const op = "NotificationRoutingService.ruleAudience"
 	// Named people are filtered through the rule's directory; the shared
 	// resolver expands groups, roles and the event's own participants.
 	var userIDs []uint
 	if len(rule.UserIDs) > 0 {
 		named, err := s.directory.GetByIDs(ctx, rule.UserIDs)
 		if err != nil {
-			return rule, nil, serrors.Wrap(op, err)
+			return nil, serrors.Wrap(op, err)
 		}
 		userIDs = make([]uint, 0, len(named))
 		for _, recipient := range named {
@@ -265,14 +300,14 @@ func (s *NotificationRoutingService) ResolveRecipients(ctx context.Context, even
 	audience := notifications.Audience{Users: userIDs, Groups: rule.GroupIDs, Roles: rule.RoleIDs, Participants: rule.RecipientKeys}
 	resolved, err := s.audienceResolver(false).Resolve(ctx, audience, &event)
 	if err != nil {
-		return rule, nil, serrors.Wrap(op, err)
+		return nil, serrors.Wrap(op, err)
 	}
 	for _, skipped := range resolved.Skipped {
 		if skipped.Reason == notifications.SkipUnknownParticipant {
-			return rule, nil, serrors.New(serrors.Invalid, "unknown event recipient").WithOp(op)
+			return nil, serrors.New(serrors.Invalid, "unknown event recipient").WithOp(op)
 		}
 	}
-	return rule, resolved.UserIDs, nil
+	return resolved.UserIDs, nil
 }
 
 // userStates adapts NotificationRecipients for an AudienceRepository that

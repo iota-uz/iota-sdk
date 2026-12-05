@@ -159,6 +159,20 @@ type registry struct {
 	nodes        map[string]nodeEntry
 	events       map[string]eventEntry
 	connectors   map[ConnectorKind]bool
+	revision     uint64
+}
+
+// Revisioned is an optional interface of a Registry: Revision changes whenever a registration changes the
+// catalog, so a reader that caches a view of it (the events graphs can start on) knows when to read it again.
+type Revisioned interface {
+	Revision() uint64
+}
+
+// Revision counts the registrations that changed the catalog.
+func (r *registry) Revision() uint64 {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.revision
 }
 
 // NewRegistry returns an empty registry over the tenants' availability (nil: no connector is ever
@@ -184,6 +198,7 @@ func (r *registry) RegisterNode(n NodeType) error {
 		return serrors.Wrap("automation.catalog.RegisterNode", err)
 	}
 	r.addNode(n, "")
+	r.revision++
 	return nil
 }
 
@@ -194,6 +209,7 @@ func (r *registry) RegisterTriggers(s TriggerSource) error {
 		return serrors.Wrap("automation.catalog.RegisterTriggers", err)
 	}
 	r.addTriggers(s, "")
+	r.revision++
 	return nil
 }
 
@@ -231,6 +247,7 @@ func (r *registry) RegisterConnector(c ConnectorContribution) error {
 	for _, s := range sources {
 		r.addTriggers(s, kind)
 	}
+	r.revision++
 	return nil
 }
 

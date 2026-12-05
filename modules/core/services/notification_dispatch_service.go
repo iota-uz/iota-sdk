@@ -55,6 +55,76 @@ func (s *NotificationDispatchService) Enqueue(ctx context.Context, event notific
 	return job.Total(), nil
 }
 
+var _ notifications.RuleSender = (*NotificationDispatchService)(nil)
+
+// ruleDelivery prepares a rule-mode delivery: the normalized event and the
+// enabled rule of its audience.
+func (s *NotificationDispatchService) ruleDelivery(ctx context.Context, d notifications.RuleDelivery) (notifications.Event, notifications.Rule, error) {
+	normalized, err := s.router.Catalog().Normalize(d.Event)
+	if err != nil {
+		return notifications.Event{}, notifications.Rule{}, serrors.New(serrors.Invalid, err.Error())
+	}
+	if err := checkRuleIdentity(normalized); err != nil {
+		return notifications.Event{}, notifications.Rule{}, err
+	}
+	if strings.TrimSpace(d.Source) == "" || len(d.Source) > 200 {
+		return notifications.Event{}, notifications.Rule{}, serrors.New(serrors.Invalid, "a rule-mode delivery needs a source of at most 200 bytes")
+	}
+	rule := d.Rule
+	rule.EventKey, rule.Enabled, rule.Configured = normalized.Key, true, true
+	if rule.Level != "" && !rule.Level.Valid() {
+		return notifications.Event{}, notifications.Rule{}, serrors.New(serrors.Invalid, "invalid notification level")
+	}
+	if err := s.router.validateChannels(ctx, rule.Channels); err != nil {
+		return notifications.Event{}, notifications.Rule{}, err
+	}
+	return normalized, rule, nil
+}
+
+// ResolveRule expands the audience of a rule-mode delivery without writing.
+func (s *NotificationDispatchService) ResolveRule(ctx context.Context, d notifications.RuleDelivery) ([]uint, error) {
+	const op serrors.Op = "NotificationDispatchService.ResolveRule"
+	event, rule, err := s.ruleDelivery(ctx, d)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	ids, err := s.router.ResolveRule(ctx, event, rule)
+	return ids, serrors.Wrap(op, err)
+}
+
+// EnqueueRule queues a rule-mode delivery in the transaction in ctx: the
+// event definition's notice to the audience of d.Rule, as the outbox bridge
+// queues the tenant's rule, in a dispatch job of d.Source. A repeat with the
+// same source queues nothing new; another source of the same event shares its
+// notice, and a recipient both name gets one delivery per channel. An audience
+// that resolves to nobody queues nothing and reports zero recipients.
+func (s *NotificationDispatchService) EnqueueRule(ctx context.Context, d notifications.RuleDelivery) (notifications.RuleReceipt, error) {
+	const op serrors.Op = "NotificationDispatchService.EnqueueRule"
+	event, rule, err := s.ruleDelivery(ctx, d)
+	if err != nil {
+		return notifications.RuleReceipt{}, serrors.Wrap(op, err)
+	}
+	ids, err := s.router.ResolveRule(ctx, event, rule)
+	if err != nil {
+		return notifications.RuleReceipt{}, serrors.Wrap(op, err)
+	}
+	if len(ids) == 0 {
+		return notifications.RuleReceipt{}, nil
+	}
+	notice, err := s.router.ensureNotice(ctx, event, notifications.NoticeRule)
+	if err != nil {
+		return notifications.RuleReceipt{}, serrors.Wrap(op, err)
+	}
+	if notice.Mode != notifications.NoticeRule {
+		return notifications.RuleReceipt{}, serrors.New(serrors.Conflict, "notification identity belongs to an explicit send").WithOp(op)
+	}
+	job, err := s.repo.Enqueue(ctx, notifications.DispatchRequest{Event: event, Rule: rule, Mode: notifications.NoticeRule, RecipientIDs: ids, Source: d.Source})
+	if err != nil {
+		return notifications.RuleReceipt{}, serrors.Wrap(op, err)
+	}
+	return notifications.RuleReceipt{NoticeID: notice.ID, Recipients: job.Total()}, nil
+}
+
 // MaxExplicitRecipients bounds the recipients of one explicit or audience
 // send, counted after resolution and deduplication.
 const MaxExplicitRecipients = 5000

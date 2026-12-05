@@ -153,6 +153,13 @@ var screen = solid.Import[Props]("./web/Automations.tsx", solid.WithRPC(
 	solid.Query[BacktestRequest, ReportResponse]("automations.backtest_report"),
 	solid.Query[ResultsRequest, ResultsResponse]("automations.backtest_results"),
 	solid.Query[CompareRequest, CompareResponse]("automations.backtest_compare"),
+	// The section «Notifications» (#1351).
+	solid.Query[NotificationsRequest, NotificationsResponse]("automations.notifications"),
+	solid.Action[NotificationsAddRequest, NotificationsSaveResult]("automations.notifications_add", solid.Invalidates("automations.notifications", "automations.list", "automations.get")),
+	solid.Action[NotificationsCreateRequest, NotificationsSaveResult]("automations.notifications_create", solid.Invalidates("automations.notifications", "automations.list")),
+	solid.Action[NotificationsTestRequest, NotificationsTestResponse]("automations.notifications_test"),
+	solid.Action[IDRequest, EnableResponse]("automations.notifications_own", solid.Invalidates("automations.notifications", "automations.list", "automations.get")),
+	solid.Query[RecipientsRequest, RecipientsResponse]("automations.recipients"),
 ))
 
 // Engine is what the controller calls: the engine's services (engine.Runtime provides all three).
@@ -206,6 +213,8 @@ type Config struct {
 	// Options gives the choices of a param field with x-options-source (the chats of a Telegram bot) for one
 	// of the tenant's connections (nil: automations.search_options answers none).
 	Options OptionSearcher
+	// Notifications is the section «Notifications» (#1351); nil: not offered.
+	Notifications *Notifications
 }
 
 // OptionSearcher is the choices a connector offers for a param field that names a source
@@ -260,15 +269,21 @@ func NewController(cfg Config) (*Controller, error) {
 	}
 	if cfg.Host != nil {
 		id := `{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}`
-		read := application.RequireAll(permissions.AutomationsRead)
-		c.client, err = clienthost.NewController(ControllerID+".page", *cfg.Host, []clienthost.Route{
+		// A manager or reader of notifications opens the list (their graphs), a graph and the section; the
+		// engine judges each graph.
+		read := c.readPolicy()
+		routes := []clienthost.Route{
 			{Spec: application.Get(cfg.Path, application.ClientRoute(RouteList), read), Feature: screen, Build: c.build(ViewList)},
 			{Spec: application.Get(cfg.Path+"/new", application.ClientRoute(RouteNew), application.RequireAll(permissions.AutomationsRead, permissions.AutomationsAuthor)), Feature: screen, Build: c.build(ViewNew)},
 			{Spec: application.Get(cfg.Path+"/"+id, application.ClientRoute(RouteEditor), read), Feature: screen, Build: c.build(ViewEditor)},
 			{Spec: application.Get(cfg.Path+"/"+id+"/runs/{run:[0-9a-fA-F-]{36}}", application.ClientRoute(RouteRun), read), Feature: screen, Build: c.build(ViewEditor)},
 			{Spec: application.Get(cfg.Path+"/runs/{run:[0-9a-fA-F-]{36}}", application.ClientRoute(RouteRunLink), read), Feature: screen, Build: c.build(ViewRun)},
 			{Spec: application.Get(cfg.Path+"/"+id+"/backtests", application.ClientRoute(RouteBacktests), application.RequireAll(permissions.AutomationsRead, permissions.AutomationsAuthor)), Feature: screen, Build: c.build(ViewBacktests)},
-		}, clienthost.WithShell(shell), clienthost.WithSession(c.session), clienthost.WithServices(clienthost.ServiceEndpoints{RPC: c.rpcPath()}))
+		}
+		if cfg.Notifications != nil {
+			routes = append(routes, clienthost.Route{Spec: application.Get(cfg.Path+NotificationsPath, application.ClientRoute(RouteNotifications), read), Feature: screen, Build: c.build(ViewNotifications)})
+		}
+		c.client, err = clienthost.NewController(ControllerID+".page", *cfg.Host, routes, clienthost.WithShell(shell), clienthost.WithSession(c.session), clienthost.WithServices(clienthost.ServiceEndpoints{RPC: c.rpcPath()}))
 		if err != nil {
 			return nil, serrors.Wrap(op, err)
 		}
@@ -296,7 +311,17 @@ func (c *Controller) Descriptor() application.ControllerDescriptor {
 		d.Routes = append(d.Routes, application.Prefix(AssetsPath, application.Public()))
 	}
 	if c.client != nil {
-		d = d.WithNav(NavNode(c.cfg.Path))
+		nav := NavNode(c.cfg.Path)
+		if n := c.cfg.Notifications; n != nil {
+			// The section is a notification administrator's place as well.
+			for _, p := range []permission.Permission{n.Read, n.Manage} {
+				if p != nil {
+					nav.Visibility.Permissions = append(nav.Visibility.Permissions, p)
+				}
+			}
+			nav.Visibility.Logic = application.PermissionLogicAny
+		}
+		d = d.WithNav(nav)
 	}
 	return d
 }
@@ -346,6 +371,8 @@ func (c *Controller) requirePage(next http.Handler) http.Handler {
 		need := []string{permissions.AutomationsRead.Name()}
 		if r.URL.Path == c.cfg.Path+"/new" || strings.HasSuffix(r.URL.Path, "/backtests") {
 			need = append(need, permissions.AutomationsAuthor.Name())
+		} else if manage, read := c.notifPerms(); !sub.Has(need[0]) && ((read != "" && sub.Has(read)) || (manage != "" && sub.Has(manage))) {
+			need = nil // a reader of notification graphs: the engine judges each graph
 		}
 		for _, p := range need {
 			if !sub.Has(p) {

@@ -167,7 +167,13 @@ export function List(): JSX.Element {
     <div class="flex flex-col gap-4 p-4 md:p-6 min-w-0" data-testid="automations-list">
       <header class="flex items-center justify-between gap-3">
         <h1 class="text-xl font-semibold truncate">{t('Title')}</h1>
-        {create()}
+        <div class="flex shrink-0 items-center gap-2">
+          {/* #1351: the section «Notifications» is a page of automations. */}
+          <Button variant="ghost" href={`${app.props.basePath}/notifications`} icon={<Icon name="bell" />} data-testid="notifications-link">
+            <span class="max-sm:sr-only">{t('Notifications.Title')}</span>
+          </Button>
+          {create()}
+        </div>
       </header>
       <div class="flex flex-col gap-3 md:flex-row md:items-center">
         <div class="md:w-80">

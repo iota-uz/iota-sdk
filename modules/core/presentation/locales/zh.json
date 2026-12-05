@@ -1828,6 +1828,8 @@
     "Configure": "设置"
   },
   "NotificationSettings": {
+      "ChannelsIntro": "发送通知的渠道、其连接以及投递队列。",
+      "EventsInAutomations": "哪些事件通知谁在“自动化”→“通知”中配置",
       "Connection": {
         "Choose": "选择机器人",
         "Title": "{{.Channel}} 机器人",
