@@ -796,6 +796,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
   }
 
   const onPointerMove = (event: PointerEvent) => {
+    setHoveredEdge(event.buttons ? null : edgeAt(event))
     if (longPress && longPress.pointer === event.pointerId) {
       const dx = event.clientX - longPress.start.x
       const dy = event.clientY - longPress.start.y
@@ -829,6 +830,16 @@ export function Canvas(props: CanvasProps): JSX.Element {
     props.onSelect(hit.length === 1 ? hit[0]! : next.size > 0 ? (props.selected && next.has(props.selected) ? props.selected : null) : null)
   }
 
+  // The edge under the pointer (edgehit): one test on the canvas, no hit path per edge. None while read only,
+  // connecting or gliding, nor over a card or a control.
+  let edgeNear: typeof import('./edgehit').edgeNear | undefined
+  void import('./edgehit').then((m) => (edgeNear = m.edgeNear))
+  const edgeAt = (event: MouseEvent): string | null => {
+    if (!edgeNear || !editable() || connection() || tidying() || (event.target as Element).closest(`.${NODE_CLASS}, .${NOPAN}`)) return null
+    const rect = container!.getBoundingClientRect()
+    return edgeNear(toFlow({ x: event.clientX - rect.left, y: event.clientY - rect.top }, viewport()), container!)
+  }
+
   // Selecting an edge replaces any node selection and takes focus, so Delete acts on the edge (click and context-click alike).
   const selectEdge = (key: string) => {
     setSelectedEdge(key)
@@ -841,6 +852,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
     if (downAt && Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 4) return
     const target = event.target as Element
     if (target.closest(`.${NODE_CLASS}, .${NOPAN}`)) return
+    const hit = edgeAt(event)
+    if (hit) return selectEdge(hit)
     setMulti(new Set<string>())
     setSelectedEdge(null)
     props.onSelect(null)
@@ -1103,8 +1116,6 @@ export function Canvas(props: CanvasProps): JSX.Element {
       const tip = t[t.length - 1]!
       return { d: fit ? routePath(t, 10, found?.clear) : directPath(a, tip), head: arrowHead(t[t.length - 2]!, tip) }
     })
-    // The hit area keeps its line while cards glide (it takes no pointer then): 500 paths are not rewritten per frame.
-    const hitD = createMemo<string>((last) => (tidying() ? last : shape().d), '')
     const taken = () => props.overlay?.taken.has(source) ?? false
     const active = () => taken() && props.overlay?.states.get(to()) === 'waiting'
     const chosen = () => selectedEdge() === source
@@ -1136,27 +1147,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
       return undefined
     }
     return (
-      <g>
+      <>
         <path class={className()} d={shape().d} style={step()} data-edge={source} data-to={to()} />
         <path class={headClass()} d={shape().head} style={step()} />
-        {/* A wide transparent stroke over the line: hover and click on it, as on the reference editor's edges. */}
-        <path
-          // Not nopan: a drag or a pinch that starts on an edge still pans and zooms the canvas.
-          class="ae-edge-hit"
-          d={hitD()}
-          onPointerEnter={() => setHoveredEdge(source)}
-          onPointerLeave={() => setHoveredEdge((current) => (current === source ? null : current))}
-          onClick={(event) => {
-            event.stopPropagation()
-            selectEdge(source)
-          }}
-          onContextMenu={(event) => {
-            event.stopPropagation()
-            event.preventDefault()
-            selectEdge(source)
-          }}
-        />
-      </g>
+      </>
     )
   }
 
@@ -1388,15 +1382,22 @@ export function Canvas(props: CanvasProps): JSX.Element {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onPointerLeave={() => setHoveredEdge(null)}
       onClick={onPaneClick}
       onKeyDown={onRootKeyDown}
       onContextMenu={(event) => {
         if ((event.target as Element).closest(`.${NODE_CLASS}`)) return
+        const hit = edgeAt(event)
+        if (hit) {
+          event.preventDefault()
+          return selectEdge(hit)
+        }
         openMenu(event.clientX, event.clientY, null, event)
       }}
     >
       <div ref={gridEl} class="ae-grid" aria-hidden="true" />
-      <div class={`${PANE_CLASS} ae-pane`} />
+      {/* The pointer over an edge is over the pane: its cursor, not a class on the canvas that restyles every card. */}
+      <div class={`${PANE_CLASS} ae-pane`} classList={{ 'ae-pane--edge': hoveredEdge() !== null }} />
       <div ref={viewportEl} class="ae-viewport">
         <svg class="ae-edges" aria-hidden="true">
           <For each={visibleEdges()}>{(key) => edgeView(key)}</For>

@@ -174,8 +174,7 @@
 .ae-edge--bad { stroke: oklch(var(--ae-tone-bad)); }
 .ae-edge--loop { stroke-dasharray: 6 4; }
 /* The hit area: a 20 px transparent stroke over the line (hover, click to select, Delete removes). */
-.ae-edge-hit { fill: none; stroke: none; stroke-width: 20; pointer-events: stroke; cursor: pointer; }
-.ae-canvas--readonly .ae-edge-hit, .ae-canvas--connecting .ae-edge-hit, .ae-canvas--tidying .ae-edge-hit { pointer-events: none; }
+.ae-pane--edge { cursor: pointer; }
 .ae-edge--hover, .ae-edge--lit { stroke-width: 2.25; }
 .ae-edge--selected { stroke: oklch(var(--ae-tone-active)); stroke-width: 2.5; }
 .ae-arrowhead { stroke-width: 1.2; stroke-linejoin: round; pointer-events: none; }
