@@ -1,0 +1,18 @@
+{
+  "changes": [
+    {
+      "bump": "patch",
+      "summary": "Use OpenAI's published GPT-6 model ids (gpt-6-sol, gpt-6-luna) in the BiChat catalog and defaults; the dotted gpt-6.0-* names were answered with 404 model_not_found."
+    },
+    {
+      "bump": "patch",
+      "summary": "Preserve loader-resolved Lens exploration captions in served level frames, with the declared panel description as a fallback."
+    },
+    {
+      "bump": "minor",
+      "summary": "Notifications are configured by automation graphs (#1351): the notifications.deliver_rule node delivers the notice of the event that started the run to users, groups, roles and the event's recipients; the section Automations → Notifications lists the events, their graphs, prior setups and graphs that need attention; NotificationRules.Manage authors and enables notification graphs (engine AuthorScope). The tenants' rules migrate into one graph per module with an outbox cutover (core.notification_cutovers, per event in core.notification_cutover_events) so no notification is sent twice or lost; an event that becomes graph-routed later stays on its rule until a trigger delivering it is enabled, which hands it over at the trigger's position (engine.EnableHook receives the version and may return the triggers' position); an ordinary graph holds up to 200 triggers, 250 nodes and 1000 edges (graph.DefaultLimits, were 40/200/500) and an author scope may allow up to graph.HardLimits (1000/1001/4000, the schema's; engine.AuthorScope.Limits), as the notification scope does so a module's events fit one graph; a scope may keep a graph's owner on another holder's enable (engine.AuthorScope.KeepsOwner, EnableInput.TakeOwnership), as notification graphs do; a pending migration hands over only the events it was planned for; a graph's delivery step queues nothing for an outbox row the rules deliver (services.NewHandedOverRuleSender), deciding by the outbox position kept with the run (automation.runs.trigger_event_seq, engine.TriggerEvent.Seq) so a step delayed past the outbox retention still decides right; a delivery node takes up to 1000 users, groups, roles or recipient keys per list (1000 together), as a rule does; catalog.Revisioned reports registry changes; /settings/notifications redirects to the section and the channels page moves to /settings/notifications/channels. Rule-mode dispatch jobs carry a source; a delivery is unique per notice, recipient and channel."
+    }
+  ],
+  "source": "f92f68e71764c7d5d71bbc0c80b378f572257086",
+  "version": "0.64.0"
+}
