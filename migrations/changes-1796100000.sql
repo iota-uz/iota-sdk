@@ -77,6 +77,9 @@ CREATE TABLE automation.notification_migrations (
     state text NOT NULL CHECK (state IN ('pending', 'migrated', 'rolled_back')),
     -- The migrated graphs that deliver: enabled together when the migration completes.
     graphs uuid[] NOT NULL DEFAULT '{}',
+    -- The events graphs could start on when the migration was planned: the cutover hands over these only,
+    -- so an event that became one while the migration waited stays on its rule (no trigger delivers it yet).
+    events text[] NOT NULL DEFAULT '{}',
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 

@@ -613,11 +613,17 @@ one graph serves any number of events (each run starts on one of them).
   on) handed over at it in `core.notification_cutover_events`: the outbox bridge
   delivers a handed-over event's rows up to its position by the rules and leaves
   later ones to the graphs, whose triggers start after it. A module's events fit
-  one graph (`graph.MaxTriggers`, 200). An event that becomes graph-routed after
-  the migration (a later deployment adds it to the automation catalog) stays on
-  its rule, shown as **Prior setup** next to its graphs, until a person turns on
-  a trigger delivering it: that enable hands it over at the position the trigger
-  starts after, in the same transaction. When they cannot all be
+  one graph whatever their audiences (`graph.MaxTriggers` 200 triggers,
+  `MaxNodes` 250, `MaxEdges` 1000: a delivery node per event and its outcomes).
+  The cutover hands over the events the migration was planned for
+  (`automation.notification_migrations.events`). An event that becomes
+  graph-routed later (a later deployment adds it to the automation catalog, also
+  while a migration waits for an owner) stays on its rule, shown as **Prior
+  setup** next to its graphs, until a person turns on a trigger delivering it:
+  that enable hands it over at the position the trigger starts after, in the
+  same transaction. A graph's delivery step queues nothing for a row the rules
+  deliver (`services.NewHandedOverRuleSender`), so a trigger kept from before the
+  hand-over never repeats one. When they cannot all be
   enabled (nobody may own them) the migration stays **pending**
   (`automation.notification_migrations`): nothing is enabled, no cutover is
   written, the rules keep delivering, and the graphs wait under **Needs

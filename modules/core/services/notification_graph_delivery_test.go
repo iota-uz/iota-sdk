@@ -269,3 +269,50 @@ func TestNotificationOutboxBridge_KeepsAnEventTheCutoverDidNotHandOver(t *testin
 	require.True(t, found)
 	assert.Equal(t, map[string]int64{services.RoleCreatedEventID: 0, services.UserCreatedEventID: before}, c.Events)
 }
+
+// A graph's step delivers an outbox row only when the tenant's cutover handed the row's event to the graphs
+// before it: a row the bridge delivers by the rules (below the hand-over, or of an event not handed over)
+// queues nothing for the graph, so a trigger kept from before the hand-over never repeats it (#1351).
+func TestNotificationGraphs_DeliverOnlyRowsHandedToGraphs(t *testing.T) {
+	f, ctx := setupUserCreatedNotification(t)
+	dispatch := itf.GetService[services.NotificationDispatchService](f)
+	alice := graphRecipient(t, f, ctx, "Alice")
+	outbox := func(key string) (notifications.Event, int64) {
+		ev := graphEvent(t, f, key, json.RawMessage(`{"roleId":"9","name":"Underwriters"}`), notifications.SubjectReference{})
+		var seq int64
+		require.NoError(t, f.Pool.QueryRow(context.Background(), `
+			INSERT INTO extruntime.outbox_events (id, tenant_id, event, subject_entity, subject_key, payload)
+			VALUES ($1, $2, $3, 'core.role', '9', $4) RETURNING seq`, ev.ID, f.TenantID(), key, ev.Payload).Scan(&seq))
+		return ev, seq
+	}
+	before, at := outbox(services.RoleCreatedEventID)
+	after, _ := outbox(services.RoleCreatedEventID)
+	other, _ := outbox(services.RolePermissionGrantedEventID)
+	cutovers := persistence.NewNotificationCutoverRepository()
+	require.NoError(t, composables.InTx(ctx, func(txCtx context.Context) error {
+		if err := cutovers.Lock(txCtx, f.TenantID()); err != nil {
+			return err
+		}
+		_, err := cutovers.Create(txCtx, notifications.Cutover{TenantID: f.TenantID(), Seq: at, Events: map[string]int64{services.RoleCreatedEventID: at}})
+		return err
+	}))
+	sender := services.NewHandedOverRuleSender(dispatch, cutovers, notifications.GraphRoutedFunc(func(context.Context, string) (bool, error) { return true, nil }))
+	send := func(ev notifications.Event) notifications.RuleReceipt {
+		var receipt notifications.RuleReceipt
+		require.NoError(t, composables.InTx(ctx, func(txCtx context.Context) error {
+			var err error
+			receipt, err = sender.EnqueueRule(txCtx, notifications.RuleDelivery{Event: ev, Rule: notifications.Rule{UserIDs: []uint{alice.ID()}}, Source: "automation:a:deliver"})
+			return err
+		}))
+		return receipt
+	}
+	require.Zero(t, send(before).Recipients, "a row at the hand-over is the rules'")
+	require.Equal(t, 1, send(after).Recipients, "a row after it is the graphs'")
+	require.Zero(t, send(other).Recipients, "an event not handed over is the rules'")
+	test := graphEvent(t, f, services.RoleCreatedEventID, json.RawMessage(`{"roleId":"9","name":"Underwriters"}`), notifications.SubjectReference{})
+	test.ID = "test:" + test.ID
+	require.Equal(t, 1, send(test).Recipients, "a delivery of no outbox row goes through")
+	var jobs int
+	require.NoError(t, f.Pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_dispatches WHERE tenant_id = $1 AND source <> ''`, f.TenantID()).Scan(&jobs))
+	require.Equal(t, 2, jobs, "only the graphs' rows queued")
+}

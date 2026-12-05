@@ -547,6 +547,77 @@ func TestRuleMigrationHandsOverAnEventThatBecomesNative(t *testing.T) {
 	assert.Zero(t, ruleJobs(later), "after the hand-over the graph delivers the event, not the rule as well")
 }
 
+// A migration waiting for an owner hands over, when a person completes it, the events it was planned for: an
+// event that became one a graph can start on while it waited has no trigger in its graphs, so its rule keeps
+// delivering it under the cutover instead of the bridge skipping its rows.
+func TestPendingRuleMigrationHandsOverOnlyItsPlannedEvents(t *testing.T) {
+	s, container := app(t, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...)
+	ctx := tenantCtx(s)
+	pool, tenant := s.Env().Pool, s.Env().Tenant.ID
+	router, err := composition.Resolve[*coreservices.NotificationRoutingService](container)
+	require.NoError(t, err)
+	dispatch, err := composition.Resolve[*coreservices.NotificationDispatchService](container)
+	require.NoError(t, err)
+	cutovers, err := composition.Resolve[notifications.CutoverRepository](container)
+	require.NoError(t, err)
+	routed, err := composition.Resolve[notifications.GraphRoutedEvents](container)
+	require.NoError(t, err)
+	reg, err := composition.Resolve[catalog.Registry](container)
+	require.NoError(t, err)
+	// Nobody may own the graphs: the migration waits.
+	recipient := persistedUser(t, s, corePerms.RoleRead)
+	key := fmt.Sprintf("acme.claim%d.filed.v1", time.Now().UnixNano())
+	role, ok := router.Catalog().Get(coreservices.RoleCreatedEventID)
+	require.True(t, ok)
+	def := role
+	def.Key, def.Event, def.Module = key, claimEvent{key: key, res: role.Event}, "acme"
+	require.NoError(t, router.Catalog().Register(def))
+	for _, k := range []string{coreservices.RoleCreatedEventID, key} {
+		require.NoError(t, router.SaveRule(ctx, notifications.Rule{EventKey: k, Enabled: true, UserIDs: []uint{recipient.ID()}}))
+	}
+	svc := notificationGraphsOf(t, container)
+	res, err := svc.Migrate(context.Background(), tenant, notifygraphs.MigrateOptions{})
+	require.NoError(t, err)
+	require.Equal(t, notifygraphs.StatusPending, res.Status)
+
+	// The second catalog while the migration waits, then a person takes the graphs over.
+	require.NoError(t, reg.RegisterTriggers(claimTriggers{key: key}))
+	native, err := routed.GraphRouted(ctx, key)
+	require.NoError(t, err)
+	require.True(t, native)
+	var core string
+	for _, g := range migratedGraphs(t, pool, tenant) {
+		if g.name == "Уведомления: core" {
+			core = g.id.String()
+		}
+	}
+	require.NotEmpty(t, core)
+	var own graphs.EnableResponse
+	require.Nil(t, rpc(t, s, graphs.MethodNotificationsOwn, map[string]any{"id": core}, &own).Error)
+	require.True(t, own.OK, "%+v", own)
+	c, found, err := cutovers.Get(composables.WithPool(context.Background(), pool), tenant)
+	require.NoError(t, err)
+	require.True(t, found, "the takeover completes the migration")
+	assert.Contains(t, c.Events, coreservices.RoleCreatedEventID, "the planned events are handed over")
+	assert.NotContains(t, c.Events, key, "the event that became native while it waited is not: no trigger of the graphs delivers it")
+
+	bridge := coreservices.NewNotificationOutboxBridge(router.Catalog(), dispatch, coreservices.WithNotificationCutovers(cutovers, routed))
+	var id string
+	var seq int64
+	require.NoError(t, pool.QueryRow(context.Background(), `
+		INSERT INTO extruntime.outbox_events (id, tenant_id, event, subject_entity, subject_key, payload)
+		VALUES (gen_random_uuid(), $1, $2, 'core.role', '93', '{"roleId":"93","name":"Claims"}') RETURNING id::text, seq`, tenant, key).Scan(&id, &seq))
+	require.NoError(t, composables.InTx(composables.WithTenantID(composables.WithPool(context.Background(), pool), tenant), func(txCtx context.Context) error {
+		tx, err := composables.UseTx(txCtx)
+		require.NoError(t, err)
+		return bridge.Deliver(txCtx, tx.(pgx.Tx), events.Envelope{ID: id, Seq: seq, TenantID: tenant, Event: key,
+			Payload: json.RawMessage(`{"roleId":"93","name":"Claims"}`), OccurredAt: time.Now(), Subject: &spi.ObjectRef{Entity: "core.role", Key: "93"}})
+	}))
+	var jobs int
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM core.notification_dispatches WHERE tenant_id = $1 AND event_key = $2 AND event_id = $3 AND source = ''`, tenant, key, id).Scan(&jobs))
+	assert.Equal(t, 1, jobs, "the rule keeps delivering the event after the cutover")
+}
+
 // Without anybody who manages notification rules the graphs are created disabled and wait in «Needs
 // attention»; the rules keep delivering (no cutover) until a person takes them over, which enables every graph
 // of the migration at once and writes the cutover (NP6).

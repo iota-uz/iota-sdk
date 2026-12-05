@@ -44,6 +44,20 @@ func TestPlanGraphsKeepsAModuleInOneGraph(t *testing.T) {
 	g, _, _ = migratedGraph("Notifications: big", planGraphs(most)[0].rules)
 	_, errs = graph.Decode(mustJSON(t, g))
 	assert.Empty(t, errs, "a module with as many events as a graph has triggers is one valid graph")
+
+	// Every rule to another audience: a delivery node per event, each with its three outcomes.
+	for _, n := range []int{126, graph.MaxTriggers} {
+		distinct := make([]rule, 0, n)
+		for i := range n {
+			distinct = append(distinct, rule{def: notifications.Definition{Module: "wide", Key: fmt.Sprintf("wide.event%03d.v1", i)}, rule: notifications.Rule{Enabled: true, UserIDs: []uint{uint(i + 1)}}})
+		}
+		g, layout, _ := migratedGraph("Notifications: wide", planGraphs(distinct)[0].rules)
+		assert.Len(t, g.Nodes, n+1, "%d audiences: a delivery node each and the end", n)
+		assert.Len(t, g.Edges, 4*n)
+		_, errs := graph.Decode(mustJSON(t, g))
+		assert.Empty(t, errs, "%d distinct audiences are one valid graph", n)
+		assert.Empty(t, graph.ValidateLayout(layout), "and its layout")
+	}
 }
 
 func mustJSON(t *testing.T, g graph.Graph) []byte {

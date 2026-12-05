@@ -641,7 +641,8 @@ func (c *component) contributeNotifyNodes(b *composition.Builder, origin string)
 				return nil, err
 			}
 		}
-		// notifications.deliver_rule queues through core's dispatch service, the outbox bridge's own.
+		// notifications.deliver_rule queues through core's dispatch service, the outbox bridge's own; a row the
+		// bridge delivers by the rules (its event not handed to the graphs before it) queues nothing (#1351).
 		var rules notifications.RuleSender
 		if composition.Has[*coreservices.NotificationDispatchService](container) {
 			dispatch, err := composition.Resolve[*coreservices.NotificationDispatchService](container)
@@ -649,6 +650,17 @@ func (c *component) contributeNotifyNodes(b *composition.Builder, origin string)
 				return nil, err
 			}
 			rules = dispatch
+			if composition.Has[notifications.CutoverRepository](container) && composition.Has[notifications.GraphRoutedEvents](container) {
+				cutovers, err := composition.Resolve[notifications.CutoverRepository](container)
+				if err != nil {
+					return nil, err
+				}
+				routed, err := composition.Resolve[notifications.GraphRoutedEvents](container)
+				if err != nil {
+					return nil, err
+				}
+				rules = coreservices.NewHandedOverRuleSender(dispatch, cutovers, routed)
+			}
 		}
 		return nil, notify.Register(reg, notify.Config{Sender: sender, Catalog: definitions, Pool: db, BaseURL: origin, Channels: channels, Rules: rules})
 	})

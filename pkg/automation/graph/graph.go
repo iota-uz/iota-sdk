@@ -126,11 +126,15 @@ const (
 	Ignore = "ignore"
 	// TriggerOutcome is the one outcome of a trigger.
 	TriggerOutcome = "fired"
-	// MaxTriggers is the most triggers a graph holds: as many as nodes, so a module's events fit one graph
-	// (a notification graph starts on each event of its module, #1351).
+	// MaxTriggers is the most triggers a graph holds: a module's events fit one graph (a notification graph
+	// starts on each event of its module, #1351).
 	MaxTriggers = 200
-	// MaxLayoutPlaces is the most places a layout holds: one per node (200) and trigger (MaxTriggers).
-	MaxLayoutPlaces = 200 + MaxTriggers
+	// MaxNodes and MaxEdges hold such a graph whatever its audiences: a delivery node per trigger, with an
+	// edge from it and its three outcomes', and the end (MaxTriggers+1 nodes, 4*MaxTriggers edges).
+	MaxNodes = 250
+	MaxEdges = 1000
+	// MaxLayoutPlaces is the most places a layout holds: one per node and trigger.
+	MaxLayoutPlaces = MaxNodes + MaxTriggers
 )
 
 var idRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
@@ -231,7 +235,7 @@ const graphSchema = `{
       }
     },
     "nodes": {
-      "type": "array", "maxItems": 200,
+      "type": "array", "maxItems": 250,
       "items": {
         "type": "object",
         "properties": {
@@ -244,7 +248,7 @@ const graphSchema = `{
       }
     },
     "edges": {
-      "type": "array", "maxItems": 500,
+      "type": "array", "maxItems": 1000,
       "items": {
         "type": "object",
         "properties": {

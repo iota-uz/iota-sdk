@@ -135,6 +135,22 @@ func setMigrationState(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, state s
 	return err
 }
 
+// setPlannedEvents stores the events a new plan was made for (the tenant's row exists).
+func setPlannedEvents(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, events []string) error {
+	if events == nil {
+		events = []string{}
+	}
+	_, err := tx.Exec(ctx, `UPDATE automation.notification_migrations SET events = $2 WHERE tenant_id = $1`, tenant, events)
+	return err
+}
+
+// plannedEvents are the events the tenant's migration was planned for: the ones its cutover hands over.
+func plannedEvents(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) ([]string, error) {
+	var events []string
+	err := tx.QueryRow(ctx, `SELECT events FROM automation.notification_migrations WHERE tenant_id = $1`, tenant).Scan(&events)
+	return events, err
+}
+
 // Migrate moves a tenant's notification rules of events graphs deliver into notification graphs: one graph per
 // module of the events' definitions, each rule a trigger of its event; rules with equal recipients, channels
 // and level share a delivery node; a disabled rule is a trigger that leads to the end node only. The graphs
@@ -182,8 +198,14 @@ func (s *Service) Migrate(ctx context.Context, tenantID uuid.UUID, opts MigrateO
 		if len(owners) > 0 {
 			creator.UserID, creator.Subject, language = owners[0].id, owners[0].subject, owners[0].language
 		}
-		// A pending migration keeps its graphs (Force included): only a first or a rolled back one plans anew.
+		// A pending migration keeps its graphs and the events it was planned for (Force included): only a first
+		// or a rolled back one plans anew, for the events graphs can start on now.
+		var planned []string
 		if state != statePending {
+			if planned, err = s.routedKeys(tctx); err != nil {
+				return err
+			}
+			planned = append([]string{}, planned...) // stored even when empty: a new plan replaces the last one's
 			rules, err := s.rules(tctx)
 			if err != nil {
 				return err
@@ -209,6 +231,11 @@ func (s *Service) Migrate(ctx context.Context, tenantID uuid.UUID, opts MigrateO
 		res.Graphs = graphs
 		if err := setMigrationState(ctx, tx, tenantID, statePending, graphs); err != nil {
 			return err
+		}
+		if planned != nil {
+			if err := setPlannedEvents(ctx, tx, tenantID, planned); err != nil {
+				return err
+			}
 		}
 		res.Status = StatusPending
 		if len(graphs) == 0 {
@@ -299,9 +326,10 @@ func (s *Service) complete(ctx context.Context, tx pgx.Tx, owner engine.Actor, g
 			return false, 0, err
 		}
 	}
-	// Every event a graph can start on now is handed over at the cutover; one that becomes such an event
-	// later stays on the rules until a trigger delivering it is enabled (EnableHook).
-	keys, err := s.routedKeys(ctx)
+	// The events the migration was planned for are handed over at the cutover, not the catalog's now: an event
+	// that became one a graph can start on while the migration waited has no trigger in its graphs, so it stays
+	// on its rule until a trigger delivering it is enabled (EnableHook).
+	keys, err := plannedEvents(ctx, tx, owner.TenantID)
 	if err != nil {
 		return false, 0, err
 	}
