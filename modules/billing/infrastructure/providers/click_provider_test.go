@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/paymentsconfig"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/billing"
@@ -48,11 +51,16 @@ func clickProvider(t *testing.T, handler http.HandlerFunc) (billing.Provider, *h
 	t.Cleanup(server.Close)
 
 	return providers.NewClickProvider(providers.ClickConfig{
-		ServiceID:      testServiceID,
-		SecretKey:      testSecretKey,
-		MerchantUserID: testMerchantUserID,
-		APIURL:         server.URL,
-		HTTPClient:     server.Client(),
+		Credentials: billing.NewCredentialsResolver(credentials.NewEnvSource(&paymentsconfig.Config{
+			Click: paymentsconfig.ClickConfig{
+				ServiceID:      testServiceID,
+				MerchantID:     1,
+				SecretKey:      testSecretKey,
+				MerchantUserID: testMerchantUserID,
+			},
+		})),
+		APIURL:     server.URL,
+		HTTPClient: server.Client(),
 	}), server
 }
 

@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
-	"github.com/iota-uz/iota-sdk/modules"
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/billing"
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/details"
 	"github.com/iota-uz/iota-sdk/modules/billing/services"
@@ -87,7 +86,7 @@ func newTransaction(t *testing.T, env *itf.TestEnvironment, ctx context.Context,
 // and rolls back with it; a repeated callback with the same status publishes
 // nothing, and a callback has no initiator.
 func TestBillingEvents_StatusChangeCommitsAndRollsBackWithTheTransaction(t *testing.T) {
-	env := itf.Setup(t, itf.WithComponents(modules.Components()...), itf.WithUser(itf.User()))
+	env := itf.Setup(t, itf.WithComponents(testComponents()...), itf.WithUser(itf.User()))
 	// The acting user belongs to the tenant, as a signed-in user does.
 	env.User = user.New("", "", env.User.Email(), "", user.WithID(env.User.ID()), user.WithRoles(env.User.Roles()), user.WithTenantID(env.TenantID()))
 	env.Ctx = composables.WithUser(env.Ctx, env.User)
