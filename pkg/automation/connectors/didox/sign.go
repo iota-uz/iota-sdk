@@ -18,7 +18,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
 )
 
-const MaxSignedForm = 1 << 20
+const MaxSignedForm = 16 << 20
 
 type DocumentLocker interface {
 	WithDocumentLock(context.Context, Session, string, func() error) error
@@ -27,6 +27,7 @@ type DocumentLocker interface {
 type SigningData struct {
 	Base64    string `json:"base64,omitempty"`
 	Digest    string `json:"-"`
+	Revision  string `json:"-"`
 	Completed bool   `json:"completed,omitempty"`
 }
 
@@ -121,7 +122,7 @@ func (c *Connector) signingData(ctx context.Context, s Session, doc Document, ac
 	if err != nil || len(content) == 0 {
 		return SigningData{}, callError(catalog.CallUnavailable, "Didox did not provide document data to sign")
 	}
-	return SigningData{Base64: base64.StdEncoding.EncodeToString(content), Digest: signDigest(content)}, nil
+	return SigningData{Base64: base64.StdEncoding.EncodeToString(content), Digest: signDigest(content), Revision: revision(doc)}, nil
 }
 
 func signContent(raw json.RawMessage) ([]byte, error) {
@@ -134,6 +135,12 @@ func signContent(raw json.RawMessage) ([]byte, error) {
 		return nil, err
 	}
 	return compact.Bytes(), nil
+}
+
+func revision(doc Document) string {
+	var compact bytes.Buffer
+	_ = json.Compact(&compact, doc.original)
+	return signDigest([]byte(doc.Ref.UpdatedAt.Format(time.RFC3339Nano) + ":" + compact.String()))
 }
 
 func signDigest(content []byte) string {
@@ -151,7 +158,7 @@ func readBrowserSignature(pkcs, digest, requiredTIN string, now time.Time, check
 		return browserSignature{}, invalid
 	}
 	binary, err := base64.StdEncoding.DecodeString(pkcs)
-	if err != nil {
+	if err != nil || !boundedBER(binary) {
 		return browserSignature{}, invalid
 	}
 	parsed, err := pkcs7.Parse(binary)
@@ -199,7 +206,7 @@ func (c *Connector) timestamp(ctx context.Context, s Session, pkcs, hex, locale 
 }
 
 type SignatureInput struct {
-	Action, Comment, PKCS7, Digest string
+	Action, Comment, PKCS7, Digest, Revision string
 }
 
 func (c *Connector) SubmitSignature(ctx context.Context, s Session, id string, in SignatureInput) (SignFields, error) {
@@ -226,6 +233,7 @@ func (c *Connector) submitSignature(ctx context.Context, s Session, id string, i
 	ready, completed := actionStatus(in.Action, doc.Ref)
 	out := SignFields{Action: in.Action, Document: doc.Ref, Comment: in.Comment}
 	if completed && in.PKCS7 == "" {
+		out.SignerCN, out.SignerTIN = c.recordedSigner(ctx, s, doc)
 		return out, nil
 	}
 	if !ready && !completed {
@@ -241,7 +249,11 @@ func (c *Connector) submitSignature(ctx context.Context, s Session, id string, i
 	}
 	out.SignerCN, out.SignerTIN = signer.cn, signer.tin
 	if completed {
+		out.SignerCN, out.SignerTIN = c.recordedSigner(ctx, s, doc)
 		return out, nil
+	}
+	if revision(doc) != in.Revision {
+		return SignFields{}, callError(catalog.CallInvalidRequest, "The Didox document has changed")
 	}
 	if in.Action == "accept" && len(doc.toSign) == 0 {
 		return SignFields{}, callError(catalog.CallUnavailable, "Didox did not return the partner’s signature")
@@ -274,7 +286,8 @@ func (c *Connector) submitSignature(ctx context.Context, s Session, id string, i
 		Data     bool            `json:"data"`
 		Warnings json.RawMessage `json:"warningDetails"`
 	}
-	if err == nil && json.Unmarshal(res.body, &answer) == nil && answer.Data {
+	confirmed := err == nil && json.Unmarshal(res.body, &answer) == nil && answer.Data
+	if confirmed {
 		out.Warnings = c.safeJSON(answer.Warnings, creds["password"], creds[userKey], creds[expiresAt], in.PKCS7, stamped)
 	}
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -289,10 +302,40 @@ func (c *Connector) submitSignature(ctx context.Context, s Session, id string, i
 			return out, nil
 		}
 	}
+	if confirmed {
+		out.Document.Status, out.Document.StatusCode = targetStatus(in.Action)
+		out.SignerCN = c.mask(out.SignerCN, creds["password"], creds[userKey], creds[expiresAt])
+		out.Comment = c.mask(out.Comment, creds["password"], creds[userKey], creds[expiresAt])
+		return out, nil
+	}
 	if err != nil && failure.Code == catalog.CallInvalidRequest {
 		return SignFields{}, err
 	}
 	return SignFields{}, callError(catalog.CallOutcomeUnknown, "Could not confirm the Didox decision. Try again")
+}
+
+func targetStatus(action string) (Status, int) {
+	switch action {
+	case "send":
+		return StatusAwaitingPartner, 1
+	case "accept":
+		return StatusSigned, 3
+	default:
+		return StatusRejected, 4
+	}
+}
+
+func (c *Connector) recordedSigner(ctx context.Context, s Session, document Document) (string, string) {
+	tin, err := c.CompanyTIN(ctx, s, false)
+	if err != nil {
+		return "", ""
+	}
+	for _, signer := range document.signers {
+		if signer.TIN == tin || signer.PINFL == tin {
+			return signer.Name, tin
+		}
+	}
+	return "", ""
 }
 
 func (c *Connector) join(ctx context.Context, s Session, previous json.RawMessage, current string) (string, error) {

@@ -426,7 +426,8 @@ func (p *InboundPoller) pollOne(ctx context.Context, t polled, now time.Time) (t
 	// waited), whenever the pass began.
 	now = p.cfg.Clock()
 	// release ends the claim keeping the cursor (a poll that moved nothing).
-	release := func() error { return p.endClaim(ctx, t, owner, now.Add(interval)) }
+	nextAt := now.Add(interval)
+	release := func() error { return p.endClaim(ctx, t, owner, nextAt) }
 	var (
 		evs  []InboundEvent
 		next json.RawMessage
@@ -463,11 +464,17 @@ func (p *InboundPoller) pollOne(ctx context.Context, t polled, now time.Time) (t
 			}
 			return now.Add(p.cfg.Rescan), release()
 		}
+		var provider *catalog.CallError
+		if errors.As(err, &provider) && provider.RetryAfter > 0 {
+			if retryAt := p.cfg.Clock().Add(provider.RetryAfter); retryAt.After(nextAt) {
+				nextAt = retryAt
+			}
+		}
 		// A network failure keeps the cursor: the next poll asks again from it. The provider's error may
 		// echo the credentials the connector used: it is logged masked.
 		p.r.cfg.Logger.Warn("automation poller: poll failed", "connection_id", t.id.String(), "kind", string(t.kind),
 			"error", code.NewMasker(map[string]string(creds)).Mask(err.Error()))
-		return now.Add(interval), release()
+		return nextAt, release()
 	}
 	// The batch and the cursor commit together, under the connection's row lock: only while this poll
 	// still owns the claim and its credentials (the version it read, still connected) are the

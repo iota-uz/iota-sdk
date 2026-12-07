@@ -66,7 +66,7 @@ type TaskKey struct {
 // (Params).
 type TaskMeta struct {
 	RunID, AutomationID uuid.UUID
-	NodeID              string
+	NodeID, NodeType    string
 	Input, Params       json.RawMessage
 }
 
@@ -891,7 +891,7 @@ func agreeing(list []workflow.TaskDecision) int {
 func (s *Service) view(ctx context.Context, a actor, t workflow.Task, m TaskMeta, names map[int64]string, now time.Time) (TaskView, bool, error) {
 	me := a.subject.UserID
 	v := TaskView{
-		ID: t.ID, RunID: m.RunID, AutomationID: m.AutomationID, NodeID: m.NodeID,
+		ID: t.ID, RunID: m.RunID, AutomationID: m.AutomationID, NodeID: m.NodeID, NodeType: m.NodeType,
 		Quorum: Quorum{Required: max(t.Required, 1), Decided: agreeing(t.Decisions)},
 		DueAt:  t.DueAt, Escalated: t.EscalationLevel > 0, State: t.Status, CreatedAt: t.CreatedAt,
 		AllowDelegation: t.AllowDelegation,

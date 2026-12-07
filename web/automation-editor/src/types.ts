@@ -26,7 +26,7 @@ export type JsonSchema = Record<string, unknown>
 export type ExpressionType = 'bool' | 'string' | 'map' | 'list' | 'dyn'
 export type OutcomeRule =
   | { fixed: string[]; optional?: { param: string; outcome: string } }
-  | { from: { param: string; field?: string }; fixed?: string[]; optional?: { param: string; outcome: string } }
+  | { from: { param: string; field?: string; map?: Record<string, string> }; fixed?: string[]; optional?: { param: string; outcome: string } }
 
 /** Catalog view of #1322 for one tenant and author (already filtered by connections and permissions). */
 export type EditorCatalog = {

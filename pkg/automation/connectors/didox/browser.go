@@ -44,8 +44,12 @@ func (c *Connector) BrowserSettings() BrowserSettings {
 		return BrowserSettings{}
 	}
 	hostname := strings.ToLower(u.Hostname())
+	apiKey := c.config.Platform.EimzoAPIKeys[hostname]
+	if apiKey == "" {
+		apiKey = c.config.Platform.EimzoAPIKey
+	}
 	return BrowserSettings{
-		Origin: u.Scheme + "://" + u.Host, Host: u.Host, APIKey: c.config.Platform.EimzoAPIKeys[hostname], Development: c.config.Development,
+		Origin: u.Scheme + "://" + u.Host, Host: u.Host, APIKey: apiKey, Development: c.config.Development,
 	}
 }
 

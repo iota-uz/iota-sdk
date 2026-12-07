@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
+	"github.com/iota-uz/iota-sdk/pkg/automation/code"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/manifest"
 )
@@ -32,12 +34,12 @@ const credentialSchema = `{
 	"properties":{
 		"tin":{"type":"string","pattern":"^([0-9]{9}|[0-9]{14})$","x-label":{"en":"TIN or PINFL","ru":"ИНН или ПИНФЛ","uz":"STIR yoki JSHSHIR"}},
 		"auth":{"type":"string","enum":["password","eimzo"],"default":"password","x-label":{"en":"Sign-in method","ru":"Способ входа","uz":"Kirish usuli"}},
-		"password":{"type":"string","x-secret":true,"x-label":{"en":"Didox password","ru":"Пароль Didox","uz":"Didox paroli"}},
+		"password":{"type":"string","x-secret":true,"x-authorization-only":true,"x-label":{"en":"Didox password","ru":"Пароль Didox","uz":"Didox paroli"}},
 		"company_tin":{"type":"string","pattern":"^[0-9]{9}$","x-label":{"en":"Company TIN","ru":"ИНН компании","uz":"Kompaniya STIR"}},
 		"locale":{"type":"string","enum":["ru","uz"],"default":"ru","x-label":{"en":"Document language","ru":"Язык документов","uz":"Hujjat tili"}},
-		"user_key":{"type":"string","x-secret":true,"x-internal":true},
-		"user_key_expires_at":{"type":"string","x-secret":true,"x-internal":true},
-		"company_name":{"type":"string","x-secret":true,"x-internal":true},
+		"user_key":{"type":"string","x-secret":true,"x-authorization-only":true,"x-internal":true},
+		"user_key_expires_at":{"type":"string","x-secret":true,"x-authorization-only":true,"x-internal":true},
+		"company_name":{"type":"string","x-internal":true},
 		"login_blocked":{"type":"string","x-internal":true}
 	}
 }`
@@ -53,11 +55,6 @@ func (c *Connector) Descriptor() connectors.Descriptor {
 		Category:    connectors.CategoryDocuments, Auth: connectors.AuthCustom, Platform: connectors.PlatformNone,
 		Credentials: json.RawMessage(credentialSchema), Inbound: true,
 	}
-}
-
-// NeedsSignature is used at the connection form boundary before an account has a token.
-func (c *Connector) NeedsSignature(creds connectors.Credentials) bool {
-	return creds["auth"] == signatureAuth
 }
 
 func parseCredentials(raw connectors.Credentials) (Credentials, error) {
@@ -130,8 +127,12 @@ func (c *Connector) loginRequest(ctx context.Context, id uuid.UUID, key, locale,
 	if body != nil {
 		payload = body
 	}
-	res, err := c.raw(ctx, id, key, locale, request{method: http.MethodPost, path: path, body: payload})
+	res, err := c.raw(ctx, id, key, locale, request{method: http.MethodPost, path: path, body: payload, mutation: true})
 	if err != nil {
+		var failure *catalog.CallError
+		if body["password"] != "" && errors.As(err, &failure) && failure.Code == catalog.CallOutcomeUnknown {
+			return loginReply{}, reauth()
+		}
 		return loginReply{}, err
 	}
 	switch {
@@ -261,7 +262,8 @@ func (c *Connector) token(ctx context.Context, tenant, id uuid.UUID, refused str
 			return nil, nil
 		default:
 			c.setLogin(creds, result)
-			return &connectors.CredentialChange{Credentials: creds}, nil
+			identity := c.identity(p, result.Name, p.Password, result.Token)
+			return &connectors.CredentialChange{Credentials: creds, Identity: &identity, SecretFields: didoxSecret}, nil
 		}
 	})
 	if err != nil {
@@ -275,34 +277,66 @@ func (c *Connector) authorized(ctx context.Context, tenant, id uuid.UUID, in req
 	if err != nil {
 		return response{}, nil, err
 	}
-	p, _ := parseCredentials(creds)
-	res, err := c.raw(ctx, id, creds[userKey], p.Locale, in)
-	if err == nil && res.status == 401 {
-		creds, err = c.token(ctx, tenant, id, creds[userKey], false)
+	res, used, err := c.withToken(ctx, tenant, id, creds, in)
+	if err == nil && res.status == http.StatusUnauthorized {
+		creds, err = c.token(ctx, tenant, id, used[userKey], false)
 		if err != nil {
 			return response{}, nil, err
 		}
-		p, _ = parseCredentials(creds)
-		res, err = c.raw(ctx, id, creds[userKey], p.Locale, in)
-		if err == nil && res.status == 401 {
-			if _, markErr := c.token(ctx, tenant, id, creds[userKey], true); markErr != nil {
-				return res, creds, markErr
+		res, used, err = c.withToken(ctx, tenant, id, creds, in)
+		if err == nil && res.status == http.StatusUnauthorized {
+			if _, markErr := c.token(ctx, tenant, id, used[userKey], true); markErr != nil {
+				return res, used, markErr
 			}
 		}
 	}
 	if err == nil {
-		err = res.err()
+		err = c.responseError(res, used)
 	}
-	return res, creds, err
+	return res, used, err
+}
+
+// The row lock covers the provider request across all replicas and prevents
+// authorization from changing between reading a token and sending the request.
+func (c *Connector) withToken(ctx context.Context, tenant, id uuid.UUID, expected connectors.Credentials, in request) (response, connectors.Credentials, error) {
+	var res response
+	var requestErr error
+	_, used, storeErr := c.config.Connections.UpdateCredentials(ctx, tenant, id, func(conn connectors.Connection, current connectors.Credentials) (*connectors.CredentialChange, error) {
+		if conn.Kind != Kind || conn.Status != connectors.StatusConnected || current[userKey] == "" ||
+			current["tin"] != expected["tin"] || current["company_tin"] != expected["company_tin"] {
+			return nil, reauth()
+		}
+		p, err := parseCredentials(current)
+		if err != nil {
+			return nil, err
+		}
+		res, requestErr = c.raw(ctx, id, current[userKey], p.Locale, in)
+		return nil, nil
+	})
+	if requestErr != nil {
+		return res, used, requestErr
+	}
+	if storeErr != nil {
+		// The row-lock transaction has no writes. A failed COMMIT may not
+		// hide a known provider result of a non-idempotent request.
+		if res.status != 0 && in.mutation {
+			return res, expected, nil
+		}
+		return response{}, nil, storeErr
+	}
+	return res, used, nil
+}
+
+func (c *Connector) masker(secrets ...string) code.Masker {
+	entries := map[string]string{"partner": c.config.Platform.PartnerToken}
+	for i, secret := range secrets {
+		entries[fmt.Sprint(i)] = secret
+	}
+	return code.NewMasker(entries)
 }
 
 func (c *Connector) mask(value string, secrets ...string) string {
-	for _, secret := range append(secrets, c.config.Platform.PartnerToken) {
-		if secret != "" {
-			value = strings.ReplaceAll(value, secret, "[redacted]")
-		}
-	}
-	return value
+	return c.masker(secrets...).Mask(value)
 }
 
 func (c *Connector) PrepareCredentialChange(current, next connectors.Credentials) (bool, bool, error) {
@@ -343,3 +377,7 @@ func (c *Connector) CheckSavedCredentials(ctx context.Context, tenant, id uuid.U
 }
 
 var _ connectors.SavedCredentialChecker = (*Connector)(nil)
+
+func didoxSecret(field string) bool {
+	return field == "password" || field == userKey || field == expiresAt
+}

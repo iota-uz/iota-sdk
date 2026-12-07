@@ -18,6 +18,8 @@ import (
 // and a new status (empty keeps it).
 type CredentialChange struct {
 	Credentials  Credentials
+	Identity     *Identity
+	SecretFields func(string) bool
 	Status       ConnectionStatus
 	StatusReason string
 }
@@ -76,10 +78,15 @@ func (s *store) UpdateCredentials(ctx context.Context, tenantID, id uuid.UUID,
 			}
 			next.Status, next.StatusReason = change.Status, change.StatusReason
 		}
-		if change.Credentials != nil {
-			// The metadata stays while the tokens change: checked against both sets now, as a refresh of
-			// the built-in OAuth2 does.
-			next = scrubAcrossChange(next, allSecret, creds, change.Credentials)
+		if change.Identity != nil {
+			next.Identity = *change.Identity
+		}
+		if change.Credentials != nil || change.Identity != nil {
+			secret := change.SecretFields
+			if secret == nil {
+				secret = allSecret
+			}
+			next = scrubAcrossChange(next, secret, creds, change.Credentials)
 		}
 		identity, err := json.Marshal(next.Identity)
 		if err != nil {

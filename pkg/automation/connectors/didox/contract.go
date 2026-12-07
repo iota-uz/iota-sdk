@@ -21,8 +21,9 @@ type PlatformConfig struct {
 	BaseURL       string            `koanf:"baseurl"`
 	PartnerToken  string            `koanf:"partnertoken" secret:"true"`
 	SigningOrigin string            `koanf:"signingorigin"`
+	EimzoAPIKey   string            `koanf:"eimzoapikey" secret:"true"`
 	EimzoAPIKeys  map[string]string `koanf:"eimzoapikeys" secret:"true"`
-	PollInterval  time.Duration     `koanf:"pollinterval"`
+	PollInterval  time.Duration     `koanf:"pollinterval" default:"2m"`
 }
 
 func (PlatformConfig) ConfigPrefix() string { return "automation.didox" }

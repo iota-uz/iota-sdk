@@ -46,8 +46,8 @@ func (n callNode) Idempotent() bool                  { return n.key != NodeCreat
 func (n callNode) Spec() graph.NodeSpec {
 	spec := graph.NodeSpec{
 		Type: n.key, Title: n.title, Group: "Didox", Behavior: graph.BehaviorCall, DryRun: graph.DryRunCapture,
-		Params:      graph.MustSchemaParams(`{"type":"object","properties":{` + n.props + `},"required":[` + n.required + `],"additionalProperties":false}`),
-		DoneOutcome: "done", FailedOutcome: "failed",
+		Params:   graph.MustSchemaParams(`{"type":"object","properties":{` + n.props + `},"required":[` + n.required + `],"additionalProperties":false}`),
+		Outcomes: []string{"done", "failed"}, DoneOutcome: "done", FailedOutcome: "failed",
 		Output: expr.Fields{{Name: "document", Field: expr.ObjectOf(documentFields)}},
 	}
 	if n.key != NodeCreateDraft {
@@ -150,26 +150,17 @@ func (signNode) Spec() graph.NodeSpec {
 			"due_in":{"type":"string","pattern":"^[1-9][0-9]{0,5}(s|m|h|d)$"}
 		},"required":["document_id","actions","assignees"]
 	}`)
-	spec.OutcomesFrom = nil
-	spec.Outcomes = []string{"sent", "accepted", "rejected"}
+	spec.OutcomesFrom = &graph.ParamRef{Param: "actions", Map: actionOutcomes}
+	spec.Outcomes = nil
 	spec.Optional = &graph.OptionalOutcome{Param: "due_in", Outcome: engine.CodeTimeout}
 	spec.Templates = []string{"document_id"}
 	spec.Values = nil
 	return spec
 }
 
-func Outcome(action string) string {
-	switch action {
-	case "send":
-		return "sent"
-	case "accept":
-		return "accepted"
-	case "reject":
-		return "rejected"
-	default:
-		return ""
-	}
-}
+var actionOutcomes = map[string]string{"send": "sent", "accept": "accepted", "reject": "rejected"}
+
+func Outcome(action string) string { return actionOutcomes[action] }
 
 func (signNode) WaitSubject(params map[string]any) (engine.SubjectRef, bool) {
 	conn, _ := params["connection"].(string)
