@@ -2,6 +2,7 @@ package graph
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 )
 
@@ -137,11 +138,21 @@ func fromValues(ref *ParamRef, params map[string]any) []string {
 			}
 			v = m[ref.Field]
 		}
-		if s, ok := v.(string); ok {
-			out = append(out, s)
+		if value, ok := v.(string); ok {
+			if name, hasOutcome := ref.outcome(value); hasOutcome {
+				out = append(out, name)
+			}
 		}
 	}
 	return out
+}
+
+func (r ParamRef) outcome(value string) (string, bool) {
+	if len(r.Map) == 0 {
+		return value, true
+	}
+	outcome, ok := r.Map[value]
+	return outcome, ok
 }
 
 // GraphView is a read-only view of a graph against its catalog for structural rules: params as parsed,
@@ -436,6 +447,7 @@ func copyNodeSpec(n NodeSpec) NodeSpec {
 	n.Output = n.Output.Clone()
 	if n.OutcomesFrom != nil {
 		r := *n.OutcomesFrom
+		r.Map = maps.Clone(r.Map)
 		n.OutcomesFrom = &r
 	}
 	if n.OutputSchemas != nil {

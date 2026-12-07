@@ -67,7 +67,7 @@ func (c *Controller) Descriptor() application.ControllerDescriptor {
 func (c *Controller) Register(r *mux.Router) {
 	s := r.PathPrefix("/automations/attachments").Methods(http.MethodGet).Subrouter()
 	s.Use(middleware.Authorize(), middleware.ProvideUser())
-	s.HandleFunc("/{id:[0-9]+}", c.Download)
+	s.HandleFunc("/{id:[0-9]+|[0-9a-fA-F-]{36}}", c.Download)
 }
 
 // active content a browser would run when it opens the file: never sent with its own type.
@@ -86,12 +86,21 @@ func (c *Controller) Download(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 		return
 	}
-	id, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 64)
-	if err != nil {
+	rawID := mux.Vars(r)["id"]
+	id, isDidox := services.ParseDidoxUploadID(rawID)
+	if !isDidox {
+		numeric, err := strconv.ParseUint(rawID, 10, 32)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		id = uint(numeric)
+	}
+	if id == 0 {
 		http.NotFound(w, r)
 		return
 	}
-	entity, err := c.uploads.GetByID(ctx, uint(id))
+	entity, err := c.uploads.GetByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, persistence.ErrUploadNotFound) {
 			http.NotFound(w, r)

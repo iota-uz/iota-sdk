@@ -56,6 +56,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/notify"
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
+	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/didox"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/httpapi"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/jev"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/mcp"
@@ -166,7 +167,9 @@ func (c *component) LocaleFS() []*embed.FS { return []*embed.FS{&localeFiles} }
 // settings is the configuration the component reads: the automation section and, for the screen's
 // host bundle and the OAuth2 redirect, the extension runtime's UI and the HTTP origin.
 type settingsCfg struct {
-	automation automationconfig.Config
+	automation  automationconfig.Config
+	didox       didox.PlatformConfig
+	development bool
 	// openai and jev are the platform keys of the AI connectors the environment configures
 	// (automation.openai.*, automation.jev.*).
 	openai openaiconfig.Config
@@ -195,6 +198,11 @@ func (c *component) readConfig(b *composition.Builder) (settingsCfg, error) {
 		return out, err
 	}
 	out.automation = *a
+	didoxCfg, err := config.Register[didox.PlatformConfig](reg)
+	if err != nil {
+		return out, err
+	}
+	out.didox = *didoxCfg
 	openaiCfg, err := config.Register[openaiconfig.Config](reg)
 	if err != nil {
 		return out, err
@@ -239,6 +247,7 @@ func (c *component) readConfig(b *composition.Builder) (settingsCfg, error) {
 		return out, err
 	}
 	out.origin = httpCfg.Origin(appCfg)
+	out.development = appCfg.IsDevelopment()
 	out.telegramToken = strings.TrimSpace(appCfg.TelegramBotToken)
 	return out, nil
 }
@@ -328,6 +337,9 @@ func (c *component) Build(b *composition.Builder) error {
 	})
 	c.buildEngine(b)
 	c.buildTasks(b)
+	if cfg.didox.IsConfigured() {
+		c.contributeDidox(b, cfg.origin)
+	}
 	c.contributeMCP(b, c.pages(cfg.origin))
 	composition.ProvideDefault[connectors.Directory](b, func(container *composition.Container) (connectors.Directory, error) {
 		reg, err := composition.Resolve[catalog.Registry](container)
@@ -352,6 +364,9 @@ func (c *component) Build(b *composition.Builder) error {
 			jev.New(jev.WithPlatformConfig(&cfg.jev), jev.WithConnectionStatus(status), jev.WithProviders(lazyProviders{container: container})),
 			sms.NewEskiz(sms.WithConnectionStatus(status)), sms.NewTwilio(sms.WithConnectionStatus(status)),
 			httpapi.New(),
+		}
+		if cfg.didox.IsConfigured() {
+			sdk = append(sdk, c.newDidox(container, cfg))
 		}
 		if !c.noMCP {
 			sdk = append(sdk, mcp.New())

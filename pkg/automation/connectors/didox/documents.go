@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
+	"github.com/iota-uz/iota-sdk/pkg/automation/code"
 )
 
 var documentIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -69,6 +71,7 @@ type wireDocument struct {
 	Updated     int64           `json:"updated_unix"`
 	UpdatedText string          `json:"updated"`
 	Amount      json.RawMessage `json:"total_delivery_sum_with_vat"`
+	Signature   json.RawMessage `json:"signature"`
 }
 
 func (w wireDocument) ref(owner int) (DocumentRef, bool) {
@@ -113,7 +116,14 @@ func parseDidoxTime(value string) time.Time {
 	return time.Time{}
 }
 
+type documentSigner struct {
+	TIN   string `json:"taxId"`
+	PINFL string `json:"pinfl"`
+	Name  string `json:"fullName"`
+}
+
 type Document struct {
+	signers  []documentSigner
 	Ref      DocumentRef
 	Data     json.RawMessage
 	Amount   string
@@ -125,6 +135,8 @@ type Document struct {
 type Session struct {
 	TenantID, ConnectionID uuid.UUID
 }
+
+var errOwnerRequired = errors.New("Didox did not return the document direction")
 
 func (c *Connector) requestDocument(ctx context.Context, s Session, id string, owner int) (Document, error) {
 	if !ValidDocumentID(id) {
@@ -150,6 +162,9 @@ func (c *Connector) requestDocument(ctx context.Context, s Session, id string, o
 	if json.Unmarshal(res.body, &envelope) != nil {
 		return Document{}, callError(catalog.CallUnavailable, "Invalid Didox document response")
 	}
+	if owner < 0 && envelope.Data.Document.Owner == nil && envelope.Data.Document.DocType != "" {
+		return Document{}, errOwnerRequired
+	}
 	ref, ok := envelope.Data.Document.ref(owner)
 	if !ok || !strings.EqualFold(ref.ID, id) {
 		return Document{}, callError(catalog.CallUnavailable, "Didox did not return the requested document or its direction")
@@ -163,12 +178,31 @@ func (c *Connector) requestDocument(ctx context.Context, s Session, id string, o
 	}
 	secrets := []string{creds["password"], creds[userKey], creds[expiresAt]}
 	p, _ := parseCredentials(creds)
-	return Document{Ref: c.safeRef(ref, secrets...), Data: c.safeJSON(data, secrets...), Amount: c.mask(amount, secrets...), Locale: p.Locale,
+	signatures := envelope.Data.Document.Signature
+	var encoded string
+	if json.Unmarshal(signatures, &encoded) == nil && encoded != "" {
+		signatures = json.RawMessage(encoded)
+	}
+	var signers []documentSigner
+	_ = json.Unmarshal(signatures, &signers)
+	for i := range signers {
+		signers[i].Name = c.mask(signers[i].Name, secrets...)
+	}
+	return Document{signers: signers, Ref: c.safeRef(ref, secrets...), Data: c.safeJSON(data, secrets...), Amount: c.mask(amount, secrets...), Locale: p.Locale,
 		toSign: envelope.Data.ToSign, original: data}, nil
 }
 
 func (c *Connector) GetDocument(ctx context.Context, s Session, id string) (Document, error) {
-	return c.requestDocument(ctx, s, id, -1)
+	doc, err := c.requestDocument(ctx, s, id, -1)
+	if !errors.Is(err, errOwnerRequired) {
+		return doc, err
+	}
+	doc, err = c.requestDocument(ctx, s, id, 0)
+	var failure *catalog.CallError
+	if errors.As(err, &failure) && failure.Code == catalog.CallInvalidRequest {
+		return c.requestDocument(ctx, s, id, 1)
+	}
+	return doc, err
 }
 
 func lowerObject(raw json.RawMessage) map[string]json.RawMessage {
@@ -220,10 +254,47 @@ func enrich(ref *DocumentRef, data json.RawMessage) string {
 	if ref.PartnerName == "" {
 		ref.PartnerName = field(party, "name")
 	}
-	for _, name := range []string{"totaldeliverysumwithvat", "totaldeliverysum", "totalsum", "contract_total_sum", "contractsum"} {
-		if amount := strings.Trim(string(doc[name]), `"`); amount != "" && amount != "null" {
-			return amount
+	for _, section := range []map[string]json.RawMessage{doc, details} {
+		if amount, ok := amountOf(section, "totaldeliverysumwithvat", "totaldeliverysum", "totalsum", "contract_total_sum", "contractsum"); ok {
+			return amount.String()
 		}
+	}
+	return productTotal(doc)
+}
+
+func amountOf(obj map[string]json.RawMessage, keys ...string) (decimal.Decimal, bool) {
+	for _, key := range keys {
+		raw := strings.Trim(string(obj[key]), `"`)
+		// Do not expand arbitrary exponents from a provider into display strings.
+		if len(raw) <= 32 && !strings.ContainsAny(raw, "eE") {
+			if value, err := decimal.NewFromString(raw); err == nil {
+				return value, true
+			}
+		}
+	}
+	return decimal.Zero, false
+}
+
+func productTotal(doc map[string]json.RawMessage) string {
+	for _, key := range []string{"productlist", "products"} {
+		raw := doc[key]
+		var lines []json.RawMessage
+		if json.Unmarshal(raw, &lines) != nil {
+			_ = json.Unmarshal(lowerObject(raw)["products"], &lines)
+		}
+		if len(lines) == 0 {
+			continue
+		}
+		total := decimal.Zero
+		for _, raw := range lines {
+			line := lowerObject(raw)
+			amount, ok := amountOf(line, "deliverysumwithvat", "totalsum", "deliverysum")
+			if !ok {
+				return ""
+			}
+			total = total.Add(amount)
+		}
+		return total.String()
 	}
 	return ""
 }
@@ -243,17 +314,21 @@ func (c *Connector) safeJSON(raw json.RawMessage, secrets ...string) json.RawMes
 	if decoder.Decode(&value) != nil {
 		return nil
 	}
-	safe, _ := json.Marshal(c.safeValue(value, secrets))
+	safe, _ := json.Marshal(c.safeValue(value, c.masker(secrets...)))
 	return safe
 }
 
-func (c *Connector) safeValue(value any, secrets []string) any {
+func (c *Connector) safeValue(value any, masker code.Masker) any {
 	switch v := value.(type) {
 	case string:
-		return c.mask(v, secrets...)
+		return masker.Mask(v)
+	case json.Number:
+		if value := masker.Mask(v.String()); value != v.String() {
+			return value
+		}
 	case []any:
 		for i, item := range v {
-			v[i] = c.safeValue(item, secrets)
+			v[i] = c.safeValue(item, masker)
 		}
 	case map[string]any:
 		safe := make(map[string]any, len(v))
@@ -262,7 +337,7 @@ func (c *Connector) safeValue(value any, secrets []string) any {
 			case "partnerauthorization", "partnertoken", "userkey", "userkeyexpiresat", "password":
 				continue
 			}
-			safe[c.mask(key, secrets...)] = c.safeValue(item, secrets)
+			safe[masker.Mask(key)] = c.safeValue(item, masker)
 		}
 		return safe
 	}
@@ -347,7 +422,7 @@ func (c *Connector) saveDraft(ctx context.Context, s Session, kind, id string, p
 		path = "/v1/documents/" + id + "/update/" + kind + "/" + locale
 	}
 	res, creds, err := c.authorized(ctx, s.TenantID, s.ConnectionID, request{
-		method: http.MethodPost, path: path, body: body, mutation: id == "", retry: id != "",
+		method: http.MethodPost, path: path, body: body, mutation: id == "", retry: true,
 	})
 	if err != nil {
 		return DocumentRef{}, err
@@ -382,12 +457,15 @@ func (c *Connector) Print(ctx context.Context, s Session, id, locale, format str
 	if !ValidDocumentID(id) || (format != "pdf" && format != "html") || (locale != "ru" && locale != "uz") {
 		return nil, callError(catalog.CallInvalidRequest, "Invalid Didox print request")
 	}
-	res, _, err := c.authorized(ctx, s.TenantID, s.ConnectionID, request{method: http.MethodGet, path: "/v1/documents/view/" + id + "/" + format + "/" + locale, retry: true})
+	res, creds, err := c.authorized(ctx, s.TenantID, s.ConnectionID, request{method: http.MethodGet, path: "/v1/documents/view/" + id + "/" + format + "/" + locale, retry: true})
 	if err != nil {
 		return nil, err
 	}
 	if format == "pdf" && !bytes.HasPrefix(res.body, []byte("%PDF-")) {
 		return nil, callError(catalog.CallUnavailable, "Didox did not return a PDF")
+	}
+	if raw := string(res.body); c.mask(raw, creds["password"], creds[userKey], creds[expiresAt]) != raw {
+		return nil, callError(catalog.CallUnavailable, "Could not show the Didox print form")
 	}
 	return res.body, nil
 }

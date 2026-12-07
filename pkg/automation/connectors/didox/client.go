@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
@@ -44,10 +47,12 @@ type Config struct {
 }
 
 type Connector struct {
-	config Config
-	http   *http.Client
-	mu     sync.Mutex
-	slots  map[uuid.UUID]*requestSlots
+	catalogs     sync.Map
+	catalogLoads singleflight.Group
+	config       Config
+	http         *http.Client
+	mu           sync.Mutex
+	slots        map[uuid.UUID]*requestSlots
 }
 
 type requestSlots struct {
@@ -126,7 +131,7 @@ func (c *Connector) raw(ctx context.Context, id uuid.UUID, key, locale string, i
 	}
 	for attempt := 0; ; attempt++ {
 		out, err := c.exchange(ctx, id, key, locale, in, u, body)
-		if err != nil || !in.retry || attempt == 2 || (out.status != 429 && out.status != 503) {
+		if err != nil || !in.retry || attempt == 2 || (out.status != 429 && (out.status != 503 || in.mutation)) {
 			return out, err
 		}
 		delay := max(out.retryAfter, time.Duration(1<<attempt)*250*time.Millisecond)
@@ -227,4 +232,45 @@ func (r response) err() error {
 func offerRequired(body []byte) bool {
 	s := strings.ToLower(string(body))
 	return strings.Contains(s, "оферта не подписана") || strings.Contains(s, "offer is not signed")
+}
+
+var fieldName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.\[\]-]{0,63}$`)
+
+func (c *Connector) responseError(res response, creds connectors.Credentials) error {
+	err := res.err()
+	failure, ok := err.(*catalog.CallError)
+	if !ok || failure.Code != catalog.CallInvalidRequest || (res.status != 400 && res.status != 422) {
+		return err
+	}
+	var body map[string]json.RawMessage
+	if json.Unmarshal(res.body, &body) != nil {
+		return err
+	}
+	if fields := body["errors"]; len(fields) > 0 {
+		body = nil
+		_ = json.Unmarshal(fields, &body)
+	}
+	var keys []string
+	for key := range body {
+		if fieldName.MatchString(key) && !strings.Contains(strings.ToLower(key), "password") {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		var messages []string
+		if json.Unmarshal(body[key], &messages) != nil || len(messages) == 0 {
+			continue
+		}
+		message := strings.TrimSpace(messages[0])
+		if message == "" || len(message) > 240 || strings.ContainsAny(message, "\r\n<>") {
+			continue
+		}
+		secrets := connectors.Credentials{"partner": c.config.Platform.PartnerToken, "password": creds["password"], "token": creds[userKey], "expires": creds[expiresAt]}
+		if !connectors.CarriesSecret(key+": "+message, func(string) bool { return true }, secrets) {
+			failure.Message += ": " + key + ": " + message
+			return failure
+		}
+	}
+	return failure
 }
