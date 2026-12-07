@@ -1,0 +1,345 @@
+package didox
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
+	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/manifest"
+)
+
+const (
+	userKey       = "user_key"
+	expiresAt     = "user_key_expires_at"
+	passwordAuth  = "password"
+	signatureAuth = "eimzo"
+	tokenTTL      = 6 * time.Hour
+	refreshAhead  = 30 * time.Minute
+)
+
+const credentialSchema = `{
+	"type":"object",
+	"additionalProperties":false,
+	"required":["tin","auth"],
+	"properties":{
+		"tin":{"type":"string","pattern":"^([0-9]{9}|[0-9]{14})$","x-label":{"en":"TIN or PINFL","ru":"ИНН или ПИНФЛ","uz":"STIR yoki JSHSHIR"}},
+		"auth":{"type":"string","enum":["password","eimzo"],"default":"password","x-label":{"en":"Sign-in method","ru":"Способ входа","uz":"Kirish usuli"}},
+		"password":{"type":"string","x-secret":true,"x-label":{"en":"Didox password","ru":"Пароль Didox","uz":"Didox paroli"}},
+		"company_tin":{"type":"string","pattern":"^[0-9]{9}$","x-label":{"en":"Company TIN","ru":"ИНН компании","uz":"Kompaniya STIR"}},
+		"locale":{"type":"string","enum":["ru","uz"],"default":"ru","x-label":{"en":"Document language","ru":"Язык документов","uz":"Hujjat tili"}},
+		"user_key":{"type":"string","x-secret":true,"x-internal":true},
+		"user_key_expires_at":{"type":"string","x-secret":true,"x-internal":true},
+		"company_name":{"type":"string","x-secret":true,"x-internal":true},
+		"login_blocked":{"type":"string","x-internal":true}
+	}
+}`
+
+var tinPattern = regexp.MustCompile(`^(?:[0-9]{9}|[0-9]{14})$`)
+
+func (c *Connector) Kind() catalog.ConnectorKind { return Kind }
+
+func (c *Connector) Descriptor() connectors.Descriptor {
+	return connectors.Descriptor{
+		Kind: Kind, Title: manifest.Label{"en": "Didox", "ru": "Didox", "uz": "Didox"},
+		Description: manifest.Label{"en": "Exchange electronic documents", "ru": "Обмен электронными документами", "uz": "Elektron hujjatlar almashinuvi"},
+		Category:    connectors.CategoryDocuments, Auth: connectors.AuthCustom, Platform: connectors.PlatformNone,
+		Credentials: json.RawMessage(credentialSchema), Inbound: true,
+	}
+}
+
+// NeedsSignature is used at the connection form boundary before an account has a token.
+func (c *Connector) NeedsSignature(creds connectors.Credentials) bool {
+	return creds["auth"] == signatureAuth
+}
+
+func parseCredentials(raw connectors.Credentials) (Credentials, error) {
+	p := Credentials{TIN: raw["tin"], Auth: raw["auth"], Password: raw["password"], CompanyTIN: raw["company_tin"], Locale: raw["locale"]}
+	if p.Locale == "" {
+		p.Locale = "ru"
+	}
+	if !tinPattern.MatchString(p.TIN) || p.CompanyTIN != "" && (len(p.CompanyTIN) != 9 || !tinPattern.MatchString(p.CompanyTIN)) ||
+		(p.Auth != passwordAuth && p.Auth != signatureAuth) || (p.Auth == passwordAuth && p.Password == "") ||
+		(p.Locale != "ru" && p.Locale != "uz") {
+		return Credentials{}, callError(catalog.CallInvalidRequest, "Check the Didox sign-in settings")
+	}
+	return p, nil
+}
+
+func (p Credentials) company() string {
+	if p.CompanyTIN != "" {
+		return p.CompanyTIN
+	}
+	return p.TIN
+}
+
+type loginReply struct {
+	Token     string `json:"token"`
+	Name      string `json:"name"`
+	Companies []struct {
+		TaxID string `json:"taxId"`
+		Name  string `json:"name"`
+	} `json:"related_companies"`
+}
+
+type loginFailure struct {
+	*catalog.CallError
+	status connectors.ConnectionStatus
+	reason string
+}
+
+func (f *loginFailure) Unwrap() error { return f.CallError }
+
+func (c *Connector) login(ctx context.Context, id uuid.UUID, p Credentials, signature string) (loginReply, error) {
+	mode := passwordAuth
+	body := map[string]string{"password": p.Password}
+	if p.Auth == signatureAuth {
+		if signature == "" {
+			return loginReply{}, reauth()
+		}
+		mode, body = "token", map[string]string{"signature": signature}
+	}
+	first, err := c.loginRequest(ctx, id, "", p.Locale, "/v1/auth/"+p.TIN+"/"+mode+"/"+p.Locale, body)
+	if err != nil || p.CompanyTIN == "" {
+		return first, err
+	}
+	company, err := c.loginRequest(ctx, id, first.Token, p.Locale, "/v1/auth/company/"+p.CompanyTIN+"/login/"+p.Locale, nil)
+	if err != nil {
+		return loginReply{}, err
+	}
+	if company.Name == "" {
+		for _, candidate := range first.Companies {
+			if candidate.TaxID == p.CompanyTIN {
+				company.Name = candidate.Name
+				break
+			}
+		}
+	}
+	return company, nil
+}
+
+func (c *Connector) loginRequest(ctx context.Context, id uuid.UUID, key, locale, path string, body map[string]string) (loginReply, error) {
+	var payload any
+	if body != nil {
+		payload = body
+	}
+	res, err := c.raw(ctx, id, key, locale, request{method: http.MethodPost, path: path, body: payload})
+	if err != nil {
+		return loginReply{}, err
+	}
+	switch {
+	case res.status == 423 || res.status == 429:
+		return loginReply{}, &loginFailure{callError(catalog.CallUnauthorized, "The Didox account is locked. Contact Didox support"), connectors.StatusError, "account_locked"}
+	case res.status == 400 || res.status == 401 || res.status == 403 || res.status == 422:
+		return loginReply{}, reauth()
+	}
+	if err := res.err(); err != nil {
+		return loginReply{}, err
+	}
+	var result loginReply
+	if json.Unmarshal(res.body, &result) != nil || strings.TrimSpace(result.Token) == "" || strings.ContainsAny(result.Token, "\r\n") {
+		return loginReply{}, callError(catalog.CallUnavailable, "Invalid Didox sign-in response")
+	}
+	return result, nil
+}
+
+func reauth() *loginFailure {
+	return &loginFailure{callError(catalog.CallUnauthorized, "Reconnect the Didox company in Integrations"), connectors.StatusNeedsReauth, "didox_reauth"}
+}
+
+func (c *Connector) verify(ctx context.Context, id uuid.UUID, p Credentials, token string) error {
+	res, err := c.raw(ctx, id, token, p.Locale, request{method: http.MethodGet, path: "/v2/documents/statistics/all", query: map[string][]string{"owner": {"1"}}, retry: true})
+	if err != nil {
+		return err
+	}
+	return res.err()
+}
+
+func (c *Connector) identity(p Credentials, name string, secrets ...string) connectors.Identity {
+	name = c.mask(name, secrets...)
+	return connectors.Identity{External: p.company(), Display: strings.TrimSpace(p.company() + " " + name), Kind: connectors.IdentityCompany}
+}
+
+func (c *Connector) Test(ctx context.Context, creds connectors.Credentials) (connectors.Identity, error) {
+	p, err := parseCredentials(creds)
+	if err != nil {
+		return connectors.Identity{}, err
+	}
+	if p.Auth == signatureAuth {
+		if creds[userKey] == "" {
+			return connectors.Identity{}, reauth()
+		}
+		if err := c.verify(ctx, uuid.Nil, p, creds[userKey]); err != nil {
+			return connectors.Identity{}, err
+		}
+		return c.identity(p, creds["company_name"], creds[userKey]), nil
+	}
+	return c.checkNewCredentials(ctx, creds)
+}
+
+// checkNewCredentials caches the token in the credentials that Integrations saves.
+func (c *Connector) checkNewCredentials(ctx context.Context, creds connectors.Credentials) (connectors.Identity, error) {
+	p, err := parseCredentials(creds)
+	if err != nil {
+		return connectors.Identity{}, err
+	}
+	result, err := c.login(ctx, uuid.Nil, p, "")
+	if err != nil {
+		return connectors.Identity{}, err
+	}
+	if err := c.verify(ctx, uuid.Nil, p, result.Token); err != nil {
+		return connectors.Identity{}, err
+	}
+	c.setLogin(creds, result)
+	return c.identity(p, result.Name, p.Password, result.Token), nil
+}
+
+func (c *Connector) setLogin(creds connectors.Credentials, result loginReply) {
+	delete(creds, "login_blocked")
+	creds[userKey] = result.Token
+	creds[expiresAt] = c.config.Now().UTC().Add(tokenTTL).Format(time.RFC3339)
+	creds["company_name"] = c.mask(result.Name, creds["password"], result.Token)
+}
+
+func (c *Connector) token(ctx context.Context, tenant, id uuid.UUID, refused string, markOnly bool) (connectors.Credentials, error) {
+	if c.config.Connections == nil || id == uuid.Nil {
+		return nil, callError(catalog.CallUnavailable, "Didox connection storage is unavailable")
+	}
+	var loginErr error
+	locked, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+	defer cancel()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	_, creds, err := c.config.Connections.UpdateCredentials(locked, tenant, id, func(conn connectors.Connection, creds connectors.Credentials) (*connectors.CredentialChange, error) {
+		if conn.Kind != Kind || conn.Status != connectors.StatusConnected {
+			if conn.StatusReason == "account_locked" {
+				loginErr = &loginFailure{callError(catalog.CallUnauthorized, "The Didox account is locked. Contact Didox support"), connectors.StatusError, "account_locked"}
+				return nil, nil
+			}
+			loginErr = reauth()
+			return nil, nil
+		}
+		p, err := parseCredentials(creds)
+		if err != nil {
+			loginErr = err
+			return nil, nil
+		}
+		exp, _ := time.Parse(time.RFC3339, creds[expiresAt])
+		lead := refreshAhead
+		if p.Auth == signatureAuth {
+			lead = 0
+		}
+		if creds[userKey] != "" && creds[userKey] != refused && (markOnly || c.config.Now().Add(lead).Before(exp)) {
+			return nil, nil
+		}
+		var result loginReply
+		if creds["login_blocked"] == "account_locked" {
+			loginErr = &loginFailure{callError(catalog.CallUnauthorized, "The Didox account is locked. Contact Didox support"), connectors.StatusError, "account_locked"}
+		} else if creds["login_blocked"] != "" || markOnly || p.Auth == signatureAuth {
+			loginErr = reauth()
+		} else if ctx.Err() == nil {
+			result, loginErr = c.login(locked, id, p, "")
+		} else {
+			loginErr = ctx.Err()
+		}
+		var failed *loginFailure
+		switch {
+		case errors.As(loginErr, &failed):
+			delete(creds, userKey)
+			delete(creds, expiresAt)
+			creds["login_blocked"] = failed.reason
+			return &connectors.CredentialChange{Credentials: creds, Status: failed.status, StatusReason: failed.reason}, nil
+		case loginErr != nil:
+			return nil, nil
+		default:
+			c.setLogin(creds, result)
+			return &connectors.CredentialChange{Credentials: creds}, nil
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return creds, loginErr
+}
+
+func (c *Connector) authorized(ctx context.Context, tenant, id uuid.UUID, in request) (response, connectors.Credentials, error) {
+	creds, err := c.token(ctx, tenant, id, "", false)
+	if err != nil {
+		return response{}, nil, err
+	}
+	p, _ := parseCredentials(creds)
+	res, err := c.raw(ctx, id, creds[userKey], p.Locale, in)
+	if err == nil && res.status == 401 {
+		creds, err = c.token(ctx, tenant, id, creds[userKey], false)
+		if err != nil {
+			return response{}, nil, err
+		}
+		p, _ = parseCredentials(creds)
+		res, err = c.raw(ctx, id, creds[userKey], p.Locale, in)
+		if err == nil && res.status == 401 {
+			if _, markErr := c.token(ctx, tenant, id, creds[userKey], true); markErr != nil {
+				return res, creds, markErr
+			}
+		}
+	}
+	if err == nil {
+		err = res.err()
+	}
+	return res, creds, err
+}
+
+func (c *Connector) mask(value string, secrets ...string) string {
+	for _, secret := range append(secrets, c.config.Platform.PartnerToken) {
+		if secret != "" {
+			value = strings.ReplaceAll(value, secret, "[redacted]")
+		}
+	}
+	return value
+}
+
+func (c *Connector) PrepareCredentialChange(current, next connectors.Credentials) (bool, bool, error) {
+	if _, err := parseCredentials(next); err != nil {
+		return false, false, err
+	}
+	loginChanged := current["tin"] != next["tin"] || current["auth"] != next["auth"] || current["password"] != next["password"]
+	changed := loginChanged || current["company_tin"] != next["company_tin"]
+	if changed {
+		delete(next, userKey)
+		delete(next, expiresAt)
+		delete(next, "company_name")
+	}
+	if loginChanged {
+		delete(next, "login_blocked")
+	}
+	if next["auth"] == signatureAuth {
+		delete(next, "password")
+	}
+	return changed, next["auth"] == passwordAuth && next["login_blocked"] == "", nil
+}
+
+func (c *Connector) CheckSavedCredentials(ctx context.Context, tenant, id uuid.UUID) (connectors.Identity, error) {
+	res, creds, err := c.authorized(ctx, tenant, id, request{
+		method: http.MethodGet, path: "/v2/documents/statistics/all", query: map[string][]string{"owner": {"1"}}, retry: true,
+	})
+	if err != nil {
+		if refused(err) {
+			return connectors.Identity{}, connectors.ErrNeedsReauth
+		}
+		return connectors.Identity{}, err
+	}
+	if err := res.err(); err != nil {
+		return connectors.Identity{}, err
+	}
+	p, _ := parseCredentials(creds)
+	return c.identity(p, creds["company_name"], p.Password, creds[userKey]), nil
+}
+
+var _ connectors.SavedCredentialChecker = (*Connector)(nil)

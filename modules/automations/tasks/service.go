@@ -977,8 +977,12 @@ func (s *Service) view(ctx context.Context, a actor, t workflow.Task, m TaskMeta
 	if f := strings.TrimSpace(string(rendered.Form)); f != "" && f != "null" {
 		v.DecisionSchema = rendered.Form
 	}
-	// The form's kind is read from the version the run is pinned to.
-	if kind, ok := FormKindOf(pinned.Form); ok && kind != "" {
+	// A specialized human node supplies its own form through the task bridge.
+	formSchema := pinned.Form
+	if len(formSchema) == 0 {
+		formSchema = rendered.Form
+	}
+	if kind, ok := FormKindOf(formSchema); ok && kind != "" {
 		v.FormKind = kind
 		form, found, err := s.form(kind)
 		v.FormUnavailable = err != nil || !found
