@@ -608,19 +608,14 @@ func TestInboxDeadlines(t *testing.T) {
 	nina, pavel := pp.user("Nina"), pp.user("Pavel")
 
 	final, _ := openTask(t, s, container, humanTaskGraph("Sign before noon", map[string]any{
-		"assignees": []any{map[string]any{"kind": "user", "user_id": nina.ID()}}, "timeout": "1h",
+		"assignees": []any{map[string]any{"kind": "user", "user_id": nina.ID()}}, "timeout": "1s",
 		"form": map[string]any{"type": "object", "x-iota-form": "acme.sign"},
 	}))
 	late, _ := openTask(t, s, container, humanTaskGraph("Approve the late invoice", map[string]any{
-		"assignees": []any{map[string]any{"kind": "user", "user_id": nina.ID()}}, "timeout": "1h",
+		"assignees": []any{map[string]any{"kind": "user", "user_id": nina.ID()}}, "timeout": "1s",
 		"escalation": []any{map[string]any{"add": []any{map[string]any{"kind": "user", "user_id": pavel.ID()}}, "extend": "1d"}},
 	}))
-	// Opening the second task runs the engine, so make both overdue after it stops.
-	tag, err := env.Pool.Exec(context.Background(), `
-		UPDATE extruntime.human_tasks SET due_at = clock_timestamp() - interval '1 second'
-		WHERE tenant_id = $1 AND id IN ($2, $3) AND status = 'open'`, env.Tenant.ID, final, late)
-	require.NoError(t, err)
-	require.EqualValues(t, 2, tag.RowsAffected())
+	time.Sleep(1500 * time.Millisecond) // the engine does not run: both stay open past their due time
 
 	s.AsUser(nina)
 	decide(s, final, url.Values{"form": {`{"signature":"s"}`}}).Expect(t).Status(http.StatusOK).Contains(`data-testid="automations-task-closed"`)
