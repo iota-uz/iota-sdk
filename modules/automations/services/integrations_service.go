@@ -735,6 +735,7 @@ func (s *IntegrationsService) update(ctx context.Context, a Actor, in UpdateInpu
 		}
 	}
 	var creds connectors.Credentials
+	var verifySaved connectors.SavedCredentialChecker
 	if in.Credentials != nil {
 		if d.Auth == connectors.AuthOAuth2 {
 			return ConnectionEntry{}, &InvalidInputError{Fields: map[string]string{"credentials": "oauth2"}}
@@ -747,7 +748,22 @@ func (s *IntegrationsService) update(ctx context.Context, a Actor, in UpdateInpu
 		if fields := checkCredentials(d, creds); len(fields) > 0 {
 			return ConnectionEntry{}, &InvalidInputError{Fields: fields}
 		}
-		if az, ok := conn.(connectors.ConnectionAuthorizer); ok && az.NeedsAuthorization(creds) {
+		if checker, ok := conn.(connectors.SavedCredentialChecker); ok {
+			changed, mayCheck, err := checker.PrepareCredentialChange(stored, creds)
+			if err != nil {
+				return ConnectionEntry{}, &InvalidInputError{Fields: map[string]string{"credentials": "invalid"}}
+			}
+			if changed && next.Status != connectors.StatusDisabled {
+				next.Identity = connectors.Identity{}
+				switch {
+				case mayCheck:
+					next.Status, next.StatusReason = connectors.StatusConnected, ""
+					verifySaved = checker
+				case next.Status != connectors.StatusError:
+					next.Status, next.StatusReason = connectors.StatusNeedsReauth, string(ReasonReauth)
+				}
+			}
+		} else if az, ok := conn.(connectors.ConnectionAuthorizer); ok && az.NeedsAuthorization(creds) {
 			// New settings need a sign-in before they are checked.
 			if next.Status != connectors.StatusDisabled {
 				next.Status, next.StatusReason = connectors.StatusNeedsReauth, string(ReasonReauth)
@@ -787,6 +803,9 @@ func (s *IntegrationsService) update(ctx context.Context, a Actor, in UpdateInpu
 			s.cleanup(ctx, conn, saved, stored) // the old credentials' side of the connection
 		}
 	}
+	if verifySaved != nil {
+		_, _ = s.checkManaged(ctx, a.TenantID, saved.ID, verifySaved)
+	}
 	return s.entry(ctx, a.TenantID, saved, true)
 }
 
@@ -803,6 +822,15 @@ type TestResult struct {
 // disabled connection stays disabled).
 func (s *IntegrationsService) Test(ctx context.Context, a Actor, id uuid.UUID) (TestResult, error) {
 	const op = serrors.Op("automations.IntegrationsService.Test")
+	saved, _, err := s.store.Get(ctx, a.TenantID, id)
+	if err != nil {
+		return TestResult{}, mapStoreError(op, err)
+	}
+	if conn, ok := s.dir.Get(saved.Kind); ok {
+		if checker, ok := conn.(connectors.SavedCredentialChecker); ok {
+			return s.checkManaged(ctx, a.TenantID, id, checker)
+		}
+	}
 	cur, conn, creds, reauth, err := s.load(ctx, a.TenantID, id)
 	if err != nil {
 		return TestResult{}, mapStoreError(op, err)
@@ -836,6 +864,22 @@ func (s *IntegrationsService) Test(ctx context.Context, a Actor, id uuid.UUID) (
 	s.touch(ctx, a.TenantID, id)
 	if failed != nil {
 		return TestResult{OK: false, Reason: failed.Reason}, nil //nolint:nilerr // a refusal of the provider is the check's result, recorded in the status
+	}
+	return TestResult{OK: true, Identity: identity.Display}, nil
+}
+
+func (s *IntegrationsService) checkManaged(ctx context.Context, tenant, id uuid.UUID, checker connectors.SavedCredentialChecker) (TestResult, error) {
+	identity, err := checker.CheckSavedCredentials(ctx, tenant, id)
+	s.touch(ctx, tenant, id)
+	if errors.Is(err, connectors.ErrNeedsReauth) {
+		cur, _, readErr := s.store.Get(ctx, tenant, id)
+		if readErr != nil {
+			return TestResult{}, readErr
+		}
+		return TestResult{NeedsReauth: cur.Status == connectors.StatusNeedsReauth, Reason: ReasonReauth}, nil
+	}
+	if err != nil {
+		return TestResult{Reason: classify(err.Error())}, nil
 	}
 	return TestResult{OK: true, Identity: identity.Display}, nil
 }
@@ -931,6 +975,20 @@ func (s *IntegrationsService) SetDisabled(ctx context.Context, a Actor, id uuid.
 			}
 		}
 	} else {
+		saved, _, err := s.store.Get(ctx, a.TenantID, id)
+		if err != nil {
+			return ConnectionEntry{}, mapStoreError(op, err)
+		}
+		if conn, ok := s.dir.Get(saved.Kind); ok {
+			if checker, ok := conn.(connectors.SavedCredentialChecker); ok && saved.Status == connectors.StatusDisabled {
+				saved.Status, saved.StatusReason = connectors.StatusConnected, ""
+				if _, err := s.store.Save(ctx, saved, nil); err != nil {
+					return ConnectionEntry{}, mapStoreError(op, err)
+				}
+				_, _ = s.checkManaged(ctx, a.TenantID, id, checker)
+				return s.entry(ctx, a.TenantID, saved, true)
+			}
+		}
 		cur, conn, creds, reauth, err := s.load(ctx, a.TenantID, id)
 		if err != nil {
 			return ConnectionEntry{}, mapStoreError(op, err)

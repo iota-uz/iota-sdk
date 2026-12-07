@@ -405,6 +405,23 @@ func (m *mover) call(ctx context.Context, tok *tokenRow, node graph.Node, spec g
 	default:
 		return m.nodeFailed(ctx, tok, node.ID, behavior, 0, input, StepError{Code: CodeConnectionUnavailable, Message: node.Type + " cannot run in this process"})
 	}
+	var taskSubject *SubjectRef
+	if project, ok := nt.(HumanTaskInput); human && ok {
+		params, _ := input.(map[string]any)
+		var stepErr *StepError
+		var err error
+		taskSubject, stepErr, err = m.keyedSubject(ctx, node, params)
+		if err != nil {
+			return err
+		}
+		if stepErr != nil {
+			return m.nodeFailed(ctx, tok, node.ID, behavior, 0, input, *stepErr)
+		}
+		input, err = project.HumanTaskInput(params)
+		if err != nil {
+			return m.nodeFailed(ctx, tok, node.ID, behavior, 0, params, StepError{Code: CodeInvalidInput, Message: err.Error()})
+		}
+	}
 	raw, err := json.Marshal(input)
 	if err != nil {
 		return err
@@ -419,6 +436,9 @@ func (m *mover) call(ctx context.Context, tok *tokenRow, node graph.Node, spec g
 		return serrors.FromDB(opRun, err)
 	}
 	sc := m.stepContext(tok, seq)
+	if taskSubject != nil {
+		sc.Subject = *taskSubject
+	}
 	if len(st.Effects) > 0 {
 		sc.Context, sc.Templated = st.Effects[0].Context, st.Effects[0].Templated
 	}

@@ -90,3 +90,10 @@ func InternalFields(d Descriptor) map[string]bool {
 	}
 	return out
 }
+
+// SavedCredentialChecker authenticates with a provider whose sign-in must be serialized with changes
+// to the saved credentials. The connector records provider refusals under the connection's lock.
+type SavedCredentialChecker interface {
+	CheckSavedCredentials(context.Context, uuid.UUID, uuid.UUID) (Identity, error)
+	PrepareCredentialChange(current, next Credentials) (changed, mayCheck bool, err error)
+}
