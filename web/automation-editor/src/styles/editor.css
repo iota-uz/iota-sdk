@@ -107,7 +107,7 @@
   transition: background-color var(--motion-instant) var(--ease-standard), transform var(--motion-instant) var(--ease-standard);
 }
 .ae-btn:active:not(:disabled), .ae-iconbtn:active:not(:disabled) { background: oklch(var(--clr-text-100) / 14%); transform: scale(0.96); }
-.ae-tab:active, .ae-menu__item:active:not([aria-disabled="true"]), .ae-palette__item:active:not(.ae-palette__item--disabled) { transform: scale(0.98); }
+.ae-tab:active, .ae-menu__item:active:not([aria-disabled="true"]), .ae-palette__item:active { transform: scale(0.98); }
 /* One focus ring on every screen (K2): the shared token, no animation in. */
 .ae-editor :focus-visible { outline: var(--focus-ring-width) solid oklch(var(--clr-border-brand)); outline-offset: var(--focus-ring-offset); transition: none; }
 /* A control inside a form box (combobox, input group): the box shows the ring on focus-within, the inner input none. */
@@ -456,7 +456,6 @@
 .ae-palette__group { padding: 0.625rem 0.5rem 0.25rem; font-size: 0.6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: oklch(var(--clr-text-200)); }
 .ae-palette__item { display: flex; align-items: center; gap: 0.625rem; padding: 0.3125rem 0.5rem; min-height: 40px; border-radius: var(--radius, 0.5rem); cursor: pointer; }
 .ae-palette__item--active { background: oklch(var(--clr-text-100) / 8%); }
-.ae-palette__item--disabled { cursor: not-allowed; color: oklch(var(--clr-text-300)); }
 .ae-palette__icon {
   flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 7px;
   color: oklch(var(--clr-text-200)); background: oklch(var(--clr-surface-100)); box-shadow: inset 0 0 0 1px oklch(var(--clr-border-subtle));

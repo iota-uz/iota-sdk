@@ -223,7 +223,7 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
   const handlers: Record<keyof RPC, Handler> = {
     'automations.connectors.list': () => {
       if (opts.scenario === 'error' || (opts.refreshFails && listed++ > 0)) throw { code: 'internal', message: 'internal error' }
-      return { connectors, can_manage: opts.manage, can_manage_secrets: opts.secrets, secrets_configured: opts.secretsConfigured ?? true }
+      return { connectors, configured: true, can_manage: opts.manage, can_manage_secrets: opts.secrets, secrets_configured: opts.secretsConfigured ?? true }
     },
     'automations.connections.usage': (p: { id: string }) => {
       if (!find(p.id)) notFound()

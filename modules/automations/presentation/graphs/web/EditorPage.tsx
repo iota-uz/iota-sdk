@@ -1,10 +1,15 @@
-import { Match, Show, Switch, createMemo, createSignal, onCleanup, onMount, type JSX } from 'solid-js'
+import { Match, Show, Switch, batch, createMemo, createSignal, onCleanup, onMount, type JSX } from 'solid-js'
 import {
   Editor, EditorSkeleton,
   type AutomationGraph, type AutomationLayout, type EditorApi, type EditorCatalog, type FieldSlot, type RunsView, type SaveResult, type VersionEntry,
   dockParam, parseDock, type EditorDock,
 } from '@iota-uz/sdk/automation-editor'
-import { Button, CopyButton, Dialog, Select } from '@iota-uz/sdk/solid-ui'
+import { FetchRPCTransport, RPCClient, useClientHost } from '@iota-uz/sdk/solid'
+import { Button, CopyButton, Dialog } from '@iota-uz/sdk/solid-ui'
+import { rpcContracts as integrationContracts } from '../../integrations/web/Integrations.solid.generated'
+import { translator as integrationTranslator, type ListResult } from '../../integrations/web/model'
+import type { IntegrationCall } from '../../integrations/web/ConnectionForm'
+import { ConnectionField } from './ConnectionField'
 import type { RPC } from './Automations.solid.generated'
 import { useApp } from './context'
 import { DeleteDialog, DisableDialog, ReviewDialog } from './Dialogs'
@@ -39,6 +44,31 @@ interface Info {
 export default function EditorPage(): JSX.Element {
   const app = useApp()
   const t = app.t
+  const host = useClientHost()
+  const integrationT = integrationTranslator((key) => host.locale.t(key))
+  const integrationClient = new RPCClient(new FetchRPCTransport(app.props.integrationsPath + '/rpc', host.session))
+  const integrationCall: IntegrationCall = (method, params) => {
+    const contract = integrationContracts[method]
+    const signal = new AbortController().signal
+    return contract.kind === 'query'
+      ? integrationClient.query({ ...contract, cacheable: false }, params, signal)
+      : integrationClient.mutate(contract, params, signal)
+  }
+  const [integrations, setIntegrations] = createSignal<ListResult>()
+  const [integrationLoadFailed, setIntegrationLoadFailed] = createSignal(false)
+  let integrationLoading = false
+  const fetchConnectors = () => integrationCall('automations.connectors.list', {})
+  const reloadConnectors = async () => {
+    if (integrationLoading) return
+    integrationLoading = true
+    setIntegrationLoadFailed(false)
+    try { setIntegrations(await fetchConnectors()) }
+    catch { setIntegrationLoadFailed(true) }
+    finally { integrationLoading = false }
+  }
+  const loadConnectors = () => {
+    if ((can().author || can().connections_manage) && !integrations() && !integrationLoadFailed()) void reloadConnectors()
+  }
   const locale = editorLocale(app.lang)
   const search = new URLSearchParams(window.location.search)
   const requestedVersion = Number(search.get('version') ?? '0') || 0
@@ -411,8 +441,8 @@ export default function EditorPage(): JSX.Element {
     // knows; a step that names none uses the only connection of its kind, as the engine does.
     searchOptions: async (source, query, ctx) => {
       const named = typeof ctx.params.connection === 'string' ? ctx.params.connection : ''
-      const candidates = connectionsOf(ctx.nodeType)
-      const connection = named || (candidates.length === 1 ? candidates[0]!.id : '')
+      const candidates = connectionsOf(ctx.nodeType, ctx.itemKind)
+      const connection = named ? candidates.find((o) => o.id === named)?.id : candidates.length === 1 ? candidates[0]!.id : undefined
       if (!connection) return []
       const res = await app.call('automations.search_options', { source, query, connection })
       return res.options.map((o) => ({ value: o.value, label: o.label, ...(o.group ? { group: o.group } : {}) }))
@@ -454,19 +484,38 @@ export default function EditorPage(): JSX.Element {
     },
   }
 
-  // The connector kinds of a node type or trigger event: what its connection is one of.
-  const kindsOf = (nodeType: string): string[] => {
+  type ItemKind = Parameters<FieldSlot>[0]['itemKind']
+  const specOf = (catalog: EditorCatalog | undefined, type: string, kind: ItemKind) => kind === 'trigger'
+    ? catalog?.events.find((e) => e.key === type)
+    : catalog?.nodes.find((n) => n.type === type)
+  const kindsOf = (spec: ReturnType<typeof specOf>): string[] =>
+    spec?.requires ?? (spec && 'connector' in spec && spec.connector ? [spec.connector] : [])
+  function connectionsOf(type: string, kind: ItemKind) {
     const data = loaded()
     if (!data) return []
-    const node = data.catalog.nodes.find((n) => n.type === nodeType) as (EditorCatalog['nodes'][number] & { requires?: string[] }) | undefined
-    const event = data.catalog.events.find((e) => e.key === nodeType) as (EditorCatalog['events'][number] & { requires?: string[] }) | undefined
-    return node?.requires ?? (node?.connector ? [node.connector] : event?.requires ?? [])
+    const spec = specOf(data.catalog, type, kind)
+    return kindsOf(spec).flatMap((k) => (data.connections[k] ?? [])
+      .filter((o) => !spec?.tenant_connection_only || !o.id.startsWith('platform:')))
   }
-  // The tenant's working connections of a node type's connector kinds.
-  function connectionsOf(nodeType: string): { id: string; name: string }[] {
-    const data = loaded()
-    if (!data) return []
-    return kindsOf(nodeType).flatMap((k) => data.connections[k] ?? [])
+
+  const refreshConnection = async (field: Parameters<FieldSlot>[0], id: string) => {
+    const key = loaded()?.key
+    const fresh = await app.call('automations.catalog', {})
+    const current = loaded()
+    if (!current || current.key !== key) return
+    const catalog = fresh.catalog as unknown as EditorCatalog
+    const spec = specOf(catalog, field.nodeType, field.itemKind)
+    const usable = spec?.connected !== false && kindsOf(spec).some((kind) =>
+      fresh.connections[kind]?.some((option) => option.id === id && (!spec?.tenant_connection_only || !id.startsWith('platform:'))))
+    if (!usable) throw new Error('connection is unavailable')
+    batch(() => {
+      const selectedType = field.itemKind === 'trigger'
+        ? field.graph.triggers.find((trigger) => trigger.id === field.nodeId)?.event
+        : field.graph.nodes.find((node) => node.id === field.nodeId)?.type
+      if (selected() === field.nodeId && field.nodeType === selectedType && !field.readOnly) field.onChange(id)
+      setLoaded({ ...current, catalog, connections: fresh.connections })
+    })
+    void reloadConnectors()
   }
 
   // The tenant's channels and the names of recipient keys, read once for a delivery step (#1351): one request
@@ -502,23 +551,17 @@ export default function EditorPage(): JSX.Element {
       )
     }
     if (field.param !== 'connection') return undefined
-    if (!loaded() || kindsOf(field.nodeType).length === 0) return undefined
-    const options = connectionsOf(field.nodeType)
+    const spec = () => specOf(loaded()?.catalog, field.nodeType, field.itemKind)
     return (
-      <div class="flex flex-col gap-1" data-testid="connection-field">
-        <Show when={options.length > 0} fallback={
-          <p class="text-sm text-300">{t('Editor.NoConnection')} <a class="text-brand underline" href={app.props.integrationsPath}>{t('Editor.OpenIntegrations')}</a></p>
-        }>
-          <Select
-            label={t('Editor.Connection')}
-            value={typeof field.value === 'string' ? field.value : ''}
-            disabled={field.readOnly}
-            placeholder={options.length > 1 ? t('Editor.PickConnection') : t('Editor.OnlyConnection', { name: options[0]?.name ?? '' })}
-            options={options.map((o) => ({ value: o.id, label: o.name }))}
-            onChange={(e) => field.onChange(e.currentTarget.value || undefined)}
-          />
-        </Show>
-      </div>
+      <Show when={kindsOf(spec()).length > 0}>
+        <ConnectionField t={t} integrationT={integrationT} call={integrationCall}
+          loadConnectors={loadConnectors} retryConnectors={() => void reloadConnectors()} fetchConnectors={fetchConnectors}
+          integrations={integrations()} loadFailed={integrationLoadFailed()}
+          kinds={kindsOf(spec())} tenantOnly={Boolean(spec()?.tenant_connection_only)}
+          options={connectionsOf(field.nodeType, field.itemKind)}
+          value={field.value} readOnly={field.readOnly} canManage={Boolean(can().connections_manage)}
+          onChange={field.onChange} onConnected={(id) => refreshConnection(field, id)} />
+      </Show>
     )
   }
 

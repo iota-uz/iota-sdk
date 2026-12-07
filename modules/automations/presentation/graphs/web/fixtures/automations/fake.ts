@@ -1,4 +1,6 @@
 import { catalog as editorCatalog } from '../../../../../../../web/automation-editor/fixture/catalog'
+import { fixtureConnections } from './connections'
+import type { EditorCatalog } from '../../../../../../../web/automation-editor/src/types'
 import type { RPC } from '../../Automations.solid.generated'
 import { BT_GRAPH, jevNode, messageEvent, reportOf, resultsOf, routeGraph, seedBacktests } from './backtests'
 import { CRM_GRAPH, KASKO_GRAPH, checkDeliverSteps, crmGraph, deliverySteps, kaskoGraph, notificationCatalog, recipients, seedNotifications } from './notifications'
@@ -43,7 +45,7 @@ export interface FakeOptions {
   hold: boolean
   /** With hold: the first automations.get (the page's initial load) is held too (?hold=all). */
   holdFirst: boolean
-  can: { author: boolean; enable: boolean; operate: boolean }
+  can: RPC["automations.catalog"]["result"]["can"]
   /** The session is an agent's. */
   agent?: boolean
   calls: { method: string; params: unknown }[]
@@ -51,6 +53,9 @@ export interface FakeOptions {
   warn?: boolean
   /** «Close stale deals» sends a Telegram message whose chat is picked from the connection's known chats. */
   telegram?: boolean
+  connectorSetup?: boolean
+  platformBot?: boolean
+  noConnectionKeys?: boolean
   /** The backtests of BT_GRAPH: seeded, none yet, or the section's read fails. */
   backtests?: 'default' | 'empty' | 'error'
   /** What the session may do in the section «Notifications» (#1351). */
@@ -219,13 +224,25 @@ function seedRuns(): RunData[] {
   return [failed, blocked, old, done]
 }
 
+function disconnectedSteps(graph: Graph, catalog: EditorCatalog) {
+  return [
+    ...graph.nodes.flatMap((node, index) => catalog.nodes.find((spec) => spec.type === node.type)?.connected === false
+      ? [{ path: 'nodes[' + index + '].type', code: 'connection_unavailable', message: 'The connection is unavailable' }] : []),
+    ...graph.triggers.flatMap((trigger, index) => catalog.events.find((spec) => spec.key === trigger.event)?.connected === false
+      ? [{ path: 'triggers[' + index + '].event', code: 'connection_unavailable', message: 'The connection is unavailable' }] : []),
+  ]
+}
+
 function rpcError(code: string, message: string): never {
   throw { code, message, data: { code } }
 }
 
 export function installFake(rpcPath: string, opts: FakeOptions): void {
   const store = opts.scenario === 'empty' ? [] : seed(opts.telegram)
-  const shown = opts.telegram ? telegramCatalog : catalog
+  const shown = opts.telegram || opts.connectorSetup ? telegramCatalog : catalog
+  const setup = fixtureConnections(opts)
+  const authoring = () => setup?.catalog(shown) ?? shown
+  const connections = () => setup?.options() ?? { telegram: [{ id: 'c-1', name: 'Sales bot' }] }
   let changePending = opts.changeOnce
   let layoutConflict = opts.layoutConflict
   let conflictOnce = opts.conflictOnce
@@ -406,7 +423,7 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
       if (p.status === 'attention') items = items.filter((x) => x.attention > 0)
       return { items, next_cursor: null, can: opts.can }
     },
-    'automations.catalog': () => ({ catalog: shown as never, connections: { telegram: [{ id: 'c-1', name: 'Sales bot' }] }, can: opts.can }),
+    'automations.catalog': () => ({ catalog: authoring() as never, connections: connections(), can: opts.can }),
     'automations.get': (p) => {
       const s = find(p.id)
       const v = s.versions.find((x) => x.version === (p.version || s.item.latest_version)) ?? s.versions[s.versions.length - 1]!
@@ -414,7 +431,7 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
         automation: { id: s.item.id, name: s.item.name, enabled: s.item.enabled, enabled_version: s.item.enabled_version, latest_version: s.item.latest_version, owner: { user_id: 1, name: 'Dilnoza Karimova' }, layout: s.layout, layout_revision: s.revision },
         graph: v.graph, version: v.version, saved_by: { name: v.by, origin: v.origin },
         versions: [...s.versions].reverse().map((x) => ({ version: x.version, enabled: x.version === s.item.enabled_version, by: x.by, origin: x.origin, at: x.at })),
-        catalog: (s.item.id === BT_GRAPH ? btCatalog : isNotifGraph(s.item.id) ? notifCatalog : shown) as never, connections: { telegram: [{ id: 'c-1', name: 'Sales bot' }] },
+        catalog: (s.item.id === BT_GRAPH ? btCatalog : isNotifGraph(s.item.id) ? notifCatalog : authoring()) as never, connections: connections(),
         read_only: !opts.can.author ? { reason: 'You may not change automations', code: 'no_author' } : v.version !== s.item.latest_version ? { reason: 'An old version is open', code: 'old_version' } : null,
         can: opts.can,
         manual_triggers: s.item.enabled_version === null ? [] : (s.versions.find((x) => x.version === s.item.enabled_version) ?? v).graph.triggers
@@ -462,7 +479,10 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
       return { ok: true, revision: s.revision }
     },
     'automations.validate': (p) => ({
-      ok: true, errors: checkDeliverSteps(p.graph as Graph, notifCatalog),
+      ok: true, errors: [
+        ...checkDeliverSteps(p.graph as Graph, notifCatalog),
+        ...(setup ? disconnectedSteps(p.graph as Graph, authoring()) : []),
+      ],
       warnings: opts.warn ? [{ path: 'nodes[0].params.tool_schema', code: 'tool_schema_changed', message: 'the server changed the schema of weather since it was pinned: runs keep the pinned one; update the pin to use the new schema', fix: { remove: 'nodes[0].params.tool_schema', label: 'Update the pinned schema' } }] : [],
     }),
     'automations.enable_review': (p) => {
@@ -588,7 +608,7 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
     },
     'automations.recipients': (p) => recipients(p),
     'automations.search_options': (p) => ({
-      options: (knownChats[p.connection] ?? []).filter((o) => o.label.toLowerCase().includes(p.query.toLowerCase())),
+      options: (knownChats[p.connection.startsWith('bot-') ? 'c-1' : p.connection] ?? []).filter((o) => o.label.toLowerCase().includes(p.query.toLowerCase())),
     }),
     // «many» finds six subjects: more than five choices are a searchable Combobox in the run dialog (K5).
     'automations.search_subjects': (p) => p.query === 'many'

@@ -3,6 +3,7 @@ package integrations
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -283,6 +284,26 @@ func TestRPCNameTakenAndInvalidInput(t *testing.T) {
 	assert.Equal(t, map[string]string{"name": "name", "token": "required"}, invalid.Fields)
 	_, body = f.call(admin, MethodCreate, map[string]any{"kind": "nope", "name": "x"})
 	assert.Contains(t, body, `"code":"not_found"`)
+}
+
+func TestOAuthPopupReceiptMatchesTheCallback(t *testing.T) {
+	f := newFixture(t)
+	admin := testUserID(f.tenant, f.userID, permissions.ConnectionsManage)
+	_, body := f.call(admin, MethodOAuthStart, map[string]any{"kind": "drive", "name": "popup_drive", "popup": true})
+	start := result[OAuthStartResponse](t, body)
+	assert.Equal(t, hex.EncodeToString(services.StateHash(f.oauth.state)), start.PopupReceipt)
+
+	query := url.Values{"state": {f.oauth.state}, "code": {"accepted"}}
+	req := httptest.NewRequest(http.MethodGet, "/settings/integrations/oauth/callback?"+query.Encode(), nil)
+	req = req.WithContext(composables.WithUser(req.Context(), admin))
+	rec := httptest.NewRecorder()
+	f.ctrl.oauthCallback(rec, req)
+	require.Equal(t, http.StatusFound, rec.Code)
+	loc, err := url.Parse(rec.Header().Get("Location"))
+	require.NoError(t, err)
+	assert.NotEmpty(t, loc.Query().Get("connected"))
+	assert.Equal(t, "oauth-receipt="+start.PopupReceipt, loc.Fragment)
+	assert.NotContains(t, loc.String(), f.oauth.state)
 }
 
 func TestOAuthCallbackKeepsTheFormContext(t *testing.T) {

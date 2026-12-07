@@ -204,7 +204,7 @@ export interface EditorApi {
   testNode(input: { graph: AutomationGraph; node_id: string; subject?: Subject; context?: Record<string, unknown>; idempotency_key?: string }): Promise<TestNodeResult>
   searchSubjects?(entity: string, query: string): Promise<{ subject: Subject; label: string; note?: string }[]>
   /** Choices for a field with `x-options-source`; `params` are the step's params (its `connection`). */
-  searchOptions?(source: string, query: string, ctx: { nodeType: string; params: Record<string, unknown> }): Promise<EditorOption[]>
+  searchOptions?(source: string, query: string, ctx: { nodeType: string; itemKind?: 'trigger'; params: Record<string, unknown> }): Promise<EditorOption[]>
   /** The runs of a graph, newest first (limit ≤ 50). Both runs and run → the Runs tab. */
   runs?(input: RunsQuery): Promise<{ items: RunSummary[]; next_cursor: string | null }>
   /**
@@ -228,7 +228,7 @@ export type ItemState = 'passed' | 'running' | 'waiting' | 'failed' | 'skipped' 
 export type Overlay = { states: Map<string, ItemState>; badges: Map<string, string>; taken: Set<string>; notes?: Map<string, string> }
 
 export type FieldSlot = (field: {
-  nodeType: string; nodeId: string; param: string
+  nodeType: string; nodeId: string; param: string; itemKind?: 'trigger'
   value: unknown; onChange(value: unknown): void
   params: Record<string, unknown>; onParamsChange(params: Record<string, unknown>): void
   readOnly: boolean; graph: AutomationGraph

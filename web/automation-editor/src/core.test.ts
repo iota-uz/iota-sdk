@@ -235,8 +235,8 @@ describe('validation snapshots', () => {
 
   it('reports steps of a type without a working connection, as the host diagnostic does (ED10)', () => {
     const graph: AutomationGraph = { ...sample, nodes: [...sample.nodes, { id: 'classify', type: 'ai.classify', params: {} }] }
-    const errors = localErrors(graph, (type) => catalog.nodes.find((n) => n.type === type), {
-      unknown: (type) => `unknown ${type}`,
+    const errors = localErrors(graph, catalog, {
+      unavailable: (type) => `unknown ${type}`,
       noConnection: (title) => `no connection for ${title}`,
     })
     expect(errors).toEqual([{ path: 'nodes[4].params.connection', message: 'no connection for Classify text', code: CONNECTION_UNAVAILABLE }])

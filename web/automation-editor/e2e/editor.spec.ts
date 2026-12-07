@@ -543,7 +543,7 @@ test.describe('editor', () => {
     await page.getByRole('button', { name: 'Add a trigger' }).click()
     const palette = page.locator('.ae-palette')
     await expect(palette).toContainText('Telegram message received')
-    await expect(palette).toContainText('no connection')
+    await expect(palette).toContainText('Not connected')
     await palette.locator('input').fill('schedule')
     await page.keyboard.press('Enter')
     await expect(card(page, 'schedule')).toBeVisible()

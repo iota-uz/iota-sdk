@@ -7,10 +7,12 @@ import ru from '../../../../locales/ru.json'
 import uz from '../../../../locales/uz.json'
 import uzCyrl from '../../../../locales/uz-Cyrl.json'
 import { installFake, type FakeOptions } from './fake'
+import { completeFixtureOAuth } from './connections'
 import './fixture.generated.css'
 
 // What the Go controller sends: graphs.Props, the host context and the module's messages.
 const params = new URLSearchParams(window.location.search)
+if (params.has('oauth_return')) completeFixtureOAuth()
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light'
 const lang = params.get('lang') ?? 'en'
 const locales: Record<string, unknown> = { en, ru, uz, 'uz-Cyrl': uzCyrl }
@@ -21,11 +23,11 @@ function flatten(prefix: string, value: unknown, out: Record<string, string>) {
 }
 const all: Record<string, string> = {}
 flatten('', locales[lang] ?? en, all)
-const messages = Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith('Automations.Graphs.')))
+const messages = Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith('Automations.Graphs.') || k.startsWith('Automations.Integrations.')))
 
 const cannot = new Set((params.get('cannot') ?? '').split(',').filter(Boolean))
 const agent = params.has('agent')
-const can = { author: !cannot.has('author'), enable: !cannot.has('enable') && !agent, operate: !cannot.has('operate') }
+const can = { author: !cannot.has('author'), enable: !cannot.has('enable') && !agent, operate: !cannot.has('operate'), connections_manage: params.has('connectorSetup') && !cannot.has('connections') }
 const fake: FakeOptions = {
   scenario: (params.get('scenario') as FakeOptions['scenario']) ?? 'default',
   delay: Number(params.get('delay') ?? '0'),
@@ -48,6 +50,9 @@ const fake: FakeOptions = {
   calls: [],
   warn: params.has('warn'),
   telegram: params.has('telegram'),
+  connectorSetup: params.has('connectorSetup'),
+  platformBot: params.has('platformBot'),
+  noConnectionKeys: params.has('noConnectionKeys'),
   agent,
   backtests: (params.get('bt') as FakeOptions['backtests']) ?? 'default',
   // ?cannot=manage: the session has neither NotificationRules.Manage nor the right to test (NP7).

@@ -125,7 +125,7 @@ func ownRefs(connected map[ConnectorKind][]ConnectionRef) map[ConnectorKind][]Co
 	return out
 }
 
-// JSON is the view for the editor and the API: graph.View with NodeView.Requires filled.
+// JSON renders the executable catalog with the connector requirements of each node.
 func (v View) JSON(b *graph.Behaviors) graph.CatalogView {
 	cv := graph.View(v.Catalog, b)
 	for i := range cv.Nodes {
