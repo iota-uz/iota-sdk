@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Add opt-in read-only browser sessions with absolute expiry, credential generation invalidation, and pre-router HTTP enforcement."
+    }
+  ],
+  "source": "12ac605d5feca9624687031cd6b92ab6cdf095fe",
+  "version": "0.65.0"
+}
