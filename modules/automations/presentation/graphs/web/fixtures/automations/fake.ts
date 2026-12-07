@@ -181,7 +181,7 @@ function seed(telegram = false): Stored[] {
         triggers: [{ kind: 'inbound', title: 'Telegram message received' }],
         last_run: null, attention: 0, updated_at: '2026-11-10T07:00:00Z', updated_by: 'Aziz Rakhimov',
       },
-      versions: [{ version: 2, graph: telegram ? telegramGraph : { ...welcome, name: 'Close stale deals' }, by: 'Aziz Rakhimov', origin: 'human', at: '2026-11-10T07:00:00Z' }],
+      versions: [{ version: 2, graph: telegram ? structuredClone(telegramGraph) : { ...welcome, name: 'Close stale deals' }, by: 'Aziz Rakhimov', origin: 'human', at: '2026-11-10T07:00:00Z' }],
       layout: telegram ? { by_hand: { x: 48, y: 96 }, notify: { x: 368, y: 96 }, fin: { x: 688, y: 96 } } : {},
       revision: 0,
       live: { runs: 0, waits: 0 },
@@ -239,6 +239,14 @@ function rpcError(code: string, message: string): never {
 
 export function installFake(rpcPath: string, opts: FakeOptions): void {
   const store = opts.scenario === 'empty' ? [] : seed(opts.telegram)
+  if (opts.connectorSetup && opts.telegram) {
+    const graph = store.find((item) => item.item.id.endsWith('a3'))?.versions[0]?.graph
+    const notify = graph?.nodes.find((node) => node.id === 'notify')
+    if (notify) {
+      notify.type = 'dispatch'
+      notify.params = { action: 'send', text: 'A deal is stale' }
+    }
+  }
   const shown = opts.telegram || opts.connectorSetup ? telegramCatalog : catalog
   const setup = fixtureConnections(opts)
   const authoring = () => setup?.catalog(shown) ?? shown
@@ -727,9 +735,9 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
     }, { once: true })
   })
   const heldCalls = new Map<string, (() => void)[]>()
-  const calls = window as unknown as { __releaseCall: (method: string) => boolean; __heldCalls: (method: string) => number }
-  calls.__releaseCall = (method) => {
-    const next = heldCalls.get(method)?.shift()
+  const calls = window as unknown as { __releaseCall: (method: string, index?: number) => boolean; __heldCalls: (method: string) => number }
+  calls.__releaseCall = (method, index = 0) => {
+    const next = heldCalls.get(method)?.splice(index, 1)[0]
     next?.()
     return next !== undefined
   }

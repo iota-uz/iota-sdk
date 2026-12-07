@@ -1,6 +1,6 @@
 import { Match, Show, Switch, batch, createMemo, createSignal, onCleanup, onMount, type JSX } from 'solid-js'
 import {
-  Editor, EditorSkeleton,
+  Editor, EditorSkeleton, nodeSpec,
   type AutomationGraph, type AutomationLayout, type EditorApi, type EditorCatalog, type FieldSlot, type RunsView, type SaveResult, type VersionEntry,
   dockParam, parseDock, type EditorDock,
 } from '@iota-uz/sdk/automation-editor'
@@ -498,24 +498,35 @@ export default function EditorPage(): JSX.Element {
       .filter((o) => !spec?.tenant_connection_only || !o.id.startsWith('platform:')))
   }
 
+  let connectionRequest = 0
+  let lastAppliedConnectionRequest = 0
   const refreshConnection = async (field: Parameters<FieldSlot>[0], id: string) => {
     const key = loaded()?.key
+    const request = ++connectionRequest
     const fresh = await app.call('automations.catalog', {})
     const current = loaded()
     if (!current || current.key !== key) return
-    const catalog = fresh.catalog as unknown as EditorCatalog
+    const isNewer = request > lastAppliedConnectionRequest
+    const catalog = isNewer ? fresh.catalog as unknown as EditorCatalog : current.catalog
+    const connections = isNewer ? fresh.connections : current.connections
     const spec = specOf(catalog, field.nodeType, field.itemKind)
     const usable = spec?.connected !== false && kindsOf(spec).some((kind) =>
-      fresh.connections[kind]?.some((option) => option.id === id && (!spec?.tenant_connection_only || !id.startsWith('platform:'))))
-    if (!usable) throw new Error('connection is unavailable')
+      connections[kind]?.some((option) => option.id === id && (!spec?.tenant_connection_only || !id.startsWith('platform:'))))
     batch(() => {
-      const selectedType = field.itemKind === 'trigger'
-        ? field.graph.triggers.find((trigger) => trigger.id === field.nodeId)?.event
-        : field.graph.nodes.find((node) => node.id === field.nodeId)?.type
-      if (selected() === field.nodeId && field.nodeType === selectedType && !field.readOnly) field.onChange(id)
-      setLoaded({ ...current, catalog, connections: fresh.connections })
+      if (usable && selected() === field.nodeId && !field.readOnly) {
+        const node = field.itemKind === 'trigger' ? undefined : field.graph.nodes.find((item) => item.id === field.nodeId)
+        const selectedType = field.itemKind === 'trigger'
+          ? field.graph.triggers.find((trigger) => trigger.id === field.nodeId)?.event
+          : node && nodeSpec(catalog, node)?.type
+        if (field.nodeType === selectedType) field.onChange(id)
+      }
+      if (isNewer) {
+        lastAppliedConnectionRequest = request
+        setLoaded({ ...current, catalog, connections })
+      }
     })
     void reloadConnectors()
+    if (!usable) throw new Error('connection is unavailable')
   }
 
   // The tenant's channels and the names of recipient keys, read once for a delivery step (#1351): one request

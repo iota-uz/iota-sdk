@@ -47,6 +47,8 @@ export function fixtureConnections(opts: FakeOptions) {
       ...base,
       nodes: [
         ...base.nodes.filter((node) => node !== sourceNode && node !== model), send,
+        ...(opts.telegram ? [{ ...send, type: 'dispatch', title: 'Dispatch', connected: true, requires: [],
+          dispatch: { param: 'action', prefix: 'telegram.' } }] : []),
         { ...model, type: 'ai.llm', title: 'Ask a model', connected: platformEnabled, requires: [openai], connector: openai,
           params: { ...model.params, properties: { ...(model.params.properties as Record<string, unknown>), connection } } },
       ],

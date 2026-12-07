@@ -331,9 +331,17 @@ func (c *Controller) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	back := func(params url.Values) {
 		w.Header().Set("Cache-Control", "no-store")
-		target := url.URL{Path: c.cfg.Path, RawQuery: params.Encode()}
+		receipt := ""
 		if state := q.Get("state"); state != "" {
-			target.Fragment = "oauth-receipt=" + hex.EncodeToString(services.StateHash(state))
+			receipt = hex.EncodeToString(services.StateHash(state))
+		}
+		if !c.PageMounted() {
+			c.serveOAuthReceipt(w, r, receipt, params)
+			return
+		}
+		target := url.URL{Path: c.cfg.Path, RawQuery: params.Encode()}
+		if receipt != "" {
+			target.Fragment = "oauth-receipt=" + receipt
 		}
 		http.Redirect(w, r, target.String(), http.StatusFound)
 	}

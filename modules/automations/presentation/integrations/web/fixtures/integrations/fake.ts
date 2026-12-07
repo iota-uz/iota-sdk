@@ -18,6 +18,7 @@ export interface FakeOptions {
   lossy: boolean
   /** The OAuth2 return fails with this code (refused, exchange, name_taken, denied). */
   oauthFail: string
+  oauthStartFailsOnce?: boolean
   /** The first connections.test fails in transport (a 502). */
   testFailOnce: boolean
   /** Every list after the first fails (a refresh that does not arrive). */
@@ -215,6 +216,7 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
   const changed = { ok: false, error: 'invalid_input', fields: { idempotency_key: 'invalid' } }
   let lost = false
   let testFailed = false
+  let oauthStartFailed = false
   const loseOnce = () => {
     if (!opts.lossy || lost) return
     lost = true
@@ -247,7 +249,7 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
       const signIn = c.kind === 'mcp' && p.credentials.auth === 'oauth2'
       const created = conn(c.kind, p.name, p.display_name || p.name, {
         id: `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, identity: c.kind === 'telegram_bot' ? '@new_bot' : 'account@acme.uz',
-        ...(signIn ? { status: 'needs_reauth' as const, status_reason: 'reauth' as const, sign_in: true, identity: null } : {}),
+        ...(signIn ? { status: 'needs_reauth' as const, status_reason: 'reauth' as const, sign_in: true, identity: null, fields: { server_url: String(p.credentials.server_url), auth: 'oauth2' } } : {}),
       })
       c.connections.push(created)
       if (key) keys.set(key, created)
@@ -258,6 +260,10 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
     'automations.connections.oauth_start': (p: { kind: string; name: string; display_name?: string; connection_id?: string; preset?: string }) => {
       const c = connectors.find((x) => x.kind === p.kind)
       if (!c) return notFound()
+      if (opts.oauthStartFailsOnce && !oauthStartFailed) {
+        oauthStartFailed = true
+        throw { code: 'unavailable', message: 'sign-in unavailable', data: { code: 'unavailable' } }
+      }
       if (opts.oauthFail) {
         const back = new URLSearchParams({ oauth_error: opts.oauthFail, kind: p.kind })
         if (p.connection_id) back.set('edit', p.connection_id)
@@ -292,7 +298,7 @@ export function installFake(rpcPath: string, opts: FakeOptions): void {
       }
       if (p.credentials && Object.values(p.credentials).includes('bad')) return { ok: false, error: 'test_failed', reason: 'auth' }
       Object.assign(f.connection, { display_name: p.display_name ?? f.connection.display_name, version: f.connection.version + 1 })
-      if (p.credentials && f.connection.status !== 'disabled') Object.assign(f.connection, { status: 'connected', status_reason: null })
+      if (p.credentials && (!f.connection.sign_in || p.credentials.auth && p.credentials.auth !== 'oauth2') && f.connection.status !== 'disabled') Object.assign(f.connection, { status: 'connected', status_reason: null })
       if (key) keys.set(key, f.connection)
       record(key, p)
       loseOnce()

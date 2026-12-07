@@ -149,11 +149,33 @@ func (v View) AuthoringJSON(b *graph.Behaviors) graph.CatalogView {
 	}
 	v.Catalog.Nodes = maps.Clone(v.Catalog.Nodes)
 	v.Catalog.Events = maps.Clone(v.Catalog.Events)
+	v.Catalog.Subjects = maps.Clone(v.Catalog.Subjects)
+	inferSubjects(v.Catalog.Subjects, v.disconnectedEvents, v.disconnectedNodes)
 	v.NodeRequires = maps.Clone(v.NodeRequires)
 	maps.Copy(v.Catalog.Nodes, v.disconnectedNodes)
 	maps.Copy(v.Catalog.Events, v.disconnectedEvents)
 	maps.Copy(v.NodeRequires, v.UnavailableRequires)
 	return v.JSON(b)
+}
+
+func inferSubjects(subjects map[string]graph.SubjectSpec, events map[string]graph.EventSpec, nodes map[string]graph.NodeSpec) {
+	for _, event := range events {
+		addInferredSubject(subjects, event.Subject)
+	}
+	for _, node := range nodes {
+		for _, subject := range node.Subjects {
+			addInferredSubject(subjects, subject)
+		}
+	}
+}
+
+func addInferredSubject(subjects map[string]graph.SubjectSpec, entity string) {
+	if entity == "" || entity == graph.SubjectConversation || entity == graph.SubjectNone {
+		return
+	}
+	if _, ok := subjects[entity]; !ok {
+		subjects[entity] = graph.SubjectSpec{}
+	}
 }
 
 // AuthoringEventRequires returns the connector kinds for an event visible to the author.
@@ -583,23 +605,8 @@ func (r *registry) ForTenant(ctx context.Context, tenantID uuid.UUID, opts ...Vi
 	for entity, s := range r.subjects {
 		v.Catalog.Subjects[entity] = s
 	}
-	addSubject := func(entity string) {
-		if entity == "" || entity == graph.SubjectConversation || entity == graph.SubjectNone {
-			return
-		}
-		if _, ok := v.Catalog.Subjects[entity]; !ok {
-			v.Catalog.Subjects[entity] = graph.SubjectSpec{}
-		}
-	}
-	for _, e := range v.Catalog.Events {
-		addSubject(e.Subject)
-	}
-	for _, n := range v.Catalog.Nodes {
-		for _, s := range n.Subjects {
-			addSubject(s)
-		}
-	}
-	addSubject(r.mixed)
+	inferSubjects(v.Catalog.Subjects, v.Catalog.Events, v.Catalog.Nodes)
+	addInferredSubject(v.Catalog.Subjects, r.mixed)
 
 	if err := v.Catalog.Check(r.behaviors); err != nil {
 		return View{}, serrors.Wrap(op, err)

@@ -17,6 +17,15 @@ async function pick(page: Page, query: string, title: RegExp, disconnected = tru
   await expect(field(page)).toBeVisible()
 }
 
+async function createBot(page: Page) {
+  await field(page).getByRole('button', { name: 'Connect account' }).click()
+  await form(page).getByLabel('Name', { exact: true }).fill('Support bot')
+  await form(page).locator('[data-field="token"]').fill('fixture-token')
+  await form(page).getByTestId('form-save').click()
+  await form(page).getByText('Connect anyway').click()
+  await form(page).getByTestId('form-save').click()
+}
+
 test.describe('Connector setup', () => {
   test('connects a Telegram bot from an unsaved action after confirmation and refreshes its chats', async ({ page }) => {
     await page.goto(setup)
@@ -52,6 +61,39 @@ test.describe('Connector setup', () => {
     expect(requests.some((call) => call.method === 'automations.search_options' && call.params.connection === 'bot-1')).toBe(true)
   })
 
+  test('selects a new connection on a dispatch target form', async ({ page }) => {
+    await page.goto('/?view=editor&id=00000000-0000-4000-8000-0000000000a3&connectorSetup&telegram')
+    await page.locator('.iota-flow__node[data-id="notify"]').click()
+    await createBot(page)
+    await expect(field(page).getByRole('combobox')).toHaveValue('bot-1')
+  })
+
+  test('keeps the newest catalog when a slower refresh finishes last', async ({ page }) => {
+    const method = 'automations.catalog'
+    const held = () => page.evaluate((name) =>
+      (window as unknown as { __heldCalls: (method: string) => number }).__heldCalls(name), method)
+    const release = (index = 0) => page.evaluate(({ method, index }) =>
+      (window as unknown as { __releaseCall: (method: string, index: number) => boolean }).__releaseCall(method, index), { method, index })
+    await page.goto(setup + '&staleReads&holdOn=' + method)
+    await expect.poll(held).toBe(1)
+    await release()
+    await pick(page, 'ai.llm', /Ask a model/)
+    await field(page).getByRole('button', { name: 'Enable platform key' }).click()
+    await expect.poll(held).toBe(1)
+
+    await pick(page, 'telegram.send', /Telegram message/)
+    await createBot(page)
+    await expect.poll(held).toBe(2)
+    await release(1)
+    const connection = field(page).getByRole('combobox')
+    await expect(connection).toHaveValue('bot-1')
+    const listCalls = async () => (await calls(page)).filter((call) => call.method === 'automations.connectors.list').length
+    const before = await listCalls()
+    await release()
+    await expect.poll(listCalls).toBeGreaterThan(before)
+    await expect(connection).toHaveValue('bot-1')
+  })
+
   test('enables an opt-in platform key in one click and selects it in the draft', async ({ page }) => {
     await page.goto(setup)
     await pick(page, 'ai.llm', /Ask a model/)
@@ -85,7 +127,7 @@ test.describe('Connector setup', () => {
     await expect(field(page).getByRole('button', { name: 'Enable platform key' })).toBeVisible()
   })
 
-  test('authorizes a trigger’s Google email account in a new tab and selects it in the original draft', async ({ page, context }) => {
+  test('selects a Google email account even after a duplicate OAuth state error', async ({ page, context }) => {
     await page.goto(setup)
     await pick(page, 'email.message_received.v1', /Email received/)
     const draftURL = page.url()
@@ -96,6 +138,12 @@ test.describe('Connector setup', () => {
     const signIn = form(page).getByTestId('oauth-open')
     await expect(signIn).toHaveAttribute('target', '_blank')
     await expect(form(page)).toContainText('If your browser blocks it')
+    await page.evaluate(() => {
+      const channel = new BroadcastChannel('automations.oauth.' + 'a'.repeat(64))
+      channel.postMessage({ error: 'state' })
+      channel.close()
+    })
+    await expect(form(page).getByTestId('oauth-state-error')).toBeVisible()
     const newTab = context.waitForEvent('page')
     await signIn.click()
     const popup = await newTab

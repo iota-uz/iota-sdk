@@ -35,6 +35,7 @@ export function ConnectionForm(props: {
   // after a version conflict.
   const [base, setBase] = createSignal(props.state.mode === 'edit' ? props.state.connection : undefined)
   const editing = () => base()
+  const [resuming, setResuming] = createSignal(false)
   const fields = createMemo(() => schemaFields(connector().credential_schema))
   const initial = (): Record<string, string> => ({ ...(editing()?.fields ?? {}) })
   const [values, setValues] = createSignal<Record<string, string>>(initial())
@@ -104,6 +105,9 @@ export function ConnectionForm(props: {
     setAuthorization(result)
   }
 
+  const authorizeSaved = (saved: ConnectionView) =>
+    startOAuth({ kind: connector().kind, name: saved.name, connection_id: saved.id })
+
   const submit = async (event: Event) => {
     event.preventDefault()
     if (busy()) return // one request at a time (F1)
@@ -125,6 +129,10 @@ export function ConnectionForm(props: {
       }
       const e = editing()
       const creds = e && !oauth() ? changedCredentials(fields(), values(), initial(), replaced()) : undefined
+      if (resuming() && e && !creds && displayName() === (e.display_name ?? '')) {
+        await authorizeSaved(e)
+        return
+      }
       const result = e
         ? await props.ctx.call('automations.connections.update', {
           id: e.id, version: e.version, display_name: displayName(), idempotency_key: idempotencyKey, ...(creds ? { credentials: creds } : {}),
@@ -137,12 +145,22 @@ export function ConnectionForm(props: {
       if (result.ok && result.connection) {
         const saved = result.connection
         if (saved.sign_in && saved.status === 'needs_reauth') {
-          // The connection signs in with its own authorization server (an MCP server with OAuth): saved
-          // first, then the browser goes to the sign-in; the callback brings it back connected.
-          await startOAuth({ kind: connector().kind, name: saved.name, connection_id: saved.id })
+          setBase(saved)
+          setResuming(true)
+          setValues(initial())
+          setReplaced(new Set<string>())
+          setShown(new Set<string>())
+          setName(saved.name)
+          setDisplayName(saved.display_name ?? '')
+          setWarnings([])
+          setAccepted([])
+          setConfirmed(false)
+          idempotencyKey = newKey()
+          props.ctx.refetch()
+          await authorizeSaved(saved)
           return
         }
-        end(); props.onSaved(saved, !e); return
+        end(); props.onSaved(saved, props.state.mode === 'create'); return
       }
       end()
       if (result.error === 'confirmation_required') {
@@ -171,7 +189,7 @@ export function ConnectionForm(props: {
       end()
       const code = errorCode(e)
       console.warn('automations: save failed', code)
-      if (code === 'unavailable') setError(t(oauth() ? 'OAuth.unavailable' : 'Form.Unavailable'))
+      if (code === 'unavailable') setError(t(oauth() || resuming() ? 'OAuth.unavailable' : 'Form.Unavailable'))
       else if (code === 'version_conflict') { setError(t('Form.VersionConflict')); setConflict(true) }
       else { setError(t('Form.Failed')); setRetry(true) } // the answer was lost: «Retry» with the same key
     }
