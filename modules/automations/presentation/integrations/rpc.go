@@ -2,9 +2,11 @@ package integrations
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/google/uuid"
@@ -57,7 +59,7 @@ func (c *Controller) list(ctx context.Context, _ Empty) (ListResponse, error) {
 		return ListResponse{}, err
 	}
 	canManage := sub.Has(manage)
-	out := ListResponse{Connectors: []ConnectorView{}, CanManage: canManage, CanManageSecrets: c.cfg.Secrets != nil && sub.Has(manageSecrets),
+	out := ListResponse{Connectors: []ConnectorView{}, CanManage: canManage, Configured: c.cfg.Configured, CanManageSecrets: c.cfg.Secrets != nil && sub.Has(manageSecrets),
 		SecretsConfigured: c.cfg.Secrets != nil && secrets.IsConfigured(c.cfg.Secrets)}
 	if !canManage && !sub.Has(author) {
 		// A secrets administrator who does not manage connections sees the secrets only.
@@ -403,7 +405,13 @@ func (c *Controller) oauthStart(ctx context.Context, req OAuthStartRequest) (OAu
 	if err != nil {
 		return OAuthStartResponse{}, mapErr(err)
 	}
-	return OAuthStartResponse{AuthorizeURL: authURL}, nil
+	response := OAuthStartResponse{AuthorizeURL: authURL}
+	if req.Popup {
+		if u, err := url.Parse(authURL); err == nil && u.Query().Get("state") != "" {
+			response.PopupReceipt = hex.EncodeToString(services.StateHash(u.Query().Get("state")))
+		}
+	}
+	return response, nil
 }
 
 // mapErr turns service errors into RPC errors the screen explains; anything else is internal.

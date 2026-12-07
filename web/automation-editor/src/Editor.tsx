@@ -211,10 +211,7 @@ function EditorBody(props: EditorProps): JSX.Element {
   // Each result belongs to the snapshot it checked. Shown errors are rebased onto the current draft by
   // item id; a result for an older snapshot never decides whether the current one may be saved.
   const [validation, setValidation] = createSignal<ValidationState>({ status: 'idle' })
-  const local = createMemo(() => localErrors(draft(), (type) => catalogNode(props.catalog, type), {
-    unknown: (type) => t().validation.unavailable(type),
-    noConnection: (title) => t().validation.noConnection(title),
-  }))
+  const local = createMemo(() => localErrors(draft(), props.catalog, t().validation))
   const checked = createMemo(() => {
     const state = validation()
     if (state.status === 'idle') return { errors: [] as GraphError[], warnings: [] as GraphError[] }
@@ -249,12 +246,14 @@ function EditorBody(props: EditorProps): JSX.Element {
       return null
     }
   }
-  createEffect(on(draft, () => {
-    // An edit invalidates the check in flight; the next one starts after a pause.
+  createEffect(on([draft, () => props.catalog], ([, catalog], previous) => {
+    if (!previous) return
+    if (catalog !== previous[1]) setValidation({ status: 'idle' })
+    // A changed draft or catalog invalidates the check in flight.
     validateSeq += 1
     clearTimeout(validateTimer)
     validateTimer = setTimeout(() => void validate(), VALIDATE_DEBOUNCE_MS)
-  }, { defer: true }))
+  }))
 
   // ——— writes ———
   // Save, layout saves and Load latest change the same stored layout: they run one at a time, and after

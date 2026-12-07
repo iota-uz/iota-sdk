@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -75,7 +76,10 @@ func WithLocale(locale string) ViewOption {
 
 // View is the catalog of a tenant.
 type View struct {
-	Catalog graph.Catalog
+	Catalog                   graph.Catalog
+	disconnectedNodes         map[string]graph.NodeSpec
+	disconnectedEvents        map[string]graph.EventSpec
+	disconnectedEventRequires map[string][]ConnectorKind
 	// Unavailable lists node types and event keys left out, with the reason
 	// ("connection_unavailable", "permission").
 	Unavailable map[string]string
@@ -121,7 +125,7 @@ func ownRefs(connected map[ConnectorKind][]ConnectionRef) map[ConnectorKind][]Co
 	return out
 }
 
-// JSON is the view for the editor and the API: graph.View with NodeView.Requires filled.
+// JSON renders the executable catalog with the connector requirements of each node.
 func (v View) JSON(b *graph.Behaviors) graph.CatalogView {
 	cv := graph.View(v.Catalog, b)
 	for i := range cv.Nodes {
@@ -136,6 +140,50 @@ func (v View) JSON(b *graph.Behaviors) graph.CatalogView {
 		cv.Nodes[i].Requires = req
 	}
 	return cv
+}
+
+// AuthoringJSON also includes the projected specs of entries that need a connection.
+func (v View) AuthoringJSON(b *graph.Behaviors) graph.CatalogView {
+	if len(v.disconnectedNodes) == 0 && len(v.disconnectedEvents) == 0 {
+		return v.JSON(b)
+	}
+	v.Catalog.Nodes = maps.Clone(v.Catalog.Nodes)
+	v.Catalog.Events = maps.Clone(v.Catalog.Events)
+	v.Catalog.Subjects = maps.Clone(v.Catalog.Subjects)
+	inferSubjects(v.Catalog.Subjects, v.disconnectedEvents, v.disconnectedNodes)
+	v.NodeRequires = maps.Clone(v.NodeRequires)
+	maps.Copy(v.Catalog.Nodes, v.disconnectedNodes)
+	maps.Copy(v.Catalog.Events, v.disconnectedEvents)
+	maps.Copy(v.NodeRequires, v.UnavailableRequires)
+	return v.JSON(b)
+}
+
+func inferSubjects(subjects map[string]graph.SubjectSpec, events map[string]graph.EventSpec, nodes map[string]graph.NodeSpec) {
+	for _, event := range events {
+		addInferredSubject(subjects, event.Subject)
+	}
+	for _, node := range nodes {
+		for _, subject := range node.Subjects {
+			addInferredSubject(subjects, subject)
+		}
+	}
+}
+
+func addInferredSubject(subjects map[string]graph.SubjectSpec, entity string) {
+	if entity == "" || entity == graph.SubjectConversation || entity == graph.SubjectNone {
+		return
+	}
+	if _, ok := subjects[entity]; !ok {
+		subjects[entity] = graph.SubjectSpec{}
+	}
+}
+
+// AuthoringEventRequires returns the connector kinds for an event visible to the author.
+func (v View) AuthoringEventRequires(key string) []ConnectorKind {
+	if kinds, ok := v.EventRequires[key]; ok {
+		return kinds
+	}
+	return v.disconnectedEventRequires[key]
 }
 
 type nodeEntry struct {
@@ -406,7 +454,10 @@ func (r *registry) ForTenant(ctx context.Context, tenantID uuid.UUID, opts ...Vi
 	defer r.mu.RUnlock()
 
 	v := View{
-		PlatformWithheld: withheld,
+		PlatformWithheld:          withheld,
+		disconnectedNodes:         map[string]graph.NodeSpec{},
+		disconnectedEvents:        map[string]graph.EventSpec{},
+		disconnectedEventRequires: map[string][]ConnectorKind{},
 		Catalog: graph.Catalog{
 			Events: map[string]graph.EventSpec{}, Nodes: map[string]graph.NodeSpec{},
 			Subjects: map[string]graph.SubjectSpec{}, MixedSubject: r.mixed,
@@ -447,9 +498,12 @@ func (r *registry) ForTenant(ctx context.Context, tenantID uuid.UUID, opts ...Vi
 			from = own
 			v.TenantOnlyEvents[key] = true
 		}
-		if why := reason(e.requires, access.ReadPermission, from); why != "" {
+		why := reason(e.requires, access.ReadPermission, from)
+		if why != "" {
 			v.Unavailable[key] = why
 			v.UnavailableEvents[key] = why
+		}
+		if why == ReasonPermission {
 			delete(v.TenantOnlyEvents, key)
 			continue
 		}
@@ -476,9 +530,16 @@ func (r *registry) ForTenant(ctx context.Context, tenantID uuid.UUID, opts ...Vi
 				base = p
 			}
 			spec.TriggerParams = withConnectionParam(base)
-			v.EventRequires[key] = append([]ConnectorKind(nil), e.requires...)
 		}
-		v.Catalog.Events[key] = spec
+		if why == ReasonConnectionUnavailable {
+			v.disconnectedEvents[key] = spec
+			v.disconnectedEventRequires[key] = slices.Clone(e.requires)
+		} else {
+			v.Catalog.Events[key] = spec
+			if len(e.requires) > 0 {
+				v.EventRequires[key] = slices.Clone(e.requires)
+			}
+		}
 	}
 
 	for typ, e := range r.nodes {
@@ -497,66 +558,55 @@ func (r *registry) ForTenant(ctx context.Context, tenantID uuid.UUID, opts ...Vi
 			from = own
 			v.TenantOnlyNodes[typ] = true
 		}
-		if why := reason(e.requires, perm, from); why != "" {
-			v.Unavailable[typ] = why
-			v.UnavailableNodes[typ] = why
-			delete(v.TenantOnlyNodes, typ)
-			if why == ReasonConnectionUnavailable {
-				v.UnavailableRequires[typ] = append([]ConnectorKind(nil), e.requires...)
-			}
-			continue
-		}
+		why := reason(e.requires, perm, from)
 		spec := e.node.Spec()
-		if ln, ok := e.node.(LocalizedNode); ok && o.locale != "" {
-			spec = ln.Localize(spec, o.locale)
+		if why != ReasonPermission {
+			if ln, ok := e.node.(LocalizedNode); ok && o.locale != "" {
+				spec = ln.Localize(spec, o.locale)
+			}
 		}
 		spec.Type = typ
+		missingEvent := false
+		if wait := spec.Wait; why != ReasonPermission && wait != nil && wait.Event.Value != "" {
+			key := wait.Event.Value
+			_, exists := r.events[key]
+			switch {
+			case v.UnavailableEvents[key] == ReasonPermission:
+				why = ReasonPermission
+			case !exists || v.UnavailableEvents[key] == ReasonConnectionUnavailable:
+				why = ReasonConnectionUnavailable
+				missingEvent = !exists
+			}
+		}
+		if why != "" {
+			v.Unavailable[typ] = why
+			v.UnavailableNodes[typ] = why
+		}
+		if why == ReasonPermission || missingEvent {
+			delete(v.TenantOnlyNodes, typ)
+			continue
+		}
 		if len(e.requires) > 0 {
 			spec.Params = withConnectionParam(spec.Params)
-			v.NodeRequires[typ] = append([]ConnectorKind(nil), e.requires...)
 		}
-		v.Catalog.Nodes[typ] = spec
-	}
-
-	// A node that waits for an event the tenant cannot use is unavailable for the same reason.
-	for _, typ := range sortedKeys(v.Catalog.Nodes) {
-		n := v.Catalog.Nodes[typ]
-		if n.Wait == nil || n.Wait.Event.Value == "" {
-			continue
+		if why == ReasonConnectionUnavailable {
+			v.disconnectedNodes[typ] = spec
+			if len(e.requires) > 0 {
+				v.UnavailableRequires[typ] = slices.Clone(e.requires)
+			}
+		} else {
+			v.Catalog.Nodes[typ] = spec
+			if len(e.requires) > 0 {
+				v.NodeRequires[typ] = slices.Clone(e.requires)
+			}
 		}
-		if _, ok := v.Catalog.Events[n.Wait.Event.Value]; ok {
-			continue
-		}
-		why := v.UnavailableEvents[n.Wait.Event.Value]
-		if why == "" {
-			why = ReasonConnectionUnavailable
-		}
-		v.Unavailable[typ] = why
-		v.UnavailableNodes[typ] = why
-		delete(v.Catalog.Nodes, typ)
-		delete(v.NodeRequires, typ)
 	}
 
 	for entity, s := range r.subjects {
 		v.Catalog.Subjects[entity] = s
 	}
-	addSubject := func(entity string) {
-		if entity == "" || entity == graph.SubjectConversation || entity == graph.SubjectNone {
-			return
-		}
-		if _, ok := v.Catalog.Subjects[entity]; !ok {
-			v.Catalog.Subjects[entity] = graph.SubjectSpec{}
-		}
-	}
-	for _, e := range v.Catalog.Events {
-		addSubject(e.Subject)
-	}
-	for _, n := range v.Catalog.Nodes {
-		for _, s := range n.Subjects {
-			addSubject(s)
-		}
-	}
-	addSubject(r.mixed)
+	inferSubjects(v.Catalog.Subjects, v.Catalog.Events, v.Catalog.Nodes)
+	addInferredSubject(v.Catalog.Subjects, r.mixed)
 
 	if err := v.Catalog.Check(r.behaviors); err != nil {
 		return View{}, serrors.Wrap(op, err)
@@ -678,13 +728,4 @@ func removeIn(f expr.Field, path []string) expr.Field {
 		return f // no fields inside
 	}
 	return f
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

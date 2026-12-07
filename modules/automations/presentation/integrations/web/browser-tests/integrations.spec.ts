@@ -517,6 +517,35 @@ test('MCP: a connection with OAuth is saved, then signed in; one that needs it o
   await expect(page.getByTestId('connection-form')).toContainText('Billing tools')
 })
 
+for (const changeCredentials of [false, true]) {
+  test('MCP: retries sign-in on the saved connection ' + (changeCredentials ? 'after correcting credentials' : 'without another save'), async ({ page }) => {
+    await open(page, 'scenario=mcp&oauthStartFailsOnce')
+    await page.getByTestId('connect-mcp').click()
+    const form = page.getByTestId('connection-form')
+    await form.getByLabel('Name', { exact: true }).fill('Billing tools')
+    const server = form.locator('[data-field="server_url"]')
+    await server.fill('https://mcp.billing.example.com/mcp')
+    await form.locator('[data-field="auth"]').selectOption('oauth2')
+    await form.getByTestId('form-save').click()
+    await expect(form.getByTestId('form-error')).toBeVisible()
+
+    if (changeCredentials) await server.fill('https://mcp.updated.example.com/mcp')
+    // Hold the navigation so the fixture's RPC calls remain inspectable.
+    await page.route(/connected=.*kind=mcp/, (route) => route.fulfill({ status: 204 }))
+    await form.getByTestId('form-save').click()
+    await expect.poll(async () => (await callsOf(page, 'connections.oauth_start')).length).toBe(2)
+    const [first, second] = await callsOf(page, 'connections.oauth_start')
+    expect(first?.params.connection_id).toBeTruthy()
+    expect(second?.params.connection_id).toBe(first?.params.connection_id)
+    expect(await callsOf(page, 'connections.create')).toHaveLength(1)
+    const updates = await callsOf(page, 'connections.update')
+    expect(updates).toHaveLength(changeCredentials ? 1 : 0)
+    if (changeCredentials) expect(updates[0]?.params).toMatchObject({
+      id: first?.params.connection_id, credentials: { server_url: 'https://mcp.updated.example.com/mcp' },
+    })
+  })
+}
+
 const secretRow = (page: Page, name: string) => page.getByTestId(`secret-${name}`)
 const secretMenu = async (page: Page, name: string, item: 'edit' | 'rotate' | 'delete') => {
   await secretRow(page, name).locator('summary[aria-haspopup]').click()
@@ -677,4 +706,23 @@ test('Secrets: without an encryption key no value can be saved — no «Add secr
   await open(page)
   await expect(page.getByTestId('secret-add')).toBeEnabled()
   await expect(page.getByTestId('secrets-not-configured')).toHaveCount(0)
+})
+
+test('an OAuth callback publishes its result to the editor tab', async ({ page, context }) => {
+  const receipt = '1'.repeat(64)
+  await open(page)
+  await page.evaluate((key) => {
+    const channel = new BroadcastChannel('automations.oauth.' + key)
+    channel.onmessage = (event) => {
+      document.documentElement.dataset.oauthConnection = event.data.connectedId
+      channel.close()
+    }
+  }, receipt)
+  const callback = await context.newPage()
+  try {
+    await callback.goto('/?connected=' + SALES_ID + '&kind=telegram_bot#oauth-receipt=' + receipt)
+    await expect(page.locator('html')).toHaveAttribute('data-oauth-connection', SALES_ID)
+  } finally {
+    await callback.close()
+  }
 })

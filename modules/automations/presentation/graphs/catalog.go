@@ -13,7 +13,7 @@ import (
 )
 
 // EditorCatalog is EditorCatalog of @iota-uz/sdk/automation-editor (#1331): the catalog an author sees,
-// with only the node types and events the author may use with the tenant's connections.
+// with the node types and events the author may use or connect.
 type EditorCatalog struct {
 	Revision      string         `json:"revision"`
 	Events        []CatalogEvent `json:"events"`
@@ -25,15 +25,16 @@ type EditorCatalog struct {
 
 // CatalogEvent is an event a trigger may start on.
 type CatalogEvent struct {
-	Key           string          `json:"key"`
-	Title         string          `json:"title"`
-	Group         string          `json:"group"`
-	Subject       string          `json:"subject"`
-	Payload       map[string]any  `json:"payload"`
-	TriggerParams *map[string]any `json:"trigger_params"`
-	Manual        bool            `json:"manual,omitempty"`
-	Schedule      bool            `json:"schedule,omitempty"`
-	Connected     bool            `json:"connected"`
+	Key                  string          `json:"key"`
+	Title                string          `json:"title"`
+	Group                string          `json:"group"`
+	Subject              string          `json:"subject"`
+	Payload              map[string]any  `json:"payload"`
+	TriggerParams        *map[string]any `json:"trigger_params"`
+	Manual               bool            `json:"manual,omitempty"`
+	Schedule             bool            `json:"schedule,omitempty"`
+	Connected            bool            `json:"connected"`
+	TenantConnectionOnly bool            `json:"tenant_connection_only,omitempty"`
 	// Requires are the connector kinds an inbound event comes from (its trigger picks a connection).
 	Requires []string `json:"requires,omitempty"`
 	// Participants are the recipient keys of the event's notification definition: what a notify or
@@ -91,9 +92,10 @@ type CatalogNode struct {
 	Templates   []string          `json:"templates"`
 	Output      *map[string]any   `json:"output"`
 	// Connector is the first connector kind the node works with; Requires lists them all.
-	Connector string   `json:"connector,omitempty"`
-	Requires  []string `json:"requires,omitempty"`
-	Connected bool     `json:"connected"`
+	Connector            string   `json:"connector,omitempty"`
+	Requires             []string `json:"requires,omitempty"`
+	Connected            bool     `json:"connected"`
+	TenantConnectionOnly bool     `json:"tenant_connection_only,omitempty"`
 	// Idempotent is set for a call node: whether repeating the call is safe. A Test node of a call that is
 	// not idempotent is confirmed as irreversible.
 	Idempotent *bool `json:"idempotent,omitempty"`
@@ -191,9 +193,9 @@ func optionalSchema(raw json.RawMessage) *map[string]any {
 
 // editorCatalog converts an author's catalog view (catalog.Registry.ForTenant with AsAuthor and the
 // user's locale) into the editor's catalog. Events that only wake waits are left out of the trigger
-// list; node types and events the view left out (no permission, no connection) are not in it.
+// list, as are entries the author lacks permission to use.
 func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, reg catalog.Registry) EditorCatalog {
-	cv := view.JSON(b)
+	cv := view.AuthoringJSON(b)
 	out := EditorCatalog{Revision: cv.Revision, Events: []CatalogEvent{}, Nodes: []CatalogNode{}}
 	for _, e := range cv.Events {
 		if e.NoTrigger {
@@ -201,11 +203,12 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 		}
 		ev := CatalogEvent{
 			Key: e.Key, Title: e.Title, Group: groupTitle(ctx, eventGroup(e.Group)), Subject: e.Subject,
-			Payload: schemaMap(e.Payload), TriggerParams: optionalSchema(e.TriggerParams), Connected: true,
+			Payload: schemaMap(e.Payload), TriggerParams: optionalSchema(e.TriggerParams),
+			Connected: view.UnavailableEvents[e.Key] == "", TenantConnectionOnly: view.TenantOnlyEvents[e.Key],
 			Manual: e.Key == engine.EventManual, Schedule: e.Key == engine.EventSchedule,
 			Participants: e.Participants,
 		}
-		for _, k := range view.EventRequires[e.Key] {
+		for _, k := range view.AuthoringEventRequires(e.Key) {
 			ev.Requires = append(ev.Requires, string(k))
 		}
 		if ev.Manual {
@@ -222,7 +225,8 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 			Behavior: string(n.Behavior), Params: schemaMap(n.Params), Outcomes: append([]string{}, n.OutcomeRule.Fixed...),
 			OutcomeRule: OutcomeRule{Fixed: append([]string{}, n.OutcomeRule.Fixed...)},
 			Expressions: []ExpressionParam{}, Templates: append([]string{}, n.Templates...), Output: optionalSchema(n.Output),
-			Requires: n.Requires, Connected: true, DryRun: string(n.DryRun),
+			Requires: n.Requires, Connected: view.UnavailableNodes[n.Type] == "", DryRun: string(n.DryRun),
+			TenantConnectionOnly: view.TenantOnlyNodes[n.Type],
 		}
 		if reg != nil {
 			if nt, ok := reg.Node(n.Type); ok {
