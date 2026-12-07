@@ -158,11 +158,22 @@ func (s *AuthService) CookieGoogleAuthenticate(ctx context.Context, code string)
 }
 
 func (s *AuthService) Authorize(ctx context.Context, token string) (session.Session, error) {
+	restricted, guarded := restrictedBrowserSession(ctx)
+	if guarded {
+		if restricted.Session.Token() != token || !restricted.Session.IsActive() {
+			return nil, ErrAudienceMismatch
+		}
+	} else if session.IsRestrictedToken(token) {
+		return nil, ErrAudienceMismatch
+	}
 	sess, err := s.sessionService.GetByToken(ctx, token)
 	if err != nil {
 		return nil, err
 	}
 
+	if guarded && (!sess.IsActive() || sess.Audience() != restricted.Session.Audience()) {
+		return nil, ErrAudienceMismatch
+	}
 	if sess.IsExpired() {
 		if deleteErr := s.sessionService.Delete(ctx, token); deleteErr != nil {
 			s.logger.WithError(deleteErr).Warn("failed to cleanup expired session")
@@ -292,6 +303,9 @@ func (s *AuthService) createSession(
 	status session.SessionStatus,
 	expiresAt time.Time,
 ) (session.Session, error) {
+	if _, guarded := restrictedBrowserSession(ctx); guarded {
+		return nil, session.ErrRestrictedSession
+	}
 	s.logger.Infof("Creating session for user ID: %d, tenant ID: %d, audience: %s", u.ID(), u.TenantID(), audience)
 	ctx = composables.WithTenantID(ctx, u.TenantID())
 

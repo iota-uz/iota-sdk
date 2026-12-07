@@ -77,6 +77,9 @@ func (s *SessionService) Create(ctx context.Context, data *session.CreateDTO) er
 }
 
 func (s *SessionService) Update(ctx context.Context, data session.Session) error {
+	if session.IsRestrictedToken(data.Token()) {
+		return session.ErrRestrictedSession
+	}
 	updatedEvent, err := session.NewUpdatedEvent(data)
 	if err != nil {
 		return err

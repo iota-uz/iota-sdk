@@ -10,6 +10,7 @@ import (
 	"github.com/iota-uz/iota-sdk/internal/assets"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
+	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/bootstrap"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
@@ -27,15 +28,16 @@ import (
 type Option func(*options)
 
 type options struct {
-	logger                  *logrus.Logger
-	before                  []mux.MiddlewareFunc
-	after                   []mux.MiddlewareFunc
-	notFoundHandler         http.Handler
-	methodNotAllowedHandler http.Handler
-	corsOrigins             []string
-	rateLimit               *RateLimitOptions
-	securityHeaders         *middleware.CSPOptions
-	securityHeadersOff      bool
+	restrictedBrowserSessions *services.RestrictedBrowserSessions
+	logger                    *logrus.Logger
+	before                    []mux.MiddlewareFunc
+	after                     []mux.MiddlewareFunc
+	notFoundHandler           http.Handler
+	methodNotAllowedHandler   http.Handler
+	corsOrigins               []string
+	rateLimit                 *RateLimitOptions
+	securityHeaders           *middleware.CSPOptions
+	securityHeadersOff        bool
 }
 
 type RateLimitOptions struct {
@@ -43,6 +45,13 @@ type RateLimitOptions struct {
 	GlobalRPS int
 	Storage   string
 	RedisURL  string
+}
+
+// WithRestrictedBrowserSessions enforces the policies before the SDK router.
+func WithRestrictedBrowserSessions(sessions *services.RestrictedBrowserSessions) Option {
+	return func(o *options) {
+		o.restrictedBrowserSessions = sessions
+	}
 }
 
 func WithBeforeMiddleware(middlewareFns ...mux.MiddlewareFunc) Option {
@@ -201,6 +210,12 @@ func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 		cfg.methodNotAllowedHandler,
 	)
 	srv.Logger = cfg.logger
+	if cfg.restrictedBrowserSessions != nil {
+		providePool := middleware.Provide(constants.PoolKey, rt.Pool)
+		srv.preRouter = func(next http.Handler) http.Handler {
+			return providePool(cfg.restrictedBrowserSessions.Middleware(next))
+		}
+	}
 	srv.runDefaults = append(srv.runDefaults, WithRuntime(rt))
 	if httpCfg, resolveErr := composition.Resolve[*httpconfig.Config](rt.Container()); resolveErr == nil && httpCfg != nil {
 		srv.Timeouts = Timeouts{

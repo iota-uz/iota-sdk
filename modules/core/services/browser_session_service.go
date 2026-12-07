@@ -154,6 +154,9 @@ func (s *BrowserSessionService) Active(w http.ResponseWriter, r *http.Request) (
 func (s *BrowserSessionService) Add(ctx context.Context, cookieValue string, sess session.Session) (*http.Cookie, error) {
 	const op serrors.Op = "core.BrowserSessionService.Add"
 
+	if _, guarded := restrictedBrowserSession(ctx); guarded || hasRestrictedBrowserToken(cookieValue) || session.IsRestrictedToken(sess.Token()) {
+		return nil, serrors.Wrap(op, session.ErrRestrictedSession)
+	}
 	state, sessions, _, err := s.resolveValue(ctx, cookieValue)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
@@ -206,6 +209,9 @@ func (s *BrowserSessionService) AddFromRequest(ctx context.Context, r *http.Requ
 func (s *BrowserSessionService) Activate(w http.ResponseWriter, r *http.Request, reference string) (BrowserSession, error) {
 	const op serrors.Op = "core.BrowserSessionService.Activate"
 
+	if cookie, err := r.Cookie(s.sidName()); err == nil && hasRestrictedBrowserToken(cookie.Value) {
+		return BrowserSession{}, serrors.Wrap(op, session.ErrRestrictedSession)
+	}
 	state, sessions, changed, err := s.resolveRequest(r)
 	if err != nil {
 		return BrowserSession{}, serrors.Wrap(op, err)
@@ -289,6 +295,12 @@ func (s *BrowserSessionService) resolveRequest(r *http.Request) (browserSessionS
 
 func (s *BrowserSessionService) resolveValue(ctx context.Context, value string) (browserSessionState, []BrowserSession, bool, error) {
 	state, migrated := decodeBrowserSessionState(value, s.now())
+	if state.hasRestrictedToken() {
+		if browser, ok := restrictedBrowserSession(ctx); ok && browser.Session.Token() == value && browser.Session.IsActive() {
+			return state, []BrowserSession{browser}, false, nil
+		}
+		return browserSessionState{}, nil, false, serrors.Wrap("core.BrowserSessionService.resolveValue", session.ErrRestrictedSession)
+	}
 	changed := migrated
 	resolved := make([]BrowserSession, 0, len(state.Entries))
 	validEntries := make([]browserSessionEntry, 0, len(state.Entries))
