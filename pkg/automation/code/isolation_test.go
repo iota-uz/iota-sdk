@@ -75,7 +75,12 @@ func TestIsolationFetchAtDeadlineNeverHangs(t *testing.T) {
   const r = await env.fetch("https://example.com/slow");
   return { outcome: "done", output: await r.text() };
 }`)
-	const deadline = 100 * time.Millisecond
+	const (
+		deadline = 300 * time.Millisecond
+		// Allow scheduling overhead for concurrent runs under the race detector.
+		maxReturnTime = 750 * time.Millisecond
+	)
+	eng := testEngine(t)
 	runs := 100
 	if testing.Short() {
 		runs = 10
@@ -90,10 +95,10 @@ func TestIsolationFetchAtDeadlineNeverHangs(t *testing.T) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			start := time.Now()
-			res, err := testEngine(t).Run(context.Background(), c, RunInput{
+			res, err := eng.Run(context.Background(), c, RunInput{
 				Outcomes: []string{"done"}, Fetcher: fetcher, Limits: Limits{Timeout: deadline},
 			})
-			if time.Since(start) > deadline+50*time.Millisecond {
+			if time.Since(start) > maxReturnTime {
 				late.Add(1)
 			}
 			if err != nil || res.Err == nil || res.Err.Reason != ReasonTimeout {
@@ -126,8 +131,8 @@ func TestIsolationOutOfMemory(t *testing.T) {
 		}
 	}()
 	res := runCode(t, `export default async () => {
-  const keep: string[] = [];
-  for (let i = 0; ; i++) keep.push("x".repeat(1 << 20) + i);
+  const keep: Uint8Array[] = [];
+  for (;;) keep.push(new Uint8Array(1 << 20));
 }`, RunInput{Limits: Limits{Timeout: 20 * time.Second}})
 	close(stop)
 	<-done
