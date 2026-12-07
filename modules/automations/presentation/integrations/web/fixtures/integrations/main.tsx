@@ -31,6 +31,7 @@ const fake: FakeOptions = {
   testDelay: Number(params.get('testDelay') ?? '0'),
   lossy: params.has('lossy'),
   oauthFail: params.get('oauthFail') ?? '',
+  oauthStartFailsOnce: params.has('oauthStartFailsOnce'),
   testFailOnce: params.has('testFailOnce'),
   refreshFails: params.has('refreshFails'),
   conflictOnce: params.has('conflictOnce') ? (params.get('conflictOnce') === 'error' ? 'error' : 'result') : '',

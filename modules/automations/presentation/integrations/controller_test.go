@@ -3,6 +3,7 @@ package integrations
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-h/templ"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,6 +27,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
+	"github.com/iota-uz/iota-sdk/pkg/clienthost"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 )
@@ -285,8 +288,52 @@ func TestRPCNameTakenAndInvalidInput(t *testing.T) {
 	assert.Contains(t, body, `"code":"not_found"`)
 }
 
+func TestOAuthPopupReceiptMatchesTheCallback(t *testing.T) {
+	f := newFixture(t)
+	f.ctrl.client = &clienthost.Controller{}
+	admin := testUserID(f.tenant, f.userID, permissions.ConnectionsManage)
+	_, body := f.call(admin, MethodOAuthStart, map[string]any{"kind": "drive", "name": "popup_drive", "popup": true})
+	start := result[OAuthStartResponse](t, body)
+	assert.Equal(t, hex.EncodeToString(services.StateHash(f.oauth.state)), start.PopupReceipt)
+
+	query := url.Values{"state": {f.oauth.state}, "code": {"accepted"}}
+	req := httptest.NewRequest(http.MethodGet, "/settings/integrations/oauth/callback?"+query.Encode(), nil)
+	req = req.WithContext(composables.WithUser(req.Context(), admin))
+	rec := httptest.NewRecorder()
+	f.ctrl.oauthCallback(rec, req)
+	require.Equal(t, http.StatusFound, rec.Code)
+	loc, err := url.Parse(rec.Header().Get("Location"))
+	require.NoError(t, err)
+	assert.NotEmpty(t, loc.Query().Get("connected"))
+	assert.Equal(t, "oauth-receipt="+start.PopupReceipt, loc.Fragment)
+	assert.NotContains(t, loc.String(), f.oauth.state)
+}
+
+func TestOAuthPopupReceiptWithoutIntegrationsPage(t *testing.T) {
+	f := newFixture(t)
+	admin := testUserID(f.tenant, f.userID, permissions.ConnectionsManage)
+	_, body := f.call(admin, MethodOAuthStart, map[string]any{"kind": "drive", "name": "headless_drive", "popup": true})
+	start := result[OAuthStartResponse](t, body)
+	require.NotEmpty(t, start.PopupReceipt)
+
+	query := url.Values{"state": {f.oauth.state}, "code": {"accepted"}}
+	req := httptest.NewRequest(http.MethodGet, "/settings/integrations/oauth/callback?"+query.Encode(), nil)
+	req = req.WithContext(templ.WithNonce(composables.WithUser(req.Context(), admin), "test-nonce"))
+	rec := httptest.NewRecorder()
+	f.ctrl.oauthCallback(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Empty(t, rec.Header().Get("Location"))
+	page := rec.Body.String()
+	assert.Contains(t, page, `data-receipt="`+start.PopupReceipt+`"`)
+	assert.Regexp(t, `data-connected-id="[0-9a-f-]{36}"`, page)
+	assert.Contains(t, page, `<script nonce="test-nonce">`)
+	assert.NotContains(t, page, f.oauth.state)
+}
+
 func TestOAuthCallbackKeepsTheFormContext(t *testing.T) {
 	f := newFixture(t)
+	f.ctrl.client = &clienthost.Controller{}
 	admin := testUserID(f.tenant, f.userID, permissions.ConnectionsManage)
 	start := func(params map[string]any) string {
 		t.Helper()

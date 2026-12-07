@@ -338,7 +338,7 @@ func (c *component) Build(b *composition.Builder) error {
 	c.buildEngine(b)
 	c.buildTasks(b)
 	if cfg.didox.IsConfigured() {
-		c.contributeDidox(b)
+		c.contributeDidox(b, cfg.origin)
 	}
 	c.contributeMCP(b, c.pages(cfg.origin))
 	composition.ProvideDefault[connectors.Directory](b, func(container *composition.Container) (connectors.Directory, error) {
@@ -814,10 +814,10 @@ const graphsPrefix = "Automations.Graphs."
 func MessageKeys() ([]string, error) { return messageKeysUnder(messagePrefix) }
 
 // GraphsMessageKeys are the locale keys the automations screens read: every key below
-// Automations.Graphs of the English locale file.
-func GraphsMessageKeys() ([]string, error) { return messageKeysUnder(graphsPrefix) }
+// Automations.Graphs and the shared connection form messages from the English locale file.
+func GraphsMessageKeys() ([]string, error) { return messageKeysUnder(graphsPrefix, messagePrefix) }
 
-func messageKeysUnder(messagePrefix string) ([]string, error) {
+func messageKeysUnder(prefixes ...string) ([]string, error) {
 	raw, err := localeFiles.ReadFile("presentation/locales/en.json")
 	if err != nil {
 		return nil, err
@@ -839,8 +839,11 @@ func messageKeysUnder(messagePrefix string) ([]string, error) {
 				walk(p, child)
 			}
 		case string:
-			if strings.HasPrefix(prefix, messagePrefix) {
-				keys = append(keys, prefix)
+			for _, root := range prefixes {
+				if strings.HasPrefix(prefix, root) {
+					keys = append(keys, prefix)
+					break
+				}
 			}
 		}
 	}

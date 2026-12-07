@@ -42,9 +42,10 @@ type Props struct {
 
 // Can is what the caller may do.
 type Can struct {
-	Author  bool `json:"author"`
-	Enable  bool `json:"enable"`
-	Operate bool `json:"operate"`
+	Author            bool `json:"author"`
+	Enable            bool `json:"enable"`
+	Operate           bool `json:"operate"`
+	ConnectionsManage bool `json:"connections_manage,omitempty"`
 }
 
 // RunStatus is engine.RunStatus.

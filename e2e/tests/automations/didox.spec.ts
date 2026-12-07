@@ -347,19 +347,29 @@ test('E-IMZO checks keys and records each Didox decision once', async ({ page, b
 });
 
 
-test('an administrator signs in with E-IMZO from Integrations', async ({ page }) => {
+test('an administrator signs in with E-IMZO and returns a receipt to the editor', async ({ page, context }) => {
 	await login(page, ADMIN, PASSWORD);
 	const saved = await rpc(page, '/settings/integrations/rpc', 'automations.connections.create', {
 		kind:'didox', name:'eimzo_company', display_name:'E-IMZO company', credentials:{ tin:TIN, auth:'eimzo' },
 	});
 	expect(saved.connection.status).toBe('needs_reauth');
 	const started = await rpc(page, '/settings/integrations/rpc', 'automations.connections.oauth_start', {
-		kind:'didox', name:'eimzo_company', connection_id:saved.connection.id,
+		kind:'didox', name:'eimzo_company', connection_id:saved.connection.id, popup:true,
 	});
-	await fakeDesktop(page, () => 'ready');
-	await page.goto(started.authorize_url);
-	await page.getByTestId('didox-widget').locator('[data-action="login"]').click();
-	await expect(page).toHaveURL(/\/settings\/integrations$/);
+	const popup = await context.newPage();
+	const connected = page.evaluate(receipt => new Promise<string>(resolve => {
+		const channel = new BroadcastChannel('automations.oauth.' + receipt);
+		channel.onmessage = event => {
+			channel.close();
+			resolve(event.data.connectedId);
+		};
+	}), started.popup_receipt);
+	await fakeDesktop(popup, () => 'ready');
+	await popup.goto(started.authorize_url);
+	await popup.getByTestId('didox-widget').locator('[data-action="login"]').click();
+	await expect(popup).toHaveURL(/\/settings\/integrations\?connected=/);
+	expect(await connected).toBe(saved.connection.id);
+	await popup.close();
 	const checked = await rpc(page, '/settings/integrations/rpc', 'automations.connections.test', { id:saved.connection.id });
 	expect(checked.ok).toBe(true);
 	expect(checked.identity).toContain('Example Company');

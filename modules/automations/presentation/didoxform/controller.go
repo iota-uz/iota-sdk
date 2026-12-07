@@ -4,11 +4,13 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -35,10 +37,11 @@ import (
 var browserScript []byte
 
 type Controller struct {
-	Form             *Form
-	Inbox            tasks.TaskInbox
-	Integrations     *services.IntegrationsService
-	IntegrationsPath string
+	Form               *Form
+	Inbox              tasks.TaskInbox
+	Integrations       *services.IntegrationsService
+	IntegrationsPath   string
+	IntegrationsOrigin string
 }
 
 func (*Controller) Descriptor() application.ControllerDescriptor {
@@ -328,14 +331,18 @@ func (c *Controller) authorize(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, r, tasks.ErrInvalidDecision)
 		return
 	}
-	if _, err = c.Form.Connector.AuthorizationTIN(r.Context(), actor.TenantID, in.State); err == nil {
-		_, _, err = c.Integrations.OAuthComplete(r.Context(), actor, in.State, in.PKCS7)
+	if _, err := c.Form.Connector.AuthorizationTIN(r.Context(), actor.TenantID, in.State); err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": tr(r.Context(), "RestartLogin", "Начните вход заново в разделе «Интеграции».")})
+		return
 	}
+	conn, _, err := c.Integrations.OAuthComplete(r.Context(), actor, in.State, in.PKCS7)
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": tr(r.Context(), "RestartLogin", "Начните вход заново в разделе «Интеграции».")})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"next": c.IntegrationsPath})
+	params := url.Values{"connected": {conn.ID.String()}, "kind": {string(conn.Kind)}, "edit": {conn.ID.String()}}
+	target := url.URL{Path: c.IntegrationsPath, RawQuery: params.Encode(), Fragment: "oauth-receipt=" + hex.EncodeToString(services.StateHash(in.State))}
+	writeJSON(w, http.StatusOK, map[string]string{"next": strings.TrimRight(c.IntegrationsOrigin, "/") + target.String()})
 }
 
 var _ application.Controller = (*Controller)(nil)

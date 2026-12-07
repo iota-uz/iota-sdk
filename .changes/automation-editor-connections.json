@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Show disconnected connector steps and triggers in the automation editor and connect accounts without leaving the graph draft."
+}

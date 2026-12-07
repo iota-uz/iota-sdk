@@ -25,7 +25,6 @@ type Entry = {
   title: string
   description: string
   icon: string
-  disabled: boolean
   note?: string
   /** Extra text the search matches but the list does not show (an event key). */
   hidden?: string
@@ -78,12 +77,12 @@ export function Palette(props: PaletteProps): JSX.Element {
     const mode = props.mode
     if (mode.kind === 'connect') {
       const out: Entry[] = [{
-        key: 'none', group: '', section: 'targets', title: t().palette.notConnected, description: '', icon: 'ignore', disabled: false,
+        key: 'none', group: '', section: 'targets', title: t().palette.notConnected, description: '', icon: 'ignore',
         choice: { kind: 'target', id: null },
       }]
       for (const node of props.graph.nodes) {
         const name = describeItem(props.graph, props.catalog, node.id, props.locale)
-        out.push({ key: `t:${node.id}`, group: t().palette.existing, section: 'targets', title: name.title, description: name.subtitle, icon: 'node', disabled: false, choice: { kind: 'target', id: node.id } })
+        out.push({ key: `t:${node.id}`, group: t().palette.existing, section: 'targets', title: name.title, description: name.subtitle, icon: 'node', choice: { kind: 'target', id: node.id } })
       }
       return out
     }
@@ -98,7 +97,6 @@ export function Palette(props: PaletteProps): JSX.Element {
           description: '',
           hidden: event.key,
           icon: event.schedule ? 'schedule' : event.manual ? 'manual' : 'event',
-          disabled: event.connected === false,
           note: event.connected === false ? t().palette.noConnection : undefined,
           choice: { kind: 'trigger', event: event.key },
         })
@@ -117,7 +115,6 @@ export function Palette(props: PaletteProps): JSX.Element {
           title: node.title,
           description: node.description,
           icon: node.icon ?? node.behavior,
-          disabled: node.connected === false,
           note: node.connected === false ? t().palette.noConnection : undefined,
           choice: { kind: 'node', type: node.type },
         })
@@ -131,8 +128,6 @@ export function Palette(props: PaletteProps): JSX.Element {
     if (!q) return entries()
     return entries().filter((e) => fold(e.title).includes(q) || fold(e.description).includes(q) || fold(e.group).includes(q) || fold(e.hidden ?? '').includes(q))
   })
-
-  const selectable = createMemo(() => filtered().filter((e) => !e.disabled))
 
   // Filtering reflows the list without a jump: a group and an entry that stay in the results keep their
   // elements (the group objects are cached by key, the entries come from one memo), only new ones fade in.
@@ -161,10 +156,10 @@ export function Palette(props: PaletteProps): JSX.Element {
   const groups = () => grouped().order
   const itemsOf = (group: Group) => grouped().items.get(group.key) ?? []
 
-  const activeEntry = () => selectable()[Math.min(active(), selectable().length - 1)]
+  const activeEntry = () => filtered()[Math.min(active(), filtered().length - 1)]
 
   const move = (delta: number) => {
-    const count = selectable().length
+    const count = filtered().length
     if (count === 0) return
     setActive((i) => (i + delta + count) % count)
     queueMicrotask(() => list?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }))
@@ -247,7 +242,7 @@ export function Palette(props: PaletteProps): JSX.Element {
             setActive(0)
           }}
         />
-        <span class="ae-palette__count" aria-live="polite">{t().palette.count(selectable().length, entries().filter((e) => !e.disabled).length)}</span>
+        <span class="ae-palette__count" aria-live="polite">{t().palette.count(filtered().length, entries().length)}</span>
       </div>
       <div ref={list} id={listId} class="ae-palette__list" role="listbox" aria-label={title()}>
         <Show when={noEvents()}>
@@ -271,18 +266,15 @@ export function Palette(props: PaletteProps): JSX.Element {
                     <div
                       id={`${listId}-${entry.key}`}
                       class="ae-palette__item"
-                      classList={{ 'ae-palette__item--active': selected(), 'ae-palette__item--disabled': entry.disabled }}
+                      classList={{ 'ae-palette__item--active': selected() }}
                       role="option"
                       aria-selected={selected()}
-                      aria-disabled={entry.disabled}
                       data-choice={entry.key}
                       onPointerMove={() => {
-                        const index = selectable().indexOf(entry)
+                        const index = filtered().indexOf(entry)
                         if (index >= 0 && index !== active()) setActive(index)
                       }}
-                      onClick={() => {
-                        if (!entry.disabled) props.onPick(entry.choice)
-                      }}
+                      onClick={() => props.onPick(entry.choice)}
                     >
                       <span class="ae-palette__icon"><Icon name={entry.icon} /></span>
                       <span class="ae-palette__text">

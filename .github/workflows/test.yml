@@ -454,9 +454,9 @@ jobs:
         working-directory: web/automation-editor
         run: pnpm e2e
 
-      - name: Automations screens scenarios (AL1–AL10 of #1339)
+      - name: Automations screens and in-editor connection scenarios
         working-directory: modules/automations/presentation/graphs/web
-        run: node fixtures/automations/build-css.mjs && pnpm exec playwright test --grep "AL|layout"
+        run: node fixtures/automations/build-css.mjs && pnpm exec playwright test --grep "AL|layout|Connector setup"
 
       - name: Touch (Chromium CDP and WebKit iPad)
         working-directory: web/automation-editor

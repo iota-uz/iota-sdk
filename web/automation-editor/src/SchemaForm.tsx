@@ -59,6 +59,7 @@ export type SchemaFormProps = {
   onChange(next: Record<string, unknown>): void
   readOnly: boolean
   locale: EditorLocale
+  itemKind?: 'trigger'
   nodeType: string
   nodeId: string
   graph: AutomationGraph
@@ -208,7 +209,7 @@ export function SchemaForm(props: SchemaFormProps) {
           // The value, params, read-only state and graph are read through getters: the host's control stays
           // mounted while they change (a picker keeps its search and focus) and reads them reactively.
           const slot = createMemo(() => props.fieldSlot?.({
-            nodeType: props.nodeType, nodeId: props.nodeId, param: name, onChange, onParamsChange: props.onChange,
+            nodeType: props.nodeType, nodeId: props.nodeId, param: name, onChange, ...(props.itemKind ? { itemKind: props.itemKind } : {}), onParamsChange: props.onChange,
             get value() { return props.value[name] },
             get params() { return props.value },
             get readOnly() { return props.readOnly },
@@ -733,7 +734,7 @@ function SourceField(props: {
   const groupLabel = (g: string | undefined) => (g === 'private' ? st().sourceGroups.private : g === 'group' ? st().sourceGroups.group : g ?? '')
   const load = async (query: string): Promise<ComboboxOption[]> => {
     if (!search) return []
-    const found = await search(props.source, query, { nodeType: props.ctx.props.nodeType, params: props.ctx.props.value })
+    const found = await search(props.source, query, { nodeType: props.ctx.props.nodeType, ...(props.ctx.props.itemKind ? { itemKind: props.ctx.props.itemKind } : {}), params: props.ctx.props.value })
     const out: ComboboxOption[] = []
     let last: string | undefined
     for (const o of found) {

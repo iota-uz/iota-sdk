@@ -46,7 +46,7 @@ func (c *component) newDidox(container *composition.Container, cfg settingsCfg) 
 	})
 }
 
-func (c *component) contributeDidox(b *composition.Builder) {
+func (c *component) contributeDidox(b *composition.Builder, origin string) {
 	subjects.Contribute(b, didox.SubjectEntity, func(*composition.Container) (subjects.Namer, error) {
 		return subjects.NamerFunc(func(_ context.Context, viewer spi.Subject, _ string) (string, string, error) {
 			label := localizedLabel(map[string]string{
@@ -88,7 +88,7 @@ func (c *component) contributeDidox(b *composition.Builder) {
 		if err != nil {
 			return nil, err
 		}
-		ctrl := &didoxform.Controller{Form: f, Integrations: svc, IntegrationsPath: integrations.DefaultPath}
+		ctrl := &didoxform.Controller{Form: f, Integrations: svc, IntegrationsPath: integrations.DefaultPath, IntegrationsOrigin: origin}
 		if inbox != nil {
 			ctrl.Inbox = inbox
 		}
