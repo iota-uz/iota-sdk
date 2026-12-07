@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Add opt-in read-only browser sessions with absolute expiry, credential generation invalidation, and pre-router HTTP enforcement."
+}

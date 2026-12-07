@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"path"
 
@@ -27,15 +28,16 @@ import (
 type Option func(*options)
 
 type options struct {
-	logger                  *logrus.Logger
-	before                  []mux.MiddlewareFunc
-	after                   []mux.MiddlewareFunc
-	notFoundHandler         http.Handler
-	methodNotAllowedHandler http.Handler
-	corsOrigins             []string
-	rateLimit               *RateLimitOptions
-	securityHeaders         *middleware.CSPOptions
-	securityHeadersOff      bool
+	restrictedBrowserSessions RestrictedBrowserSessionGuard
+	logger                    *logrus.Logger
+	before                    []mux.MiddlewareFunc
+	after                     []mux.MiddlewareFunc
+	notFoundHandler           http.Handler
+	methodNotAllowedHandler   http.Handler
+	corsOrigins               []string
+	rateLimit                 *RateLimitOptions
+	securityHeaders           *middleware.CSPOptions
+	securityHeadersOff        bool
 }
 
 type RateLimitOptions struct {
@@ -43,6 +45,18 @@ type RateLimitOptions struct {
 	GlobalRPS int
 	Storage   string
 	RedisURL  string
+}
+
+// RestrictedBrowserSessionGuard enforces browser-session policy before routing.
+type RestrictedBrowserSessionGuard interface {
+	Middleware(http.Handler) http.Handler
+}
+
+// WithRestrictedBrowserSessions enforces the policies before the SDK router.
+func WithRestrictedBrowserSessions(sessions RestrictedBrowserSessionGuard) Option {
+	return func(o *options) {
+		o.restrictedBrowserSessions = sessions
+	}
 }
 
 func WithBeforeMiddleware(middlewareFns ...mux.MiddlewareFunc) Option {
@@ -166,6 +180,7 @@ func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 		middleware.Cors(cfg.corsOrigins...),
 	)
 
+	var preRouterRateLimit mux.MiddlewareFunc
 	if cfg.rateLimit != nil && cfg.rateLimit.Enabled {
 		var store limiter.Store
 		switch cfg.rateLimit.Storage {
@@ -179,13 +194,25 @@ func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 		default:
 			store = middleware.NewMemoryStore()
 		}
-		stack = append(stack,
-			middleware.TracedMiddleware("rateLimit"),
-			middleware.RateLimit(middleware.RateLimitConfig{
-				RequestsPerPeriod: cfg.rateLimit.GlobalRPS,
-				Store:             store,
-			}),
-		)
+		rateConfig := middleware.RateLimitConfig{
+			RequestsPerPeriod: cfg.rateLimit.GlobalRPS,
+			Store:             store,
+		}
+		traceRateLimit := middleware.TracedMiddleware("rateLimit")
+		if cfg.restrictedBrowserSessions == nil {
+			stack = append(stack, traceRateLimit, middleware.RateLimit(rateConfig))
+		} else {
+			rateConfig.KeyFunc = func(r *http.Request) string {
+				if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+					return host
+				}
+				return r.RemoteAddr
+			}
+			rateLimit := middleware.RateLimit(rateConfig)
+			preRouterRateLimit = func(next http.Handler) http.Handler {
+				return traceRateLimit(rateLimit(next))
+			}
+		}
 	}
 
 	stack = append(stack,
@@ -201,6 +228,16 @@ func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 		cfg.methodNotAllowedHandler,
 	)
 	srv.Logger = cfg.logger
+	if cfg.restrictedBrowserSessions != nil {
+		providePool := middleware.Provide(constants.PoolKey, rt.Pool)
+		srv.preRouter = func(next http.Handler) http.Handler {
+			guarded := providePool(cfg.restrictedBrowserSessions.Middleware(next))
+			if preRouterRateLimit != nil {
+				return preRouterRateLimit(guarded)
+			}
+			return guarded
+		}
+	}
 	srv.runDefaults = append(srv.runDefaults, WithRuntime(rt))
 	if httpCfg, resolveErr := composition.Resolve[*httpconfig.Config](rt.Container()); resolveErr == nil && httpCfg != nil {
 		srv.Timeouts = Timeouts{
