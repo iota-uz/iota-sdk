@@ -165,14 +165,17 @@ func TestQueueTimeoutIsErrBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = eng.Close(context.Background()) }()
-	slow := mustCompile(t, LangJS, `export default async () => { const end = Date.now() + 400; while (Date.now() < end) {} return { outcome: "done" } }`)
-	go func() { _, _ = eng.Run(context.Background(), slow, RunInput{Outcomes: []string{"done"}}) }()
-	time.Sleep(100 * time.Millisecond)
-	start := time.Now()
-	_, err = eng.Run(context.Background(), slow, RunInput{Outcomes: []string{"done"}})
-	if !errors.Is(err, ErrBusy) || time.Since(start) > 200*time.Millisecond {
-		t.Fatalf("got %v after %s", err, time.Since(start))
+	t.Cleanup(func() { _ = eng.Close(context.Background()) })
+	running, resume := runUntilLog(t, eng, `return { outcome: "done" }`)
+
+	c := mustCompile(t, LangJS, `export default async () => ({ outcome: "done" })`)
+	_, err = eng.Run(context.Background(), c, RunInput{Outcomes: []string{"done"}})
+	if !errors.Is(err, ErrBusy) {
+		t.Fatalf("queued run returned %v, want ErrBusy", err)
+	}
+	resume()
+	if err := <-running; err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -181,15 +184,59 @@ func TestCloseDuringARunIsAHostError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := mustCompile(t, LangJS, `export default async () => { for (;;) {} }`)
-	go func() {
-		time.Sleep(100 * time.Millisecond)
-		_ = eng.Close(context.Background())
-	}()
-	res, err := eng.Run(context.Background(), c, RunInput{Outcomes: []string{"done"}, Limits: Limits{Timeout: 5 * time.Second}})
-	if err == nil {
-		t.Fatalf("no host error, result %+v", res.Err)
+	t.Cleanup(func() { _ = eng.Close(context.Background()) })
+	running, resume := runUntilLog(t, eng, `for (;;) {}`)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := eng.Close(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Close while the instance is in a host call returned %v, want context.Canceled", err)
 	}
+	resume()
+	ctx, cancel = context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := eng.Close(ctx); err != nil {
+		t.Fatalf("waiting for shutdown: %v", err)
+	}
+	if err := <-running; !errors.Is(err, errClosed) {
+		t.Fatalf("interrupted run returned %v, want errClosed", err)
+	}
+}
+
+type blockingLogSink struct {
+	started chan struct{}
+	resume  chan struct{}
+}
+
+func (s blockingLogSink) Log(_, _ string) {
+	close(s.started)
+	<-s.resume
+}
+
+func runUntilLog(t *testing.T, eng Engine, body string) (<-chan error, func()) {
+	t.Helper()
+	sink := blockingLogSink{started: make(chan struct{}), resume: make(chan struct{})}
+	resume := sync.OnceFunc(func() { close(sink.resume) })
+	t.Cleanup(resume)
+	script := mustCompile(t, LangJS, `export default async (_, env) => { env.log("started"); `+body+` }`)
+	result := make(chan error, 1)
+	go func() {
+		res, err := eng.Run(context.Background(), script, RunInput{
+			Outcomes: []string{"done"}, Logger: sink, Limits: Limits{Timeout: 15 * time.Second},
+		})
+		if err == nil && res.Err != nil {
+			err = res.Err
+		}
+		result <- err
+	}()
+	select {
+	case <-sink.started:
+	case err := <-result:
+		t.Fatalf("run finished before logging: %v", err)
+	case <-time.After(15 * time.Second):
+		t.Fatal("run never reached the log call")
+	}
+	return result, resume
 }
 
 // Header-heavy requests are bounded by their exact staged bytes, whatever the code did to the built-ins
