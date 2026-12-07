@@ -28,7 +28,7 @@ export type OutcomeRule =
   | { fixed: string[]; optional?: { param: string; outcome: string } }
   | { from: { param: string; field?: string }; fixed?: string[]; optional?: { param: string; outcome: string } }
 
-/** Catalog view of #1322 for one tenant and author (already filtered by connections and permissions). */
+/** Catalog view of #1322 for one tenant and author (filtered by permissions). */
 export type EditorCatalog = {
   revision: string
   events: CatalogEvent[]
@@ -52,8 +52,10 @@ export type CatalogEvent = {
   /** Manual trigger with an input form. */
   manual?: boolean
   schedule?: boolean
-  /** false → the palette marks the event "no connection" and does not offer it. */
+  /** false → the palette marks the event "no connection" until a connection is available. */
   connected?: boolean
+  requires?: string[]
+  tenant_connection_only?: boolean
   /** Recipient keys of the event's notification definition: what a notify node may name as participants. */
   participants?: string[]
 }
@@ -75,8 +77,10 @@ export type CatalogNode = {
   output: JsonSchema | null
   /** ConnectorKind; the host fills the connection picker through fieldSlot. */
   connector?: string
-  /** false → the palette marks the type "no connection" and does not offer it. */
+  /** false → the palette marks the type "no connection" until a connection is available. */
   connected?: boolean
+  requires?: string[]
+  tenant_connection_only?: boolean
   /** Set for a call node: false → a Test node is confirmed as an irreversible effect. */
   idempotent?: boolean
   /** What a dry run does with the node. */

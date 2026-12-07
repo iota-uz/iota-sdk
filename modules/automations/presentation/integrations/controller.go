@@ -8,6 +8,7 @@ package integrations
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
@@ -330,7 +331,11 @@ func (c *Controller) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	back := func(params url.Values) {
 		w.Header().Set("Cache-Control", "no-store")
-		http.Redirect(w, r, c.cfg.Path+"?"+params.Encode(), http.StatusFound)
+		target := url.URL{Path: c.cfg.Path, RawQuery: params.Encode()}
+		if state := q.Get("state"); state != "" {
+			target.Fragment = "oauth-receipt=" + hex.EncodeToString(services.StateHash(state))
+		}
+		http.Redirect(w, r, target.String(), http.StatusFound)
 	}
 	// failed sends the browser back to the form the sign-in started from: the connector, the names
 	// typed in it, or the connection being re-authorized. A state that is not this user's carries none.

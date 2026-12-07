@@ -115,7 +115,7 @@ func actor(ctx context.Context, perms ...string) (engine.Actor, error) {
 }
 
 func canOf(sub spi.Subject, agent bool) Can {
-	return Can{Author: sub.Has(permAuthor), Enable: sub.Has(permEnable) && !agent, Operate: sub.Has(permOperate)}
+	return Can{Author: sub.Has(permAuthor), Enable: sub.Has(permEnable) && !agent, Operate: sub.Has(permOperate), ConnectionsManage: sub.Has(permissions.ConnectionsManage.Name())}
 }
 
 func forbidden(msg string) error {
