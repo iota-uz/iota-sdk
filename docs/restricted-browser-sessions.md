@@ -25,7 +25,9 @@ sessions, err := services.NewRestrictedBrowserSessions(browserSessions,
 ```
 
 Pass `server.WithRestrictedBrowserSessions(sessions)` to `server.New`. The SDK
-installs the guard outside the router and supplies database access. On a custom
+installs the guard outside the router and supplies database access. When enabled,
+the server rate limit runs before the guard and keys requests by the TCP peer
+IP. Requests from a reverse proxy share its peer IP. On a custom
 server, wrap the entire handler in `sessions.Middleware(handler)` and provide
 database access in an outer context middleware. The guard must run before route
 matching, authentication, dispatch to public or private handlers, and any
@@ -67,8 +69,11 @@ The guard rejects unsafe methods, upgrades, method overrides, and core login,
 onboarding and GraphQL paths. Its sole write-method exception is a bodyless POST
 to the SDK's `/logout`. Ordinary session revocation also deletes restricted
 sessions. The cookie carries one opaque session token and cannot participate in
-account switching or session updates. Requests carrying an invalid restricted
-cookie return 401 for a fresh redemption or cookie cleanup.
+account switching or session updates. A missing, inactive, unregistered, or
+generation-mismatched restricted session returns 401 and expires the SID cookie
+so a subsequent redemption can proceed. Duplicate SID cookies involving a
+restricted token, or an encoded restricted cookie, return 403. Clear the
+conflicting cookies before retrying.
 
 `Generation(ctx, tenantID)` must return the same current non-secret version
 across replicas. Return an empty value to disable issuance and resolution.

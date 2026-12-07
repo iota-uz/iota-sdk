@@ -156,7 +156,7 @@ func (s *RestrictedBrowserSessions) Middleware(next http.Handler) http.Handler {
 		ctx := r.Context()
 		sess, err := s.browser.sessionService.GetBrowserSessionByToken(ctx, restrictedToken)
 		if errors.Is(err, persistence.ErrSessionNotFound) {
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			s.rejectInvalidSession(w)
 			return
 		}
 		if err != nil {
@@ -165,7 +165,7 @@ func (s *RestrictedBrowserSessions) Middleware(next http.Handler) http.Handler {
 		}
 		policy, ok := s.policies[sess.Audience()]
 		if !ok || !sess.IsActive() || !matchesGeneration(ctx, sess, policy) {
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			s.rejectInvalidSession(w)
 			return
 		}
 		if !restrictedRequestAllowed(r, policy) {
@@ -175,7 +175,7 @@ func (s *RestrictedBrowserSessions) Middleware(next http.Handler) http.Handler {
 		userCtx := composables.WithTenantID(ctx, sess.TenantID())
 		u, err := s.browser.userRepo.GetByID(userCtx, sess.UserID())
 		if errors.Is(err, persistence.ErrUserNotFound) {
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			s.rejectInvalidSession(w)
 			return
 		}
 		if err != nil {
@@ -183,13 +183,18 @@ func (s *RestrictedBrowserSessions) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		if u.TenantID() != sess.TenantID() || u.IsBlocked() || u.IsPendingOnboarding() {
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			s.rejectInvalidSession(w)
 			return
 		}
 
 		browser := BrowserSession{Session: sess, User: u, Active: true}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, restrictedBrowserKey{}, browser)))
 	})
+}
+
+func (s *RestrictedBrowserSessions) rejectInvalidSession(w http.ResponseWriter) {
+	s.browser.Clear(w)
+	http.Error(w, "Unauthorized", http.StatusUnauthorized)
 }
 
 func matchesGeneration(ctx context.Context, sess session.Session, policy RestrictedBrowserPolicy) bool {
@@ -243,14 +248,5 @@ func hasRestrictedBrowserToken(value string) bool {
 		return session.IsRestrictedToken(value)
 	}
 	state, _ := decodeBrowserSessionState(value, time.Time{})
-	return state.hasRestrictedToken()
-}
-
-func (s browserSessionState) hasRestrictedToken() bool {
-	for _, entry := range s.Entries {
-		if session.IsRestrictedToken(entry.Token) {
-			return true
-		}
-	}
-	return false
+	return state.restricted
 }

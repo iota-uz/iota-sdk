@@ -244,13 +244,28 @@ func TestRestrictedBrowserSessions_MountedRoutes(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, selected.Code)
 	require.Equal(t, "/users", selected.Header().Get("Location"))
 
+	entries := []map[string]string{{"token": ordinaryCookie.Value}}
+	for i := 1; i < services.MaxBrowserSessions; i++ {
+		entries = append(entries, map[string]string{"token": uuid.NewString()})
+	}
+	entries = append(entries, map[string]string{"token": adminCookie.Value})
 	state, err := json.Marshal(map[string]any{
-		"version": 1, "active": ordinaryCookie.Value,
-		"entries": []map[string]string{{"token": ordinaryCookie.Value}, {"token": adminCookie.Value}},
+		"version": 1, "active": ordinaryCookie.Value, "entries": entries,
 	})
 	require.NoError(t, err)
 	mixedCookie := &http.Cookie{Name: adminCookie.Name, Value: "v1." + base64.RawURLEncoding.EncodeToString(state)}
 	assert.Equal(t, http.StatusForbidden, request(http.MethodGet, "/users", mixedCookie, "", nil).Code)
+	assert.Equal(t, http.StatusForbidden, request(http.MethodPost, "/login/session?next=/users", mixedCookie, selection, formHeaders).Code)
+	ordinarySession, err := store.GetByToken(env.Ctx, ordinaryCookie.Value)
+	require.NoError(t, err)
+	_, err = browser.Add(env.Ctx, mixedCookie.Value, ordinarySession)
+	require.ErrorIs(t, err, session.ErrRestrictedSession)
+	switchReq := httptest.NewRequest(http.MethodPost, "/login/session", nil).WithContext(env.Ctx)
+	switchReq.AddCookie(mixedCookie)
+	_, err = browser.Resolve(nil, switchReq)
+	require.ErrorIs(t, err, session.ErrRestrictedSession)
+	_, err = browser.Activate(httptest.NewRecorder(), switchReq, services.BrowserSessionReference(ordinaryCookie.Value))
+	require.ErrorIs(t, err, session.ErrRestrictedSession)
 
 	signIn := url.Values{"Email": {admin.Email().Value()}, "Password": {password}}.Encode()
 	result := request(http.MethodPost, "/login", nil, signIn, formHeaders)
@@ -274,26 +289,40 @@ func TestRestrictedBrowserSessions_MountedRoutes(t *testing.T) {
 	assert.Equal(t, http.StatusFound, request(http.MethodGet, "/users", ordinary("unregistered"), "", nil).Code)
 	assert.Equal(t, http.StatusFound, request(http.MethodGet, "/users", ordinary(audience), "", nil).Code)
 
+	assertInvalidCookie := func(path string, cookie *http.Cookie) {
+		t.Helper()
+		res := request(http.MethodGet, path, cookie, "", nil)
+		require.Equal(t, http.StatusUnauthorized, res.Code)
+		expired := res.Result().Cookies()
+		require.Len(t, expired, 1)
+		assert.Negative(t, expired[0].MaxAge)
+		assert.Equal(t, cookie.Name, expired[0].Name)
+		assert.Equal(t, cookie.Path, expired[0].Path)
+		assert.Equal(t, cookie.Domain, expired[0].Domain)
+		assert.Equal(t, cookie.Secure, expired[0].Secure)
+		assert.Equal(t, cookie.SameSite, expired[0].SameSite)
+	}
+
 	assert.Equal(t, http.StatusSeeOther, request(http.MethodPost, "/logout", memberCookie, "", nil).Code)
-	assert.Equal(t, http.StatusUnauthorized, request(http.MethodGet, "/verify-safe", memberCookie, "", nil).Code)
+	assertInvalidCookie("/verify-safe", memberCookie)
 	revoked := create(member)
 	require.NoError(t, store.TerminateSession(env.Ctx, revoked.Value))
-	assert.Equal(t, http.StatusUnauthorized, request(http.MethodGet, "/verify-safe", revoked, "", nil).Code)
+	assertInvalidCookie("/verify-safe", revoked)
 
 	expired := create(admin)
 	tx, err := composables.UseTx(env.Ctx)
 	require.NoError(t, err)
 	_, err = tx.Exec(env.Ctx, "UPDATE sessions SET expires_at = now() - interval '1 hour' WHERE token = $1 AND tenant_id = $2", expired.Value, env.Tenant.ID)
 	require.NoError(t, err)
-	assert.Equal(t, http.StatusUnauthorized, request(http.MethodGet, "/verify-safe", expired, "", nil).Code)
+	assertInvalidCookie("/verify-safe", expired)
 
 	generation = ""
-	assert.Equal(t, http.StatusUnauthorized, request(http.MethodGet, "/users", adminCookie, "", nil).Code)
+	assertInvalidCookie("/users", adminCookie)
 	_, err = restricted.Create(env.Ctx, audience, admin.ID(), "policy-1")
 	require.ErrorIs(t, err, session.ErrRestrictedSession)
 	generation = "policy-2"
 	_, err = restricted.Create(env.Ctx, audience, admin.ID(), "policy-1")
 	require.ErrorIs(t, err, session.ErrRestrictedSession)
-	assert.Equal(t, http.StatusUnauthorized, request(http.MethodGet, "/users", adminCookie, "", nil).Code)
+	assertInvalidCookie("/users", adminCookie)
 	assert.Equal(t, http.StatusOK, request(http.MethodGet, "/users", create(admin), "", nil).Code)
 }
