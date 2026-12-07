@@ -136,8 +136,14 @@ func WithLogger(l *slog.Logger) EngineOption {
 	}
 }
 
+type sandboxRuntime interface {
+	Instance(context.Context, ...kafig.InstanceOption) (*kafig.Instance, error)
+	Compile(context.Context, string, ...kafig.EvalOption) ([]byte, error)
+	Close(context.Context) error
+}
+
 type engine struct {
-	rt        *kafig.Runtime
+	rt        sandboxRuntime
 	cache     wazero.CompilationCache
 	jsHeap    uint32
 	logger    *slog.Logger

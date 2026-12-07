@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	kafig "github.com/iota-uz/kafig/kafig-go"
 )
 
 // heapPeak samples the live Go heap (as of each collection) while fn runs and returns its peak growth.
@@ -289,38 +291,66 @@ func TestHostMemoryHeaderHeavyFetches(t *testing.T) {
 
 // A compile left unfinished by the run that started it keeps that run's slot until it ends.
 func TestUnfinishedCompileKeepsItsSlot(t *testing.T) {
-	eng, err := NewEngine(context.Background(), WithMaxConcurrent(1), WithQueueTimeout(5*time.Millisecond))
+	raw, err := NewEngine(context.Background(), WithMaxConcurrent(1), WithQueueTimeout(50*time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = eng.Close(context.Background()) }()
-	trivial := mustCompile(t, LangJS, `export default async () => ({ outcome: "done" })`)
-	in := RunInput{Outcomes: []string{"done"}}
-	if _, err := eng.Run(context.Background(), trivial, in); err != nil { // its bytecode is cached now
-		t.Fatal(err)
+	eng := raw.(*engine)
+	t.Cleanup(func() { _ = eng.Close(context.Background()) })
+	resume := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(resume) })
+	t.Cleanup(unblock)
+	started := make(chan context.Context, 1)
+	eng.rt = blockingCompiler{sandboxRuntime: eng.rt, started: started, resume: resume}
+
+	script := mustCompile(t, LangJS, `export default async () => ({ outcome: "done" })`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := eng.Run(ctx, script, RunInput{Outcomes: []string{"done"}})
+		result <- err
+	}()
+	var compileCtx context.Context
+	select {
+	case compileCtx = <-started:
+	case err := <-result:
+		t.Fatalf("run finished before compile started: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("compile did not start")
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "// %d\n", time.Now().UnixNano())
-	for i := 0; b.Len() < MaxSourceChars-200; i++ {
-		fmt.Fprintf(&b, "globalThis.v%d = [%d, { k: %d > 1 }];\n", i, i, i)
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("run returned %v, want context.Canceled", err)
 	}
-	b.WriteString(`export default async () => ({ outcome: "done" })`)
-	big := mustCompile(t, LangJS, b.String())
-	res, err := eng.Run(context.Background(), big, RunInput{Outcomes: []string{"done"}, Limits: Limits{Timeout: time.Millisecond}})
-	if err != nil || res.Err == nil {
-		t.Fatalf("big run: %v %+v", err, res)
-	}
-	if _, err := eng.Run(context.Background(), trivial, in); !errors.Is(err, ErrBusy) {
+	if _, err := eng.Run(context.Background(), script, RunInput{}); !errors.Is(err, ErrBusy) {
 		t.Fatalf("a run took the slot of an unfinished compile: %v", err)
 	}
-	deadline := time.Now().Add(compileTimeout)
-	for {
-		if _, err := eng.Run(context.Background(), trivial, in); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the slot never came back")
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := eng.Close(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Close with a blocked compile returned %v, want context.Canceled", err)
 	}
+	select {
+	case <-compileCtx.Done():
+		if !errors.Is(compileCtx.Err(), context.Canceled) {
+			t.Fatalf("compile ended with %v, want context.Canceled", compileCtx.Err())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not cancel the compile")
+	}
+	unblock()
+	if err := eng.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type blockingCompiler struct {
+	sandboxRuntime
+	started chan<- context.Context
+	resume  <-chan struct{}
+}
+
+func (c blockingCompiler) Compile(ctx context.Context, _ string, _ ...kafig.EvalOption) ([]byte, error) {
+	c.started <- ctx
+	<-c.resume
+	return nil, ctx.Err()
 }
