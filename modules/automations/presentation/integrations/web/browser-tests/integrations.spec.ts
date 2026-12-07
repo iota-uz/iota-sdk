@@ -678,3 +678,22 @@ test('Secrets: without an encryption key no value can be saved — no «Add secr
   await expect(page.getByTestId('secret-add')).toBeEnabled()
   await expect(page.getByTestId('secrets-not-configured')).toHaveCount(0)
 })
+
+test('an OAuth callback publishes its result to the editor tab', async ({ page, context }) => {
+  const receipt = '1'.repeat(64)
+  await open(page)
+  await page.evaluate((key) => {
+    const channel = new BroadcastChannel('automations.oauth.' + key)
+    channel.onmessage = (event) => {
+      document.documentElement.dataset.oauthConnection = event.data.connectedId
+      channel.close()
+    }
+  }, receipt)
+  const callback = await context.newPage()
+  try {
+    await callback.goto('/?connected=' + SALES_ID + '&kind=telegram_bot#oauth-receipt=' + receipt)
+    await expect(page.locator('html')).toHaveAttribute('data-oauth-connection', SALES_ID)
+  } finally {
+    await callback.close()
+  }
+})

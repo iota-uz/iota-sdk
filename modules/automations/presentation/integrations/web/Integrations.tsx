@@ -49,7 +49,6 @@ const Integrations: Component<SolidRouteProps<Props>> = (props) => (
 export default Integrations
 
 const Screen: Component<SolidRouteProps<Props>> = (props) => {
-  publishOAuthReturn(window.location)
   const host = useClientHost()
   const toast = useToast()
   const init = props.route.initial
@@ -75,6 +74,7 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
 
   const [online, setOnline] = createSignal(typeof navigator === 'undefined' ? true : navigator.onLine)
   onMount(() => {
+    publishOAuthReturn(window.location)
     const up = () => { setOnline(true); refetch() }
     const down = () => setOnline(false)
     window.addEventListener('online', up)
