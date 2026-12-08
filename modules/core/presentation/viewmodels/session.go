@@ -29,6 +29,10 @@ type Session struct {
 // SessionToViewModel converts a domain session entity to a presentation ViewModel
 func SessionToViewModel(s session.Session, currentToken string) *Session {
 	deviceInfo := useragent.Parse(s.UserAgent())
+	tokenID, err := session.ReferenceHash(s.Reference())
+	if err != nil {
+		tokenID = session.HashToken(s.Reference())
+	}
 
 	// Build browser string
 	browser := deviceInfo.Browser
@@ -43,16 +47,16 @@ func SessionToViewModel(s session.Session, currentToken string) *Session {
 	}
 
 	return &Session{
-		TokenDisplay: truncateToken(session.StoredToken(s.Token())),
+		TokenDisplay: truncateToken(tokenID),
 		Device:       deviceInfo.Device,
 		Browser:      browser,
 		OS:           osStr,
 		IPAddress:    hostOnly(s.IP()),
 		CreatedAt:    s.CreatedAt().Format("2006-01-02 15:04:05"),
 		CreatedAtISO: s.CreatedAt().UTC().Format(time.RFC3339),
-		IsCurrent:    session.TokenReference(s.Token()) == session.TokenReference(currentToken),
+		IsCurrent:    s.Reference() == session.TokenReference(currentToken),
 		Icon:         deviceInfo.Icon,
-		TokenID:      hashToken(s.Token()),
+		TokenID:      tokenID,
 	}
 }
 
@@ -84,12 +88,6 @@ func truncateToken(token string) string {
 	return token[:4] + "..."
 }
 
-// hashToken creates a SHA-256 hash of the token for safe storage/comparison
-// We use this instead of the raw token to avoid exposing sensitive data
-func hashToken(token string) string {
-	return session.StoredToken(token)
-}
-
 // AdminSessionViewModel represents a session with enriched user information
 // for admin global sessions page.
 //
@@ -113,6 +111,6 @@ func NewAdminSessionViewModelContext(ctx context.Context, sess session.Session, 
 	return &AdminSessionViewModel{
 		Session:  SessionToViewModelContext(ctx, sess, currentToken),
 		User:     user,
-		RawToken: session.TokenReference(sess.Token()),
+		RawToken: sess.Reference(),
 	}
 }

@@ -53,14 +53,25 @@ before this upgrade can still contain old credentials and retain their existing
 access and retention requirements.
 
 Repository authentication methods (`GetByToken`, `GetByTokenAnyTenant`, and
-`GetByTokenAndAudience`) accept client credentials and return the presented
-credential on the resolved session, so cookie renewal and browser switching
-continue to work. List methods instead return non-authenticating `sha256:<hash>`
-references in `Session.Token()`. Use the new tenant-scoped `GetByReference` for
-management lookups. Update, delete, and delete-other-session operations support
-these references; never put a list reference into a client cookie. Custom
-`session.Repository` implementations must implement `GetByReference` with tenant
-isolation and must keep credential lookup separate from reference lookup.
+`GetByTokenAndAudience`) always hash the entire client credential, including
+credentials starting with `sha256:`. The resolved session retains that credential
+for cookies and browser switching. `StoredToken` and `TokenReference` always take
+credentials; `ReferenceHash` only validates and decodes management references.
 
-Custom `session.Session` implementations must expose `IsRestricted()`; repository
-mappers must preserve that classification independently of the token value.
+Every session exposes its canonical `Reference()` and whether it has a client
+credential through `HasCredential()`. List and management reads explicitly return
+management-only sessions (`WithReference`), retaining their reference in `Token()`
+for compatibility. Never use that value as a cookie. Representation is not inferred
+from the string prefix.
+
+Use credential operations `Update`, `Delete`, `TerminateSession`, and
+`TerminateUserSession` for client credentials. Use tenant-scoped `GetByReference`,
+`UpdateByReference`, `DeleteByReference`, and `TerminateUserSessionByReference` for
+management identifiers. The two operation families never fall back to each other.
+`DeleteAllExceptToken` always takes a client credential. Reference-based updates
+still enforce the stored restricted-session classification.
+
+Custom `session.Repository` implementations must implement the reference operations
+with tenant isolation. Custom `session.Session` implementations must expose
+`IsRestricted()`, `Reference()`, and `HasCredential()` and preserve their meaning
+independently of the text of the token.

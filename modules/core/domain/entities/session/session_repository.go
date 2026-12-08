@@ -47,8 +47,10 @@ type Repository interface {
 	GetByUserID(ctx context.Context, userID uint) ([]Session, error)
 	Create(ctx context.Context, user Session) error
 	Update(ctx context.Context, user Session) error
+	UpdateByReference(ctx context.Context, reference string, data Session) error
 	UpdateStatus(ctx context.Context, id uint, status SessionStatus) error
 	Delete(ctx context.Context, token string) error
+	DeleteByReference(ctx context.Context, reference string) error
 	DeleteByUserID(ctx context.Context, userID uint) ([]Session, error)
 	DeleteAllExceptToken(ctx context.Context, userID uint, exceptToken string) (int, error)
 }

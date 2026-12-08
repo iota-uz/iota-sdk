@@ -362,6 +362,7 @@ func ToDomainSession(dbSession *models.Session) session.Session {
 	opts := []session.Option{
 		session.WithCreatedAt(dbSession.CreatedAt),
 		session.WithRestricted(dbSession.Restricted),
+		session.WithReference("sha256:" + dbSession.Token),
 		session.WithExpiresAt(dbSession.ExpiresAt),
 	}
 
