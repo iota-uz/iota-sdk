@@ -70,6 +70,7 @@ func TestExcelExporter_ColumnWidths(t *testing.T) {
 	}
 
 	exportBoth(t, opts, nil, source, func(t *testing.T, f *excelize.File) {
+		t.Helper()
 		for col, want := range map[string]float64{"A": 30, "B": excel.DefaultColumnWidth, "C": 8.5, "D": 12} {
 			width, err := f.GetColWidth("TestSheet", col)
 			require.NoError(t, err)
@@ -96,6 +97,7 @@ func TestExcelExporter_TitleRowsAndHeaderRow(t *testing.T) {
 	}
 
 	exportBoth(t, opts, nil, source, func(t *testing.T, f *excelize.File) {
+		t.Helper()
 		const sheet = "TestSheet"
 		assert.Equal(t, "Agent acts", cellText(t, f, sheet, "A1"))
 		merged, err := f.GetMergeCells(sheet)
@@ -151,6 +153,7 @@ func TestExcelExporter_TitleRowsAndHeaderRow(t *testing.T) {
 		noHeaders.IncludeHeaders = false
 		noHeaders.TitleRows = []excel.TitleRow{{Values: []any{"Title"}}}
 		exportBoth(t, noHeaders, nil, source, func(t *testing.T, f *excelize.File) {
+			t.Helper()
 			assert.Equal(t, "Title", cellText(t, f, "TestSheet", "A1"))
 			assert.Equal(t, "1", cellText(t, f, "TestSheet", "A2"))
 			assert.Equal(t, "2", cellText(t, f, "TestSheet", "A3"))
@@ -179,6 +182,7 @@ func TestExcelExporter_StyleNumberFormat(t *testing.T) {
 	}
 
 	exportBoth(t, nil, styles, source, func(t *testing.T, f *excelize.File) {
+		t.Helper()
 		const sheet = "TestSheet"
 		assert.Equal(t, 3, cellStyleOf(t, f, sheet, "A2").NumFmt)
 		assert.Equal(t, "1,234,567", cellText(t, f, sheet, "A2"))
@@ -207,6 +211,7 @@ func TestExcelExporter_StyleBorder(t *testing.T) {
 	}
 
 	exportBoth(t, nil, styles, source, func(t *testing.T, f *excelize.File) {
+		t.Helper()
 		header := cellStyleOf(t, f, "TestSheet", "A1")
 		require.Len(t, header.Border, 4)
 		for _, border := range header.Border {
@@ -244,6 +249,7 @@ func TestExcelExporter_ColumnStyles(t *testing.T) {
 	}
 
 	exportBoth(t, nil, styles, source, func(t *testing.T, f *excelize.File) {
+		t.Helper()
 		const sheet = "TestSheet"
 		plain := cellStyleOf(t, f, sheet, "A3")
 		require.NotNil(t, plain.Font)
@@ -330,12 +336,14 @@ func TestExcelExporter_KeepDefaultSheet(t *testing.T) {
 
 	recreated := excel.DefaultOptions()
 	exportBoth(t, recreated, nil, source, func(t *testing.T, f *excelize.File) {
+		t.Helper()
 		assert.Equal(t, map[int]string{2: "TestSheet"}, f.GetSheetMap(), "default: Sheet1 is deleted, a new sheet is created")
 	})
 
 	kept := excel.DefaultOptions()
 	kept.KeepDefaultSheet = true
 	exportBoth(t, kept, nil, source, func(t *testing.T, f *excelize.File) {
+		t.Helper()
 		assert.Equal(t, map[int]string{1: "TestSheet"}, f.GetSheetMap(), "Sheet1 is renamed in place")
 		assert.Equal(t, "1", cellText(t, f, "TestSheet", "A2"))
 	})
