@@ -178,6 +178,56 @@ styleOpts := &excel.StyleOptions{
 exporter := excel.NewExcelExporter(exportOpts, styleOpts)
 ```
 
+### Report layout: titles, widths, number formats, borders
+
+Every option below is opt-in; without them the workbook is byte-for-byte what
+earlier versions wrote (pinned by `testdata/golden`).
+
+```go
+exportOpts := excel.DefaultOptions()
+exportOpts.TitleRows = []excel.TitleRow{
+    {
+        Values:      []any{"Agent acts"},
+        Style:       &excel.CellStyle{Font: &excel.FontStyle{Bold: true, Size: 14}},
+        MergeAcross: true, // A1 to the table's last column
+        Height:      24,
+    },
+    {Values: []any{"Period", excel.Date(from), excel.Date(to)}},
+}
+exportOpts.HeaderRow = 4                         // 0 = right after the title rows
+exportOpts.ColumnWidths = []float64{12, 40, 18}  // others keep DefaultColumnWidth (15)
+exportOpts.KeepDefaultSheet = true               // rename Sheet1 instead of recreating it
+
+styleOpts := excel.DefaultStyleOptions()
+styleOpts.HeaderStyle.Border = &excel.BorderStyle{Type: "thin"} // all four sides, black
+styleOpts.DataStyle.Border = &excel.BorderStyle{Type: "thin", Color: "#BFBFBF"}
+styleOpts.Columns = []*excel.CellStyle{
+    nil,                        // column A: DataStyle
+    {Font: &excel.FontStyle{Bold: true, Size: 10}},
+    {CustomNumFmt: "#,##0.00"}, // column C: money, still numeric
+}
+```
+
+- `AutoFilter` and `FreezeHeader` follow `HeaderRow`.
+- A style's `NumFmt` / `CustomNumFmt` replaces the format picked for the
+  value's type (`FloatNumberFormat`, a numeric's scale, the date-time format);
+  an `excel.Cell{NumberFormat: ...}` still wins over it.
+- A column style replaces only the parts it sets; `AlternateRow` still fills
+  the column unless the column sets `Fill`.
+
+### Several sheets
+
+```go
+data, err := exporter.ExportSheets(ctx,
+    excel.Sheet{DataSource: summary},
+    excel.Sheet{DataSource: lines, Options: linesOpts, Styles: linesStyles}, // nil keeps the exporter's
+)
+// or exporter.ExportSheetsToWriter(ctx, w, ...) for the streaming writer
+```
+
+Sheets are named by `GetSheetName()` (unique, case-insensitive) and written in
+order; the first is active.
+
 ### Typed workbook cells
 
 Both `Export` and streaming `ExportToWriter` preserve numbers, booleans and
@@ -304,6 +354,13 @@ func NewExcelExporter(opts *ExportOptions, styleOpts *StyleOptions) *ExcelExport
 
 // Export data to Excel format
 func (e *ExcelExporter) Export(ctx context.Context, datasource DataSource) ([]byte, error)
+
+// Stream to w with flat memory
+func (e *ExcelExporter) ExportToWriter(ctx context.Context, w io.Writer, datasource DataSource) error
+
+// Several data sources as the sheets of one workbook
+func (e *ExcelExporter) ExportSheets(ctx context.Context, sheets ...Sheet) ([]byte, error)
+func (e *ExcelExporter) ExportSheetsToWriter(ctx context.Context, w io.Writer, sheets ...Sheet) error
 ```
 
 ### Export Options
@@ -316,6 +373,10 @@ type ExportOptions struct {
     DateTimeNumberFormat string // Excel display format for native time.Time values
     FloatNumberFormat string // Excel display format for floating-point values
     MaxRows        int    // Maximum rows to export (0 = unlimited)
+    ColumnWidths   []float64        // Width per column (0 = DefaultColumnWidth)
+    TitleRows      []excel.TitleRow // Lines above the table
+    HeaderRow      int              // 1-based header row (0 = after TitleRows)
+    KeepDefaultSheet bool           // Rename Sheet1 instead of recreating it
 }
 ```
 
