@@ -18,6 +18,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/automation/code"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
 	"github.com/iota-uz/iota-sdk/pkg/automation/graph"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
 
@@ -472,7 +473,7 @@ func (p *InboundPoller) pollOne(ctx context.Context, t polled, now time.Time) (t
 	// The batch and the cursor commit together, under the connection's row lock: only while this poll
 	// still owns the claim and its credentials (the version it read, still connected) are the
 	// connection's. Events and a cursor of credentials a reauthorization replaced meanwhile are dropped.
-	err = p.commitPoll(ctx, t, owner, c.Version, evs, pollState{Cursor: next, NextAt: ptrTime(now.Add(interval))}, state.Cursor, fence)
+	err = p.commitPoll(ctx, t, owner, c.Version, evs, pollState{Cursor: next, NextAt: mapping.Ptr(now.Add(interval))}, state.Cursor, fence)
 	switch {
 	case errors.Is(err, errBaselineFenced):
 		// A graph was enabled while the baseline was taken: the connection is used now, and its cursor stays
@@ -584,8 +585,6 @@ func isUnauthorized(err error) bool {
 	return errors.As(err, &ce) && ce.Code == catalog.CallUnauthorized
 }
 
-func ptrTime(t time.Time) *time.Time { return &t }
-
 // errClaimLost: the poll's claim of the connection passed to another poller before its batch committed.
 var errClaimLost = errors.New("automation poller: the claim of the connection was lost")
 
@@ -654,7 +653,7 @@ func (p *InboundPoller) claim(ctx context.Context, t polled, interval time.Durat
 		}
 		owner = uuid.NewString()
 		claimed := st
-		claimed.Owner, claimed.LeaseUntil, claimed.NextAt = owner, ptrTime(now.Add(interval+pollLease)), ptrTime(now.Add(interval))
+		claimed.Owner, claimed.LeaseUntil, claimed.NextAt = owner, mapping.Ptr(now.Add(interval+pollLease)), mapping.Ptr(now.Add(interval))
 		b, err := json.Marshal(claimed)
 		if err != nil {
 			return nil, err
@@ -686,7 +685,7 @@ func (p *InboundPoller) endClaim(ctx context.Context, t polled, owner string, ne
 		if cur.Owner != owner {
 			return raw, nil
 		}
-		cur.Owner, cur.LeaseUntil, cur.NextAt = "", nil, ptrTime(next)
+		cur.Owner, cur.LeaseUntil, cur.NextAt = "", nil, mapping.Ptr(next)
 		b, err := json.Marshal(cur)
 		if err != nil {
 			return nil, err
