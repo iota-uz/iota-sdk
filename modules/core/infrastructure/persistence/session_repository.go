@@ -10,6 +10,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence/models"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
+	"github.com/iota-uz/iota-sdk/pkg/serrors"
 
 	"github.com/go-faster/errors"
 )
@@ -266,13 +267,14 @@ func (g *SessionRepository) GetByTokenAndAudience(ctx context.Context, token str
 
 // GetByReference is for management operations, never authentication.
 func (g *SessionRepository) GetByReference(ctx context.Context, reference string) (session.Session, error) {
+	const op serrors.Op = "SessionRepository.GetByReference"
 	tenantID, err := composables.UseTenantID(ctx)
 	if err != nil {
-		return nil, err
+		return nil, serrors.Wrap(op, err)
 	}
 	sessions, err := g.querySessions(ctx, selectSessionQuery+" WHERE token = $1 AND tenant_id = $2", session.StoredToken(reference), tenantID)
 	if err != nil {
-		return nil, err
+		return nil, serrors.Wrap(op, err)
 	}
 	if len(sessions) == 0 {
 		return nil, ErrSessionNotFound

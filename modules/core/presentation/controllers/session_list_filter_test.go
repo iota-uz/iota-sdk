@@ -63,8 +63,9 @@ func TestSessionController_List_FilterChips(t *testing.T) {
 		require.NoError(t, sessionService.Create(env.Ctx, &session.CreateDTO{
 			UserID: userID, TenantID: env.Tenant.ID, IP: ip, UserAgent: "chip-agent", Token: token, Status: status,
 		}))
-		_, err := env.Tx.Exec(env.Ctx, `UPDATE sessions SET created_at = $1::timestamptz WHERE token = $2`, createdAt, token)
+		tag, err := env.Tx.Exec(env.Ctx, `UPDATE sessions SET created_at = $1::timestamptz WHERE token = $2 AND tenant_id = $3`, createdAt, session.HashToken(token), env.Tenant.ID)
 		require.NoError(t, err)
+		require.EqualValues(t, 1, tag.RowsAffected())
 	}
 	addSession("chip-alice-old", alice, "10.1.0.1", session.StatusActive, "2026-01-10T10:00:00Z")
 	addSession("chip-alice-2fa", alice, "10.1.0.2", session.StatusPending2FA, "2026-03-10T10:00:00Z")

@@ -38,7 +38,7 @@ func TestAccountSessionController_FilterChips(t *testing.T) {
 	// Sessions are written in the suite transaction; date them there too.
 	tx, err := composables.UseTx(env.Ctx)
 	require.NoError(t, err)
-	tag, err := tx.Exec(env.Ctx, `UPDATE sessions SET created_at = $1 WHERE token = $2`, time.Date(2020, 3, 10, 12, 0, 0, 0, time.UTC), "chips-old-token")
+	tag, err := tx.Exec(env.Ctx, `UPDATE sessions SET created_at = $1 WHERE token = $2 AND tenant_id = $3`, time.Date(2020, 3, 10, 12, 0, 0, 0, time.UTC), session.HashToken("chips-old-token"), env.Tenant.ID)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, tag.RowsAffected())
 
