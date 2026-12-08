@@ -8,20 +8,7 @@ import (
 )
 
 type registryOrderTestProvider struct {
-	id         string
-	priority   int
-	entityType string
-}
-
-func (p registryOrderTestProvider) ProviderID() string {
-	return p.id
-}
-
-func (p registryOrderTestProvider) Capabilities() ProviderCapabilities {
-	return ProviderCapabilities{
-		EntityTypes:   []string{p.entityType},
-		IndexPriority: p.priority,
-	}
+	StaticProvider
 }
 
 func (p registryOrderTestProvider) StreamDocuments(context.Context, ProviderScope, DocumentBatchEmitter) error {
@@ -30,10 +17,10 @@ func (p registryOrderTestProvider) StreamDocuments(context.Context, ProviderScop
 
 func TestProviderRegistryAllOrdersByPriorityThenID(t *testing.T) {
 	registry := NewProviderRegistry()
-	registry.Register(registryOrderTestProvider{id: "gamma", priority: 100, entityType: "gamma"})
-	registry.Register(registryOrderTestProvider{id: "alpha", priority: 300, entityType: "alpha"})
-	registry.Register(registryOrderTestProvider{id: "beta", priority: 300, entityType: "beta"})
-	registry.Register(registryOrderTestProvider{id: "delta", priority: 50, entityType: "delta"})
+	registry.Register(registryOrderTestProvider{StaticProvider{ID: "gamma", IndexPriority: 100, EntityType: "gamma"}})
+	registry.Register(registryOrderTestProvider{StaticProvider{ID: "alpha", IndexPriority: 300, EntityType: "alpha"}})
+	registry.Register(registryOrderTestProvider{StaticProvider{ID: "beta", IndexPriority: 300, EntityType: "beta"}})
+	registry.Register(registryOrderTestProvider{StaticProvider{ID: "delta", IndexPriority: 50, EntityType: "delta"}})
 
 	providers := registry.All()
 	ids := make([]string, 0, len(providers))
@@ -42,4 +29,5 @@ func TestProviderRegistryAllOrdersByPriorityThenID(t *testing.T) {
 	}
 
 	require.Equal(t, []string{"alpha", "beta", "gamma", "delta"}, ids)
+	require.Equal(t, ProviderCapabilities{EntityTypes: []string{"alpha"}, IndexPriority: 300}, providers[0].Capabilities())
 }
