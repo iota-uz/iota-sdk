@@ -2,7 +2,9 @@
 
 `WithLogger` and `LogTransport` redact credentials before passing fields to
 Logrus. Redaction is always active, including with zero-value options and with
-body logging disabled. Requests and responses sent over the wire are unchanged.
+body logging disabled. Redaction changes logged copies, preserving forwarded
+request and response contents. `WithLogger` can reject requests during body
+parsing as described below.
 
 Headers named Authorization, Proxy-Authorization, Cookie, Set-Cookie or X-Api-Key,
 and headers containing token, secret, signature, password or key (case
@@ -12,10 +14,18 @@ URLs redact query values named sig or code and names containing secret, token,
 password, key, authorization or signature. URL user information is also redacted.
 JSON (including nested objects and arrays) and URL-encoded form bodies redact
 values whose keys contain secret, token, password, key, authorization or
-signature. Malformed and unsupported bodies are replaced with `[REDACTED]`;
-raw-body fallback is deliberately unavailable. Transport errors use a generic
-log message because error strings can contain credential-bearing URLs; callers
-still receive the original error.
+signature. XML and unsupported body formats are represented as `[REDACTED]`
+when logged; raw-body fallback is deliberately unavailable.
+
+With default options, `WithLogger` parses JSON, URL-encoded form, and XML request
+bodies on POST, PUT, PATCH, and DELETE requests before invoking the handler.
+Malformed bodies receive HTTP 400 without invoking the handler. The middleware
+logs a generic parse-error message and omits the request body, rather than
+logging it as `[REDACTED]`. Disabling request-body logging skips this parsing.
+Response-body logging and `LogTransport` instead represent malformed bodies as
+`[REDACTED]` without rejecting or changing the response or outgoing request.
+Transport errors use a generic log message because error strings can contain
+credential-bearing URLs; callers still receive the original error.
 
 Consumers may add case-insensitive name fragments using `LoggerOptions.RedactHeaders`
 and `LoggerOptions.RedactKeys`, or the corresponding fields on `LogTransport`.
