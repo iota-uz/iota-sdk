@@ -148,7 +148,13 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 						return
 					}
 					r.Body = io.NopCloser(bytes.NewBuffer(bodyBuf.Bytes()))
-					fieldsLogger.WithField("request-body", parseBody(bodyBuf.String(), reqContentType, opts.RedactKeys...)).Info("request-body parsed")
+					requestBody, err := parseBodyForLog(bodyBuf.String(), reqContentType, opts.RedactKeys...)
+					if err != nil {
+						fieldsLogger.Error("failed to parse request-body")
+						http.Error(w, "failed to parse request-body", http.StatusBadRequest)
+						return
+					}
+					fieldsLogger.WithField("request-body", requestBody).Info("request-body parsed")
 				}
 
 				propagator := propagation.TraceContext{}

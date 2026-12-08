@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"encoding/json"
+	"encoding/xml"
 	"mime"
 	"net/http"
 	"net/url"
@@ -94,20 +95,31 @@ func redactJSONSecrets(v interface{}, extra ...string) interface{} {
 
 // parseBody fails closed for malformed or unsupported bodies: raw credentials never reach a logger.
 func parseBody(raw string, contentType string, extra ...string) interface{} {
+	body, _ := parseBodyForLog(raw, contentType, extra...)
+	return body
+}
+
+func parseBodyForLog(raw string, contentType string, extra ...string) (interface{}, error) {
 	mediaType, _, err := mime.ParseMediaType(contentType)
 	if err != nil {
-		return redactedValue
+		return redactedValue, nil
 	}
 	switch {
 	case mediaType == "application/json" || strings.HasSuffix(mediaType, "+json"):
 		var out interface{}
-		if json.Unmarshal([]byte(raw), &out) == nil {
-			return redactJSONSecrets(out, extra...)
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			return redactedValue, err
 		}
+		return redactJSONSecrets(out, extra...), nil
 	case mediaType == "application/x-www-form-urlencoded":
-		if values, err := url.ParseQuery(raw); err == nil {
-			return formatFormValues(values, extra...)
+		values, err := url.ParseQuery(raw)
+		if err != nil {
+			return redactedValue, err
 		}
+		return formatFormValues(values, extra...), nil
+	case mediaType == "application/xml" || mediaType == "text/xml":
+		var out interface{}
+		return redactedValue, xml.Unmarshal([]byte(raw), &out)
 	}
-	return redactedValue
+	return redactedValue, nil
 }

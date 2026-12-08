@@ -122,3 +122,24 @@ func TestLogTransportErrorDoesNotLeakURL(t *testing.T) {
 	require.ErrorIs(t, err, original)
 	require.NotContains(t, output.String(), "private-credential")
 }
+
+func TestWithLoggerMalformedBody(t *testing.T) {
+	for contentType, body := range map[string]string{
+		"application/json":                  `{"token":"private-credential"`,
+		"application/x-www-form-urlencoded": "token=%zzprivate-credential",
+		"application/xml":                   "<token>private-credential",
+	} {
+		t.Run(contentType, func(t *testing.T) {
+			var output bytes.Buffer
+			logger := logrus.New()
+			logger.SetOutput(&output)
+			handler := WithLogger(logger, DefaultLoggerOptions(), &headers.Config{RequestID: "X-Request-ID", RealIP: "X-Real-IP"})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("malformed body reached handler") }))
+			req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(body))
+			req.Header.Set("Content-Type", contentType)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, req)
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			require.NotContains(t, output.String(), "private-credential")
+		})
+	}
+}
