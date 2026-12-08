@@ -7,6 +7,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/lens/explore"
 	"github.com/iota-uz/iota-sdk/pkg/lens/panel"
 	lensspec "github.com/iota-uz/iota-sdk/pkg/lens/spec"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	"github.com/stretchr/testify/require"
 )
 
@@ -54,7 +55,7 @@ func TestDocument_CompilesMetricExplorers(t *testing.T) {
 						},
 						Edges: []lensspec.ExplorerEdge{{
 							PointKey: "leaf",
-							Action:   actionSpecPtr(action.Navigate("{{ portfolio_url }}")),
+							Action:   mapping.Ptr(action.Navigate("{{ portfolio_url }}")),
 						}},
 					}},
 				}},
@@ -82,5 +83,3 @@ func TestDocument_CompilesMetricExplorers(t *testing.T) {
 	require.Equal(t, panel.KindTable, sourceData.Panel.Kind)
 	require.Len(t, sourceData.Panel.Columns, 2)
 }
-
-func actionSpecPtr(spec action.Spec) *action.Spec { return &spec }

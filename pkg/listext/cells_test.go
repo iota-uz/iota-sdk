@@ -8,10 +8,9 @@ import (
 
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/manifest"
 	"github.com/iota-uz/iota-sdk/pkg/listext"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	"github.com/iota-uz/iota-sdk/pkg/shellext"
 )
-
-func ptr(s string) *string { return &s }
 
 func TestValueWireJSONIsWhatTheBrowserRendererReceives(t *testing.T) {
 	cases := []struct {
@@ -20,11 +19,11 @@ func TestValueWireJSONIsWhatTheBrowserRendererReceives(t *testing.T) {
 		want any
 	}{
 		{"null", listext.Value{Type: manifest.Type{Kind: manifest.KindInt}}, nil},
-		{"int is a number", listext.Value{Type: manifest.Type{Kind: manifest.KindInt}, Raw: ptr("30")}, int64(30)},
-		{"bool is a bool", listext.Value{Type: manifest.Type{Kind: manifest.KindBool}, Raw: ptr("true")}, true},
-		{"int64 stays exact text", listext.Value{Type: manifest.Type{Kind: manifest.KindInt64}, Raw: ptr("9007199254740993")}, "9007199254740993"},
-		{"decimal stays exact text", listext.Value{Type: manifest.Type{Kind: manifest.KindDecimal}, Raw: ptr("12.50")}, "12.50"},
-		{"enum is its text", listext.Value{Type: manifest.Type{Kind: manifest.KindEnum}, Raw: ptr("gold")}, "gold"},
+		{"int is a number", listext.Value{Type: manifest.Type{Kind: manifest.KindInt}, Raw: mapping.Ptr("30")}, int64(30)},
+		{"bool is a bool", listext.Value{Type: manifest.Type{Kind: manifest.KindBool}, Raw: mapping.Ptr("true")}, true},
+		{"int64 stays exact text", listext.Value{Type: manifest.Type{Kind: manifest.KindInt64}, Raw: mapping.Ptr("9007199254740993")}, "9007199254740993"},
+		{"decimal stays exact text", listext.Value{Type: manifest.Type{Kind: manifest.KindDecimal}, Raw: mapping.Ptr("12.50")}, "12.50"},
+		{"enum is its text", listext.Value{Type: manifest.Type{Kind: manifest.KindEnum}, Raw: mapping.Ptr("gold")}, "gold"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { assert.Equal(t, c.want, c.v.WireJSON()) })
@@ -36,7 +35,7 @@ func TestViewCellsShareTheRowForRenderersAndKeepTheRendererOfTheColumn(t *testin
 	score := listext.Column{Contribution: listext.Contribution{ID: "acme.score"}, Type: manifest.Type{Kind: manifest.KindInt}}
 	view := listext.NewView(&listext.Plan{Columns: []listext.Column{tier, score}, Native: "crm.client"}, listext.Request{}, "en")
 	require.NotNil(t, view)
-	view.SetRow("5", []listext.Value{{Type: tier.Type, Raw: ptr("gold")}, {Type: score.Type, Raw: ptr("30")}})
+	view.SetRow("5", []listext.Value{{Type: tier.Type, Raw: mapping.Ptr("gold")}, {Type: score.Type, Raw: mapping.Ptr("30")}})
 
 	cells := view.Cells("5")
 	require.Len(t, cells, 2)

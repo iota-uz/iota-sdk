@@ -19,6 +19,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/lens/frame"
 	"github.com/iota-uz/iota-sdk/pkg/lens/panel"
 	"github.com/iota-uz/iota-sdk/pkg/lens/runtime"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	sdkmoney "github.com/iota-uz/iota-sdk/pkg/money"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
@@ -568,13 +569,13 @@ func convertPresentation(hints panel.PresentationHints) *Presentation {
 		presentation.BridgeLayout = BridgeLayoutWaterfall
 	}
 	if hints.NonSortable {
-		presentation.Sortable = boolPtr(false)
+		presentation.Sortable = mapping.Ptr(false)
 	}
 	if hints.NonExpandable {
-		presentation.Expandable = boolPtr(false)
+		presentation.Expandable = mapping.Ptr(false)
 	}
 	if hints.NonExportable {
-		presentation.Exportable = boolPtr(false)
+		presentation.Exportable = mapping.Ptr(false)
 	}
 	presentation.RowGroupField = hints.RowGroupField
 	presentation.LineSeries = append([]string(nil), hints.LineSeries...)
@@ -586,8 +587,6 @@ func convertPresentation(hints panel.PresentationHints) *Presentation {
 	}
 	return &presentation
 }
-
-func boolPtr(v bool) *bool { return &v }
 
 // buildMetricFlow maps a metric_flow panel's builder stages onto the wire
 // config. Per-element actions go through the same convertAction(a, true) path

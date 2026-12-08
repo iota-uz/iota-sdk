@@ -8,6 +8,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/lens/format"
 	"github.com/iota-uz/iota-sdk/pkg/lens/frame"
 	"github.com/iota-uz/iota-sdk/pkg/lens/panel"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	"github.com/stretchr/testify/require"
 )
 
@@ -286,7 +287,7 @@ func TestConfigureProgressivePresentationDeclaresDeferredComparisonContract(t *t
 		{ID: "map", Dataset: "metrics", Kind: panel.KindMap, Fields: panel.FieldMapping{Value: panel.Ref("value")}},
 		{ID: "table", Dataset: "metrics", Kind: panel.KindTable, Columns: []panel.TableColumn{
 			{Field: panel.Ref("product"), Label: "Product"},
-			{Field: panel.Ref("margin"), Label: "Margin", Formatter: formatPtr(format.Money("UZS", 0))},
+			{Field: panel.Ref("margin"), Label: "Margin", Formatter: mapping.Ptr(format.Money("UZS", 0))},
 		}},
 	}}}}
 
@@ -316,8 +317,6 @@ func TestConfigureProgressivePresentationDeclaresDeferredComparisonContract(t *t
 	require.Nil(t, dashboard.Rows[0].Panels[1].Trend)
 	require.False(t, dashboard.Rows[0].Panels[2].ComparisonUnsupported)
 }
-
-func formatPtr(value format.Spec) *format.Spec { return &value }
 
 func tableFieldNames(columns []panel.TableColumn) []string {
 	fields := make([]string, len(columns))

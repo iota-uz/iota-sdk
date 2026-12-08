@@ -15,6 +15,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/manifest"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/pool"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/spi"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
 
@@ -88,7 +89,7 @@ func (e *Engine) Serve(ctx context.Context) {
 	// Workers are tracked by this call's hub and wait group, never by those
 	// of a later Serve.
 	startWorkers(ctx, hub, wg, pkgSlots, func(ctx context.Context, sig <-chan struct{}) {
-		e.worker(ctx, claimFilter{native: boolPtr(false)}, sig)
+		e.worker(ctx, claimFilter{native: mapping.Ptr(false)}, sig)
 	})
 	startNatives := func() bool {
 		natives, err := e.allNatives()
@@ -97,7 +98,7 @@ func (e *Engine) Serve(ctx context.Context) {
 			return false
 		}
 		for id, nc := range natives {
-			filter := claimFilter{native: boolPtr(true), workflow: id}
+			filter := claimFilter{native: mapping.Ptr(true), workflow: id}
 			startWorkers(ctx, hub, wg, nc.Concurrency, func(ctx context.Context, sig <-chan struct{}) { e.worker(ctx, filter, sig) })
 		}
 		return true

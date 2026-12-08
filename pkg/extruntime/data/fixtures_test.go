@@ -24,8 +24,6 @@ func enumT(vals ...string) manifest.Type {
 
 func refT(entity string) manifest.Type { return manifest.Type{Kind: manifest.KindRef, Entity: entity} }
 
-func ptr[T any](v T) *T { return &v }
-
 // insuranceV1 is the reference package: a customer, a policy with every
 // storable type, and an overlay on crm.client.
 func insuranceV1() *manifest.Manifest {

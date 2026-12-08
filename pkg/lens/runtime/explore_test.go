@@ -10,6 +10,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/lens/explore"
 	"github.com/iota-uz/iota-sdk/pkg/lens/frame"
 	"github.com/iota-uz/iota-sdk/pkg/lens/panel"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	"github.com/stretchr/testify/require"
 )
 
@@ -85,7 +86,7 @@ func TestValidate_AcceptsExploreActionWithoutURL(t *testing.T) {
 	t.Parallel()
 
 	dashboard := explorerDashboard(t)
-	dashboard.Rows[0].Panels[0].Action = actionSpecRuntime(action.Explore("metric", "focus"))
+	dashboard.Rows[0].Panels[0].Action = mapping.Ptr(action.Explore("metric", "focus"))
 	require.NoError(t, Validate(dashboard))
 }
 
@@ -179,7 +180,7 @@ func TestValidate_RejectsExploreActionWithMissingBranch(t *testing.T) {
 	t.Parallel()
 
 	dashboard := explorerDashboard(t)
-	dashboard.Rows[0].Panels[0].Action = actionSpecRuntime(action.Explore("metric", "missing"))
+	dashboard.Rows[0].Panels[0].Action = mapping.Ptr(action.Explore("metric", "missing"))
 	err := Validate(dashboard)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "missing explorer branch")
@@ -240,5 +241,3 @@ func testFrames(t *testing.T, name string) *frame.FrameSet {
 	require.NoError(t, err)
 	return set
 }
-
-func actionSpecRuntime(spec action.Spec) *action.Spec { return &spec }

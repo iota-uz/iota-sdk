@@ -1,0 +1,1 @@
+{"bump":"minor","summary":"Add mapping.Ptr, a pointer helper that keeps zero values (unlike mapping.Pointer), and replace SDK-local &v pointer helpers with it."}

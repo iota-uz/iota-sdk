@@ -76,3 +76,27 @@ func TestToInterfaceSlice(t *testing.T) {
 		assert.Equal(t, expected, result)
 	})
 }
+
+func TestPtr(t *testing.T) {
+	t.Parallel()
+
+	zero := mapping.Ptr(0)
+	if assert.NotNil(t, zero) {
+		assert.Equal(t, 0, *zero)
+	}
+	empty := mapping.Ptr("")
+	if assert.NotNil(t, empty) {
+		assert.Empty(t, *empty)
+	}
+	f := mapping.Ptr(false)
+	if assert.NotNil(t, f) {
+		assert.False(t, *f)
+	}
+	assert.Nil(t, mapping.Pointer(0), "Pointer keeps returning nil for zero values")
+
+	v := 42
+	p := mapping.Ptr(v)
+	*p = 7
+	assert.Equal(t, 42, v, "mutation through the pointer must not change the argument")
+	assert.Equal(t, 7, *p)
+}
