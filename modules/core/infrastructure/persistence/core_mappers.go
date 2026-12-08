@@ -342,7 +342,7 @@ func ToDBSession(s session.Session) *models.Session {
 	return &models.Session{
 		UserID:    s.UserID(),
 		TenantID:  s.TenantID().String(),
-		Token:     s.Token(),
+		Token:     session.StoredToken(s.Token()),
 		IP:        s.IP(),
 		UserAgent: s.UserAgent(),
 		CreatedAt: s.CreatedAt(),
@@ -372,7 +372,7 @@ func ToDomainSession(dbSession *models.Session) session.Session {
 	}
 
 	return session.New(
-		dbSession.Token,
+		"sha256:"+dbSession.Token,
 		dbSession.UserID,
 		tenantID,
 		dbSession.IP,

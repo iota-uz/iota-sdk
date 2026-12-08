@@ -62,6 +62,8 @@ func WithStatus(status SessionStatus) Option {
 
 // Session represents a user session
 type Session interface {
+	// Token is the client credential after authentication, or a non-authenticating
+	// reference on sessions returned by list methods.
 	Token() string
 	UserID() uint
 	TenantID() uuid.UUID

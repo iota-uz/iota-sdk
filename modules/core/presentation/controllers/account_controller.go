@@ -336,7 +336,7 @@ func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) 
 	sessionVMs := make([]*viewmodels.Session, 0, len(sessions))
 	hasOtherSessions := false
 	for _, s := range sessions {
-		isCurrent := s.Token() == currentToken
+		isCurrent := session.TokenReference(s.Token()) == session.TokenReference(currentToken)
 		if !isCurrent {
 			hasOtherSessions = true
 		}
@@ -453,7 +453,7 @@ func (c *AccountController) RevokeSession(w http.ResponseWriter, r *http.Request
 	}
 
 	// Prevent revoking current session
-	if sessionToRevoke == currentToken {
+	if session.TokenReference(sessionToRevoke) == session.TokenReference(currentToken) {
 		logger.Error("cannot revoke current session")
 		errorPayload, err := json.Marshal(map[string]string{
 			"message": pageCtx.T("Account.Sessions.CannotRevokeCurrent"),

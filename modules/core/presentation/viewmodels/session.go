@@ -3,7 +3,6 @@ package viewmodels
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"net"
 	"time"
@@ -44,14 +43,14 @@ func SessionToViewModel(s session.Session, currentToken string) *Session {
 	}
 
 	return &Session{
-		TokenDisplay: truncateToken(s.Token()),
+		TokenDisplay: truncateToken(session.StoredToken(s.Token())),
 		Device:       deviceInfo.Device,
 		Browser:      browser,
 		OS:           osStr,
 		IPAddress:    hostOnly(s.IP()),
 		CreatedAt:    s.CreatedAt().Format("2006-01-02 15:04:05"),
 		CreatedAtISO: s.CreatedAt().UTC().Format(time.RFC3339),
-		IsCurrent:    s.Token() == currentToken,
+		IsCurrent:    session.TokenReference(s.Token()) == session.TokenReference(currentToken),
 		Icon:         deviceInfo.Icon,
 		TokenID:      hashToken(s.Token()),
 	}
@@ -88,23 +87,22 @@ func truncateToken(token string) string {
 // hashToken creates a SHA-256 hash of the token for safe storage/comparison
 // We use this instead of the raw token to avoid exposing sensitive data
 func hashToken(token string) string {
-	hash := sha256.Sum256([]byte(token))
-	return fmt.Sprintf("%x", hash)
+	return session.StoredToken(token)
 }
 
 // AdminSessionViewModel represents a session with enriched user information
 // for admin global sessions page.
 //
-// SECURITY NOTE: This struct contains the RawToken which should only be
-// exposed in admin-gated UI contexts (requires SessionDelete permission).
+// RawToken is retained for source compatibility and carries a non-authenticating
+// reference on persisted session lists.
 type AdminSessionViewModel struct {
 	*Session        // Embed existing Session viewmodel
 	User     *User  // User who owns this session
-	RawToken string // Store raw token for admin operations (revoking sessions)
+	RawToken string // Session reference for revocation
 }
 
 // NewAdminSessionViewModel creates an AdminSessionViewModel with user info
-// Includes the raw token for admin operations like session revocation
+// Includes the session reference for revocation
 func NewAdminSessionViewModel(sess session.Session, user *User, currentToken string) *AdminSessionViewModel {
 	return NewAdminSessionViewModelContext(context.Background(), sess, user, currentToken)
 }
@@ -115,6 +113,6 @@ func NewAdminSessionViewModelContext(ctx context.Context, sess session.Session, 
 	return &AdminSessionViewModel{
 		Session:  SessionToViewModelContext(ctx, sess, currentToken),
 		User:     user,
-		RawToken: sess.Token(), // Store raw token for admin operations
+		RawToken: session.TokenReference(sess.Token()),
 	}
 }

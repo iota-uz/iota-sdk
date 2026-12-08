@@ -45,6 +45,17 @@ func (s *SessionService) GetByToken(ctx context.Context, id string) (session.Ses
 	return s.repo.GetByToken(ctx, id)
 }
 
+func (s *SessionService) GetByReference(ctx context.Context, reference string) (session.Session, error) {
+	return s.repo.GetByReference(ctx, reference)
+}
+
+func (s *SessionService) resolveSession(ctx context.Context, token string) (session.Session, error) {
+	if session.IsTokenReference(token) {
+		return s.repo.GetByReference(ctx, token)
+	}
+	return s.repo.GetByToken(ctx, token)
+}
+
 func (s *SessionService) GetBrowserSessionByToken(ctx context.Context, token string) (session.Session, error) {
 	return s.repo.GetByTokenAnyTenant(ctx, token)
 }
@@ -89,7 +100,7 @@ func (s *SessionService) Update(ctx context.Context, data session.Session) error
 		if err := s.repo.Update(txCtx, data); err != nil {
 			return err
 		}
-		if updated, err := s.repo.GetByToken(txCtx, data.Token()); err != nil {
+		if updated, err := s.resolveSession(txCtx, data.Token()); err != nil {
 			return err
 		} else {
 			updatedSession = updated
@@ -107,11 +118,11 @@ func (s *SessionService) Update(ctx context.Context, data session.Session) error
 func (s *SessionService) Delete(ctx context.Context, token string) error {
 	var deletedSession session.Session
 	err := composables.InTx(ctx, func(txCtx context.Context) error {
-		if ses, err := s.repo.GetByToken(txCtx, token); err != nil {
+		ses, err := s.resolveSession(txCtx, token)
+		if err != nil {
 			return err
-		} else {
-			deletedSession = ses
 		}
+		deletedSession = ses
 		return s.repo.Delete(txCtx, token)
 	})
 	if err != nil {
@@ -161,7 +172,7 @@ func (s *SessionService) TerminateUserSession(ctx context.Context, userID uint, 
 		if _, err := s.policy.AuthorizeUserTarget(txCtx, userID, "session.revoke"); err != nil {
 			return err
 		}
-		sess, err := s.repo.GetByToken(txCtx, token)
+		sess, err := s.repo.GetByReference(txCtx, token)
 		if err != nil {
 			return err
 		}
@@ -183,7 +194,7 @@ func (s *SessionService) TerminateOtherSessions(ctx context.Context, userID uint
 		}
 		// Filter sessions to be deleted (all except current token)
 		for _, sess := range allSessions {
-			if sess.Token() != currentToken {
+			if session.TokenReference(sess.Token()) != session.TokenReference(currentToken) {
 				deletedSessions = append(deletedSessions, sess)
 			}
 		}

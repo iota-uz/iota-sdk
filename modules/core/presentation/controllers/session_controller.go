@@ -2,9 +2,7 @@
 package controllers
 
 import (
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -243,7 +241,7 @@ func (c *SessionController) Revoke(
 		return
 	}
 
-	sess, err := sessionService.GetByToken(r.Context(), token)
+	sess, err := sessionService.GetByReference(r.Context(), token)
 	if err != nil {
 		logger.WithError(err).Error("Failed to retrieve session")
 		if errors.Is(err, persistence.ErrSessionNotFound) {
@@ -283,6 +281,5 @@ func (c *SessionController) Revoke(
 // hashToken creates a SHA-256 hash of the token for safe comparison
 // Must match the implementation in viewmodels/session.go
 func hashToken(token string) string {
-	hash := sha256.Sum256([]byte(token))
-	return fmt.Sprintf("%x", hash)
+	return session.StoredToken(token)
 }
