@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Add spotlight.StreamRows and spotlight.StaticProvider for SQL-backed search providers, and use them in the core and CRM providers."
+}
