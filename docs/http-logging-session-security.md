@@ -35,12 +35,11 @@ opts.RedactKeys = []string{"pin", "credential"}
 Migration `changes-1796700000.sql` converts every existing `sessions.token` to
 lowercase hex SHA-256 and adds a hash-shape constraint. Before hashing, it
 preserves the restricted-token classification in `sessions.is_restricted`.
-Restricted sessions remain non-renewable through raw credentials and references;
-the update service checks persisted classification, independent of caller metadata. It uses PostgreSQL's
-built-in `sha256(bytea)` (PostgreSQL 13+), with no extension requirement. Existing
-cookies and Authorization headers remain valid: authentication hashes the
-presented token before lookup. A stored hash, including a `sha256:` management
-reference, cannot authenticate. No token prefixes are logged during sign-in.
+The migration uses PostgreSQL's built-in `sha256(bytea)` (PostgreSQL 13+), with no
+extension requirement. Existing cookies and Authorization headers remain valid: authentication hashes the
+presented token before lookup. A stored hash or management reference is not an
+alternative credential for the session it identifies; authentication never falls
+back to reference lookup. No token prefixes are logged during sign-in.
 
 Apply the SDK migration while old application instances are stopped, then start
 all instances with this SDK version. Do not run old and new session repositories
@@ -68,8 +67,14 @@ Use credential operations `Update`, `Delete`, `TerminateSession`, and
 `TerminateUserSession` for client credentials. Use tenant-scoped `GetByReference`,
 `UpdateByReference`, `DeleteByReference`, and `TerminateUserSessionByReference` for
 management identifiers. The two operation families never fall back to each other.
-`DeleteAllExceptToken` always takes a client credential. Reference-based updates
-still enforce the stored restricted-session classification.
+`DeleteAllExceptToken` always takes a client credential.
+
+`SessionService.Update` and `SessionService.UpdateByReference` enforce the stored
+restricted-session classification independently of caller-supplied metadata.
+The repository methods `session.Repository.Update` and
+`session.Repository.UpdateByReference` perform persistence without this policy
+check; direct repository calls can extend restricted sessions. Use the service
+methods whenever the restricted-session update restriction must apply.
 
 Custom `session.Repository` implementations must implement the reference operations
 with tenant isolation. Custom `session.Session` implementations must expose
