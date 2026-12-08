@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,7 +21,7 @@ func TestServiceDoesNotLogBearerToken(t *testing.T) {
 			_, _ = fmt.Fprintf(w, `{"data":{"token":%q},"message":"ok","token_type":"bearer"}`, token)
 			return
 		}
-		require.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
+		assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
 		_, _ = fmt.Fprint(w, `{"data":{"balance":100}}`)
 	}))
 	defer server.Close()

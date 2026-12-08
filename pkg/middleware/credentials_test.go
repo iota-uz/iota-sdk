@@ -11,6 +11,7 @@ import (
 
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/headers"
 	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,17 +35,17 @@ func TestWithLoggerCredentials(t *testing.T) {
 					}
 					handler := WithLogger(logger, opts, &headers.Config{RequestID: "X-Request-ID", RealIP: "X-Real-IP"})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						got, err := io.ReadAll(r.Body)
-						require.NoError(t, err)
-						require.Equal(t, body, string(got))
-						require.Equal(t, scheme+" fake-auth", r.Header.Get("Authorization"))
-						require.Equal(t, "fake-query", r.URL.Query().Get("token"))
+						assert.NoError(t, err)
+						assert.Equal(t, body, string(got))
+						assert.Equal(t, scheme+" fake-auth", r.Header.Get("Authorization"))
+						assert.Equal(t, "fake-query", r.URL.Query().Get("token"))
 						w.Header().Set("Set-Cookie", "sid=fake-response-cookie")
 						w.Header().Set("Content-Type", contentType)
 						_, _ = io.WriteString(w, body)
 					}))
 					w := httptest.NewRecorder()
 					handler.ServeHTTP(w, req)
-					require.Equal(t, 200, w.Code)
+					require.Equal(t, http.StatusOK, w.Code)
 					require.Equal(t, body, w.Body.String())
 					require.NotContains(t, output.String(), "fake-")
 					require.Contains(t, output.String(), "visible")
@@ -75,14 +76,14 @@ func TestLogTransportCredentials(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, body, string(got))
 				require.Equal(t, "Bearer fake-auth", r.Header.Get("Authorization"))
-				return &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{"Set-Cookie": {"sid=fake-cookie"}, "Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+				return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{"Set-Cookie": {"sid=fake-cookie"}, "Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})
 			req := httptest.NewRequest(http.MethodPost, "https://example.com/send?sig=fake-sig&token=fake-token", strings.NewReader(body))
 			req.Header.Set("Authorization", "Bearer fake-auth")
 			req.Header.Set("Content-Type", contentType)
 			resp, err := transport.RoundTrip(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 			got, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)
 			require.Equal(t, body, string(got))
@@ -118,7 +119,10 @@ func TestLogTransportErrorDoesNotLeakURL(t *testing.T) {
 	transport := NewLogTransport(logger, nil, false, false, "test")
 	original := fmt.Errorf("request https://example.com/?token=private-credential failed")
 	transport.Base = credentialTransport(func(*http.Request) (*http.Response, error) { return nil, original })
-	_, err := transport.RoundTrip(httptest.NewRequest(http.MethodGet, "https://example.com/?token=private-credential", nil))
+	resp, err := transport.RoundTrip(httptest.NewRequest(http.MethodGet, "https://example.com/?token=private-credential", nil))
+	if resp != nil {
+		require.NoError(t, resp.Body.Close())
+	}
 	require.ErrorIs(t, err, original)
 	require.NotContains(t, output.String(), "private-credential")
 }

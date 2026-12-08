@@ -102,7 +102,7 @@ func parseBody(raw string, contentType string, extra ...string) interface{} {
 func parseBodyForLog(raw string, contentType string, extra ...string) (interface{}, error) {
 	mediaType, _, err := mime.ParseMediaType(contentType)
 	if err != nil {
-		return redactedValue, nil
+		return redactedValue, err
 	}
 	switch {
 	case mediaType == "application/json" || strings.HasSuffix(mediaType, "+json"):
