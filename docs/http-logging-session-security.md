@@ -6,10 +6,10 @@ body logging disabled. Requests and responses sent over the wire are unchanged.
 
 Headers named Authorization, Proxy-Authorization, Cookie, Set-Cookie or X-Api-Key,
 and headers containing token, secret, signature, password or key (case
-insensitive), have their entire values replaced by `[REDACTED]`.
+insensitive), as well as Location and Referer, have their entire values replaced by `[REDACTED]`.
 
-URLs redact query values named sig, signature, token, code, key or password,
-and names containing secret or token. URL user information is also redacted.
+URLs redact query values named sig or code and names containing secret, token,
+password, key, authorization or signature. URL user information is also redacted.
 JSON (including nested objects and arrays) and URL-encoded form bodies redact
 values whose keys contain secret, token, password, key, authorization or
 signature. Malformed and unsupported bodies are replaced with `[REDACTED]`;
@@ -20,7 +20,9 @@ still receive the original error.
 Consumers may add case-insensitive name fragments using `LoggerOptions.RedactHeaders`
 and `LoggerOptions.RedactKeys`, or the corresponding fields on `LogTransport`.
 `RedactKeys` extends body and URL redaction. These fields only add protections;
-empty or nil lists retain all defaults. For example:
+empty or nil lists retain all defaults. `TracedMiddleware` inherits keys from an
+outer `WithLogger`; when tracing wraps the logger or runs alone, pass the same
+options as `TracedMiddleware("name", opts)`. For example:
 
 ```go
 opts := middleware.DefaultLoggerOptions()
@@ -31,7 +33,10 @@ opts.RedactKeys = []string{"pin", "credential"}
 ## Session migration and rollout
 
 Migration `changes-1796700000.sql` converts every existing `sessions.token` to
-lowercase hex SHA-256 and adds a hash-shape constraint. It uses PostgreSQL's
+lowercase hex SHA-256 and adds a hash-shape constraint. Before hashing, it
+preserves the restricted-token classification in `sessions.is_restricted`.
+Restricted sessions remain non-renewable through raw credentials and references;
+the update service checks persisted classification, independent of caller metadata. It uses PostgreSQL's
 built-in `sha256(bytea)` (PostgreSQL 13+), with no extension requirement. Existing
 cookies and Authorization headers remain valid: authentication hashes the
 presented token before lookup. A stored hash, including a `sha256:` management
@@ -56,3 +61,6 @@ management lookups. Update, delete, and delete-other-session operations support
 these references; never put a list reference into a client cookie. Custom
 `session.Repository` implementations must implement `GetByReference` with tenant
 isolation and must keep credential lookup separate from reference lookup.
+
+Custom `session.Session` implementations must expose `IsRestricted()`; repository
+mappers must preserve that classification independently of the token value.

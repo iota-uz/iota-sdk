@@ -30,7 +30,7 @@ func secretKey(key string, extra []string) bool {
 func formatHeaders(h http.Header, extra ...string) map[string]string {
 	out := make(map[string]string, len(h))
 	for key, values := range h {
-		if containsName(key, []string{"authorization", "cookie", "token", "secret", "signature", "password", "key"}, extra) {
+		if strings.EqualFold(key, "Location") || strings.EqualFold(key, "Referer") || containsName(key, []string{"authorization", "cookie", "token", "secret", "signature", "password", "key"}, extra) {
 			out[key] = redactedValue
 		} else if len(values) > 0 {
 			out[key] = values[0]
@@ -53,7 +53,7 @@ func redactURL(raw string, extra ...string) string {
 	} else {
 		for key := range values {
 			lower := strings.ToLower(key)
-			if lower == "sig" || lower == "signature" || lower == "token" || lower == "code" || lower == "key" || lower == "password" || containsName(key, []string{"secret", "token"}, extra) {
+			if lower == "sig" || lower == "code" || secretKey(key, extra) {
 				values[key] = []string{redactedValue}
 			}
 		}

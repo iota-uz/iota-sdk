@@ -88,7 +88,7 @@ func (s *SessionService) Create(ctx context.Context, data *session.CreateDTO) er
 }
 
 func (s *SessionService) Update(ctx context.Context, data session.Session) error {
-	if session.IsRestrictedToken(data.Token()) {
+	if data.IsRestricted() || session.IsRestrictedToken(data.Token()) {
 		return session.ErrRestrictedSession
 	}
 	updatedEvent, err := session.NewUpdatedEvent(data)
@@ -97,6 +97,13 @@ func (s *SessionService) Update(ctx context.Context, data session.Session) error
 	}
 	var updatedSession session.Session
 	err = composables.InTx(ctx, func(txCtx context.Context) error {
+		existing, err := s.resolveSession(txCtx, data.Token())
+		if err != nil {
+			return err
+		}
+		if existing.IsRestricted() {
+			return session.ErrRestrictedSession
+		}
 		if err := s.repo.Update(txCtx, data); err != nil {
 			return err
 		}

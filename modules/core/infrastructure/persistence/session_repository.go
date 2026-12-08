@@ -20,7 +20,7 @@ var (
 )
 
 const (
-	selectSessionQuery = `SELECT token, user_id, expires_at, ip, user_agent, created_at, tenant_id, audience, status FROM sessions`
+	selectSessionQuery = `SELECT token, user_id, expires_at, ip, user_agent, created_at, tenant_id, audience, status, is_restricted FROM sessions`
 	countSessionQuery  = `SELECT COUNT(*) as count FROM sessions`
 	insertSessionQuery = `
         INSERT INTO sessions (
@@ -32,9 +32,10 @@ const (
             created_at,
             tenant_id,
             audience,
-            status
+            status,
+            is_restricted
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
 	updateSessionQuery = `
         UPDATE sessions
         SET expires_at = $1,
@@ -77,8 +78,7 @@ func (g *SessionRepository) GetPaginated(ctx context.Context, params *session.Fi
 		return nil, err
 	}
 
-	// Use table alias for select query (must match querySessions scan: 9 columns including status)
-	selectQuery := "SELECT s.token, s.user_id, s.expires_at, s.ip, s.user_agent, s.created_at, s.tenant_id, s.audience, s.status FROM sessions s"
+	selectQuery := "SELECT s.token, s.user_id, s.expires_at, s.ip, s.user_agent, s.created_at, s.tenant_id, s.audience, s.status, s.is_restricted FROM sessions s"
 
 	query := repo.Join(
 		selectQuery,
@@ -304,6 +304,7 @@ func (g *SessionRepository) Create(ctx context.Context, data session.Session) er
 		dbSession.TenantID,
 		dbSession.Audience,
 		dbSession.Status,
+		dbSession.Restricted,
 	)
 }
 
@@ -444,6 +445,7 @@ func (g *SessionRepository) querySessions(ctx context.Context, query string, arg
 			&sessionRow.TenantID,
 			&sessionRow.Audience,
 			&sessionRow.Status,
+			&sessionRow.Restricted,
 		); err != nil {
 			return nil, err
 		}

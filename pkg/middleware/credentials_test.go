@@ -30,6 +30,7 @@ func TestWithLoggerCredentials(t *testing.T) {
 					}
 					req := httptest.NewRequest(http.MethodPost, "/test?sig=fake-sig&token=fake-query&safe=visible", strings.NewReader(body))
 					req.Header.Set("Content-Type", contentType)
+					req.Header.Set("Referer", "https://example.com/?start=fake-referer")
 					for key, value := range map[string]string{"Authorization": scheme + " fake-auth", "Proxy-Authorization": "fake-proxy", "Cookie": "sid=fake-cookie", "X-Telegram-Bot-Api-Secret-Token": "fake-telegram", "X-Api-Key": "fake-api", "X-Password": "fake-header-pass", "X-Signature": "fake-header-sign"} {
 						req.Header.Set(key, value)
 					}
@@ -40,6 +41,7 @@ func TestWithLoggerCredentials(t *testing.T) {
 						assert.Equal(t, scheme+" fake-auth", r.Header.Get("Authorization"))
 						assert.Equal(t, "fake-query", r.URL.Query().Get("token"))
 						w.Header().Set("Set-Cookie", "sid=fake-response-cookie")
+						w.Header().Set("Location", "https://t.me/bot?start=fake-location")
 						w.Header().Set("Content-Type", contentType)
 						_, _ = io.WriteString(w, body)
 					}))
@@ -103,7 +105,7 @@ func TestRedactionExtensionsAndMalformedBodies(t *testing.T) {
 }
 
 func TestSensitiveNames(t *testing.T) {
-	for _, name := range []string{"sig", "SIGNATURE", "token", "code", "key", "password", "client_secret", "access_token"} {
+	for _, name := range []string{"sig", "SIGNATURE", "token", "code", "key", "password", "client_secret", "access_token", "api_key", "apiKey", "user_password", "x_signature"} {
 		require.NotContains(t, redactURL("/test?"+name+"=private-value&safe=visible"), "private-value", name)
 	}
 	for _, name := range []string{"octo_secret", "ACCESS_TOKEN", "password", "apiKey", "authorization", "signature"} {

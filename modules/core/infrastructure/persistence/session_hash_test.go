@@ -68,7 +68,7 @@ func TestSessionHashMigration(t *testing.T) {
 	f := setupTest(t)
 	tx, err := composables.UseTx(f.Ctx)
 	require.NoError(t, err)
-	_, err = tx.Exec(f.Ctx, `CREATE TEMP TABLE sessions (token text PRIMARY KEY); INSERT INTO sessions VALUES ('legacy-session-token')`)
+	_, err = tx.Exec(f.Ctx, `CREATE TEMP TABLE sessions (token text PRIMARY KEY); INSERT INTO sessions VALUES ('legacy-session-token'), ('restricted.legacy-token')`)
 	require.NoError(t, err)
 	migration, err := os.ReadFile("migrations/changes-1796700000.sql")
 	require.NoError(t, err)
@@ -77,8 +77,13 @@ func TestSessionHashMigration(t *testing.T) {
 	_, err = tx.Exec(f.Ctx, up)
 	require.NoError(t, err)
 	var stored string
-	require.NoError(t, tx.QueryRow(f.Ctx, `SELECT token FROM sessions`).Scan(&stored))
+	require.NoError(t, tx.QueryRow(f.Ctx, `SELECT token FROM sessions WHERE token = $1`, session.HashToken("legacy-session-token")).Scan(&stored))
 	require.Equal(t, session.HashToken("legacy-session-token"), stored)
+	var restricted bool
+	require.NoError(t, tx.QueryRow(f.Ctx, `SELECT is_restricted FROM sessions WHERE token = $1`, session.HashToken("restricted.legacy-token")).Scan(&restricted))
+	require.True(t, restricted)
+	require.NoError(t, tx.QueryRow(f.Ctx, `SELECT is_restricted FROM sessions WHERE token = $1`, stored).Scan(&restricted))
+	require.False(t, restricted)
 	_, err = tx.Exec(f.Ctx, down)
 	require.NoError(t, err)
 	var count int

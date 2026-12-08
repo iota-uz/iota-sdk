@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -79,9 +80,23 @@ func getRequestID(r *http.Request, cfg *headers.Config) string {
 
 var tracer = otel.Tracer("iota-sdk-middleware")
 
-func TracedMiddleware(name string) mux.MiddlewareFunc {
+type redactionKeysContextKey struct{}
+
+func requestWithRedactionKeys(r *http.Request, extra []string) (*http.Request, []string) {
+	inherited, _ := r.Context().Value(redactionKeysContextKey{}).([]string)
+	keys := append(append([]string(nil), inherited...), extra...)
+	return r.WithContext(context.WithValue(r.Context(), redactionKeysContextKey{}, keys)), keys
+}
+
+// TracedMiddleware inherits WithLogger's policy. Pass options when tracing wraps WithLogger.
+func TracedMiddleware(name string, options ...LoggerOptions) mux.MiddlewareFunc {
+	var extra []string
+	for _, opts := range options {
+		extra = append(extra, opts.RedactKeys...)
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r, keys := requestWithRedactionKeys(r, extra)
 			propagator := propagation.TraceContext{}
 			ctx := propagator.Extract(r.Context(), propagation.HeaderCarrier(r.Header))
 
@@ -91,7 +106,7 @@ func TracedMiddleware(name string) mux.MiddlewareFunc {
 				trace.WithAttributes(
 					attribute.String("middleware.name", name),
 					attribute.String("http.method", r.Method),
-					attribute.String("http.url", redactURL(r.URL.String())),
+					attribute.String("http.url", redactURL(r.URL.String(), keys...)),
 					attribute.String("http.host", r.Host),
 				),
 			)
@@ -116,12 +131,13 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
+				r, redactKeys := requestWithRedactionKeys(r, opts.RedactKeys)
 				start := time.Now()
 				requestID := getRequestID(r, cfg)
 
 				fieldsLogger := logger.WithFields(logrus.Fields{
 					"request-id": requestID,
-					"path":       redactURL(r.RequestURI, opts.RedactKeys...),
+					"path":       redactURL(r.RequestURI, redactKeys...),
 					"method":     r.Method,
 				})
 
@@ -148,11 +164,20 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 						return
 					}
 					r.Body = io.NopCloser(bytes.NewBuffer(bodyBuf.Bytes()))
-					requestBody, err := parseBodyForLog(bodyBuf.String(), reqContentType, opts.RedactKeys...)
+					requestBody, err := parseBodyForLog(bodyBuf.String(), reqContentType, redactKeys...)
 					if err != nil {
 						fieldsLogger.Error("failed to parse request-body")
 						http.Error(w, "failed to parse request-body", http.StatusBadRequest)
 						return
+					}
+					if mediaType, _, _ := mime.ParseMediaType(reqContentType); mediaType == "application/x-www-form-urlencoded" {
+						err := r.ParseForm()
+						r.Body = io.NopCloser(bytes.NewReader(bodyBuf.Bytes()))
+						if err != nil {
+							fieldsLogger.Error("failed to parse request form")
+							http.Error(w, "failed to parse request form", http.StatusBadRequest)
+							return
+						}
 					}
 					fieldsLogger.WithField("request-body", requestBody).Info("request-body parsed")
 				}
@@ -165,7 +190,7 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 					"http.request",
 					trace.WithAttributes(
 						attribute.String("http.method", r.Method),
-						attribute.String("http.url", redactURL(r.URL.String(), opts.RedactKeys...)),
+						attribute.String("http.url", redactURL(r.URL.String(), redactKeys...)),
 						attribute.String("http.route", r.URL.Path),
 						attribute.String("http.user_agent", r.UserAgent()),
 						attribute.String("http.request_id", requestID),
@@ -242,7 +267,7 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 
 				respContentType := wrappedWriter.Header().Get("Content-Type")
 				if opts.LogResponseBody && shouldLogBody(respContentType) {
-					fieldsLogger.WithField("response-body", parseBody(wrappedWriter.body.String(), respContentType, opts.RedactKeys...)).Info("response-body parsed")
+					fieldsLogger.WithField("response-body", parseBody(wrappedWriter.body.String(), respContentType, redactKeys...)).Info("response-body parsed")
 				}
 			},
 		)

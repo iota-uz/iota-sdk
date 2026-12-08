@@ -34,5 +34,5 @@ func StoredToken(token string) string {
 // WithToken copies session metadata with the credential supplied by a successful lookup.
 func WithToken(s Session, token string) Session {
 	return New(token, s.UserID(), s.TenantID(), s.IP(), s.UserAgent(),
-		WithExpiresAt(s.ExpiresAt()), WithCreatedAt(s.CreatedAt()), WithAudience(s.Audience()), WithStatus(s.Status()))
+		WithRestricted(s.IsRestricted()), WithExpiresAt(s.ExpiresAt()), WithCreatedAt(s.CreatedAt()), WithAudience(s.Audience()), WithStatus(s.Status()))
 }
