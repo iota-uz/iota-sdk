@@ -1,0 +1,30 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Show disconnected connector steps and triggers in the automation editor and connect accounts without leaving the graph draft."
+    },
+    {
+      "bump": "minor",
+      "summary": "pkg/excel exporter options for report layouts, all opt-in with the default workbook unchanged byte-for-byte (#1544): ExportOptions.ColumnWidths, TitleRows (excel.TitleRow with style, merge across and height) and HeaderRow (AutoFilter and FreezeHeader follow it), KeepDefaultSheet to rename Sheet1 instead of recreating it; CellStyle.NumFmt / CustomNumFmt and Border (line type, color, sides) are now honoured; StyleOptions.Columns styles data cells per column; ExportSheets / ExportSheetsToWriter (excel.Sheet, SheetsExporter) write several data sources to one workbook."
+    },
+    {
+      "bump": "minor",
+      "summary": "Add mapping.Ptr, a pointer helper that keeps zero values (unlike mapping.Pointer), and replace SDK-local \u0026v pointer helpers with it."
+    },
+    {
+      "bump": "minor",
+      "summary": "Add generic pkg/repo helpers All, AllPtr, One, and ScanColumn for scanning pgx query results by struct field name or as a single column."
+    },
+    {
+      "bump": "minor",
+      "summary": "Add opt-in read-only browser sessions with absolute expiry, credential generation invalidation, and pre-router HTTP enforcement."
+    },
+    {
+      "bump": "minor",
+      "summary": "Add spotlight.StreamRows and spotlight.StaticProvider for SQL-backed search providers, and use them in the core and CRM providers."
+    }
+  ],
+  "source": "77ca16deec6fd5ab197c1a39c169fa9fc7611cc6",
+  "version": "0.65.0"
+}
