@@ -575,10 +575,10 @@
   ],
   "candidate": {
     "version": "0.65.0",
-    "source": "77ca16deec6fd5ab197c1a39c169fa9fc7611cc6",
-    "sha": "45eb8f0b7906cd64f32f67b5ca2700cbdaf7fa58",
-    "phase": "failed",
-    "run_id": "48103639027"
+    "source": "54728ba78b5b3c634bcf83973bccf040860677b9",
+    "sha": "f616f9d97ce0426bf8a61dbcc2bd0d37dc2021d4",
+    "phase": "testing",
+    "run_id": "48112289818"
   },
   "ready": {
     "version": "0.64.0",
