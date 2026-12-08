@@ -555,7 +555,7 @@ jobs:
 
       - name: Install air
         run: |
-          go install github.com/air-verse/air@latest
+          go install github.com/air-verse/air@v1.61.7
           air -v
 
       - name: Setup Node.js
