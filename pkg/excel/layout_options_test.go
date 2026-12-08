@@ -77,6 +77,16 @@ func TestExcelExporter_ColumnWidths(t *testing.T) {
 			assert.InDelta(t, want, width, 0.001, "column %s", col)
 		}
 	})
+
+	t.Run("a width Excel refuses is an error", func(t *testing.T) {
+		tooWide := excel.DefaultOptions()
+		tooWide.ColumnWidths = []float64{0, 300}
+		exporter := excel.NewExcelExporter(tooWide, nil)
+		_, err := exporter.Export(context.Background(), source())
+		require.ErrorContains(t, err, "column 2")
+		err = exporter.ExportToWriter(context.Background(), &bytes.Buffer{}, source())
+		require.ErrorContains(t, err, "column 2")
+	})
 }
 
 func TestExcelExporter_TitleRowsAndHeaderRow(t *testing.T) {
@@ -324,6 +334,11 @@ func TestExcelExporter_ExportSheets(t *testing.T) {
 			excel.Sheet{DataSource: namedSource("data", []string{"A"}, nil)},
 		)
 		require.ErrorContains(t, err, "duplicate sheet name")
+		_, err = exporter.ExportSheets(context.Background(),
+			excel.Sheet{DataSource: namedSource("S", []string{"A"}, nil)},
+			excel.Sheet{DataSource: namedSource("ſ", []string{"A"}, nil)}, // long s folds to "s"
+		)
+		require.ErrorContains(t, err, "duplicate sheet name", "names Excelize folds together are refused")
 		_, err = exporter.ExportSheets(context.Background())
 		require.Error(t, err)
 	})

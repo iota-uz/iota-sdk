@@ -174,17 +174,19 @@ func (e *ExcelExporter) prepareSheets(f *excelize.File, sheets []Sheet) ([]sheet
 	}
 	const defaultSheet = "Sheet1"
 	plans := make([]sheetPlan, len(sheets))
-	seen := make(map[string]bool, len(sheets))
+	seen := make([]string, 0, len(sheets))
 	for i, sheet := range sheets {
 		if sheet.DataSource == nil {
 			return nil, fmt.Errorf("sheet %d has no data source", i+1)
 		}
 		name := sheet.DataSource.GetSheetName()
-		key := strings.ToLower(name)
-		if seen[key] {
-			return nil, fmt.Errorf("duplicate sheet name %q", name)
+		// Excelize matches sheet names with strings.EqualFold.
+		for _, existing := range seen {
+			if strings.EqualFold(existing, name) {
+				return nil, fmt.Errorf("duplicate sheet name %q", name)
+			}
 		}
-		seen[key] = true
+		seen = append(seen, name)
 		plans[i] = sheetPlan{name: name, datasource: sheet.DataSource, opts: e.options, styles: e.styleOptions}
 		if sheet.Options != nil {
 			plans[i].opts = sheet.Options
@@ -411,7 +413,9 @@ func (p sheetPlan) writeBuffered(ctx context.Context, e *ExcelExporter, f *excel
 			continue
 		}
 		col, _ := excelize.ColumnNumberToName(i + 1)
-		_ = f.SetColWidth(sheetName, col, col, width)
+		if err := f.SetColWidth(sheetName, col, col, width); err != nil {
+			return fmt.Errorf("failed to set width of column %d: %w", i+1, err)
+		}
 	}
 
 	if p.opts.IncludeHeaders {
@@ -514,8 +518,11 @@ func (p sheetPlan) writeStreamed(ctx context.Context, e *ExcelExporter, f *excel
 
 	// Column widths must be set before any row is written.
 	for i, width := range layout.columnWidths(p.opts) {
-		if width > 0 {
-			_ = sw.SetColWidth(i+1, i+1, width)
+		if width <= 0 {
+			continue
+		}
+		if err := sw.SetColWidth(i+1, i+1, width); err != nil {
+			return fmt.Errorf("failed to set width of column %d: %w", i+1, err)
 		}
 	}
 
