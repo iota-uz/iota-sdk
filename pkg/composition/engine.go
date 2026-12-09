@@ -128,6 +128,9 @@ func (e *Engine) Compile(ctx BuildContext, capabilities ...Capability) (*Contain
 			return nil, err
 		}
 	}
+	if err := container.registerRuntimeSettings(); err != nil {
+		return nil, err
+	}
 	if err := container.instantiateAll(); err != nil {
 		return nil, err
 	}
@@ -290,6 +293,7 @@ type Container struct {
 	middlewareFactories      []namedFactory[[]mux.MiddlewareFunc]
 	hookFactories            []namedFactory[[]Hook]
 	settingsFactories        []namedFactory[[]types.SettingsSection]
+	staticRuntimeSettings    []runtimesettings.Definition
 	runtimeSettingsFactories []namedFactory[[]runtimesettings.Definition]
 	contributionFactories    []typedContribution
 
@@ -701,6 +705,7 @@ func (c *Container) addBuilder(builder *Builder) error {
 	c.middlewareFactories = append(c.middlewareFactories, builder.middlewareFactories...)
 	c.hookFactories = append(c.hookFactories, builder.hookFactories...)
 	c.settingsFactories = append(c.settingsFactories, builder.settingsFactories...)
+	c.staticRuntimeSettings = append(c.staticRuntimeSettings, builder.staticRuntimeSettings...)
 	c.runtimeSettingsFactories = append(c.runtimeSettingsFactories, builder.runtimeSettingsFactories...)
 	c.contributionFactories = append(c.contributionFactories, builder.contributions...)
 
@@ -717,6 +722,26 @@ func (c *Container) addBuilder(builder *Builder) error {
 			c.pendingSettingsIllustrations = make(map[string]templ.Component, len(builder.settingsPageIllustrations))
 		}
 		maps.Copy(c.pendingSettingsIllustrations, builder.settingsPageIllustrations)
+	}
+	return nil
+}
+
+func (c *Container) registerRuntimeSettings() error {
+	if len(c.staticRuntimeSettings) > 0 {
+		if err := c.runtimeSettingsRegistry.Register(c.staticRuntimeSettings...); err != nil {
+			return fmt.Errorf("composition: register runtime settings: %w", err)
+		}
+	}
+	if len(c.runtimeSettingsFactories) > 0 {
+		var dynamicDefs []runtimesettings.Definition
+		if err := collectInto(c, c.runtimeSettingsFactories, &dynamicDefs); err != nil {
+			return err
+		}
+		if len(dynamicDefs) > 0 {
+			if err := c.runtimeSettingsRegistry.Register(dynamicDefs...); err != nil {
+				return fmt.Errorf("composition: register runtime settings: %w", err)
+			}
+		}
 	}
 	return nil
 }
@@ -740,17 +765,6 @@ func (c *Container) materialize() error {
 	// controller factory sees them in Container.HelpSources.
 	if err := collectInto(c, c.helpSourceFactories, &c.helpSources); err != nil {
 		return err
-	}
-	// Runtime setting definitions are collected and validated before controllers
-	// and hooks materialize so duplicate keys or invalid schemas fail fast at boot.
-	var runtimeSettingDefs []runtimesettings.Definition
-	if err := collectInto(c, c.runtimeSettingsFactories, &runtimeSettingDefs); err != nil {
-		return err
-	}
-	if len(runtimeSettingDefs) > 0 {
-		if err := c.runtimeSettingsRegistry.Register(runtimeSettingDefs...); err != nil {
-			return fmt.Errorf("composition: register runtime settings: %w", err)
-		}
 	}
 	controllerContributions, err := collectControllerContributions(c, c.controllerFactories)
 	if err != nil {

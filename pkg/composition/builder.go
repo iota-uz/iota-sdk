@@ -190,6 +190,7 @@ type Builder struct {
 	middlewareFactories      []namedFactory[[]mux.MiddlewareFunc]
 	hookFactories            []namedFactory[[]Hook]
 	settingsFactories        []namedFactory[[]types.SettingsSection]
+	staticRuntimeSettings    []runtimesettings.Definition
 	runtimeSettingsFactories []namedFactory[[]runtimesettings.Definition]
 	contributions            []typedContribution
 

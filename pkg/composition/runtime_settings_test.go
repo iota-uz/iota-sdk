@@ -1,8 +1,11 @@
 package composition
 
 import (
+	"context"
 	"testing"
 
+	"github.com/google/uuid"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/runtimesettings"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -148,4 +151,75 @@ func TestRuntimeSettings_InactiveComponentIsExcluded(t *testing.T) {
 	container, err := engine.Compile(BuildContext{}, CapabilityAPI)
 	require.NoError(t, err)
 	assert.Empty(t, container.RuntimeSettingsDefinitions())
+}
+
+func TestRuntimeSettings_RegisteredBeforeProviderInstantiation(t *testing.T) {
+	t.Parallel()
+
+	type dynamicConfig struct {
+		DefaultLimit int64
+	}
+
+	engine := NewEngine()
+	var (
+		staticFoundDuringProvide  bool
+		dynamicFoundDuringProvide bool
+		readerErrDuringProvide    error
+	)
+
+	require.NoError(t, engine.Register(
+		testComponent{
+			descriptor: Descriptor{Name: "alpha"},
+			build: func(b *Builder) error {
+				AddRuntimeSettings(b, runtimesettings.Definition{
+					Key:      "alpha.enabled",
+					Group:    runtimesettings.Group{Key: "alpha", LabelKey: "Groups.Alpha"},
+					LabelKey: "Alpha.Enabled",
+					Type:     runtimesettings.TypeBool,
+					Default:  true,
+				})
+				ProvideFunc(b, func() dynamicConfig {
+					return dynamicConfig{DefaultLimit: 42}
+				})
+				ContributeRuntimeSettings(b, func(c *Container) ([]runtimesettings.Definition, error) {
+					cfg, err := Resolve[dynamicConfig](c)
+					if err != nil {
+						return nil, err
+					}
+					return []runtimesettings.Definition{
+						{
+							Key:      "alpha.dynamic_limit",
+							Group:    runtimesettings.Group{Key: "alpha"},
+							LabelKey: "Alpha.DynamicLimit",
+							Type:     runtimesettings.TypeInt64,
+							Default:  cfg.DefaultLimit,
+						},
+					}, nil
+				})
+				return nil
+			},
+		},
+		testComponent{
+			descriptor: Descriptor{Name: "consumer"},
+			build: func(b *Builder) error {
+				ProvideFunc(b, func(store runtimesettings.Store, reader runtimesettings.Reader) string {
+					_, staticFoundDuringProvide = store.Registry().Get("alpha.enabled")
+					_, dynamicFoundDuringProvide = store.Registry().Get("alpha.dynamic_limit")
+					// Reader lookup must resolve the registered key (failing only on missing DB pool,
+					// never with ErrKeyNotRegistered).
+					ctx := composables.WithTenantID(context.Background(), uuid.New())
+					_, readerErrDuringProvide = reader.GetBool(ctx, "alpha.enabled")
+					return "consumer-ready"
+				})
+				return nil
+			},
+		},
+	))
+
+	_, err := engine.Compile(BuildContext{})
+	require.NoError(t, err)
+	assert.True(t, staticFoundDuringProvide, "static runtime setting must be registered before eager provider construction")
+	assert.True(t, dynamicFoundDuringProvide, "dynamic runtime setting must be registered before eager provider construction")
+	require.ErrorIs(t, readerErrDuringProvide, composables.ErrNoPool)
+	assert.NotErrorIs(t, readerErrDuringProvide, runtimesettings.ErrKeyNotRegistered)
 }

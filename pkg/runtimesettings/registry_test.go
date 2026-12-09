@@ -256,3 +256,107 @@ func TestDefinitionPermissions(t *testing.T) {
 	assert.True(t, readOnlyDef.CanRead(writer))
 	assert.False(t, readOnlyDef.CanWrite(writer), "nil WritePermission must fail closed")
 }
+
+func TestRegistry_ValidateCallbackCanInspectRegistryWithoutDeadlock(t *testing.T) {
+	t.Parallel()
+
+	reg := runtimesettings.NewRegistry()
+	require.NoError(t, reg.Register(runtimesettings.Definition{
+		Key:      "core.base",
+		Group:    runtimesettings.Group{Key: "core", LabelKey: "Groups.Core"},
+		LabelKey: "Core.Base",
+		Type:     runtimesettings.TypeInt64,
+		Default:  int64(10),
+	}))
+
+	var sawBase bool
+	err := reg.Register(runtimesettings.Definition{
+		Key:      "core.derived",
+		Group:    runtimesettings.Group{Key: "core"},
+		LabelKey: "Core.Derived",
+		Type:     runtimesettings.TypeInt64,
+		Default:  int64(20),
+		Validate: func(v any) error {
+			baseDef, ok := reg.Get("core.base")
+			sawBase = ok
+			if ok && v.(int64) < baseDef.Default.(int64) {
+				return errors.New("derived must be >= base")
+			}
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	assert.True(t, sawBase)
+}
+
+func TestRegistry_GetReturnsCanonicalMergedGroup(t *testing.T) {
+	t.Parallel()
+
+	reg := runtimesettings.NewRegistry()
+	require.NoError(t, reg.Register(
+		runtimesettings.Definition{
+			Key:      "core.a",
+			Group:    runtimesettings.Group{Key: "core"},
+			LabelKey: "Core.A",
+			Type:     runtimesettings.TypeBool,
+			Default:  false,
+		},
+		runtimesettings.Definition{
+			Key:      "core.b",
+			Group:    runtimesettings.Group{Key: "core", LabelKey: "Groups.Core", Order: 5},
+			LabelKey: "Core.B",
+			Type:     runtimesettings.TypeBool,
+			Default:  true,
+		},
+	))
+
+	defA, ok := reg.Get("core.a")
+	require.True(t, ok)
+	assert.Equal(t, "Groups.Core", defA.Group.LabelKey)
+	assert.Equal(t, 5, defA.Group.Order)
+}
+
+func TestCodec_RejectsNULCharacters(t *testing.T) {
+	t.Parallel()
+
+	strDef := runtimesettings.Definition{Key: "core.banner", Type: runtimesettings.TypeString}
+	_, err := runtimesettings.NormalizeValue(strDef, "a\x00b")
+	require.ErrorIs(t, err, runtimesettings.ErrValidationFailed)
+
+	_, err = runtimesettings.ParseJSONValue(strDef, []byte(`"a\u0000b"`))
+	require.ErrorIs(t, err, runtimesettings.ErrValidationFailed)
+
+	okStr, err := runtimesettings.ParseJSONValue(strDef, []byte(`"ordinary string"`))
+	require.NoError(t, err)
+	assert.Equal(t, "ordinary string", okStr)
+
+	enumDef := runtimesettings.Definition{
+		Key:     "core.mode",
+		Type:    runtimesettings.TypeEnum,
+		Options: []runtimesettings.EnumOption{{Value: "strict"}},
+	}
+	_, err = runtimesettings.NormalizeValue(enumDef, "strict\x00")
+	require.ErrorIs(t, err, runtimesettings.ErrValidationFailed)
+	_, err = runtimesettings.ParseJSONValue(enumDef, []byte(`"strict\u0000"`))
+	require.ErrorIs(t, err, runtimesettings.ErrValidationFailed)
+
+	reg := runtimesettings.NewRegistry()
+	err = reg.Register(runtimesettings.Definition{
+		Key:      "core.bad_default",
+		Group:    runtimesettings.Group{Key: "core"},
+		LabelKey: "Core.BadDefault",
+		Type:     runtimesettings.TypeString,
+		Default:  "bad\x00default",
+	})
+	require.ErrorIs(t, err, runtimesettings.ErrInvalidDefinition)
+
+	err = reg.Register(runtimesettings.Definition{
+		Key:      "core.bad_enum",
+		Group:    runtimesettings.Group{Key: "core"},
+		LabelKey: "Core.BadEnum",
+		Type:     runtimesettings.TypeEnum,
+		Options:  []runtimesettings.EnumOption{{Value: "a\x00b"}},
+		Default:  "a\x00b",
+	})
+	require.ErrorIs(t, err, runtimesettings.ErrInvalidDefinition)
+}

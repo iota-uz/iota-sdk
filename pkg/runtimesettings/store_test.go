@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -218,12 +219,17 @@ func TestPostgresStore_DefaultsOverridesHistoryAndReset(t *testing.T) {
 	_, err = store.Reset(ctx, "osago24.uzum_payouts", "")
 	require.ErrorIs(t, err, runtimesettings.ErrReasonRequired)
 
-	// Reset removes DB override and writes a reset history entry.
+	// Reset removes DB override and writes a reset history entry with a monotonic revision.
 	resetRes, err := store.Reset(ctx, "osago24.uzum_payouts", "Back to code default", runtimesettings.WithExpectedRevision(2))
 	require.NoError(t, err)
 	assert.False(t, resetRes.IsOverridden)
-	assert.Equal(t, int64(0), resetRes.Revision)
+	assert.Equal(t, int64(3), resetRes.Revision)
 	assert.Equal(t, false, resetRes.Value)
+
+	afterResetGet, err := store.Get(ctx, "osago24.uzum_payouts")
+	require.NoError(t, err)
+	assert.False(t, afterResetGet.IsOverridden)
+	assert.Equal(t, int64(3), afterResetGet.Revision)
 
 	// History is newest first and paginated.
 	page1, err := store.History(ctx, "osago24.uzum_payouts", runtimesettings.HistoryOptions{Limit: 2, Offset: 0})
@@ -367,6 +373,7 @@ func TestPostgresStore_CacheTTLExpiryAndRollbackSafety(t *testing.T) {
 	// Rolled-back transaction must NOT invalidate or leak uncommitted values.
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
 	txCtx, _ := composables.OwnTx(ctx, tx)
 	_, err = store.Set(txCtx, "insurance.brv", int64(999999), "will rollback")
 	require.NoError(t, err)
@@ -408,4 +415,190 @@ func TestPostgresStore_WritePermissionEnforcedWhenUserInContext(t *testing.T) {
 
 	_, err = store.Reset(ctx, "insurance.brv", "unauthorized")
 	require.ErrorIs(t, err, runtimesettings.ErrPermissionDenied)
+}
+
+func TestPostgresStore_RevisionNotReusedAfterReset(t *testing.T) {
+	pool, tenantID := setupPostgresEnv(t)
+	reg := setupTestRegistry(t)
+	store := runtimesettings.NewStore(reg, pool)
+	ctx := composables.WithTenantID(context.Background(), tenantID)
+
+	// Client A sets override -> revision 1.
+	resA, err := store.Set(ctx, "insurance.brv", int64(400000), "client A")
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), resA.Revision)
+
+	// Client B resets override -> revision 2.
+	resetB, err := store.Reset(ctx, "insurance.brv", "client B reset", runtimesettings.WithExpectedRevision(1))
+	require.NoError(t, err)
+	assert.False(t, resetB.IsOverridden)
+	assert.Equal(t, int64(2), resetB.Revision)
+
+	// Client A's stale revision 1 (and initial revision 0) must fail against reset state.
+	_, err = store.Set(ctx, "insurance.brv", int64(405000), "stale 1", runtimesettings.WithExpectedRevision(1))
+	require.ErrorIs(t, err, runtimesettings.ErrRevisionConflict)
+	_, err = store.Set(ctx, "insurance.brv", int64(405000), "stale 0", runtimesettings.WithExpectedRevision(0))
+	require.ErrorIs(t, err, runtimesettings.ErrRevisionConflict)
+
+	// Client B reads fresh revision (2) and recreates override -> revision 3.
+	fresh, err := store.Get(ctx, "insurance.brv")
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), fresh.Revision)
+
+	recreated, err := store.Set(ctx, "insurance.brv", int64(420000), "client B recreate", runtimesettings.WithExpectedRevision(fresh.Revision))
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), recreated.Revision)
+
+	// Client A's stale revision 1 must still be rejected after recreation.
+	_, err = store.Set(ctx, "insurance.brv", int64(405000), "stale overwrite", runtimesettings.WithExpectedRevision(1))
+	require.ErrorIs(t, err, runtimesettings.ErrRevisionConflict)
+
+	// Fresh read still permits update -> revision 4.
+	updated, err := store.Set(ctx, "insurance.brv", int64(430000), "fresh update", runtimesettings.WithExpectedRevision(recreated.Revision))
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), updated.Revision)
+}
+
+func TestPostgresStore_ConcurrentFirstWrites(t *testing.T) {
+	pool, tenantID := setupPostgresEnv(t)
+	reg := setupTestRegistry(t)
+	store := runtimesettings.NewStore(reg, pool)
+	ctx := composables.WithTenantID(context.Background(), tenantID)
+
+	t.Run("conditional first writes produce one winner and one revision conflict", func(t *testing.T) {
+		start := make(chan struct{})
+		errs := make([]error, 2)
+		revs := make([]int64, 2)
+
+		var wg sync.WaitGroup
+		for i := range 2 {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				<-start
+				res, err := store.Set(ctx, "insurance.brv", int64(400000+idx*1000), "race", runtimesettings.WithExpectedRevision(0))
+				errs[idx] = err
+				revs[idx] = res.Revision
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+
+		var successes, conflicts int
+		for i := range 2 {
+			if errs[i] == nil {
+				successes++
+				assert.Equal(t, int64(1), revs[i])
+			} else {
+				require.ErrorIs(t, errs[i], runtimesettings.ErrRevisionConflict)
+				conflicts++
+			}
+		}
+		assert.Equal(t, 1, successes)
+		assert.Equal(t, 1, conflicts)
+	})
+
+	t.Run("unconditional first writes both succeed sequentially", func(t *testing.T) {
+		start := make(chan struct{})
+		errs := make([]error, 2)
+		revs := make([]int64, 2)
+
+		var wg sync.WaitGroup
+		for i := range 2 {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				<-start
+				res, err := store.Set(ctx, "edo.banner", "banner-"+string(rune('A'+idx)), "race")
+				errs[idx] = err
+				revs[idx] = res.Revision
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+
+		require.NoError(t, errs[0])
+		require.NoError(t, errs[1])
+		assert.ElementsMatch(t, []int64{1, 2}, revs)
+	})
+}
+
+func TestPostgresStore_HistoryMutationOrderAndOffsetPastEnd(t *testing.T) {
+	pool, tenantID := setupPostgresEnv(t)
+	reg := setupTestRegistry(t)
+	store := runtimesettings.NewStore(reg, pool)
+	ctx := composables.WithTenantID(context.Background(), tenantID)
+
+	// Start txA FIRST (earlier transaction start timestamp), but mutate in txB first.
+	txA, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = txA.Rollback(context.Background()) })
+	txACtx, cbA := composables.OwnTx(ctx, txA)
+
+	// Ensure distinct transaction start times.
+	time.Sleep(10 * time.Millisecond)
+
+	_, err = store.Set(ctx, "edo.banner", "first-mutation", "txB")
+	require.NoError(t, err)
+
+	_, err = store.Set(txACtx, "edo.banner", "second-mutation", "txA")
+	require.NoError(t, err)
+	require.NoError(t, txA.Commit(ctx))
+	cbA.Run()
+
+	// History must order by mutation order (ID DESC), placing txA's later mutation first.
+	page, err := store.History(ctx, "edo.banner", runtimesettings.HistoryOptions{Limit: 10, Offset: 0})
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), page.Total)
+	assert.False(t, page.HasMore)
+	require.Len(t, page.Items, 2)
+	assert.Equal(t, "second-mutation", page.Items[0].NewValue)
+	assert.Equal(t, "first-mutation", page.Items[1].NewValue)
+	assert.Greater(t, page.Items[0].ID, page.Items[1].ID)
+
+	// Offset beyond the last row still reports the accurate total.
+	pastEnd, err := store.History(ctx, "edo.banner", runtimesettings.HistoryOptions{Limit: 10, Offset: 50})
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), pastEnd.Total)
+	assert.Empty(t, pastEnd.Items)
+	assert.False(t, pastEnd.HasMore)
+}
+
+func TestPostgresStore_RejectsNULReasonAndUnownedTxAndNilPoolCacheBypass(t *testing.T) {
+	pool, tenantID := setupPostgresEnv(t)
+	reg := setupTestRegistry(t)
+	store := runtimesettings.NewStore(reg, pool)
+	ctx := composables.WithTenantID(context.Background(), tenantID)
+
+	// NUL byte in reason is rejected before write on both Set and Reset.
+	_, err := store.Set(ctx, "edo.banner", "ok", "bad\x00reason")
+	require.ErrorIs(t, err, runtimesettings.ErrValidationFailed)
+	assert.Equal(t, serrors.Invalid, serrors.CodeOf(err))
+
+	_, err = store.Reset(ctx, "edo.banner", "bad\x00reason")
+	require.ErrorIs(t, err, runtimesettings.ErrValidationFailed)
+	assert.Equal(t, serrors.Invalid, serrors.CodeOf(err))
+
+	// Unowned transaction (composables.WithTx without OwnTx/WithAfterCommit) is rejected before write.
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	unownedCtx := composables.WithTx(ctx, tx)
+
+	_, err = store.Set(unownedCtx, "edo.banner", "unowned", "test")
+	require.ErrorIs(t, err, composables.ErrNoCommitOwner)
+
+	_, err = store.Reset(unownedCtx, "edo.banner", "test")
+	require.ErrorIs(t, err, composables.ErrNoCommitOwner)
+	require.NoError(t, tx.Rollback(ctx))
+
+	// Nil-pool store does not cache across contexts and fails with ErrNoPool when context has no pool.
+	nilPoolStore := runtimesettings.NewStore(reg, nil)
+	ctxWithPool := composables.WithPool(ctx, pool)
+	val, err := nilPoolStore.GetString(ctxWithPool, "edo.banner")
+	require.NoError(t, err)
+	assert.Equal(t, "default-banner", val)
+
+	_, err = nilPoolStore.GetString(ctx, "edo.banner")
+	require.ErrorIs(t, err, composables.ErrNoPool)
 }

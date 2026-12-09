@@ -24,6 +24,7 @@ CREATE TABLE public.runtime_settings_history (
     tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE CASCADE,
     key text NOT NULL,
     action text NOT NULL CHECK (action IN ('set', 'reset')),
+    revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
     old_value_json jsonb,
     new_value_json jsonb,
     reason text NOT NULL DEFAULT '',
@@ -32,8 +33,8 @@ CREATE TABLE public.runtime_settings_history (
     changed_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX runtime_settings_history_tenant_key_changed_at_idx
-    ON public.runtime_settings_history (tenant_id, key, changed_at DESC, id DESC);
+CREATE INDEX runtime_settings_history_tenant_key_id_idx
+    ON public.runtime_settings_history (tenant_id, key, id DESC);
 
 -- +migrate Down
 DROP TABLE IF EXISTS public.runtime_settings_history;

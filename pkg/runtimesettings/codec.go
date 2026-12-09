@@ -72,12 +72,18 @@ func NormalizeValue(def Definition, value any) (any, error) {
 		if !ok {
 			return nil, fmt.Errorf("%w: setting %q expects string, got %T", ErrTypeMismatch, def.Key, value)
 		}
+		if containsNUL(v) {
+			return nil, fmt.Errorf("%w: setting %q cannot contain NUL characters", ErrValidationFailed, def.Key)
+		}
 		return v, nil
 
 	case TypeEnum:
 		v, ok := value.(string)
 		if !ok {
 			return nil, fmt.Errorf("%w: setting %q expects string enum value, got %T", ErrTypeMismatch, def.Key, value)
+		}
+		if containsNUL(v) {
+			return nil, fmt.Errorf("%w: setting %q cannot contain NUL characters", ErrValidationFailed, def.Key)
 		}
 		if !def.hasEnumOption(v) {
 			return nil, fmt.Errorf("%w: value %q is not an allowed option for %q", ErrValidationFailed, v, def.Key)
@@ -163,12 +169,18 @@ func ParseJSONValue(def Definition, raw []byte) (any, error) {
 		if !ok {
 			return nil, fmt.Errorf("%w: setting %q expects a JSON string", ErrTypeMismatch, def.Key)
 		}
+		if containsNUL(s) {
+			return nil, fmt.Errorf("%w: setting %q cannot contain NUL characters", ErrValidationFailed, def.Key)
+		}
 		return s, nil
 
 	case TypeEnum:
 		s, ok := decoded.(string)
 		if !ok {
 			return nil, fmt.Errorf("%w: setting %q expects a JSON string enum value", ErrTypeMismatch, def.Key)
+		}
+		if containsNUL(s) {
+			return nil, fmt.Errorf("%w: setting %q cannot contain NUL characters", ErrValidationFailed, def.Key)
 		}
 		if !def.hasEnumOption(s) {
 			return nil, fmt.Errorf("%w: value %q is not an allowed option for %q", ErrValidationFailed, s, def.Key)
@@ -237,4 +249,8 @@ func (d Definition) hasEnumOption(val string) bool {
 		}
 	}
 	return false
+}
+
+func containsNUL(s string) bool {
+	return strings.IndexByte(s, 0) >= 0
 }

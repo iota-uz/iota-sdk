@@ -23,14 +23,34 @@ type cacheEntry struct {
 }
 
 type ttlCache struct {
-	mu      sync.RWMutex
-	entries map[cacheKey]cacheEntry
+	mu        sync.RWMutex
+	seq       uint64
+	globalGen uint64
+	keyGen    map[cacheKey]uint64
+	entries   map[cacheKey]cacheEntry
 }
 
 func newTTLCache() *ttlCache {
 	return &ttlCache{
+		keyGen:  make(map[cacheKey]uint64),
 		entries: make(map[cacheKey]cacheEntry),
 	}
+}
+
+func (c *ttlCache) version(tenantID uuid.UUID, key string) uint64 {
+	k := cacheKey{tenantID: tenantID, key: key}
+	c.mu.RLock()
+	gen := c.versionLocked(k)
+	c.mu.RUnlock()
+	return gen
+}
+
+func (c *ttlCache) versionLocked(k cacheKey) uint64 {
+	gen := c.globalGen
+	if kg, ok := c.keyGen[k]; ok && kg > gen {
+		gen = kg
+	}
+	return gen
 }
 
 func (c *ttlCache) get(tenantID uuid.UUID, key string, now time.Time) (cacheEntry, bool) {
@@ -43,21 +63,33 @@ func (c *ttlCache) get(tenantID uuid.UUID, key string, now time.Time) (cacheEntr
 	return cloneCacheEntry(entry), true
 }
 
-func (c *ttlCache) set(tenantID uuid.UUID, key string, entry cacheEntry) {
+func (c *ttlCache) setIfVersion(tenantID uuid.UUID, key string, expectedGen uint64, entry cacheEntry) bool {
+	k := cacheKey{tenantID: tenantID, key: key}
 	c.mu.Lock()
-	c.entries[cacheKey{tenantID: tenantID, key: key}] = cloneCacheEntry(entry)
+	if c.versionLocked(k) != expectedGen {
+		c.mu.Unlock()
+		return false
+	}
+	c.entries[k] = cloneCacheEntry(entry)
 	c.mu.Unlock()
+	return true
 }
 
 func (c *ttlCache) invalidate(tenantID uuid.UUID, key string) {
+	k := cacheKey{tenantID: tenantID, key: key}
 	c.mu.Lock()
-	delete(c.entries, cacheKey{tenantID: tenantID, key: key})
+	c.seq++
+	c.keyGen[k] = c.seq
+	delete(c.entries, k)
 	c.mu.Unlock()
 }
 
 func (c *ttlCache) invalidateAll() {
 	c.mu.Lock()
+	c.seq++
+	c.globalGen = c.seq
 	clear(c.entries)
+	clear(c.keyGen)
 	c.mu.Unlock()
 }
 

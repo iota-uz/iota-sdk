@@ -21,9 +21,7 @@ func AddRuntimeSettings(builder *Builder, defs ...runtimesettings.Definition) {
 		return
 	}
 	captured := cloneRuntimeSettingDefinitions(defs)
-	ContributeRuntimeSettings(builder, func(*Container) ([]runtimesettings.Definition, error) {
-		return captured, nil
-	})
+	builder.staticRuntimeSettings = append(builder.staticRuntimeSettings, captured...)
 }
 
 func cloneRuntimeSettingDefinitions(defs []runtimesettings.Definition) []runtimesettings.Definition {

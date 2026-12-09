@@ -18,6 +18,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/originguard"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/iota-uz/iota-sdk/pkg/runtimesettings"
@@ -45,12 +46,21 @@ func WithRuntimeSettingsAPIBasePath(basePath string) RuntimeSettingsAPIControlle
 	}
 }
 
+// WithRuntimeSettingsAPIOriginGuard sets a custom origin guard for unsafe
+// HTTP methods. When omitted, only same-origin requests are accepted.
+func WithRuntimeSettingsAPIOriginGuard(guard *originguard.Guard) RuntimeSettingsAPIControllerOption {
+	return func(c *RuntimeSettingsAPIController) {
+		c.originGuard = guard
+	}
+}
+
 // RuntimeSettingsAPIController exposes the authenticated, tenant-scoped HTTP
 // JSON API for listing, updating, resetting, and inspecting revision history
 // of code-registered runtime settings.
 type RuntimeSettingsAPIController struct {
-	basePath string
-	store    runtimesettings.Store
+	basePath    string
+	store       runtimesettings.Store
+	originGuard *originguard.Guard
 }
 
 // NewRuntimeSettingsAPIController creates the runtime settings JSON API controller.
@@ -78,6 +88,7 @@ func (c *RuntimeSettingsAPIController) Descriptor() application.ControllerDescri
 func (c *RuntimeSettingsAPIController) Register(r *mux.Router) {
 	router := r.PathPrefix(c.basePath).Subrouter()
 	router.Use(
+		c.originGuardMiddleware,
 		middleware.Authorize(),
 		middleware.RequireAuthorization(),
 		middleware.ProvideUser(),
@@ -90,6 +101,20 @@ func (c *RuntimeSettingsAPIController) Register(r *mux.Router) {
 	router.HandleFunc("/{key}", c.Get).Methods(http.MethodGet)
 	router.HandleFunc("/{key}", c.Update).Methods(http.MethodPut, http.MethodPatch)
 	router.HandleFunc("/{key}", c.Reset).Methods(http.MethodDelete)
+}
+
+func (c *RuntimeSettingsAPIController) originGuardMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := c.originGuard.Check(r); err != nil {
+			c.writeError(r.Context(), w, serrors.New(serrors.PermissionDenied, "cross-site request refused").
+				WithOp("controllers.RuntimeSettingsAPIController.OriginGuard").
+				WithCause(err).
+				WithReason(originguard.Code).
+				WithPublic(serrors.Message{Text: "cross-site request refused"}))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // RuntimeSettingOptionResponse represents one translated option for an enum setting.

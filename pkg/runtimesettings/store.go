@@ -226,11 +226,11 @@ func (s *PostgresStore) List(ctx context.Context, opts ListOptions) ([]ResolvedS
 		if groupFilter != "" && def.Group.Key != groupFilter {
 			continue
 		}
-		row, hasOverride := overrides[def.Key]
-		if opts.OverriddenOnly && !hasOverride {
+		row := overrides[def.Key]
+		if opts.OverriddenOnly && !row.hasOverride {
 			continue
 		}
-		resolved, err := s.buildResolved(op, def, row, hasOverride)
+		resolved, err := s.buildResolved(op, def, row)
 		if err != nil {
 			return nil, err
 		}
@@ -263,9 +263,9 @@ func (s *PostgresStore) Set(ctx context.Context, key string, value any, reason s
 	}
 
 	cfg := applyWriteOptions(opts)
-	reason = strings.TrimSpace(reason)
-	if def.RequireReason && reason == "" {
-		return ResolvedSetting{}, reasonRequiredError(op, def.Key)
+	reason, err = validateReason(op, def, reason)
+	if err != nil {
+		return ResolvedSetting{}, err
 	}
 
 	normalized, err := NormalizeValue(def, value)
@@ -295,6 +295,10 @@ func (s *PostgresStore) Set(ctx context.Context, key string, value any, reason s
 	)
 
 	err = s.withTx(ctx, op, func(txCtx context.Context, tx pgx.Tx) error {
+		if err := lockSettingKey(txCtx, tx, op, tenantID, def.Key); err != nil {
+			return err
+		}
+
 		var (
 			existingJSON     []byte
 			existingRevision int64
@@ -312,47 +316,48 @@ func (s *PostgresStore) Set(ctx context.Context, key string, value any, reason s
 			return serrors.Wrap(op, rowErr)
 		}
 
-		if cfg.hasExpectedRevision {
-			currentRev := int64(0)
-			if hasExisting {
-				currentRev = existingRevision
-			}
-			if currentRev != cfg.expectedRevision {
-				return revisionConflictError(op, def.Key, cfg.expectedRevision, currentRev)
-			}
+		latestHistRev, err := latestHistoryRevision(txCtx, tx, op, tenantID, def.Key)
+		if err != nil {
+			return err
+		}
+		currentRev := max(existingRevision, latestHistRev)
+
+		if cfg.hasExpectedRevision && currentRev != cfg.expectedRevision {
+			return revisionConflictError(op, def.Key, cfg.expectedRevision, currentRev)
 		}
 
+		nextRev := currentRev + 1
 		oldValueJSON := defaultJSON
 		if hasExisting {
 			oldValueJSON = existingJSON
 			if err := tx.QueryRow(txCtx, `
 				UPDATE public.runtime_settings
 				SET value_json = $3,
-				    revision = revision + 1,
-				    updated_by = $4,
-				    updated_by_name = $5,
-				    updated_at = now()
+				    revision = $4,
+				    updated_by = $5,
+				    updated_by_name = $6,
+				    updated_at = clock_timestamp()
 				WHERE tenant_id = $1 AND key = $2
 				RETURNING revision, updated_at
-			`, tenantID, def.Key, newValueJSON, actorID, actorName).Scan(&newRevision, &updatedAt); err != nil {
+			`, tenantID, def.Key, newValueJSON, nextRev, actorID, actorName).Scan(&newRevision, &updatedAt); err != nil {
 				return serrors.Wrap(op, err)
 			}
 		} else {
 			if err := tx.QueryRow(txCtx, `
 				INSERT INTO public.runtime_settings (
 					tenant_id, key, value_json, revision, updated_by, updated_by_name, updated_at
-				) VALUES ($1, $2, $3, 1, $4, $5, now())
+				) VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())
 				RETURNING revision, updated_at
-			`, tenantID, def.Key, newValueJSON, actorID, actorName).Scan(&newRevision, &updatedAt); err != nil {
+			`, tenantID, def.Key, newValueJSON, nextRev, actorID, actorName).Scan(&newRevision, &updatedAt); err != nil {
 				return serrors.Wrap(op, err)
 			}
 		}
 
 		if _, err := tx.Exec(txCtx, `
 			INSERT INTO public.runtime_settings_history (
-				tenant_id, key, action, old_value_json, new_value_json, reason, changed_by, changed_by_name, changed_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		`, tenantID, def.Key, string(ActionSet), oldValueJSON, newValueJSON, reason, actorID, actorName, updatedAt); err != nil {
+				tenant_id, key, action, revision, old_value_json, new_value_json, reason, changed_by, changed_by_name, changed_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		`, tenantID, def.Key, string(ActionSet), newRevision, oldValueJSON, newValueJSON, reason, actorID, actorName, updatedAt); err != nil {
 			return serrors.Wrap(op, err)
 		}
 
@@ -404,9 +409,9 @@ func (s *PostgresStore) Reset(ctx context.Context, key string, reason string, op
 	}
 
 	cfg := applyWriteOptions(opts)
-	reason = strings.TrimSpace(reason)
-	if def.RequireReason && reason == "" {
-		return ResolvedSetting{}, reasonRequiredError(op, def.Key)
+	reason, err = validateReason(op, def, reason)
+	if err != nil {
+		return ResolvedSetting{}, err
 	}
 
 	defaultJSON, err := MarshalValue(def, def.Default)
@@ -416,10 +421,16 @@ func (s *PostgresStore) Reset(ctx context.Context, key string, reason string, op
 
 	actorID, actorName := resolveActor(ctx, cfg)
 
+	var resultRevision int64
 	err = s.withTx(ctx, op, func(txCtx context.Context, tx pgx.Tx) error {
+		if err := lockSettingKey(txCtx, tx, op, tenantID, def.Key); err != nil {
+			return err
+		}
+
 		var (
 			existingJSON     []byte
 			existingRevision int64
+			hasExisting      bool
 		)
 		rowErr := tx.QueryRow(txCtx, `
 			SELECT value_json, revision
@@ -427,21 +438,28 @@ func (s *PostgresStore) Reset(ctx context.Context, key string, reason string, op
 			WHERE tenant_id = $1 AND key = $2
 			FOR UPDATE
 		`, tenantID, def.Key).Scan(&existingJSON, &existingRevision)
-		if errors.Is(rowErr, pgx.ErrNoRows) {
-			if cfg.hasExpectedRevision && cfg.expectedRevision != 0 {
-				return revisionConflictError(op, def.Key, cfg.expectedRevision, 0)
-			}
-			// Already at default: idempotent no-op.
-			return nil
-		}
-		if rowErr != nil {
+		if rowErr == nil {
+			hasExisting = true
+		} else if !errors.Is(rowErr, pgx.ErrNoRows) {
 			return serrors.Wrap(op, rowErr)
 		}
 
-		if cfg.hasExpectedRevision && existingRevision != cfg.expectedRevision {
-			return revisionConflictError(op, def.Key, cfg.expectedRevision, existingRevision)
+		latestHistRev, err := latestHistoryRevision(txCtx, tx, op, tenantID, def.Key)
+		if err != nil {
+			return err
+		}
+		currentRev := max(existingRevision, latestHistRev)
+
+		if cfg.hasExpectedRevision && currentRev != cfg.expectedRevision {
+			return revisionConflictError(op, def.Key, cfg.expectedRevision, currentRev)
+		}
+		if !hasExisting {
+			// Already at default: idempotent no-op preserving current durable revision.
+			resultRevision = currentRev
+			return nil
 		}
 
+		nextRev := currentRev + 1
 		if _, err := tx.Exec(txCtx, `
 			DELETE FROM public.runtime_settings
 			WHERE tenant_id = $1 AND key = $2
@@ -451,15 +469,16 @@ func (s *PostgresStore) Reset(ctx context.Context, key string, reason string, op
 
 		if _, err := tx.Exec(txCtx, `
 			INSERT INTO public.runtime_settings_history (
-				tenant_id, key, action, old_value_json, new_value_json, reason, changed_by, changed_by_name, changed_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
-		`, tenantID, def.Key, string(ActionReset), existingJSON, defaultJSON, reason, actorID, actorName); err != nil {
+				tenant_id, key, action, revision, old_value_json, new_value_json, reason, changed_by, changed_by_name, changed_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp())
+		`, tenantID, def.Key, string(ActionReset), nextRev, existingJSON, defaultJSON, reason, actorID, actorName); err != nil {
 			return serrors.Wrap(op, err)
 		}
 
 		if _, err := tx.Exec(txCtx, `SELECT pg_notify($1, $2)`, NotifyChannel, encodeNotifyPayload(tenantID, def.Key)); err != nil {
 			return serrors.Wrap(op, err)
 		}
+		resultRevision = nextRev
 		return nil
 	}, func() {
 		s.InvalidateKey(tenantID, def.Key)
@@ -473,7 +492,7 @@ func (s *PostgresStore) Reset(ctx context.Context, key string, reason string, op
 		Value:        def.Default,
 		DefaultValue: def.Default,
 		IsOverridden: false,
-		Revision:     0,
+		Revision:     resultRevision,
 	}, nil
 }
 
@@ -506,54 +525,97 @@ func (s *PostgresStore) History(ctx context.Context, key string, opts HistoryOpt
 		return HistoryPage{}, err
 	}
 
-	var total int64
-	if err := q.QueryRow(ctx, `
-		SELECT COUNT(*)
-		FROM public.runtime_settings_history
-		WHERE tenant_id = $1 AND key = $2
-	`, tenantID, def.Key).Scan(&total); err != nil {
-		return HistoryPage{}, serrors.Wrap(op, err)
-	}
-
 	rows, err := q.Query(ctx, `
-		SELECT id, tenant_id, key, action, old_value_json, new_value_json, reason, changed_by, changed_by_name, changed_at
-		FROM public.runtime_settings_history
-		WHERE tenant_id = $1 AND key = $2
-		ORDER BY changed_at DESC, id DESC
-		LIMIT $3 OFFSET $4
+		WITH filtered AS (
+			SELECT id, tenant_id, key, action, old_value_json, new_value_json, reason, changed_by, changed_by_name, changed_at
+			FROM public.runtime_settings_history
+			WHERE tenant_id = $1 AND key = $2
+		),
+		total_count AS (
+			SELECT COUNT(*)::bigint AS total FROM filtered
+		),
+		page AS (
+			SELECT id, tenant_id, key, action, old_value_json, new_value_json, reason, changed_by, changed_by_name, changed_at
+			FROM filtered
+			ORDER BY id DESC
+			LIMIT $3 OFFSET $4
+		)
+		SELECT
+			tc.total,
+			p.id,
+			p.tenant_id,
+			p.key,
+			p.action,
+			p.old_value_json,
+			p.new_value_json,
+			p.reason,
+			p.changed_by,
+			p.changed_by_name,
+			p.changed_at
+		FROM total_count tc
+		LEFT JOIN page p ON true
+		ORDER BY p.id DESC
 	`, tenantID, def.Key, limit, offset)
 	if err != nil {
 		return HistoryPage{}, serrors.Wrap(op, err)
 	}
 	defer rows.Close()
 
+	var total int64
 	items := make([]HistoryEntry, 0)
 	for rows.Next() {
 		var (
-			entry     HistoryEntry
-			actionStr string
-			oldRaw    []byte
-			newRaw    []byte
-			changedBy *int64
-			changedAt time.Time
+			idPtr         *int64
+			rowTenantID   *uuid.UUID
+			rowKey        *string
+			actionStr     *string
+			oldRaw        []byte
+			newRaw        []byte
+			reasonPtr     *string
+			changedBy     *int64
+			changedByName *string
+			changedAt     *time.Time
 		)
 		if err := rows.Scan(
-			&entry.ID,
-			&entry.TenantID,
-			&entry.Key,
+			&total,
+			&idPtr,
+			&rowTenantID,
+			&rowKey,
 			&actionStr,
 			&oldRaw,
 			&newRaw,
-			&entry.Reason,
+			&reasonPtr,
 			&changedBy,
-			&entry.ChangedByName,
+			&changedByName,
 			&changedAt,
 		); err != nil {
 			return HistoryPage{}, serrors.Wrap(op, err)
 		}
-		entry.Action = Action(actionStr)
-		entry.ChangedBy = changedBy
-		entry.ChangedAt = changedAt
+		if idPtr == nil {
+			continue
+		}
+		entry := HistoryEntry{
+			ID:        *idPtr,
+			ChangedBy: changedBy,
+		}
+		if rowTenantID != nil {
+			entry.TenantID = *rowTenantID
+		}
+		if rowKey != nil {
+			entry.Key = *rowKey
+		}
+		if actionStr != nil {
+			entry.Action = Action(*actionStr)
+		}
+		if reasonPtr != nil {
+			entry.Reason = *reasonPtr
+		}
+		if changedByName != nil {
+			entry.ChangedByName = *changedByName
+		}
+		if changedAt != nil {
+			entry.ChangedAt = *changedAt
+		}
 		if len(oldRaw) > 0 {
 			if parsed, parseErr := ParseJSONValue(def, oldRaw); parseErr == nil {
 				entry.OldValue = parsed
@@ -687,11 +749,12 @@ func connectListen(ctx context.Context, pool *pgxpool.Pool) (*pgx.Conn, error) {
 
 type overrideRow struct {
 	key           string
+	hasOverride   bool
 	valueJSON     []byte
 	revision      int64
 	updatedBy     *int64
 	updatedByName string
-	updatedAt     time.Time
+	updatedAt     *time.Time
 }
 
 func (s *PostgresStore) resolveDefinition(ctx context.Context, op serrors.Op, def Definition) (ResolvedSetting, error) {
@@ -700,7 +763,10 @@ func (s *PostgresStore) resolveDefinition(ctx context.Context, op serrors.Op, de
 		return ResolvedSetting{}, err
 	}
 
-	useCache := s.cacheTTL > 0 && !hasActiveTx(ctx)
+	// Only cache when bound to a fixed store pool and outside an active transaction
+	// so nil-pool stores always honor the caller's context pool and uncommitted tx writes.
+	useCache := s.pool != nil && s.cacheTTL > 0 && !hasActiveTx(ctx)
+	var readGen uint64
 	if useCache {
 		if cached, ok := s.cache.get(tenantID, def.Key, s.now()); ok {
 			return ResolvedSetting{
@@ -714,20 +780,21 @@ func (s *PostgresStore) resolveDefinition(ctx context.Context, op serrors.Op, de
 				UpdatedAt:     cached.updatedAt,
 			}, nil
 		}
+		readGen = s.cache.version(tenantID, def.Key)
 	}
 
-	row, hasOverride, err := s.loadOverride(ctx, op, tenantID, def.Key)
+	row, err := s.loadOverride(ctx, op, tenantID, def.Key)
 	if err != nil {
 		return ResolvedSetting{}, err
 	}
 
-	resolved, err := s.buildResolved(op, def, row, hasOverride)
+	resolved, err := s.buildResolved(op, def, row)
 	if err != nil {
 		return ResolvedSetting{}, err
 	}
 
 	if useCache {
-		s.cache.set(tenantID, def.Key, cacheEntry{
+		s.cache.setIfVersion(tenantID, def.Key, readGen, cacheEntry{
 			overridden:    resolved.IsOverridden,
 			value:         resolved.Value,
 			revision:      resolved.Revision,
@@ -741,21 +808,25 @@ func (s *PostgresStore) resolveDefinition(ctx context.Context, op serrors.Op, de
 	return resolved, nil
 }
 
-func (s *PostgresStore) buildResolved(op serrors.Op, def Definition, row overrideRow, hasOverride bool) (ResolvedSetting, error) {
-	if !hasOverride {
+func (s *PostgresStore) buildResolved(op serrors.Op, def Definition, row overrideRow) (ResolvedSetting, error) {
+	if !row.hasOverride {
 		return ResolvedSetting{
 			Definition:   def,
 			Value:        def.Default,
 			DefaultValue: def.Default,
 			IsOverridden: false,
-			Revision:     0,
+			Revision:     row.revision,
 		}, nil
 	}
 	parsed, err := ParseJSONValue(def, row.valueJSON)
 	if err != nil {
 		return ResolvedSetting{}, serrors.Wrap(op, err)
 	}
-	ts := row.updatedAt
+	var ts *time.Time
+	if row.updatedAt != nil {
+		t := *row.updatedAt
+		ts = &t
+	}
 	return ResolvedSetting{
 		Definition:    def,
 		Value:         parsed,
@@ -764,28 +835,48 @@ func (s *PostgresStore) buildResolved(op serrors.Op, def Definition, row overrid
 		Revision:      row.revision,
 		UpdatedBy:     row.updatedBy,
 		UpdatedByName: row.updatedByName,
-		UpdatedAt:     &ts,
+		UpdatedAt:     ts,
 	}, nil
 }
 
-func (s *PostgresStore) loadOverride(ctx context.Context, op serrors.Op, tenantID uuid.UUID, key string) (overrideRow, bool, error) {
+func (s *PostgresStore) loadOverride(ctx context.Context, op serrors.Op, tenantID uuid.UUID, key string) (overrideRow, error) {
 	q, err := s.queryer(ctx, op)
 	if err != nil {
-		return overrideRow{}, false, err
+		return overrideRow{}, err
 	}
 	var row overrideRow
 	err = q.QueryRow(ctx, `
-		SELECT key, value_json, revision, updated_by, updated_by_name, updated_at
-		FROM public.runtime_settings
-		WHERE tenant_id = $1 AND key = $2
-	`, tenantID, key).Scan(&row.key, &row.valueJSON, &row.revision, &row.updatedBy, &row.updatedByName, &row.updatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return overrideRow{}, false, nil
-	}
+		SELECT
+			k.key,
+			(rs.key IS NOT NULL) AS has_override,
+			rs.value_json,
+			GREATEST(COALESCE(rs.revision, 0), COALESCE(h.revision, 0)) AS revision,
+			rs.updated_by,
+			COALESCE(rs.updated_by_name, '') AS updated_by_name,
+			rs.updated_at
+		FROM (SELECT $1::uuid AS tenant_id, $2::text AS key) k
+		LEFT JOIN public.runtime_settings rs
+			ON rs.tenant_id = k.tenant_id AND rs.key = k.key
+		LEFT JOIN LATERAL (
+			SELECT revision
+			FROM public.runtime_settings_history
+			WHERE tenant_id = k.tenant_id AND key = k.key
+			ORDER BY id DESC
+			LIMIT 1
+		) h ON rs.key IS NULL
+	`, tenantID, key).Scan(
+		&row.key,
+		&row.hasOverride,
+		&row.valueJSON,
+		&row.revision,
+		&row.updatedBy,
+		&row.updatedByName,
+		&row.updatedAt,
+	)
 	if err != nil {
-		return overrideRow{}, false, serrors.Wrap(op, err)
+		return overrideRow{}, serrors.Wrap(op, err)
 	}
-	return row, true, nil
+	return row, nil
 }
 
 func (s *PostgresStore) loadAllOverrides(ctx context.Context, op serrors.Op, tenantID uuid.UUID) (map[string]overrideRow, error) {
@@ -794,9 +885,27 @@ func (s *PostgresStore) loadAllOverrides(ctx context.Context, op serrors.Op, ten
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `
-		SELECT key, value_json, revision, updated_by, updated_by_name, updated_at
-		FROM public.runtime_settings
-		WHERE tenant_id = $1
+		WITH overrides AS (
+			SELECT key, value_json, revision, updated_by, updated_by_name, updated_at
+			FROM public.runtime_settings
+			WHERE tenant_id = $1
+		),
+		latest_history AS (
+			SELECT DISTINCT ON (key) key, revision
+			FROM public.runtime_settings_history
+			WHERE tenant_id = $1
+			ORDER BY key, id DESC
+		)
+		SELECT
+			COALESCE(o.key, h.key) AS key,
+			(o.key IS NOT NULL) AS has_override,
+			o.value_json,
+			GREATEST(COALESCE(o.revision, 0), COALESCE(h.revision, 0)) AS revision,
+			o.updated_by,
+			COALESCE(o.updated_by_name, '') AS updated_by_name,
+			o.updated_at
+		FROM overrides o
+		FULL OUTER JOIN latest_history h ON h.key = o.key
 	`, tenantID)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
@@ -806,7 +915,15 @@ func (s *PostgresStore) loadAllOverrides(ctx context.Context, op serrors.Op, ten
 	result := make(map[string]overrideRow)
 	for rows.Next() {
 		var row overrideRow
-		if err := rows.Scan(&row.key, &row.valueJSON, &row.revision, &row.updatedBy, &row.updatedByName, &row.updatedAt); err != nil {
+		if err := rows.Scan(
+			&row.key,
+			&row.hasOverride,
+			&row.valueJSON,
+			&row.revision,
+			&row.updatedBy,
+			&row.updatedByName,
+			&row.updatedAt,
+		); err != nil {
 			return nil, serrors.Wrap(op, err)
 		}
 		result[row.key] = row
@@ -815,6 +932,29 @@ func (s *PostgresStore) loadAllOverrides(ctx context.Context, op serrors.Op, ten
 		return nil, serrors.Wrap(op, err)
 	}
 	return result, nil
+}
+
+func lockSettingKey(ctx context.Context, tx pgx.Tx, op serrors.Op, tenantID uuid.UUID, key string) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "runtime_settings|"+tenantID.String()+"|"+key); err != nil {
+		return serrors.Wrap(op, err)
+	}
+	return nil
+}
+
+func latestHistoryRevision(ctx context.Context, tx pgx.Tx, op serrors.Op, tenantID uuid.UUID, key string) (int64, error) {
+	var rev int64
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE((
+			SELECT revision
+			FROM public.runtime_settings_history
+			WHERE tenant_id = $1 AND key = $2
+			ORDER BY id DESC
+			LIMIT 1
+		), 0)
+	`, tenantID, key).Scan(&rev); err != nil {
+		return 0, serrors.Wrap(op, err)
+	}
+	return rev, nil
 }
 
 type sqlQueryer interface {
@@ -838,12 +978,17 @@ func (s *PostgresStore) queryer(ctx context.Context, op serrors.Op) (sqlQueryer,
 
 func (s *PostgresStore) withTx(ctx context.Context, op serrors.Op, fn func(context.Context, pgx.Tx) error, afterCommit func()) error {
 	if existingTx, ok := ctx.Value(constants.TxKey).(pgx.Tx); ok && existingTx != nil {
+		if afterCommit != nil {
+			if err := composables.CheckAfterCommit(ctx); err != nil {
+				return serrors.Wrap(op, err)
+			}
+		}
 		if err := fn(ctx, existingTx); err != nil {
 			return err
 		}
 		if afterCommit != nil {
-			if err := composables.AfterCommit(ctx, afterCommit); errors.Is(err, composables.ErrNoCommitOwner) {
-				afterCommit()
+			if err := composables.AfterCommit(ctx, afterCommit); err != nil {
+				return serrors.Wrap(op, err)
 			}
 		}
 		return nil
@@ -975,6 +1120,30 @@ func applyWriteOptions(opts []WriteOption) writeConfig {
 		}
 	}
 	return cfg
+}
+
+func validateReason(op serrors.Op, def Definition, raw string) (string, error) {
+	reason := strings.TrimSpace(raw)
+	if def.RequireReason && reason == "" {
+		return "", reasonRequiredError(op, def.Key)
+	}
+	if containsNUL(reason) {
+		return "", invalidReasonError(op, "change reason cannot contain NUL characters")
+	}
+	return reason, nil
+}
+
+func invalidReasonError(op serrors.Op, msg string) error {
+	return serrors.New(serrors.Invalid, msg).
+		WithOp(op).
+		WithCause(ErrValidationFailed).
+		WithReason("invalid_reason").
+		WithPublic(serrors.Message{Text: msg}).
+		WithFields(serrors.FieldViolation{
+			Field:   "reason",
+			Reason:  "invalid",
+			Message: serrors.Message{Text: msg},
+		})
 }
 
 func reasonRequiredError(op serrors.Op, key string) error {

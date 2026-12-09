@@ -159,7 +159,7 @@ type writeConfig struct {
 }
 
 // WithExpectedRevision enables optimistic concurrency checking.
-// A value of 0 asserts that the setting currently has no DB override.
+// A value of 0 asserts that the setting has never been modified.
 func WithExpectedRevision(revision int64) WriteOption {
 	return func(c *writeConfig) {
 		c.hasExpectedRevision = true

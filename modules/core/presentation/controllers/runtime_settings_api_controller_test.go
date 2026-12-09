@@ -237,7 +237,7 @@ func TestRuntimeSettingsAPI_UpdateValidationRequireReasonConcurrencyResetAndHist
 		Expect(t).
 		Status(http.StatusBadRequest)
 
-	// 9. Valid reset reverts to default.
+	// 9. Valid reset reverts to default and advances revision monotonically.
 	resetResp := suite.POST("/api/settings/runtime/osago24.uzum_payouts/reset").
 		JSON(map[string]any{"reason": "Rollout complete", "revision": 1}).
 		Expect(t).
@@ -245,8 +245,22 @@ func TestRuntimeSettingsAPI_UpdateValidationRequireReasonConcurrencyResetAndHist
 	var resetItem controllers.RuntimeSettingResponse
 	require.NoError(t, json.Unmarshal([]byte(resetResp.Body()), &resetItem))
 	assert.False(t, resetItem.IsOverridden)
-	assert.Equal(t, int64(0), resetItem.Revision)
+	assert.Equal(t, int64(2), resetItem.Revision)
 	assert.Equal(t, false, resetItem.Value)
+
+	// Stale revision 1 must remain rejected after reset and recreation.
+	suite.PUT("/api/settings/runtime/osago24.uzum_payouts").
+		JSON(map[string]any{"value": true, "reason": "Stale after reset", "revision": 1}).
+		Expect(t).
+		Status(http.StatusConflict)
+
+	// NUL bytes in reason or string values return 400 (not 500).
+	nulResp := suite.PUT("/api/settings/runtime/osago24.uzum_payouts").
+		JSON(map[string]any{"value": true, "reason": "bad\u0000reason", "revision": 2}).
+		Expect(t).
+		Status(http.StatusBadRequest)
+	require.NoError(t, json.Unmarshal([]byte(nulResp.Body()), &problem))
+	assert.Equal(t, "invalid_reason", string(problem.Reason))
 
 	// 10. DELETE also resets (using query params).
 	suite.DELETE("/api/settings/runtime/edo.timeout?reason=back+to+default").
@@ -297,4 +311,51 @@ func TestSystemInfo_RendersReadableActiveRuntimeSettingOverrides(t *testing.T) {
 	assert.Contains(t, body, "412000 UZS")
 	assert.Contains(t, body, "375000 UZS")
 	assert.NotContains(t, body, `data-runtime-setting-override="edo.mode"`, "unreadable overrides must not leak onto /system/info")
+}
+
+func TestRuntimeSettingsAPI_OriginGuardRejectsSameSiteAndCrossSiteWrites(t *testing.T) {
+	suite, store := setupRuntimeSettingsAPITest(t, coreperms.RuntimeSettingsRead, coreperms.RuntimeSettingsUpdate)
+
+	// Save an override first so we can verify rejected resets leave it intact.
+	suite.PUT("/api/settings/runtime/insurance.brv").
+		JSON(map[string]any{"value": 410000, "reason": "seed"}).
+		Expect(t).
+		Status(http.StatusOK)
+
+	// Same-site form POST to /reset is rejected with 403.
+	suite.POST("/api/settings/runtime/insurance.brv/reset").
+		Header("Sec-Fetch-Site", "same-site").
+		Expect(t).
+		Status(http.StatusForbidden)
+
+	// Cross-site POST to /reset is rejected with 403.
+	suite.POST("/api/settings/runtime/insurance.brv/reset").
+		Header("Sec-Fetch-Site", "cross-site").
+		Expect(t).
+		Status(http.StatusForbidden)
+
+	// Legacy browser without Sec-Fetch-Site whose Origin differs from Host is rejected with 403.
+	suite.PUT("/api/settings/runtime/insurance.brv").
+		Header("Origin", "https://sibling.example.com").
+		JSON(map[string]any{"value": 420000}).
+		Expect(t).
+		Status(http.StatusForbidden)
+
+	// Override remains untouched.
+	val, err := store.GetInt64(suite.Environment().Ctx, "insurance.brv")
+	require.NoError(t, err)
+	assert.Equal(t, int64(410000), val)
+
+	// Safe GET with Sec-Fetch-Site: same-site is allowed.
+	suite.GET("/api/settings/runtime").
+		Header("Sec-Fetch-Site", "same-site").
+		Expect(t).
+		Status(http.StatusOK)
+
+	// Same-origin POST to /reset is allowed.
+	suite.POST("/api/settings/runtime/insurance.brv/reset").
+		Header("Sec-Fetch-Site", "same-origin").
+		JSON(map[string]any{"reason": "legit reset"}).
+		Expect(t).
+		Status(http.StatusOK)
 }

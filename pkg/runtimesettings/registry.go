@@ -39,9 +39,6 @@ func (r *Registry) Register(defs ...Definition) error {
 		return nil
 	}
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	staged := make([]Definition, 0, len(defs))
 	seenInBatch := make(map[string]struct{}, len(defs))
 
@@ -53,11 +50,17 @@ func (r *Registry) Register(defs ...Definition) error {
 		if _, dup := seenInBatch[def.Key]; dup {
 			return fmt.Errorf("%w: %q", ErrDuplicateKey, def.Key)
 		}
+		seenInBatch[def.Key] = struct{}{}
+		staged = append(staged, def)
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, def := range staged {
 		if _, dup := r.definitions[def.Key]; dup {
 			return fmt.Errorf("%w: %q", ErrDuplicateKey, def.Key)
 		}
-		seenInBatch[def.Key] = struct{}{}
-		staged = append(staged, def)
 	}
 
 	for _, def := range staged {
@@ -90,7 +93,11 @@ func (r *Registry) Get(key string) (Definition, bool) {
 	if !ok {
 		return Definition{}, false
 	}
-	return cloneDefinition(def), true
+	cloned := cloneDefinition(def)
+	if g, ok := r.groups[cloned.Group.Key]; ok {
+		cloned.Group = g
+	}
+	return cloned, true
 }
 
 // Definitions returns all registered definitions in deterministic order:
@@ -180,6 +187,9 @@ func normalizeAndValidateDefinition(def Definition) (Definition, error) {
 			opt.LabelKey = strings.TrimSpace(opt.LabelKey)
 			if opt.Value == "" {
 				return Definition{}, fmt.Errorf("%w: enum setting %q has an option with an empty value", ErrInvalidDefinition, def.Key)
+			}
+			if containsNUL(opt.Value) {
+				return Definition{}, fmt.Errorf("%w: enum setting %q option cannot contain NUL characters", ErrInvalidDefinition, def.Key)
 			}
 			if _, dup := seenOpts[opt.Value]; dup {
 				return Definition{}, fmt.Errorf("%w: enum setting %q has duplicate option %q", ErrInvalidDefinition, def.Key, opt.Value)
