@@ -607,6 +607,18 @@ func compilePanel(item lensspec.PanelSpec, opts Options) (panel.Spec, error) {
 			}
 			actionSpec = &resolvedAction
 		}
+		var secondary *panel.TableColumnSecondaryAction
+		if column.SecondaryAction != nil {
+			resolvedAction, err := resolveActionSpec(column.SecondaryAction.Action, opts.Values)
+			if err != nil {
+				return panel.Spec{}, err
+			}
+			secondary = &panel.TableColumnSecondaryAction{
+				Label:  resolveText(column.SecondaryAction.Label, opts),
+				Icon:   column.SecondaryAction.Icon,
+				Action: resolvedAction,
+			}
+		}
 		out.Columns = append(out.Columns, panel.TableColumn{
 			Field:           panel.Ref(resolveString(column.Field, opts.Values)),
 			Label:           resolveText(column.Label, opts),
@@ -625,6 +637,8 @@ func compilePanel(item lensspec.PanelSpec, opts Options) (panel.Spec, error) {
 			MinSampleSize:   column.MinSampleSize,
 			Total:           column.Total,
 			ShareOf:         panel.Ref(column.ShareOf),
+			Formula:         column.Formula,
+			SecondaryAction: secondary,
 		})
 	}
 

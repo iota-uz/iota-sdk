@@ -116,7 +116,7 @@ export function resolveColumnActionURL(
   row: Array<unknown>,
   location: URL,
 ): string | undefined {
-  return resolveLeafActionURL(action, {
+  return resolveActionURL(action, {
     fields: recordForRow(frame, row),
     variables: variablesFromLocation(location),
     location,

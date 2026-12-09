@@ -76,9 +76,11 @@ describe('chart bundle boundary', () => {
     // host pages carried the return context and an expired snapshot offered
     // recalculation (#1061; the save form itself loads lazily), and 476,664
     // once the built-in ru and uz catalogues translated the report composition
-    // and shared-report editors (#1060). The cap still
+    // and shared-report editors (#1060), and 482,422 once table columns
+    // carried a per-row ƒ, a secondary icon link and pinned summary rows. The
+    // cap still
     // catches accidental bloat — it is a tripwire for a chart library wandering
     // into the core entry, not a per-byte budget.
-    expect(staticChunks.reduce((size, chunk) => size + Buffer.byteLength(chunk), 0)).toBeLessThan(480_000)
+    expect(staticChunks.reduce((size, chunk) => size + Buffer.byteLength(chunk), 0)).toBeLessThan(490_000)
   })
 })

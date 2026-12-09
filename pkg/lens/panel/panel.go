@@ -412,6 +412,10 @@ type PresentationHints struct {
 	// RowGroupField names a frame column carrying a per-row group tag on a table
 	// panel, enabling collapsible member rows behind a synthetic toggle row.
 	RowGroupField string
+	// PinnedBottomIDs lists row IDs (values of the panel's ID field) that stay
+	// after every other ordinary row of a table panel whatever the column sort,
+	// and above any collapsed RowGroupField groups — a summary or total row.
+	PinnedBottomIDs []string
 	// LineSeries names series a stacked bar draws as a line over the columns.
 	// A measure on another basis — earned against written, actual against plan
 	// — reads beside the stack, never as one of its parts.
@@ -591,6 +595,44 @@ type TableColumn struct {
 	// ShareOf names the numeric denominator field used to recompute this
 	// percentage column after server-side search/filtering.
 	ShareOf FieldRef
+	// Formula is the column's methodology. Its field and measure variables are
+	// resolved per row, so every cell explains its own value.
+	Formula *formula.Spec
+	// SecondaryAction renders a compact icon link beside the cell's primary
+	// content, e.g. a product's policy registry next to its analytics link.
+	SecondaryAction *TableColumnSecondaryAction
+}
+
+// TableActionIcon names a built-in glyph for a table column's secondary action.
+type TableActionIcon string
+
+const (
+	TableActionIconBriefcase TableActionIcon = "briefcase"
+	TableActionIconFolder    TableActionIcon = "folder"
+	TableActionIconFiles     TableActionIcon = "files"
+	TableActionIconExternal  TableActionIcon = "external"
+	TableActionIconList      TableActionIcon = "list"
+)
+
+// TableColumnSecondaryAction is an icon link rendered beside a column's cell.
+// Label is the accessible name and tooltip; rows whose action resolves no URL
+// render no control.
+type TableColumnSecondaryAction struct {
+	Label  string
+	Icon   TableActionIcon
+	Action action.Spec
+}
+
+// WithFormula attaches a per-row methodology to the column.
+func (c TableColumn) WithFormula(spec formula.Spec) TableColumn {
+	c.Formula = &spec
+	return c
+}
+
+// WithSecondaryAction adds an icon link beside the column's cell content.
+func (c TableColumn) WithSecondaryAction(spec action.Spec, label string, icon TableActionIcon) TableColumn {
+	c.SecondaryAction = &TableColumnSecondaryAction{Label: label, Icon: icon, Action: spec}
+	return c
 }
 
 // Pill marks an actionable column's cells as compact drill pills.
@@ -1447,6 +1489,19 @@ func (b *Builder) Columns(columns ...TableColumn) *Builder {
 // Searchable enables server-side substring search for a table panel.
 func (b *Builder) Searchable() *Builder {
 	b.spec.Table = &TableOptions{Searchable: true}
+	return b
+}
+
+// PinnedBottom keeps the rows with these ID-field values after every other
+// ordinary table row, regardless of sort, and above collapsed row groups.
+func (b *Builder) PinnedBottom(ids ...string) *Builder {
+	b.spec.Presentation.PinnedBottomIDs = append(b.spec.Presentation.PinnedBottomIDs, ids...)
+	return b
+}
+
+// RowGroupField names the frame column carrying per-row group tags.
+func (b *Builder) RowGroupField(field string) *Builder {
+	b.spec.Presentation.RowGroupField = field
 	return b
 }
 func (b *Builder) Transforms(specs ...transform.Spec) *Builder {

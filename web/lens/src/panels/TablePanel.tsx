@@ -1,10 +1,12 @@
 
 import { createContext, createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, useContext, type JSX } from 'solid-js'
-import type { Column, FieldFormat, Frame, Level, Panel, TableColumn } from '../contract'
+import type { Column, FieldFormat, Formula, Frame, Level, Panel, TableActionIcon, TableColumn, TableColumnSecondaryAction } from '../contract'
 import { actionForRow, resolveColumnActionURL, resolveRowLeafActionURL } from '../explore/actions'
 import { useReturnLink } from '../explore/drillHost'
-import { ArrowUpRight, ArrowsLeftRight, CaretDown, CaretRight } from '../icons'
-import { clampedDeltaPercent, compactReference, levelForPath, useDashboard, useFormat, useFormatAtReference, usePanelFrame, usePanelPagination, useTranslate } from '../runtime'
+import { FormulaTip } from '../formula/FormulaTip'
+import { formulaDefinitionVariables, resolveFormulaVariables } from '../formula/values'
+import { ArrowSquareOut, ArrowUpRight, ArrowsLeftRight, Briefcase, CaretDown, CaretRight, Files, Folder, ListBullets, type IconProps } from '../icons'
+import { clampedDeltaPercent, compactReference, levelForPath, useDashboard, useFormat, useFormatAtReference, useLocale, usePanelFrame, usePanelPagination, useTranslate } from '../runtime'
 import { PanelFrame } from './PanelFrame'
 import { useActionActivation } from './actions'
 import { InfoTip } from './InfoTip'
@@ -256,6 +258,99 @@ function rowFieldString(frame: Frame, row: Array<unknown>, field?: string): stri
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * A cell's ƒ and secondary link are its own controls, never part of the cell's
+ * primary target: a click on either must not reach a row, sort or drill
+ * handler above it.
+ */
+function stopBubble(event: Event) {
+  event.stopPropagation()
+}
+
+const secondaryActionIcons: Record<TableActionIcon, (props: IconProps) => JSX.Element> = {
+  briefcase: Briefcase,
+  external: ArrowSquareOut,
+  files: Files,
+  folder: Folder,
+  list: ListBullets,
+}
+
+/**
+ * The column's ƒ in its header: the definition the column applies, with each
+ * variable named and sourced but bound to no row — the cells below carry the
+ * values.
+ */
+function HeaderFormula(props: { column: TableColumn; formula: Formula }) {
+  return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- contains the ƒ's own button; this wrapper only keeps its events from reaching the sort and row handlers.
+    <span class="lens-table-heading-formula" onClick={stopBubble} onKeyDown={stopBubble}>
+      <FormulaTip
+        definitionOnly
+        formula={props.formula}
+        inline
+        subject={props.column.label}
+        variables={formulaDefinitionVariables(props.formula)}
+      />
+    </span>
+  )
+}
+
+/**
+ * A data cell's ƒ: the column's formula bound to this row's operands, so every
+ * symbol and the pinned variable list state the figures behind this cell — not
+ * the first row's.
+ */
+function CellFormula(props: { formula: Formula; frame: Frame; panel: Panel; rowIndex: number; subject: string; value: string }) {
+  const locale = useLocale()
+  const variables = createMemo(() => resolveFormulaVariables(props.formula, props.panel, props.frame, locale(), props.rowIndex))
+  return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- contains the ƒ's own button; this wrapper only keeps its events from reaching the cell's drill target and row handlers.
+    <span class="lens-table-cell-formula" onClick={stopBubble} onKeyDown={stopBubble}>
+      <FormulaTip
+        formula={props.formula}
+        inline
+        subject={props.subject}
+        value={props.value}
+        variables={variables()}
+      />
+    </span>
+  )
+}
+
+/**
+ * The quiet icon link beside a cell's primary content. A row that resolves no
+ * destination (a total or a group row) gets no control at all, never a dead one.
+ */
+function SecondaryActionLink(props: { secondary: TableColumnSecondaryAction; frame: Frame; row: Array<unknown>; location: URL }) {
+  const activation = useActionActivation(props.secondary.action)
+  const returnLink = useReturnLink()
+  const href = () => {
+    if (!untrack(activation.available)) return undefined
+    const resolved = resolveColumnActionURL(props.secondary.action, props.frame, props.row, props.location)
+    return props.secondary.action.kind === 'navigate_to_leaf' ? returnLink(resolved) : resolved
+  }
+  const Icon = secondaryActionIcons[props.secondary.icon] ?? ArrowSquareOut
+  return (
+    <Show when={href()}>
+      {(target) => (
+        <a
+          aria-label={props.secondary.label}
+          class="lens-table-cell-secondary"
+          data-icon={props.secondary.icon}
+          href={target()}
+          onClick={(event) => {
+            stopBubble(event)
+            activation.onClick(target())?.(event)
+          }}
+          title={props.secondary.label}
+        >
+          <Icon />
+        </a>
+      )}
+    </Show>
+  )
+}
+
 function ColumnCell(props: {
   column: TableColumn
   frame: Frame
@@ -263,6 +358,14 @@ function ColumnCell(props: {
   panel: Panel
   location: URL
   max: number
+  /**
+   * The row's index in the frame. Only a data row carries one: a group's
+   * toggle row is an aggregate whose operands are not a row's, so it shows no
+   * per-row formula.
+   */
+  rowIndex?: number
+  /** The row's name, to say which figure a cell's ƒ explains. */
+  rowLabel?: string
 }) {
   const activation = useActionActivation(props.column.action)
   const returnLink = useReturnLink()
@@ -271,6 +374,7 @@ function ColumnCell(props: {
   const type = props.frame.columns[index]?.type ?? 'string'
   const value = index >= 0 ? props.row[index] : undefined
   const format = props.panel.format[props.column.field]
+  const displayValue = useCellFormat(props.column.field, format ?? inferredFormat({ name: props.column.field, type }))
 
   let content: JSX.Element
   if (!props.column.field.trim() && props.column.text) {
@@ -399,13 +503,37 @@ function ColumnCell(props: {
       </span>
     )
   }
-  if (!badge) return rendered
-  return (
-    <span class="lens-table-cell-badged">
-      {rendered}
-      <span class="lens-table-cell-badge" title={badge}><InfoTip inline text={badge} /></span>
-    </span>
-  )
+  if (badge) {
+    rendered = (
+      <span class="lens-table-cell-badged">
+        {rendered}
+        <span class="lens-table-cell-badge" title={badge}><InfoTip inline text={badge} /></span>
+      </span>
+    )
+  }
+
+  const formula = props.column.formula && props.rowIndex !== undefined
+    ? (
+      <CellFormula
+        formula={props.column.formula}
+        frame={props.frame}
+        panel={props.panel}
+        rowIndex={props.rowIndex}
+        subject={props.rowLabel ? `${props.rowLabel} · ${props.column.label}` : props.column.label}
+        value={props.column.field.trim() ? displayValue(value) : ''}
+      />
+    )
+    : undefined
+  const secondary = props.column.secondaryAction
+    ? <SecondaryActionLink frame={props.frame} location={props.location} row={props.row} secondary={props.column.secondaryAction} />
+    : undefined
+  if (!formula && !secondary) return rendered
+  // In a right-aligned column the digits' right edge is what lines up down the
+  // column, so the controls lead the value instead of trailing it; a row
+  // without them (a group or total row) then still ends where the others do.
+  return isRightAligned(props.column, props.frame)
+    ? <span class="lens-table-cell-inline lens-table-cell-inline-end">{formula}{secondary}{rendered}</span>
+    : <span class="lens-table-cell-inline">{rendered}{secondary}{formula}</span>
 }
 
 interface NumericRange {
@@ -459,6 +587,15 @@ function sortedRows(frame: Frame, sort: SortState | undefined): Array<{ row: Arr
   })
 }
 
+/** The row's name: its first column's text, when that column holds text. */
+function rowLabel(columns: ReadonlyArray<TableColumn>, frame: Frame, row: Array<unknown>): string | undefined {
+  const lead = columns[0]
+  if (!lead?.field.trim()) return undefined
+  const index = frame.columns.findIndex((candidate) => candidate.name === lead.field)
+  const value = index >= 0 ? row[index] : undefined
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
 export interface TablePanelProps {
   panel: Panel
 }
@@ -509,7 +646,7 @@ function SummaryVoid() {
 }
 
 type RenderRow =
-  | { row: Array<unknown>; index: number; kind: 'normal' | 'member' }
+  | { row: Array<unknown>; index: number; kind: 'normal' | 'member' | 'pinned' }
   | { row: Array<unknown>; index: number; kind: 'toggle'; group: string; expanded: boolean }
 
 export function TablePanel(props: TablePanelProps) {
@@ -599,15 +736,34 @@ export function TablePanel(props: TablePanelProps) {
     ? frame.data.columns.findIndex((candidate) => candidate.name === rowGroupField)
     : -1
   const toggleGroup = (group: string) => setExpandedGroups((current) => ({ ...current, [group]: !current[group] }))
+  // Summary rows named by presentation.pinnedBottomIds close the ordinary rows
+  // whatever the sort, in the order the producer listed them, and stay above
+  // any collapsed group tail.
+  const pinnedOrder = new Map((panel.presentation?.pinnedBottomIds ?? []).map((id, order) => [id, order]))
+  const pinnedIdIndex = () => pinnedOrder.size > 0 && frame.data && panel.encoding.id
+    ? frame.data.columns.findIndex((candidate) => candidate.name === panel.encoding.id)
+    : -1
+  const pinnedRank = (row: Array<unknown>): number | undefined => {
+    const index = pinnedIdIndex()
+    if (index < 0) return undefined
+    const id = row[index]
+    return typeof id === 'string' || typeof id === 'number' ? pinnedOrder.get(String(id)) : undefined
+  }
   const renderRows = createMemo<Array<RenderRow>>(() => {
-    if (groupIndex() < 0) return rows().map((entry) => ({ ...entry, kind: 'normal' as const }))
     const normal: Array<RenderRow> = []
+    const pinned: Array<{ entry: { row: Array<unknown>; index: number }; rank: number }> = []
     const toggles: Array<{ entry: { row: Array<unknown>; index: number }; group: string }> = []
     const members = new Map<string, Array<{ row: Array<unknown>; index: number }>>()
+    const grouped = groupIndex() >= 0
     for (const entry of rows()) {
-      const raw = entry.row[groupIndex()]
+      const raw = grouped ? entry.row[groupIndex()] : undefined
       const tag = typeof raw === 'string' ? raw : ''
-      if (!tag) { normal.push({ ...entry, kind: 'normal' }); continue }
+      if (!tag) {
+        const rank = pinnedRank(entry.row)
+        if (rank === undefined) normal.push({ ...entry, kind: 'normal' })
+        else pinned.push({ entry, rank })
+        continue
+      }
       if (tag.endsWith(':toggle')) { toggles.push({ entry, group: tag.slice(0, -':toggle'.length) }); continue }
       const bucket = members.get(tag)
       if (bucket) bucket.push(entry)
@@ -615,7 +771,8 @@ export function TablePanel(props: TablePanelProps) {
     }
     // Normal rows keep their sorted order; group rows pin to the end so a column
     // sort never scatters the collapsed tail through the live rows.
-    const out: Array<RenderRow> = [...normal]
+    pinned.sort((left, right) => left.rank - right.rank || left.entry.index - right.entry.index)
+    const out: Array<RenderRow> = [...normal, ...pinned.map(({ entry }) => ({ ...entry, kind: 'pinned' as const }))]
     for (const { entry, group } of toggles) {
       const expanded = Boolean(expandedGroups()[group])
       out.push({ ...entry, kind: 'toggle', group, expanded })
@@ -807,6 +964,14 @@ export function TablePanel(props: TablePanelProps) {
                               // static table offers no sort at all; either way the
                               // heading is a plain label, not a control.
                               const sortable = sortEnabled() && Boolean(column.field.trim())
+                              const heading = () => sortable ? (
+                                <button type="button" onClick={() => changeSort(column.field)}>
+                                  <span>{column.label}</span>
+                                  <SortIndicator direction={sortDirection(column.field)} />
+                                </button>
+                              ) : (
+                                <span class="lens-table-heading-static">{column.label}</span>
+                              )
                               return (
                                 <th
                                   aria-sort={sortable ? (sort()?.column === column.field ? sort()!.direction : 'none') : undefined}
@@ -814,14 +979,16 @@ export function TablePanel(props: TablePanelProps) {
                                   scope="col"
                                   style={column.widthPx ? { 'min-width': `${column.widthPx}px` } : undefined}
                                 >
-                                  {sortable ? (
-                                    <button type="button" onClick={() => changeSort(column.field)}>
-                                      <span>{column.label}</span>
-                                      <SortIndicator direction={sortDirection(column.field)} />
-                                    </button>
-                                  ) : (
-                                    <span class="lens-table-heading-static">{column.label}</span>
-                                  )}
+                                  {column.formula ? (
+                                    // The ƒ is the heading's sibling, never inside the
+                                    // sort button: a control nested in a control has
+                                    // no accessible name of its own, and opening the
+                                    // formula must not reorder the table.
+                                    <span class="lens-table-heading-with-formula">
+                                      {heading()}
+                                      <HeaderFormula column={column} formula={column.formula} />
+                                    </span>
+                                  ) : heading()}
                                 </th>
                               )
                             }}
@@ -875,6 +1042,7 @@ export function TablePanel(props: TablePanelProps) {
                       <For each={renderRows()}>
                         {(entry) => !columns ? (
                           <FrameRow
+                            pinned={entry.kind === 'pinned'}
                             frame={frame.data!}
                             index={entry.index}
                             level={level()}
@@ -898,7 +1066,7 @@ export function TablePanel(props: TablePanelProps) {
                             trailingSpacer={hasHorizontalOverflow()}
                           />
                         ) : (
-                          <tr class={entry.kind === 'member' ? 'lens-table-group-member' : undefined}>
+                          <tr class={entry.kind === 'member' ? 'lens-table-group-member' : entry.kind === 'pinned' ? 'lens-table-row-pinned' : undefined}>
                             <For each={columns}>
                               {(column) => (
                                 <td
@@ -915,6 +1083,8 @@ export function TablePanel(props: TablePanelProps) {
                                     max={columnStats().maxima.get(column.field) ?? 0}
                                     panel={panel}
                                     row={entry.row}
+                                    rowIndex={entry.index}
+                                    rowLabel={column === columns[0] ? undefined : rowLabel(columns, frame.data!, entry.row)}
                                   />
                                 </td>
                               )}
@@ -1118,6 +1288,7 @@ function RowLeafAction(props: {
 }
 
 function FrameRow(props: {
+  pinned?: boolean
   frame: Frame
   row: Array<unknown>
   index: number
@@ -1137,7 +1308,7 @@ function FrameRow(props: {
     return action()?.kind === 'navigate_to_leaf' ? returnLink(resolved) : resolved
   })
   return (
-    <tr>
+    <tr class={props.pinned ? 'lens-table-row-pinned' : undefined}>
       <For each={props.frame.columns}>
         {(column, columnIndex) => (
           <td class={`lens-table-cell-${column.type}`}>

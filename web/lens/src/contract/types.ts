@@ -731,6 +731,7 @@ export interface Presentation {
   expandable?: boolean
   exportable?: boolean
   rowGroupField?: string
+  pinnedBottomIds?: Array<string>
   focus?: FocusMode
   stack?: boolean
   lineSeries?: Array<string>
@@ -819,6 +820,8 @@ export interface Sparkline {
 
 export type StatusTone = "neutral" | "positive" | "warning"
 
+export type TableActionIcon = "briefcase" | "external" | "files" | "folder" | "list"
+
 export type TableAffordance = "pill" | "quiet"
 
 export type TableAlign = "left" | "right"
@@ -850,6 +853,14 @@ export interface TableColumn {
   minSampleSize?: number
   total?: boolean
   shareOf?: string
+  formula?: Formula
+  secondaryAction?: TableColumnSecondaryAction
+}
+
+export interface TableColumnSecondaryAction {
+  label: string
+  icon: TableActionIcon
+  action: Action
 }
 
 export interface TableOptions {

@@ -110,3 +110,12 @@ export function formulaValueLine(panel: Panel, frame: Frame | undefined, locale:
   if (cell === undefined || cell === null) return undefined
   return formatFieldValue(finiteNumber(cell) ?? cell, panel.format[field], locale)
 }
+
+/**
+ * A formula's variables as a definition: what each symbol is and where it comes
+ * from, bound to no row. A table column's header explains the rule its cells
+ * apply; stating «no data» for every operand there would read as missing data.
+ */
+export function formulaDefinitionVariables(formula: Formula): FormulaVariableView[] {
+  return (formula.variables ?? []).map((variable) => ({ key: variable.key, label: variable.label, source: variable.source }))
+}

@@ -414,6 +414,8 @@ func cloneLevel(level Level) Level {
 		presentation.Sortable = cloneBool(level.Presentation.Sortable)
 		presentation.Expandable = cloneBool(level.Presentation.Expandable)
 		presentation.Exportable = cloneBool(level.Presentation.Exportable)
+		presentation.LineSeries = slices.Clone(level.Presentation.LineSeries)
+		presentation.PinnedBottomIDs = slices.Clone(level.Presentation.PinnedBottomIDs)
 		level.Presentation = &presentation
 	}
 	if level.Status != nil {
@@ -425,6 +427,14 @@ func cloneLevel(level Level) Level {
 		source.Columns = make([]TableColumn, len(level.Source.Columns))
 		for index, column := range level.Source.Columns {
 			column.Action = cloneAction(column.Action)
+			column.Formula = cloneFormula(column.Formula)
+			if column.SecondaryAction != nil {
+				secondary := *column.SecondaryAction
+				if cloned := cloneAction(&secondary.Action); cloned != nil {
+					secondary.Action = *cloned
+				}
+				column.SecondaryAction = &secondary
+			}
 			source.Columns[index] = column
 		}
 		if level.Source.Format != nil {
@@ -440,6 +450,32 @@ func cloneLevel(level Level) Level {
 		level.Source = &source
 	}
 	return level
+}
+
+func cloneFormula(value *Formula) *Formula {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	if len(value.Variables) > 0 {
+		copied.Variables = make([]FormulaVariable, len(value.Variables))
+		for i, v := range value.Variables {
+			if v.Ref != nil {
+				ref := *v.Ref
+				v.Ref = &ref
+			}
+			if v.Format != nil {
+				format := *v.Format
+				if format.Precision != nil {
+					precision := *format.Precision
+					format.Precision = &precision
+				}
+				v.Format = &format
+			}
+			copied.Variables[i] = v
+		}
+	}
+	return &copied
 }
 
 func cloneBool(value *bool) *bool {

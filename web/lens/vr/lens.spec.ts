@@ -268,6 +268,11 @@ const storyIds = [
   'table-fit--phone390',
   'table-readability--narrow',
   'table-readability--wide',
+  'table-column-actions--rest-light',
+  'table-column-actions--rest-dark',
+  'table-column-actions--cell-formula-light',
+  'table-column-actions--cell-formula-dark',
+  'table-column-actions--header-formula',
   'parity--clickable-panels',
   'parity--chart-readability-states',
   'parity--compact-table-cells',
@@ -627,6 +632,13 @@ const staticStories = [
   ['table-fit--phone390', 0],
   ['table-readability--narrow', 0],
   ['table-readability--wide', 0],
+  // A per-row ƒ, a secondary icon link and a pinned total above a collapsed
+  // group; the formula stories open the real popover bound to one row.
+  ['table-column-actions--rest-light', 0],
+  ['table-column-actions--rest-dark', 0],
+  ['table-column-actions--cell-formula-light', 0],
+  ['table-column-actions--cell-formula-dark', 0],
+  ['table-column-actions--header-formula', 0],
   ['print-report--composed-report', 2],
   ['parity--clickable-panels', 0],
   ['parity--chart-readability-states', 2],
@@ -788,6 +800,13 @@ for (const [storyId, canvasCount, maxDiffPixels] of staticStories) {
         if (!symbol || !tip) return undefined
         return Math.round(Math.abs((tip.left + tip.width / 2) - (symbol.left + symbol.width / 2)) * 10) / 10
       })).toBeLessThanOrEqual(0.5)
+    }
+    if (storyId.startsWith('table-column-actions--cell-formula') || storyId === 'table-column-actions--header-formula') {
+      // The story pins the ƒ once it mounts; KaTeX typesets lazily.
+      await expect(page.locator('.lens-formula[data-state="ready"]')).toHaveCount(1)
+      await expect(page.locator('.lens-formula-variable-list')).toBeVisible()
+      if (storyId === 'table-column-actions--header-formula') await expect(page.getByTestId('lens-formula-per-row')).toBeVisible()
+      else await expect(page.getByTestId('lens-formula-value')).toBeVisible()
     }
     if (storyId.startsWith('filter-controls--dashboard-filter-chips')) {
       // The chip kit loads lazily; the open story clicks its chip once it mounts.

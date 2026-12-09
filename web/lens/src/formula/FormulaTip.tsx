@@ -22,6 +22,13 @@ export interface FormulaTipProps {
   note?: string
   /** Compact form for a metric strip cell (see InfoTip). */
   inline?: boolean
+  /**
+   * The formula bound to no figure — a table column's header, whose rows each
+   * carry their own values. Variables show their name and source only.
+   */
+  definitionOnly?: boolean
+  /** Extra class on the trigger wrapper, for the host's placement. */
+  class?: string
 }
 
 interface Placement {
@@ -115,7 +122,7 @@ export function FormulaTip(props: FormulaTipProps) {
 
   return (
     <span
-      class={props.inline ? 'lens-info-tip lens-info-tip-inline lens-formula-tip-wrap' : 'lens-info-tip lens-formula-tip-wrap'}
+      class={`lens-info-tip${props.inline ? ' lens-info-tip-inline' : ''} lens-formula-tip-wrap${props.class ? ` ${props.class}` : ''}`}
       onMouseEnter={() => { cancelClose(); setHovered(true) }}
       onMouseLeave={(event) => leaving(event, bubbleRef())}
       ref={(el) => { wrapper = el }}
@@ -164,8 +171,8 @@ export function FormulaTip(props: FormulaTipProps) {
             <span aria-hidden="true" class="lens-info-tip-tail" />
             <span class="lens-info-tip-body lens-formula-body">
               <strong class="lens-formula-title">{translate('panel.formula', 'How it is calculated')}</strong>
-              <FormulaView formula={props.formula} variables={props.variables} />
-              <Show when={props.value}>
+              <FormulaView definitionOnly={props.definitionOnly} formula={props.formula} variables={props.variables} />
+              <Show when={props.value && !props.definitionOnly}>
                 <p class="lens-formula-value-line" data-testid="lens-formula-value">
                   <span>{props.subject}</span> = <strong>{props.value}</strong>
                 </p>
@@ -173,13 +180,18 @@ export function FormulaTip(props: FormulaTipProps) {
               <Show when={props.note}>
                 <p class="lens-formula-note" data-testid="lens-formula-note">{props.note}</p>
               </Show>
+              <Show when={props.definitionOnly}>
+                <p class="lens-formula-hint" data-testid="lens-formula-per-row">
+                  {translate('panel.formula.perRow', "Each row's ƒ shows the values behind that row")}
+                </p>
+              </Show>
               <Show when={!pinned() && (props.variables?.length ?? 0) > 0}>
                 <p class="lens-formula-hint" data-testid="lens-formula-hint">
                   {translate('panel.formula.more', 'Click ƒ to see the variables and their sources')}
                 </p>
               </Show>
               <Show when={pinned()}>
-                <FormulaVariables variables={props.variables ?? []} />
+                <FormulaVariables definitionOnly={props.definitionOnly} variables={props.variables ?? []} />
                 <Show when={version()}><p class="lens-formula-version">{version()}</p></Show>
               </Show>
             </span>
