@@ -37,12 +37,14 @@ type S3Presigner interface {
 	PresignGetObject(ctx context.Context, params *s3.GetObjectInput, optFns ...func(*s3.PresignOptions)) (*v4.PresignedHTTPRequest, error)
 }
 
-// S3Storage stores uploads in one private S3-compatible bucket and addresses
-// objects by "s3://<bucket>/<key>" paths.
+// S3Storage stores uploads in a private S3-compatible bucket, and optionally
+// in a public bucket with anonymous read, and addresses objects by
+// "s3://<bucket>/<key>" paths. Paths of any other bucket are refused.
 type S3Storage struct {
-	bucket  string
-	client  S3API
-	presign S3Presigner
+	bucket       string
+	publicBucket string
+	client       S3API
+	presign      S3Presigner
 }
 
 // NewS3Storage connects to the bucket described by cfg.
@@ -70,7 +72,18 @@ func NewS3Storage(cfg uploadsconfig.S3Config) (*S3Storage, error) {
 			o.BaseEndpoint = aws.String(endpoint)
 		}
 	})
-	return NewS3StorageWithClient(strings.TrimSpace(cfg.Bucket), client, s3.NewPresignClient(client)), nil
+	storage := NewS3StorageWithClient(strings.TrimSpace(cfg.Bucket), client, s3.NewPresignClient(client))
+	storage.publicBucket = strings.TrimSpace(cfg.Public.Bucket)
+	if storage.publicBucket != "" {
+		upload.RegisterPublicBucket(storage.publicBucket, cfg.Public.Base.URL)
+	}
+	return storage, nil
+}
+
+// WithPublicBucket makes the storage read and write the public bucket too.
+func (s *S3Storage) WithPublicBucket(bucket string) *S3Storage {
+	s.publicBucket = strings.TrimSpace(bucket)
+	return s
 }
 
 // NewS3StorageWithClient builds an S3Storage over an existing client, e.g. a test double.
@@ -83,6 +96,17 @@ func (s *S3Storage) Bucket() string { return s.bucket }
 
 // StorageLocation implements upload.LocatingStorage.
 func (s *S3Storage) StorageLocation() string { return upload.S3PathScheme + s.bucket }
+
+// VisibilityLocation implements upload.VisibilityLocatingStorage.
+func (s *S3Storage) VisibilityLocation(v upload.Visibility) string {
+	if v == upload.VisibilityPublic {
+		if s.publicBucket == "" {
+			return ""
+		}
+		return upload.S3PathScheme + s.publicBucket
+	}
+	return upload.S3PathScheme + s.bucket
+}
 
 func (s *S3Storage) Open(ctx context.Context, fileName string) ([]byte, error) {
 	const op serrors.Op = "persistence.S3Storage.Open"
@@ -100,11 +124,11 @@ func (s *S3Storage) Open(ctx context.Context, fileName string) ([]byte, error) {
 
 func (s *S3Storage) OpenReader(ctx context.Context, fileName string) (io.ReadCloser, upload.ObjectInfo, error) {
 	const op serrors.Op = "persistence.S3Storage.OpenReader"
-	key, err := s.key(fileName)
+	bucket, key, err := s.object(fileName)
 	if err != nil {
 		return nil, upload.ObjectInfo{}, serrors.Wrap(op, err)
 	}
-	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	if err != nil {
 		if isS3NotFound(err) {
 			err = fmt.Errorf("%w: %w", fs.ErrNotExist, err)
@@ -120,12 +144,12 @@ func (s *S3Storage) OpenReader(ctx context.Context, fileName string) (io.ReadClo
 
 func (s *S3Storage) Save(ctx context.Context, fileName string, data []byte) error {
 	const op serrors.Op = "persistence.S3Storage.Save"
-	key, err := s.key(fileName)
+	bucket, key, err := s.object(fileName)
 	if err != nil {
 		return serrors.Wrap(op, err)
 	}
 	_, err = s.client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:        aws.String(s.bucket),
+		Bucket:        aws.String(bucket),
 		Key:           aws.String(key),
 		Body:          bytes.NewReader(data),
 		ContentLength: aws.Int64(int64(len(data))),
@@ -139,12 +163,12 @@ func (s *S3Storage) Save(ctx context.Context, fileName string, data []byte) erro
 
 func (s *S3Storage) SaveReader(ctx context.Context, fileName string, r io.Reader, size int64, contentType string) error {
 	const op serrors.Op = "persistence.S3Storage.SaveReader"
-	key, err := s.key(fileName)
+	bucket, key, err := s.object(fileName)
 	if err != nil {
 		return serrors.Wrap(op, err)
 	}
 	input := &s3.PutObjectInput{
-		Bucket: aws.String(s.bucket),
+		Bucket: aws.String(bucket),
 		Key:    aws.String(key),
 		Body:   r,
 	}
@@ -162,23 +186,10 @@ func (s *S3Storage) SaveReader(ctx context.Context, fileName string, r io.Reader
 
 func (s *S3Storage) Rename(ctx context.Context, oldPath, newPath string) error {
 	const op serrors.Op = "persistence.S3Storage.Rename"
-	sourceKey, err := s.key(oldPath)
-	if err != nil {
-		return serrors.Wrap(op, err)
-	}
-	targetKey, err := s.key(newPath)
-	if err != nil {
-		return serrors.Wrap(op, err)
-	}
-	if sourceKey == targetKey {
+	if oldPath == newPath {
 		return nil
 	}
-	_, err = s.client.CopyObject(ctx, &s3.CopyObjectInput{
-		Bucket:     aws.String(s.bucket),
-		CopySource: aws.String(s.bucket + "/" + (&url.URL{Path: sourceKey}).EscapedPath()),
-		Key:        aws.String(targetKey),
-	})
-	if err != nil {
+	if err := s.Copy(ctx, oldPath, newPath); err != nil {
 		return serrors.Wrap(op, err)
 	}
 	if err := s.Delete(ctx, oldPath); err != nil {
@@ -187,13 +198,42 @@ func (s *S3Storage) Rename(ctx context.Context, oldPath, newPath string) error {
 	return nil
 }
 
-func (s *S3Storage) Delete(ctx context.Context, fileName string) error {
-	const op serrors.Op = "persistence.S3Storage.Delete"
-	key, err := s.key(fileName)
+// Copy implements upload.CopyingStorage with a server-side copy, also between
+// the private and the public bucket.
+func (s *S3Storage) Copy(ctx context.Context, oldPath, newPath string) error {
+	const op serrors.Op = "persistence.S3Storage.Copy"
+	sourceBucket, sourceKey, err := s.object(oldPath)
 	if err != nil {
 		return serrors.Wrap(op, err)
 	}
-	if _, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)}); err != nil && !isS3NotFound(err) {
+	targetBucket, targetKey, err := s.object(newPath)
+	if err != nil {
+		return serrors.Wrap(op, err)
+	}
+	if sourceBucket == targetBucket && sourceKey == targetKey {
+		return nil
+	}
+	_, err = s.client.CopyObject(ctx, &s3.CopyObjectInput{
+		Bucket:     aws.String(targetBucket),
+		CopySource: aws.String(sourceBucket + "/" + (&url.URL{Path: sourceKey}).EscapedPath()),
+		Key:        aws.String(targetKey),
+	})
+	if err != nil {
+		if isS3NotFound(err) {
+			err = fmt.Errorf("%w: %w", fs.ErrNotExist, err)
+		}
+		return serrors.Wrap(op, err)
+	}
+	return nil
+}
+
+func (s *S3Storage) Delete(ctx context.Context, fileName string) error {
+	const op serrors.Op = "persistence.S3Storage.Delete"
+	bucket, key, err := s.object(fileName)
+	if err != nil {
+		return serrors.Wrap(op, err)
+	}
+	if _, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil && !isS3NotFound(err) {
 		return serrors.Wrap(op, err)
 	}
 	return nil
@@ -201,11 +241,11 @@ func (s *S3Storage) Delete(ctx context.Context, fileName string) error {
 
 func (s *S3Storage) PresignGetURL(ctx context.Context, fileName string, ttl time.Duration) (string, error) {
 	const op serrors.Op = "persistence.S3Storage.PresignGetURL"
-	key, err := s.key(fileName)
+	bucket, key, err := s.object(fileName)
 	if err != nil {
 		return "", serrors.Wrap(op, err)
 	}
-	req, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)}, func(o *s3.PresignOptions) {
+	req, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}, func(o *s3.PresignOptions) {
 		o.Expires = ttl
 	})
 	if err != nil {
@@ -214,16 +254,16 @@ func (s *S3Storage) PresignGetURL(ctx context.Context, fileName string, ttl time
 	return req.URL, nil
 }
 
-// key accepts only "s3://<bucket>/<key>" paths for the configured bucket.
-func (s *S3Storage) key(fileName string) (string, error) {
+// object accepts only "s3://<bucket>/<key>" paths of the configured buckets.
+func (s *S3Storage) object(fileName string) (string, string, error) {
 	bucket, key, err := upload.ParseS3Path(fileName)
 	if err != nil {
-		return "", fmt.Errorf("%w: %q", err, fileName)
+		return "", "", fmt.Errorf("%w: %q", err, fileName)
 	}
-	if bucket != s.bucket {
-		return "", fmt.Errorf("%w: bucket %q is not the configured upload bucket", upload.ErrInvalidS3Path, bucket)
+	if bucket != s.bucket && (s.publicBucket == "" || bucket != s.publicBucket) {
+		return "", "", fmt.Errorf("%w: bucket %q is not a configured upload bucket", upload.ErrInvalidS3Path, bucket)
 	}
-	return key, nil
+	return bucket, key, nil
 }
 
 func s3Endpoint(endpoint string, secure bool) (string, error) {

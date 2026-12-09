@@ -842,6 +842,10 @@
       "UploadManage": {
         "Label": "管理上传",
         "_Description": "完整的文件上传管理"
+      },
+      "UploadReadAll": {
+        "Label": "读取所有上传",
+        "_Description": "读取任何私有文件，无论其所属模块"
       }
     },
     "Finance": {
@@ -1051,6 +1055,7 @@
     "Upload": {
       "Create": "创建上传",
       "Read": "查看上传",
+      "ReadAll": "读取所有上传",
       "Update": "更新上传",
       "Delete": "删除上传"
     },

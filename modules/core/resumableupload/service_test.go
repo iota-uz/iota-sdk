@@ -75,6 +75,9 @@ func (r *stubRepo) GetBySlug(_ context.Context, slug string) (upload.Upload, err
 	}
 	return u, nil
 }
+func (r *stubRepo) GetByLayoutPath(context.Context, string) (upload.Upload, error) {
+	return nil, persistence.ErrUploadNotFound
+}
 func (r *stubRepo) Create(_ context.Context, u upload.Upload) (upload.Upload, error) {
 	id := r.nextID
 	r.nextID++

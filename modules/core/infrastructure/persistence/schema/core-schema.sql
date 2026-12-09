@@ -21,6 +21,8 @@ CREATE TABLE uploads (
     size int NOT NULL DEFAULT 0, -- in bytes
     mimetype varchar(255) NOT NULL, -- image/jpeg, application/pdf, etc.
     type VARCHAR(255) NOT NULL, -- image, document, etc.
+    visibility varchar(16) NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'public')),
+    uploaded_by bigint, -- users (id), ON DELETE SET NULL
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     UNIQUE (tenant_id, hash),

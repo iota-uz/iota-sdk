@@ -841,6 +841,10 @@
       "UploadManage": {
         "Label": "Gerenciar uploads",
         "_Description": "Gerenciamento completo de upload de arquivos"
+      },
+      "UploadReadAll": {
+        "Label": "Ler todos os uploads",
+        "_Description": "Ler qualquer arquivo privado, seja qual for o módulo dono"
       }
     },
     "Finance": {
@@ -1050,6 +1054,7 @@
     "Upload": {
       "Create": "Criar uploads",
       "Read": "Visualizar uploads",
+      "ReadAll": "Ler todos os uploads",
       "Update": "Atualizar uploads",
       "Delete": "Excluir uploads"
     },

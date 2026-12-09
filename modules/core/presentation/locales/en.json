@@ -838,6 +838,10 @@
       "UploadManage": {
         "Label": "Manage Uploads",
         "_Description": "Full file upload management"
+      },
+      "UploadReadAll": {
+        "Label": "Read All Uploads",
+        "_Description": "Read every private file, whichever module owns it"
       }
     },
     "Finance": {
@@ -1047,6 +1051,7 @@
     "Upload": {
       "Create": "Create uploads",
       "Read": "View uploads",
+      "ReadAll": "Read all uploads",
       "Update": "Update uploads",
       "Delete": "Delete uploads"
     },
