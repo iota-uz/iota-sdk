@@ -5,6 +5,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
@@ -96,5 +97,51 @@ func TestMetricsPartialGitCommitLink(t *testing.T) {
 				t.Fatalf("text = %q, want %q", text, tt.wantText)
 			}
 		})
+	}
+}
+
+func TestMetricsPartialRuntimeSettingOverrides(t *testing.T) {
+	t.Parallel()
+
+	updatedAt := time.Date(2026, 12, 9, 18, 30, 0, 0, time.UTC)
+	vm := &viewmodels.SystemInfoViewModel{
+		Metrics: &viewmodels.SystemInfoMetrics{},
+		RuntimeSettingOverrides: []viewmodels.RuntimeSettingOverrideSummary{
+			{
+				Key:           "insurance.brv",
+				Group:         "Insurance",
+				Label:         "Base Calculated Value",
+				Type:          "int64",
+				Value:         "412000 UZS",
+				DefaultValue:  "375000 UZS",
+				Revision:      3,
+				UpdatedByName: "Alice Admin",
+				UpdatedAt:     &updatedAt,
+			},
+		},
+	}
+
+	var builder strings.Builder
+	if err := MetricsPartial(vm).Render(context.Background(), &builder); err != nil {
+		t.Fatalf("render metrics partial: %v", err)
+	}
+
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(builder.String()))
+	if err != nil {
+		t.Fatalf("parse html: %v", err)
+	}
+
+	row := doc.Find(`tr[data-runtime-setting-override="insurance.brv"]`)
+	if row.Length() != 1 {
+		t.Fatalf("expected 1 override row, got %d", row.Length())
+	}
+	if got := strings.TrimSpace(row.Find(`[data-override-value]`).Text()); got != "412000 UZS" {
+		t.Fatalf("override value = %q, want %q", got, "412000 UZS")
+	}
+	if got := strings.TrimSpace(row.Find(`[data-default-value]`).Text()); got != "375000 UZS" {
+		t.Fatalf("default value = %q, want %q", got, "375000 UZS")
+	}
+	if !strings.Contains(row.Text(), "Alice Admin") {
+		t.Fatalf("expected row to include updated_by_name, got %q", row.Text())
 	}
 }

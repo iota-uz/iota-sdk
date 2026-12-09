@@ -791,6 +791,14 @@
         "Label": "Просмотр расширений",
         "_Description": "Просмотр установленных пакетов и версий расширений"
       },
+      "RuntimeSettingsView": {
+        "Label": "Просмотр runtime-настроек",
+        "_Description": "Просмотр значений runtime-настроек и истории изменений"
+      },
+      "RuntimeSettingsManage": {
+        "Label": "Управление runtime-настройками",
+        "_Description": "Изменение и сброс переопределений runtime-настроек"
+      },
       "ExtensionsAuthor": {
         "Label": "Разработка расширений",
         "_Description": "Редактирование черновиков, проверки, сборки и тесты"
@@ -1011,6 +1019,10 @@
       "Publish": "Публикация и активация расширений",
       "Operate": "Запуск и остановка работы расширений"
     },
+    "RuntimeSettings": {
+      "Read": "Просмотр runtime-настроек",
+      "Update": "Изменение runtime-настроек"
+    },
     "NotificationRules": {
       "Read": "Просмотр настроек уведомлений",
       "Manage": "Управление настройками уведомлений"
@@ -1099,6 +1111,7 @@
   "Remove": "Удалить",
   "Resources": {
     "extension": "Расширения",
+    "runtime_settings": "Runtime-настройки",
     "department": "Отдел",
     "notification_rules": "Настройки уведомлений",
     "bichat": "BI-Чат",

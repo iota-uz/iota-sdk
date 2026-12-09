@@ -50,10 +50,23 @@ type SystemInfoMetrics struct {
 	BuildGoVersion      string
 }
 
+type RuntimeSettingOverrideSummary struct {
+	Key           string
+	Group         string
+	Label         string
+	Type          string
+	Value         string
+	DefaultValue  string
+	Revision      int64
+	UpdatedByName string
+	UpdatedAt     *time.Time
+}
+
 type SystemInfoViewModel struct {
-	PageContext  types.PageContext
-	Metrics      *SystemInfoMetrics
-	Capabilities []sdkhealth.Capability
+	PageContext             types.PageContext
+	Metrics                 *SystemInfoMetrics
+	Capabilities            []sdkhealth.Capability
+	RuntimeSettingOverrides []RuntimeSettingOverrideSummary
 
 	FormattedHeapAlloc     string
 	FormattedHeapSys       string

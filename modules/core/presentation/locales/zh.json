@@ -795,6 +795,14 @@
         "Label": "查看扩展",
         "_Description": "查看已安装的扩展包和版本"
       },
+      "RuntimeSettingsView": {
+        "Label": "查看运行时设置",
+        "_Description": "查看运行时设置的值和变更历史"
+      },
+      "RuntimeSettingsManage": {
+        "Label": "管理运行时设置",
+        "_Description": "更新和重置运行时设置覆盖项"
+      },
       "ExtensionsAuthor": {
         "Label": "开发扩展",
         "_Description": "编辑草稿，运行检查、构建和测试"
@@ -1015,6 +1023,10 @@
       "Publish": "发布并启用扩展",
       "Operate": "运行和终止扩展任务"
     },
+    "RuntimeSettings": {
+      "Read": "查看运行时设置",
+      "Update": "更新运行时设置"
+    },
     "NotificationRules": {
       "Read": "查看通知设置",
       "Manage": "管理通知设置"
@@ -1103,6 +1115,7 @@
   "Remove": "移除",
   "Resources": {
     "extension": "扩展",
+    "runtime_settings": "运行时设置",
     "department": "部门",
     "notification_rules": "通知设置",
     "bichat": "BI-聊天",

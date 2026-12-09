@@ -791,6 +791,14 @@
         "Label": "Kengaytmalarni ko'rish",
         "_Description": "O'rnatilgan kengaytma paketlari va versiyalarini ko'rish"
       },
+      "RuntimeSettingsView": {
+        "Label": "Runtime sozlamalarini ko'rish",
+        "_Description": "Runtime sozlamalari qiymatlari va o'zgarishlar tarixini ko'rish"
+      },
+      "RuntimeSettingsManage": {
+        "Label": "Runtime sozlamalarini boshqarish",
+        "_Description": "Runtime sozlamalari qiymatlarini o'zgartirish va tiklash"
+      },
       "ExtensionsAuthor": {
         "Label": "Kengaytmalarni ishlab chiqish",
         "_Description": "Qoralamalarni tahrirlash, tekshiruv, yig'ish va testlar"
@@ -1011,6 +1019,10 @@
       "Publish": "Kengaytmalarni nashr etish va faollashtirish",
       "Operate": "Kengaytma ishini ishga tushirish va to'xtatish"
     },
+    "RuntimeSettings": {
+      "Read": "Runtime sozlamalarini ko'rish",
+      "Update": "Runtime sozlamalarini o'zgartirish"
+    },
     "NotificationRules": {
       "Read": "Bildirishnoma sozlamalarini ko‘rish",
       "Manage": "Bildirishnoma sozlamalarini boshqarish"
@@ -1099,6 +1111,7 @@
   "Remove": "O'chirish",
   "Resources": {
     "extension": "Kengaytmalar",
+    "runtime_settings": "Runtime sozlamalari",
     "department": "Bo'lim",
     "notification_rules": "Bildirishnoma sozlamalari",
     "bichat": "BI-Chat",

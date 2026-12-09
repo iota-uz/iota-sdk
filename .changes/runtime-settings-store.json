@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Add PostgreSQL-backed typed runtime settings store (pkg/runtimesettings) with a single migration, composition registration allow-list, short-TTL in-memory cache with PostgreSQL LISTEN/NOTIFY cross-replica invalidation, authenticated HTTP JSON API (/api/settings/runtime), and read-only active overrides summary on /system/info."
+}

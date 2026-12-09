@@ -17,6 +17,7 @@ import (
 	"github.com/iota-uz/applets"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/helpdocs"
+	"github.com/iota-uz/iota-sdk/pkg/runtimesettings"
 	"github.com/iota-uz/iota-sdk/pkg/spotlight"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 )
@@ -126,6 +127,9 @@ func (e *Engine) Compile(ctx BuildContext, capabilities ...Capability) (*Contain
 		if err := container.addBuilder(builder); err != nil {
 			return nil, err
 		}
+	}
+	if err := container.registerRuntimeSettings(); err != nil {
+		return nil, err
 	}
 	if err := container.instantiateAll(); err != nil {
 		return nil, err
@@ -272,24 +276,26 @@ type Container struct {
 	providerOrder      []*providerEntry
 	resolutionPath     []string
 
-	controllerFactories   []namedFactory[[]application.Controller]
-	navNodeFactories      []namedFactory[[]application.NavNode]
-	navProviderFactories  []namedFactory[[]application.NavProvider]
-	navItemFactories      []namedFactory[[]types.NavigationItem]
-	navWorkspaceFactories []namedFactory[[]types.NavWorkspace]
-	localeFactories       []namedFactory[[]*embed.FS]
-	schemaFactories       []namedFactory[[]application.GraphSchema]
-	appletFactories       []namedFactory[[]applets.Applet]
-	assetFactories        []namedFactory[[]*embed.FS]
-	hashFSFactories       []namedFactory[[]*hashfs.FS]
-	quickLinkFactories    []namedFactory[[]*spotlight.QuickLink]
-	spotlightFactories    []namedFactory[[]spotlight.SearchProvider]
-	helpSourceFactories   []namedFactory[[]helpdocs.Source]
-	spotlightAgentFactory *namedFactory[spotlight.Agent]
-	middlewareFactories   []namedFactory[[]mux.MiddlewareFunc]
-	hookFactories         []namedFactory[[]Hook]
-	settingsFactories     []namedFactory[[]types.SettingsSection]
-	contributionFactories []typedContribution
+	controllerFactories      []namedFactory[[]application.Controller]
+	navNodeFactories         []namedFactory[[]application.NavNode]
+	navProviderFactories     []namedFactory[[]application.NavProvider]
+	navItemFactories         []namedFactory[[]types.NavigationItem]
+	navWorkspaceFactories    []namedFactory[[]types.NavWorkspace]
+	localeFactories          []namedFactory[[]*embed.FS]
+	schemaFactories          []namedFactory[[]application.GraphSchema]
+	appletFactories          []namedFactory[[]applets.Applet]
+	assetFactories           []namedFactory[[]*embed.FS]
+	hashFSFactories          []namedFactory[[]*hashfs.FS]
+	quickLinkFactories       []namedFactory[[]*spotlight.QuickLink]
+	spotlightFactories       []namedFactory[[]spotlight.SearchProvider]
+	helpSourceFactories      []namedFactory[[]helpdocs.Source]
+	spotlightAgentFactory    *namedFactory[spotlight.Agent]
+	middlewareFactories      []namedFactory[[]mux.MiddlewareFunc]
+	hookFactories            []namedFactory[[]Hook]
+	settingsFactories        []namedFactory[[]types.SettingsSection]
+	staticRuntimeSettings    []runtimesettings.Definition
+	runtimeSettingsFactories []namedFactory[[]runtimesettings.Definition]
+	contributionFactories    []typedContribution
 
 	// Hook removal intents are collected from builders during addBuilder and
 	// applied as post-collect filters inside materialize.
@@ -301,25 +307,27 @@ type Container struct {
 	pendingSettingsRemovals      []string
 	pendingSettingsIllustrations map[string]templ.Component
 
-	controllers        []application.Controller
-	navCatalogNodes    []navNodeContribution
-	navProviders       []application.NavProvider
-	routeAuthRoutes    []controllerRoute
-	navItems           []types.NavigationItem
-	navWorkspaces      []types.NavWorkspace
-	locales            []*embed.FS
-	graphSchemas       []application.GraphSchema
-	applets            []applets.Applet
-	assets             []*embed.FS
-	hashFSAssets       []*hashfs.FS
-	quickLinks         []*spotlight.QuickLink
-	spotlightProviders []spotlight.SearchProvider
-	helpSources        []helpdocs.Source
-	spotlightAgent     spotlight.Agent
-	middleware         []mux.MiddlewareFunc
-	hooks              []Hook
-	settingsSections   []types.SettingsSection
-	runningStops       []namedStop
+	controllers             []application.Controller
+	navCatalogNodes         []navNodeContribution
+	navProviders            []application.NavProvider
+	routeAuthRoutes         []controllerRoute
+	navItems                []types.NavigationItem
+	navWorkspaces           []types.NavWorkspace
+	locales                 []*embed.FS
+	graphSchemas            []application.GraphSchema
+	applets                 []applets.Applet
+	assets                  []*embed.FS
+	hashFSAssets            []*hashfs.FS
+	quickLinks              []*spotlight.QuickLink
+	spotlightProviders      []spotlight.SearchProvider
+	helpSources             []helpdocs.Source
+	spotlightAgent          spotlight.Agent
+	middleware              []mux.MiddlewareFunc
+	hooks                   []Hook
+	settingsSections        []types.SettingsSection
+	runtimeSettingsRegistry *runtimesettings.Registry
+	runtimeSettingsStore    *runtimesettings.PostgresStore
+	runningStops            []namedStop
 	// contributions are the Contribute[T] values by T, collected in
 	// materialize.
 	contributions          map[reflect.Type][]any
@@ -344,10 +352,17 @@ type navNodeContribution struct {
 }
 
 func newContainer(context BuildContext, activeCapabilities []Capability) *Container {
+	reg := runtimesettings.NewRegistry()
+	var storeOpts []runtimesettings.StoreOption
+	if context.logger != nil {
+		storeOpts = append(storeOpts, runtimesettings.WithLogger(context.logger))
+	}
 	return &Container{
-		context:            context,
-		activeCapabilities: append([]Capability(nil), activeCapabilities...),
-		providers:          make(map[Key]*providerEntry),
+		context:                 context,
+		activeCapabilities:      append([]Capability(nil), activeCapabilities...),
+		providers:               make(map[Key]*providerEntry),
+		runtimeSettingsRegistry: reg,
+		runtimeSettingsStore:    runtimesettings.NewStore(reg, context.db, storeOpts...),
 	}
 }
 
@@ -422,6 +437,30 @@ func (c *Container) SettingsSections() []types.SettingsSection {
 		return nil
 	}
 	return cloneSettingsSections(c.settingsSections)
+}
+
+// RuntimeSettingsRegistry returns the container's runtime settings schema registry.
+func (c *Container) RuntimeSettingsRegistry() *runtimesettings.Registry {
+	if c == nil {
+		return nil
+	}
+	return c.runtimeSettingsRegistry
+}
+
+// RuntimeSettingsDefinitions returns all registered runtime setting definitions.
+func (c *Container) RuntimeSettingsDefinitions() []runtimesettings.Definition {
+	if c == nil || c.runtimeSettingsRegistry == nil {
+		return nil
+	}
+	return c.runtimeSettingsRegistry.Definitions()
+}
+
+// RuntimeSettingsStore returns the container's default PostgreSQL runtime settings store.
+func (c *Container) RuntimeSettingsStore() *runtimesettings.PostgresStore {
+	if c == nil {
+		return nil
+	}
+	return c.runtimeSettingsStore
 }
 
 func (c *Container) Hooks() []Hook {
@@ -666,6 +705,8 @@ func (c *Container) addBuilder(builder *Builder) error {
 	c.middlewareFactories = append(c.middlewareFactories, builder.middlewareFactories...)
 	c.hookFactories = append(c.hookFactories, builder.hookFactories...)
 	c.settingsFactories = append(c.settingsFactories, builder.settingsFactories...)
+	c.staticRuntimeSettings = append(c.staticRuntimeSettings, builder.staticRuntimeSettings...)
+	c.runtimeSettingsFactories = append(c.runtimeSettingsFactories, builder.runtimeSettingsFactories...)
 	c.contributionFactories = append(c.contributionFactories, builder.contributions...)
 
 	// Hook removals cannot be applied here because materialize hasn't run yet
@@ -681,6 +722,26 @@ func (c *Container) addBuilder(builder *Builder) error {
 			c.pendingSettingsIllustrations = make(map[string]templ.Component, len(builder.settingsPageIllustrations))
 		}
 		maps.Copy(c.pendingSettingsIllustrations, builder.settingsPageIllustrations)
+	}
+	return nil
+}
+
+func (c *Container) registerRuntimeSettings() error {
+	if len(c.staticRuntimeSettings) > 0 {
+		if err := c.runtimeSettingsRegistry.Register(c.staticRuntimeSettings...); err != nil {
+			return fmt.Errorf("composition: register runtime settings: %w", err)
+		}
+	}
+	if len(c.runtimeSettingsFactories) > 0 {
+		var dynamicDefs []runtimesettings.Definition
+		if err := collectInto(c, c.runtimeSettingsFactories, &dynamicDefs); err != nil {
+			return err
+		}
+		if len(dynamicDefs) > 0 {
+			if err := c.runtimeSettingsRegistry.Register(dynamicDefs...); err != nil {
+				return fmt.Errorf("composition: register runtime settings: %w", err)
+			}
+		}
 	}
 	return nil
 }

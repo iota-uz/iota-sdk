@@ -354,5 +354,61 @@ templ MetricsPartial(vm *viewmodels.SystemInfoViewModel) {
 				</div>
 			</div>
 		}
+		<!-- Section: Active Runtime Settings Overrides -->
+		if len(vm.RuntimeSettingOverrides) > 0 {
+			<div>
+				<div class="flex items-center justify-between mb-3">
+					<h2 class="text-sm font-medium text-300 uppercase tracking-wider">Runtime Settings Overrides</h2>
+					@badge.New(badge.Props{Variant: badge.VariantYellow, Size: badge.SizeNormal}) {
+						{ strconv.Itoa(len(vm.RuntimeSettingOverrides)) } active
+					}
+				</div>
+				@card.Card(card.Props{Class: "!p-0 overflow-hidden"}) {
+					<div class="overflow-x-auto">
+						<table class="w-full text-sm text-left">
+							<thead class="text-xs uppercase text-300 border-b border-primary bg-surface-100/50">
+								<tr>
+									<th class="px-4 py-2.5 font-medium">Setting</th>
+									<th class="px-4 py-2.5 font-medium">Group</th>
+									<th class="px-4 py-2.5 font-medium">Effective Value</th>
+									<th class="px-4 py-2.5 font-medium">Default</th>
+									<th class="px-4 py-2.5 font-medium">Updated</th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-primary">
+								for _, item := range vm.RuntimeSettingOverrides {
+									<tr data-runtime-setting-override={ item.Key }>
+										<td class="px-4 py-3 align-top">
+											<div class="font-medium text-100">{ item.Label }</div>
+											<div class="text-xs font-mono text-300 mt-0.5">{ item.Key }</div>
+										</td>
+										<td class="px-4 py-3 align-top">
+											@badge.New(badge.Props{Variant: badge.VariantGray, Size: badge.SizeNormal}) {
+												{ item.Group }
+											}
+										</td>
+										<td class="px-4 py-3 align-top">
+											<span class="font-mono font-medium text-100" data-override-value>{ item.Value }</span>
+											<span class="text-xs text-300 ml-1.5">rev { strconv.FormatInt(item.Revision, 10) }</span>
+										</td>
+										<td class="px-4 py-3 align-top font-mono text-200" data-default-value>
+											{ item.DefaultValue }
+										</td>
+										<td class="px-4 py-3 align-top text-xs text-200">
+											if item.UpdatedByName != "" {
+												<div class="text-100">{ item.UpdatedByName }</div>
+											}
+											if item.UpdatedAt != nil {
+												<div class="font-mono text-300">{ item.UpdatedAt.Format("2006-01-02 15:04:05") }</div>
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+			</div>
+		}
 	</div>
 }

@@ -46,6 +46,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/health"
 	"github.com/iota-uz/iota-sdk/pkg/rbac"
+	"github.com/iota-uz/iota-sdk/pkg/runtimesettings"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/iota-uz/iota-sdk/pkg/spotlight"
 	pkgtwofactor "github.com/iota-uz/iota-sdk/pkg/twofactor"
@@ -496,6 +497,26 @@ func (c *component) Build(builder *composition.Builder) error {
 		}, nil
 	})
 
+	// ----- Runtime settings LISTEN/NOTIFY invalidation hook -----
+	composition.ContributeHooks(builder, func(container *composition.Container) ([]composition.Hook, error) {
+		if !composition.Has[*runtimesettings.PostgresStore](container) {
+			return nil, nil
+		}
+		pgStore, err := composition.Resolve[*runtimesettings.PostgresStore](container)
+		if err != nil {
+			return nil, err
+		}
+		if pgStore == nil {
+			return nil, nil
+		}
+		return []composition.Hook{{
+			Name: "runtime-settings-listener",
+			Start: func(ctx context.Context) (composition.StopFn, error) {
+				return pgStore.Start(ctx)
+			},
+		}}, nil
+	})
+
 	// ----- Spotlight startup hook -----
 	if builder.Context().HasCapability(composition.CapabilityAPI) {
 		composition.ContributeHooks(builder, func(container *composition.Container) ([]composition.Hook, error) {
@@ -616,6 +637,9 @@ func (c *component) Build(builder *composition.Builder) error {
 					controllers.NewSessionController("/settings/sessions", cookiesCfg),
 					buildSystemInfoController(container, app.DB(), appCfg),
 				)
+				if rtStore, err := composition.Resolve[runtimesettings.Store](container); err == nil && rtStore != nil {
+					ctrls = append(ctrls, controllers.NewRuntimeSettingsAPIController(rtStore))
+				}
 				// NewCrudShowcaseController returns nil in the `!dev` build so
 				// we must nil-guard the append rather than splatting it into
 				// the literal above.
@@ -779,12 +803,17 @@ func buildSystemInfoController(
 	if registry, err := composition.Resolve[health.CapabilityRegistry](container); err == nil && registry != nil {
 		capSvc = health.NewCapabilityService(registry)
 	}
+	var rtStore runtimesettings.Store
+	if store, err := composition.Resolve[runtimesettings.Store](container); err == nil && store != nil {
+		rtStore = store
+	}
 	return controllers.NewHealthUIController(map[string]any{
 		"options": &controllers.HealthUIControllerOptions{
 			BuildViewModel: viewmodels.DefaultBuildViewModel(viewmodels.SystemInfoBuilderOptions{
-				Pool:         pool,
-				Capabilities: capSvc,
-				App:          appCfg,
+				Pool:            pool,
+				Capabilities:    capSvc,
+				RuntimeSettings: rtStore,
+				App:             appCfg,
 			}),
 		},
 	})
