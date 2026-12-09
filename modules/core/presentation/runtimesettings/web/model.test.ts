@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   durationNanos, editorText, explainProblem, filterSettings, formatValue, groupSettings, matches, parseDraft,
-  prettyDuration, readViewState, relativeTime, sameValue, translator, writeViewState,
+  prettyDuration, readViewState, relativeTime, sameValue, translator, typedValue, writeViewState,
   type Setting, type SettingGroup,
 } from './model'
 
@@ -104,6 +104,15 @@ describe('parseDraft', () => {
     expect(parseDraft(setting({ type: 'string' }), 'say "hi"')).toEqual({ ok: true, draft: { json: '"say \\"hi\\""', value: 'say "hi"' } })
     expect(parseDraft(setting({ type: 'string' }), 'a\u0000b')).toEqual({ ok: false, error: 'Screen.Validation.Nul' })
     expect(parseDraft(setting({ type: 'bool' }), true)).toEqual({ ok: true, draft: { json: 'true', value: true } })
+  })
+
+  it('compares a large float64 read back from the API with its unchanged draft', () => {
+    const f = setting({ type: 'float64' })
+    const current = typedValue(f, '10000000000000000')
+    expect(current).toBe(1e16)
+    const p = parseDraft(f, String(current))
+    expect(p.ok && sameValue(f, current, p.draft)).toBe(true)
+    expect(typedValue(setting({ type: 'int64' }), '10000000000000000')).toBe('10000000000000000')
   })
 
   it('compares a draft with the current value by meaning', () => {

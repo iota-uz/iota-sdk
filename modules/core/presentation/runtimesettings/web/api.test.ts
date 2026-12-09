@@ -62,4 +62,16 @@ describe('createApi', () => {
     expect(list.items[0]!.description).toBe('"value":90071992547409930')
     expect(exactIntegers('{"old_value":-9223372036854775808,"new_value":12}')).toBe('{"old_value":"-9223372036854775808","new_value":12}')
   })
+
+  it('gives a large float64 its number back and keeps int64 digits', async () => {
+    const body = '{"groups":[],"items":[{"key":"a.f","type":"float64","value":10000000000000000,"default_value":2.5},{"key":"a.i","type":"int64","value":10000000000000001,"default_value":10000000000000000}]}'
+    const api = createApi('/x', undefined, vi.fn(async () => new Response(body)) as unknown as typeof fetch)
+    const [float, int] = (await api.list()).items
+    expect(float!.value).toBe(1e16)
+    expect(float!.default_value).toBe(2.5)
+    expect(int!.value).toBe('10000000000000001')
+    expect(int!.default_value).toBe('10000000000000000')
+    const one = createApi('/x', undefined, vi.fn(async () => new Response('{"key":"a.f","type":"float64","value":10000000000000000}')) as unknown as typeof fetch)
+    expect((await one.get('a.f')).value).toBe(1e16)
+  })
 })

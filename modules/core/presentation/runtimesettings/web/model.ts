@@ -112,6 +112,21 @@ export function formatNumber(value: number | bigint, lang: string): string {
 }
 
 /**
+ * typedValue undoes the exact-digit reading for a setting that is not int64: Go writes a large float64
+ * (1e16) without an exponent, so the API client reads it as digits like an int64; only an int64 keeps
+ * them, every other type gets its number back.
+ */
+export function typedValue(setting: Pick<Setting, 'type'>, value: SettingValue): SettingValue {
+  if (setting.type !== 'int64' && typeof value === 'string' && /^-?\d{16,}$/.test(value)) return Number(value)
+  return value
+}
+
+/** typedSetting is a setting from the API with its value and default in their type's form. */
+export function typedSetting(setting: Setting): Setting {
+  return { ...setting, value: typedValue(setting, setting.value), default_value: typedValue(setting, setting.default_value) }
+}
+
+/**
  * int64Of is an int64 value as a bigint: the API sends a safe integer as a number and a larger one as
  * its exact digits (api.ts exactIntegers). Undefined when the value is not an integer.
  */

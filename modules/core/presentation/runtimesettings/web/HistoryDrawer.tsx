@@ -1,7 +1,7 @@
 import { For, Show, createSignal, onCleanup, onMount, type JSX } from 'solid-js'
 import { Button, Skeleton, ViewDrawer } from '@iota-uz/sdk/solid-ui'
 import type { RuntimeSettingsApi } from './api'
-import { absoluteTime, formatValue, relativeTime, type HistoryItem, type Setting, type Translator } from './model'
+import { absoluteTime, formatValue, relativeTime, typedValue, type HistoryItem, type Setting, type Translator } from './model'
 import { SourceBadge } from './SettingRow'
 
 /** HISTORY_PAGE is how many entries one request loads. */
@@ -40,7 +40,8 @@ export function HistoryDrawer(props: { setting: Setting; api: RuntimeSettingsApi
   }
   onMount(() => void load(0))
 
-  const value = (v: HistoryItem['new_value']) => formatValue(props.setting, v, props.lang, t)
+  // History values carry no type of their own: the setting's type decides (a large float64 is a number).
+  const value = (v: HistoryItem['new_value']) => formatValue(props.setting, typedValue(props.setting, v), props.lang, t)
 
   return (
     <ViewDrawer open onOpenChange={(open) => { if (!open) props.onClose() }} closeLabel={t('Screen.Actions.Close')}
