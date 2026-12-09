@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Lens tables: per-column formulas (TableColumnSpec.WithFormula / panel.TableColumn.WithFormula) shown as a definition-only ƒ in the header and a row-bound ƒ in every data cell, with hidden operand columns kept in the projected frame; a secondary icon link per column (WithSecondaryAction, icons briefcase/folder/files/external/list); PresentationHints.PinnedBottomIDs (PinnedBottom builder) pins summary rows under sorted rows and above collapsed RowGroupField groups; server search keeps the toggle row of a group whose member matches and no longer counts or sums toggle rows in table summaries."
+    }
+  ],
+  "source": "ac9549160faebddd6da9b58174f49fa069519422",
+  "version": "0.66.0"
+}
