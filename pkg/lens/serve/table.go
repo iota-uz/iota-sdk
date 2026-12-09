@@ -221,9 +221,16 @@ func recomputeShares(spec panel.Spec, frame *document.Frame) {
 		}
 		groupIndex := frameColumnIndex(*frame, spec.Presentation.RowGroupField)
 		var total float64
+		retainedGroupSums := map[string]float64{}
 		for _, row := range frame.Rows {
 			if source < len(row) && !isGroupToggleRow(row, groupIndex) {
-				total += tableNumber(row[source])
+				v := tableNumber(row[source])
+				total += v
+				if groupIndex >= 0 && groupIndex < len(row) {
+					if tag, ok := row[groupIndex].(string); ok && tag != "" {
+						retainedGroupSums[tag] += v
+					}
+				}
 			}
 		}
 		for _, row := range frame.Rows {
@@ -232,6 +239,12 @@ func recomputeShares(spec panel.Spec, frame *document.Frame) {
 			}
 			if total == 0 || source >= len(row) {
 				row[output] = float64(0)
+				continue
+			}
+			if isGroupToggleRow(row, groupIndex) {
+				tag, _ := row[groupIndex].(string)
+				group := strings.TrimSuffix(tag, ":toggle")
+				row[output] = retainedGroupSums[group] / total * 100
 				continue
 			}
 			row[output] = tableNumber(row[source]) / total * 100

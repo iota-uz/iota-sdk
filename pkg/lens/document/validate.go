@@ -1916,6 +1916,11 @@ func validateActionFields(owner string, action Action, frames ...Frame) error {
 			return err
 		}
 	}
+	if action.DrawerKey != nil {
+		if err := validate(*action.DrawerKey); err != nil {
+			return err
+		}
+	}
 	for _, param := range action.Params {
 		if err := validate(param.Source); err != nil {
 			return err
