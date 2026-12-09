@@ -791,6 +791,14 @@
         "Label": "View Extensions",
         "_Description": "View installed extension packages and versions"
       },
+      "RuntimeSettingsView": {
+        "Label": "View Runtime Settings",
+        "_Description": "View runtime settings values and change history"
+      },
+      "RuntimeSettingsManage": {
+        "Label": "Manage Runtime Settings",
+        "_Description": "Update and reset runtime settings overrides"
+      },
       "ExtensionsAuthor": {
         "Label": "Author Extensions",
         "_Description": "Edit extension drafts, run checks, builds and tests"
@@ -1011,6 +1019,10 @@
       "Publish": "Publish and activate extensions",
       "Operate": "Run and terminate extension work"
     },
+    "RuntimeSettings": {
+      "Read": "View runtime settings",
+      "Update": "Update runtime settings"
+    },
     "NotificationRules": {
       "Read": "Read notification settings",
       "Manage": "Manage notification settings"
@@ -1099,6 +1111,7 @@
   "Remove": "Remove",
   "Resources": {
     "extension": "Extensions",
+    "runtime_settings": "Runtime settings",
     "department": "Department",
     "notification_rules": "Notification settings",
     "bichat": "BI-Chat",

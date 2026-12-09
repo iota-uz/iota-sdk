@@ -794,6 +794,14 @@
         "Label": "Ver extensões",
         "_Description": "Ver pacotes e versões de extensões instalados"
       },
+      "RuntimeSettingsView": {
+        "Label": "Ver configurações em tempo de execução",
+        "_Description": "Ver valores e histórico de alterações das configurações em tempo de execução"
+      },
+      "RuntimeSettingsManage": {
+        "Label": "Gerenciar configurações em tempo de execução",
+        "_Description": "Atualizar e redefinir substituições de configurações em tempo de execução"
+      },
       "ExtensionsAuthor": {
         "Label": "Desenvolver extensões",
         "_Description": "Editar rascunhos, executar verificações, builds e testes"
@@ -1014,6 +1022,10 @@
       "Publish": "Publicar e ativar extensões",
       "Operate": "Executar e encerrar trabalho de extensões"
     },
+    "RuntimeSettings": {
+      "Read": "Ver configurações em tempo de execução",
+      "Update": "Atualizar configurações em tempo de execução"
+    },
     "NotificationRules": {
       "Read": "Ver configurações de notificações",
       "Manage": "Gerenciar configurações de notificações"
@@ -1102,6 +1114,7 @@
   "Remove": "Remover",
   "Resources": {
     "extension": "Extensões",
+    "runtime_settings": "Configurações em tempo de execução",
     "department": "Departamento",
     "notification_rules": "Configurações de notificações",
     "bichat": "BI-Chat",
