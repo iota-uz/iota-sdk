@@ -269,4 +269,3 @@ func mustMarshalField(t *testing.T, encoded []byte, field string) string {
 	require.True(t, ok, "missing %s in %s", field, encoded)
 	return string(raw)
 }
-
