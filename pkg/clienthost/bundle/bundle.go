@@ -1,7 +1,7 @@
-// Package bundle serves a client bundle the automations module embeds: a Solid screen with the
-// standard client host, built by its web/scripts/build-bundle.mjs into a dist directory with a
-// bundle.json, so an application that lists the module serves the page without merging the feature into
-// its own client bundle.
+// Package bundle serves a client bundle an SDK module embeds: a Solid screen with the standard client
+// host, built by the module's web/scripts/build-bundle.mjs into a dist directory with a bundle.json, so
+// an application that lists the module serves the page without merging the feature into its own client
+// bundle. The automations screens and the runtime settings screen of the core module use it.
 package bundle
 
 import (
@@ -17,10 +17,6 @@ import (
 
 	"github.com/iota-uz/iota-sdk/pkg/clienthost"
 )
-
-// ReleasePlaceholder is the SDK release a bundle is built with; the handler writes the serving release
-// over it.
-const ReleasePlaceholder = "0.0.0-iota-automations-release"
 
 type bundleFile struct {
 	SDKCommit          string   `json:"sdkCommit"`

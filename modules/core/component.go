@@ -24,6 +24,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/notifications/webpush"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
+	runtimesettingsui "github.com/iota-uz/iota-sdk/modules/core/presentation/runtimesettings"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/modules/core/resumableupload"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
@@ -548,6 +549,16 @@ func (c *component) Build(builder *composition.Builder) error {
 	// ----- HTTP controllers -----
 	if builder.Context().HasCapability(composition.CapabilityAPI) {
 		opts := c.options
+		// The /settings/runtime page carries its own embedded bundle; without it (a broken build) the
+		// API still serves and the hub has no card for a page that does not exist.
+		var runtimeSettingsBundle *runtimesettingsui.Bundle
+		if !opts.SkipAdminControllers {
+			if bundle, err := runtimesettingsui.DefaultBundle(); err == nil {
+				runtimeSettingsBundle = &bundle
+			} else if logger := builder.Context().Logger(); logger != nil {
+				logger.Warnf("core: the runtime settings page is not mounted: %v", err)
+			}
+		}
 		composition.ContributeControllersFunc(builder, func(
 			container *composition.Container,
 			app application.Application,
@@ -639,6 +650,13 @@ func (c *component) Build(builder *composition.Builder) error {
 				)
 				if rtStore, err := composition.Resolve[runtimesettings.Store](container); err == nil && rtStore != nil {
 					ctrls = append(ctrls, controllers.NewRuntimeSettingsAPIController(rtStore))
+					if runtimeSettingsBundle != nil {
+						page, err := runtimeSettingsPage(*runtimeSettingsBundle)
+						if err != nil {
+							return nil, err
+						}
+						ctrls = append(ctrls, page)
+					}
 				}
 				// NewCrudShowcaseController returns nil in the `!dev` build so
 				// we must nil-guard the append rather than splatting it into
@@ -654,7 +672,7 @@ func (c *component) Build(builder *composition.Builder) error {
 			return ctrls, nil
 		})
 		if !opts.SkipAdminControllers {
-			composition.AddSettings(builder, coreSettingsSections(coreUserBasePath(opts.UserControllerOptions), opts.SettingsLinkPermissions)...)
+			composition.AddSettings(builder, coreSettingsSections(coreUserBasePath(opts.UserControllerOptions), opts.SettingsLinkPermissions, runtimeSettingsBundle != nil)...)
 		}
 	}
 

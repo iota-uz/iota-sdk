@@ -1695,6 +1695,10 @@
         "Organization": "Organização"
       },
       "Pages": {
+        "Runtime": {
+          "Name": "Configurações de execução",
+          "Summary": "Chaves operacionais e limites com histórico de alterações"
+        },
         "General": {
           "Name": "Geral",
           "Summary": "Logotipo, telefone e e-mail da empresa"
@@ -2084,5 +2088,112 @@
 		"SVGMalformed": "Este arquivo não é uma imagem SVG válida.",
 		"SVGTooLarge": "Este SVG é grande ou complexo demais.",
 		"InvalidSlug": "O slug pode conter apenas letras latinas, dígitos, '-' e '_' (no máximo 128)."
+	},
+	"RuntimeSettings": {
+		"Title": "Configurações de execução",
+		"Screen": {
+			"Subtitle": "Chaves operacionais e limites que entram em vigor sem nova implantação. Cada alteração fica registrada no histórico.",
+			"Back": "Configurações",
+			"Breadcrumb": "Navegação",
+			"Search": {
+				"Placeholder": "Pesquisar por chave, nome ou descrição",
+				"Label": "Pesquisar configurações"
+			},
+			"Group": {
+				"All": "Todos os grupos ({count})",
+				"Label": "Grupo"
+			},
+			"Filter": {
+				"Label": "Mostrar configurações",
+				"All": "Todas",
+				"Overridden": "Somente alteradas"
+			},
+			"Summary": "{shown} de {total} configurações · {overridden} alteradas",
+			"GroupCount": "{count} configurações · {overridden} alteradas",
+			"UnknownGroup": "O grupo “{group}” não foi encontrado. Todas as configurações são exibidas.",
+			"Source": {
+				"Default": "Padrão",
+				"Overridden": "Alterada"
+			},
+			"Changed": "Alterada {when}",
+			"ChangedBy": "Alterada {when} por {who}",
+			"DefaultValue": "Padrão: {value}",
+			"ReadOnly": "Somente leitura",
+			"ReadOnlyHint": "Você pode ver esta configuração, mas não alterá-la.",
+			"ReasonRequired": "Motivo obrigatório",
+			"EmptyString": "(vazio)",
+			"Bool": {
+				"On": "Ativado",
+				"Off": "Desativado"
+			},
+			"DurationHint": "Duração como 500ms, 30s, 5m ou 1h30m",
+			"DurationPlaceholder": "ex.: 30s",
+			"Validation": {
+				"Required": "Informe um valor.",
+				"Integer": "Informe um número inteiro.",
+				"Range": "O número é grande demais.",
+				"Number": "Informe um número.",
+				"Duration": "Informe uma duração como 30s, 5m ou 2h.",
+				"Option": "Escolha uma das opções.",
+				"Nul": "O valor contém um caractere inválido.",
+				"Bool": "Escolha ativado ou desativado."
+			},
+			"Actions": {
+				"Save": "Salvar",
+				"Cancel": "Cancelar",
+				"Reset": "Restaurar padrão",
+				"ResetFor": "Restaurar padrão: {label}",
+				"History": "Histórico",
+				"HistoryFor": "Histórico: {label}",
+				"Retry": "Tentar novamente",
+				"Close": "Fechar"
+			},
+			"Reason": {
+				"Title": "Confirme a alteração de {label}",
+				"Label": "Motivo",
+				"LabelOptional": "Motivo (opcional)",
+				"Placeholder": "Por que esta alteração é necessária?",
+				"Hint": "O motivo é salvo no histórico de alterações.",
+				"Required": "Informe um motivo: esta configuração exige um em cada alteração."
+			},
+			"Reset": {
+				"Title": "Restaurar o padrão de {label}?"
+			},
+			"Toast": {
+				"Saved": "{label} salva",
+				"Reset": "{label} restaurada para o padrão ({value})"
+			},
+			"Errors": {
+				"Load": "Não foi possível carregar as configurações.",
+				"Network": "Sem conexão com o servidor. Tente novamente.",
+				"Conflict": "Alguém alterou esta configuração nesse meio-tempo. O valor mais recente é exibido: revise-o e tente novamente.",
+				"Forbidden": "Você não tem permissão para alterar esta configuração.",
+				"NotFound": "Esta configuração não existe mais.",
+				"Invalid": "O valor não é válido.",
+				"Save": "A alteração não foi salva. Tente novamente."
+			},
+			"Empty": {
+				"Title": "Nenhuma configuração de execução",
+				"Text": "Não há configurações de execução às quais você tenha acesso."
+			},
+			"NoMatch": {
+				"Title": "Nada encontrado",
+				"Text": "Nenhuma configuração corresponde à pesquisa ou ao filtro.",
+				"Clear": "Limpar filtros"
+			},
+			"History": {
+				"Title": "Histórico · {label}",
+				"Current": "Valor atual",
+				"Count": "Alterações: {count}",
+				"Empty": "Ainda não há alterações: a configuração sempre teve o valor padrão.",
+				"LoadFailed": "Não foi possível carregar o histórico.",
+				"More": "Mostrar alterações anteriores",
+				"ActionSet": "Alterada",
+				"ActionReset": "Restaurada",
+				"System": "Sistema",
+				"NoReason": "Nenhum motivo informado",
+				"To": "alterado para"
+			}
+		}
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/iota-uz/iota-sdk/modules/automations/presentation/bundle"
+	"github.com/iota-uz/iota-sdk/pkg/clienthost/bundle"
 	"github.com/iota-uz/iota-sdk/pkg/sdkidentity"
 )
 

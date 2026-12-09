@@ -1,0 +1,46 @@
+{
+	"Showcase": {
+		"RuntimeSettings": {
+			"Groups": {
+				"Billing": "Billing",
+				"Registry": "Registry integration",
+				"Notifications": "Notifications"
+			},
+			"MinPayment": {
+				"Label": "Minimum payment",
+				"Text": "Payments below this amount are refused at checkout."
+			},
+			"CommissionRate": {
+				"Label": "Commission rate",
+				"Text": "Share of each payment kept as the agent commission."
+			},
+			"PaymentProvider": {
+				"Label": "Payment provider",
+				"Text": "Gateway new invoices are paid through.",
+				"Payme": "Payme",
+				"Click": "Click",
+				"Uzum": "Uzum Bank"
+			},
+			"SyncEnabled": {
+				"Label": "Registry sync",
+				"Text": "Send issued policies to the registry."
+			},
+			"RequestTimeout": {
+				"Label": "Registry request timeout",
+				"Text": "How long one registry call may take before it is retried."
+			},
+			"PartnerCode": {
+				"Label": "Partner code",
+				"Text": "Identifier of the company in the registry."
+			},
+			"RetryBackoff": {
+				"Label": "Retry backoff",
+				"Text": "Pause before a failed notification is sent again."
+			},
+			"DigestSubject": {
+				"Label": "Digest subject",
+				"Text": "Subject line of the daily digest email."
+			}
+		}
+	}
+}
