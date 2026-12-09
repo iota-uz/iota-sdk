@@ -22,6 +22,8 @@ export function HistoryDrawer(props: { setting: Setting; api: RuntimeSettingsApi
   onCleanup(() => ctrl.abort())
 
   const load = async (offset: number) => {
+    // One page at a time: two requests for the same offset would append that page twice.
+    if (loading()) return
     setLoading(true)
     setFailed(false)
     try {
@@ -93,7 +95,7 @@ export function HistoryDrawer(props: { setting: Setting; api: RuntimeSettingsApi
                 <Show when={hasMore()}>
                   <div class="flex flex-col items-start gap-2">
                     <Show when={failed()}><span role="alert" class="text-sm text-pink">{t('Screen.History.LoadFailed')}</span></Show>
-                    <Button size="sm" variant="secondary" loading={loading()} onClick={() => void load(list().length)} data-testid="history-more">{t('Screen.History.More')}</Button>
+                    <Button size="sm" variant="secondary" loading={loading()} disabled={loading()} onClick={() => void load(list().length)} data-testid="history-more">{t('Screen.History.More')}</Button>
                   </div>
                 </Show>
               </Show>

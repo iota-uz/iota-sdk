@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo, createSignal, on, type JSX } from 'solid-js'
+import { Show, createEffect, createMemo, createSignal, createUniqueId, on, type JSX } from 'solid-js'
 import { Button, Input, Select, Switch } from '@iota-uz/sdk/solid-ui'
 import {
   absoluteTime, editorText, formatValue, parseDraft, relativeTime, sameValue,
@@ -58,7 +58,9 @@ export function SettingRow(props: { setting: Setting; t: Translator; lang: strin
     return p && !p.ok && dirty() ? t(p.error) : undefined
   }
   const shownError = () => error() ?? clientError()
-  const inputId = () => `rs-${s().key.replace(/[^a-zA-Z0-9_-]/g, '-')}`
+  // Unique per row, not derived from the key: a.b-c and a-b.c would map to one id.
+  const uid = createUniqueId()
+  const inputId = () => `rs-${uid}`
 
   const commit = async (draft: Draft) => {
     if (saving()) return

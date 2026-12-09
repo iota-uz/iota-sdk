@@ -8,8 +8,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/language"
 
 	"github.com/iota-uz/iota-sdk/pkg/application"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
 )
 
 func newController(t *testing.T, cfg Config) *Controller {
@@ -50,10 +52,20 @@ func TestBuildPassesThePaths(t *testing.T) {
 	payload, err := c.build(context.Background(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, "Runtime settings", payload.Title)
-	raw, err := json.Marshal(Props{BasePath: c.cfg.Path, APIPath: c.cfg.APIPath, SettingsPath: "/settings"})
+	raw, err := json.Marshal(payload.Screen.Props())
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"basePath":"/admin/runtime","apiPath":"/api/v2/runtime","settingsPath":"/settings"}`, string(raw))
 
 	d := newController(t, Config{}).cfg
 	assert.Equal(t, DefaultAPIPath, d.APIPath)
+}
+
+// The client gets the full locale tag: uz-Cyrl formats dates in Cyrillic, not as Latin uz.
+func TestLocaleTagKeepsTheScript(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "en", localeTag(context.Background()))
+	for _, tag := range []string{"uz-Cyrl", "uz", "ru", "pt-BR"} {
+		ctx := intl.WithLocale(context.Background(), language.MustParse(tag))
+		assert.Equal(t, tag, localeTag(ctx))
+	}
 }

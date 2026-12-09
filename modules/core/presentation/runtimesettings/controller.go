@@ -20,6 +20,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/gorilla/mux"
+	"golang.org/x/text/language"
 
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/pkg/application"
@@ -146,7 +147,7 @@ func (c *Controller) session(r *http.Request) (clienthost.SessionContext, error)
 	for _, k := range c.cfg.MessageKeys {
 		messages[k] = intl.TWithDefault(ctx, k, k)
 	}
-	sc := clienthost.SessionContext{Theme: "light", Locale: listext.LangFromContext(ctx), Messages: messages}
+	sc := clienthost.SessionContext{Theme: "light", Locale: localeTag(ctx), Messages: messages}
 	if sub, err := listext.SubjectFromContext(ctx); err == nil {
 		sc.Permissions = append([]string(nil), sub.Permissions...)
 	}
@@ -161,4 +162,13 @@ func shell(_ context.Context, page clienthost.Page, content templ.Component) tem
 		layout := layouts.Authenticated(layouts.AuthenticatedProps{BaseProps: layouts.BaseProps{Title: page.Title}})
 		return layout.Render(templ.WithChildren(ctx, content), w)
 	})
+}
+
+// localeTag is the user's full locale tag ("uz-Cyrl", not "uz"): the screen formats dates and numbers
+// with it. Without a locale in ctx it is "en".
+func localeTag(ctx context.Context) string {
+	if tag, ok := intl.UseLocale(ctx); ok && tag != language.Und {
+		return tag.String()
+	}
+	return "en"
 }

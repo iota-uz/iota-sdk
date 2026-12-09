@@ -11,8 +11,46 @@ import { resetTestDatabase, seedScenario } from '../../fixtures/test-data';
  * WritePermission (read only for everybody).
  */
 const row = (page: Page, key: string) => page.locator(`[data-testid="setting-row"][data-key="${key}"]`);
+const API = '/api/settings/runtime';
+
+interface ApiSetting { key: string; is_overridden: boolean; revision: number }
+
+/** Unsafe API calls pass the same-origin guard like the page's own requests. */
+const origin = (page: Page) => ({ Origin: new URL(page.url()).origin });
+
+async function apiSetting(page: Page, key: string): Promise<ApiSetting> {
+	const res = await page.request.get(`${API}/${key}`);
+	expect(res.ok(), await res.text()).toBeTruthy();
+	return res.json();
+}
+
+/** Saves an override through the API, at the setting's current revision. */
+async function apiSet(page: Page, key: string, value: unknown, reason = '') {
+	const { revision } = await apiSetting(page, key);
+	const res = await page.request.put(`${API}/${key}`, { headers: origin(page), data: { value, reason, revision } });
+	expect(res.ok(), await res.text()).toBeTruthy();
+}
+
+/** Removes an override through the API. */
+async function apiReset(page: Page, key: string, reason = '') {
+	const { revision } = await apiSetting(page, key);
+	const res = await page.request.post(`${API}/${key}/reset`, { headers: origin(page), data: { reason, revision } });
+	expect(res.ok(), await res.text()).toBeTruthy();
+}
+
+/** Every showcase setting back at its default, so a test does not depend on what ran before it. */
+async function resetAll(page: Page) {
+	const res = await page.request.get(API);
+	expect(res.ok()).toBeTruthy();
+	const { items } = await res.json() as { items: ApiSetting[] };
+	for (const s of items) {
+		if (s.is_overridden && s.key.startsWith('showcase.')) await apiReset(page, s.key, 'E2E: back to defaults');
+	}
+}
 
 test.describe('runtime settings page', () => {
+	// The tests share the worker's database; each one starts from the defaults (beforeEach) and seeds
+	// the overrides and history it needs, so any one of them runs alone.
 	test.describe.configure({ mode: 'serial' });
 
 	test.beforeAll(async ({ request }) => {
@@ -23,6 +61,7 @@ test.describe('runtime settings page', () => {
 	test.beforeEach(async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 900 });
 		await login(page, 'test@gmail.com', 'TestPass123!');
+		await resetAll(page);
 	});
 
 	test.afterEach(async ({ page }) => {
@@ -157,6 +196,7 @@ test.describe('runtime settings page', () => {
 	});
 
 	test('reset to default removes the override', async ({ page }) => {
+		await apiSet(page, 'showcase.billing.min_payment', 5000);
 		await page.goto('/settings/runtime?overridden=1');
 		const minPayment = row(page, 'showcase.billing.min_payment');
 		await expect(minPayment.getByTestId('setting-default')).toContainText('1,000 UZS');
@@ -191,13 +231,17 @@ test.describe('runtime settings page', () => {
 
 	for (const scheme of ['light', 'dark'] as const) {
 		test(`the history drawer shows the audit trail (${scheme})`, async ({ page }) => {
+			// This run's own trail: a change with a reason, then a reset. Earlier runs may have left
+			// older entries below them.
+			await apiSet(page, 'showcase.billing.payment_provider', 'click', 'Payme maintenance window');
+			await apiReset(page, 'showcase.billing.payment_provider', 'Payme is back');
 			await page.emulateMedia({ colorScheme: scheme });
 			await page.goto('/settings/runtime');
 			await row(page, 'showcase.billing.payment_provider').getByTestId('history').click();
 			const drawer = page.getByTestId('history-drawer');
 			await expect(drawer).toBeVisible();
 			const entries = drawer.getByTestId('history-entry');
-			await expect(entries).toHaveCount(2);
+			await expect(entries.nth(1)).toBeVisible();
 			// Newest first: the reset, then the change with its reason and author.
 			await expect(entries.nth(0)).toHaveAttribute('data-action', 'reset');
 			await expect(entries.nth(0).getByTestId('history-reason')).toContainText('Payme is back');

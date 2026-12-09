@@ -46,12 +46,18 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
   onCleanup(() => clearTimeout(highlightTimer))
 
   let generation = 0
-  const load = async () => {
+  // Writes applied to the list so far: a list read before a write lands may carry the setting's older
+  // value and revision, so a load that saw a write land meanwhile reads the list again.
+  let writes = 0
+  const load = async (): Promise<void> => {
     const current = ++generation
+    const writesAtStart = writes
     setLoadError(undefined)
     try {
       const list = await api.list()
-      if (current === generation) setData({ groups: list.groups ?? [], items: list.items ?? [] })
+      if (current !== generation) return
+      if (writes !== writesAtStart) return load()
+      setData({ groups: list.groups ?? [], items: list.items ?? [] })
     } catch (e) {
       if (current !== generation) return
       const err = e instanceof ApiError ? e : new ApiError(0)
@@ -88,6 +94,7 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
   const filtered = () => effectiveView().group !== '' || effectiveView().query.trim() !== '' || effectiveView().source !== 'all'
 
   const replace = (updated: Setting) => {
+    writes++
     setData((d) => d && { ...d, items: d.items.map((s) => s.key === updated.key ? updated : s) })
     setHistoryFor((h) => h && h.key === updated.key ? updated : h)
     setHighlight(updated.key)

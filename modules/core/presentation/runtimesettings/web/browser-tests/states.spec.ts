@@ -78,9 +78,11 @@ for (const width of [1440, 390]) {
         await page.evaluate(() => document.fonts.ready)
         await settle(page)
         await expectNoA11yViolations(page, s.scope ? { include: [s.scope] } : {})
-        // A focus ring fades in; focus is the keyboard tests' business, the baseline is the layout.
+        // A focus ring fades in; focus is the keyboard tests' business, the baseline is the layout. The
+        // blur starts the ring's fade-out transition, which settle waits for.
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-        await page.waitForTimeout(250)
+        await page.waitForFunction(() => document.activeElement === null || document.activeElement === document.body)
+        await settle(page)
         await expect(page).toHaveScreenshot(`${s.name}-${width}-${theme}.png`, { fullPage: true })
       })
     }

@@ -25,6 +25,17 @@ export interface RuntimeSettingsApi {
 
 export type Headers = () => Record<string, string>
 
+// A setting value field holding an integer beyond 2^53: JSON.parse would round it, so it is read as
+// its exact digits (a string) instead. Only these fields carry setting values; an escaped occurrence
+// inside a JSON string (\"value\":) does not match, because a backslash stands before its closing quote.
+const UNSAFE_INTEGER_VALUE = /("(?:value|default_value|old_value|new_value)"\s*:\s*)(-?\d{16,})(?=\s*[,}\]])/g
+
+/** exactIntegers quotes the int64 values JSON.parse cannot hold exactly, keeping every other value. */
+export function exactIntegers(text: string): string {
+  return text.replace(UNSAFE_INTEGER_VALUE, (match, prefix: string, digits: string) =>
+    Number.isSafeInteger(Number(digits)) ? match : `${prefix}"${digits}"`)
+}
+
 export function createApi(base: string, headers: Headers = () => ({}), fetchImpl: typeof fetch = (...args) => fetch(...args)): RuntimeSettingsApi {
   const root = base.replace(/\/+$/, '')
   const url = (key: string, suffix = '') => `${root}/${encodeURIComponent(key)}${suffix}`
@@ -46,7 +57,7 @@ export function createApi(base: string, headers: Headers = () => ({}), fetchImpl
     const text = await response.text()
     let parsed: unknown
     try {
-      parsed = text ? JSON.parse(text) : undefined
+      parsed = text ? JSON.parse(exactIntegers(text)) : undefined
     } catch {
       parsed = undefined
     }

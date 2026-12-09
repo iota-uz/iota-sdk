@@ -108,19 +108,34 @@ function parse(setting: Setting, raw: unknown): { value?: SettingValue; error?: 
   }
 }
 
-/** goDuration is the Duration.String form the server stores ("45s", "1h0m0s"). */
-function goDuration(text: string): string {
-  const units: Record<string, number> = { ns: 1e-9, us: 1e-6, 'µs': 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 }
-  if (text === '0') return '0s'
-  let seconds = 0
-  for (const m of text.matchAll(/(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|ms|s|m|h)/g)) seconds += Number(m[1]) * units[m[2]!]!
-  if (seconds < 1) return `${Math.round(seconds * 1000)}ms`
-  const h = Math.floor(seconds / 3600)
-  const min = Math.floor((seconds % 3600) / 60)
-  const s = Math.round((seconds % 60) * 1000) / 1000
-  if (h > 0) return `${h}h${min}m${s}s`
-  if (min > 0) return `${min}m${s}s`
-  return `${s}s`
+/** goDuration is the Duration.String form the server stores ("45s", "1h0m0s", "-2s", "1µs", "1.5ms"). */
+export function goDuration(text: string): string {
+  const units: Record<string, bigint> = { ns: 1n, us: 1_000n, 'µs': 1_000n, 'μs': 1_000n, ms: 1_000_000n, s: 1_000_000_000n, m: 60_000_000_000n, h: 3_600_000_000_000n }
+  const negative = text.startsWith('-')
+  let ns = 0n
+  for (const m of text.matchAll(/(\d+)?(?:\.(\d*))?(ns|us|µs|μs|ms|s|m|h)/g)) {
+    const unit = units[m[3]!]!
+    ns += BigInt(m[1] ?? '0') * unit
+    const frac = m[2] ?? ''
+    if (frac) ns += BigInt(frac) * unit / 10n ** BigInt(frac.length)
+  }
+  if (ns === 0n) return '0s'
+  const sign = negative ? '-' : ''
+  // Below a second Go prints the largest unit that keeps the value at or above one: 1.5ms, 250µs, 7ns.
+  const fixed = (value: bigint, unit: bigint) => {
+    const whole = value / unit
+    const rest = (value % unit).toString().padStart(unit.toString().length - 1, '0').replace(/0+$/, '')
+    return rest ? `${whole}.${rest}` : `${whole}`
+  }
+  if (ns < 1_000n) return `${sign}${ns}ns`
+  if (ns < 1_000_000n) return `${sign}${fixed(ns, 1_000n)}µs`
+  if (ns < 1_000_000_000n) return `${sign}${fixed(ns, 1_000_000n)}ms`
+  const h = ns / units.h!
+  const min = (ns % units.h!) / units.m!
+  const sec = fixed(ns % units.m!, units.s!)
+  if (h > 0n) return `${sign}${h}h${min}m${sec}s`
+  if (min > 0n) return `${sign}${min}m${sec}s`
+  return `${sign}${sec}s`
 }
 
 export function installFake(apiPath: string, opts: FakeOptions): void {

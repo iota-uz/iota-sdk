@@ -62,6 +62,11 @@ describe('formatValue', () => {
     expect(formatValue(setting({}), null, 'en', t)).toBe('—')
   })
 
+  it('shows an int64 beyond 2^53 with its exact digits', () => {
+    expect(formatValue(setting({ unit: 'UZS' }), '9007199254740993', 'en', t)).toBe('9,007,199,254,740,993 UZS')
+    expect(editorText(setting({}), '9007199254740993')).toBe('9007199254740993')
+  })
+
   it('survives a language Intl does not know', () => {
     expect(formatValue(setting({}), 1000, 'uz-Cyrl', t)).toMatch(/1\D?000/)
   })
@@ -76,7 +81,7 @@ describe('formatValue', () => {
 describe('parseDraft', () => {
   it('sends an int64 as its exact digits', () => {
     const big = parseDraft(setting({}), '9 223 372 036 854 775 807')
-    expect(big).toEqual({ ok: true, draft: { json: '9223372036854775807', value: 9223372036854775807 } })
+    expect(big).toEqual({ ok: true, draft: { json: '9223372036854775807', value: '9223372036854775807' } })
     expect(parseDraft(setting({}), '9223372036854775808')).toEqual({ ok: false, error: 'Screen.Validation.Range' })
     expect(parseDraft(setting({}), '12.5')).toEqual({ ok: false, error: 'Screen.Validation.Integer' })
     expect(parseDraft(setting({}), '')).toEqual({ ok: false, error: 'Screen.Validation.Required' })
@@ -106,6 +111,9 @@ describe('parseDraft', () => {
     expect(sameValue(d, '1h0m0s', { json: '"60m"', value: '60m' })).toBe(true)
     expect(sameValue(d, '1h0m0s', { json: '"61m"', value: '61m' })).toBe(false)
     expect(sameValue(setting({}), 1000, { json: '1000', value: 1000 })).toBe(true)
+    // Beyond 2^53 the digits decide: 9007199254740993 and 9007199254740992 are one Number.
+    expect(sameValue(setting({}), '9007199254740993', { json: '9007199254740992', value: '9007199254740992' })).toBe(false)
+    expect(sameValue(setting({}), '9007199254740993', { json: '9007199254740993', value: '9007199254740993' })).toBe(true)
     expect(sameValue(setting({ type: 'float64' }), 2.5, { json: '2.50', value: 2.5 })).toBe(true)
     expect(sameValue(setting({ type: 'string' }), 'a', { json: '"a"', value: 'a' })).toBe(true)
   })

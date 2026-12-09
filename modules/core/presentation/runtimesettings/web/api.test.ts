@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError, createApi } from './api'
+import { ApiError, createApi, exactIntegers } from './api'
 
 function fake(status: number, body: unknown) {
   return vi.fn(async (_url: string, _init?: RequestInit) => new Response(body === undefined ? '' : JSON.stringify(body), { status }))
@@ -51,5 +51,15 @@ describe('createApi', () => {
     const api = createApi('/x', undefined, vi.fn(async () => { throw new TypeError('Failed to fetch') }) as unknown as typeof fetch)
     const err = await api.list().catch((e: unknown) => e)
     expect((err as ApiError).status).toBe(0)
+  })
+
+  it('keeps int64 values beyond 2^53 exact in list and history responses', async () => {
+    const body = '{"groups":[],"items":[{"key":"a.b","type":"int64","value":9007199254740993,"default_value":5,"description":"\\"value\\":90071992547409930"}]}'
+    const api = createApi('/x', undefined, vi.fn(async () => new Response(body)) as unknown as typeof fetch)
+    const list = await api.list()
+    expect(list.items[0]!.value).toBe('9007199254740993')
+    expect(list.items[0]!.default_value).toBe(5)
+    expect(list.items[0]!.description).toBe('"value":90071992547409930')
+    expect(exactIntegers('{"old_value":-9223372036854775808,"new_value":12}')).toBe('{"old_value":"-9223372036854775808","new_value":12}')
   })
 })

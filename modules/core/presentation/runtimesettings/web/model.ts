@@ -103,12 +103,22 @@ function numberLocale(lang: string): string {
 }
 
 /** formatNumber groups digits for the user's language; an unsupported language falls back to en. */
-export function formatNumber(value: number, lang: string): string {
+export function formatNumber(value: number | bigint, lang: string): string {
   try {
     return new Intl.NumberFormat(numberLocale(lang), { maximumFractionDigits: 10 }).format(value)
   } catch {
     return String(value)
   }
+}
+
+/**
+ * int64Of is an int64 value as a bigint: the API sends a safe integer as a number and a larger one as
+ * its exact digits (api.ts exactIntegers). Undefined when the value is not an integer.
+ */
+export function int64Of(value: SettingValue | undefined): bigint | undefined {
+  if (typeof value === 'number') return Number.isInteger(value) ? BigInt(value) : undefined
+  if (typeof value === 'string' && /^-?\d+$/.test(value)) return BigInt(value)
+  return undefined
 }
 
 const DURATION_PART = /(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h)/g
@@ -157,7 +167,10 @@ export function formatValue(setting: TypedSetting, value: SettingValue | undefin
   switch (setting.type) {
     case 'bool':
       return value === true ? t('Screen.Bool.On') : t('Screen.Bool.Off')
-    case 'int64':
+    case 'int64': {
+      const n = int64Of(value)
+      return (n === undefined ? String(value) : formatNumber(n, lang)) + unit
+    }
     case 'float64':
       return typeof value === 'number' ? formatNumber(value, lang) + unit : String(value) + unit
     case 'duration':
@@ -202,7 +215,9 @@ export function parseDraft(setting: TypedSetting, input: string | boolean): Pars
       if (!/^[-+]?\d+$/.test(s)) return { ok: false, error: 'Screen.Validation.Integer' }
       const n = BigInt(s)
       if (n > INT64_MAX || n < INT64_MIN) return { ok: false, error: 'Screen.Validation.Range' }
-      return { ok: true, draft: { json: n.toString(), value: Number(n) } }
+      // A value beyond 2^53 stays its exact digits, as the API sends it back.
+      const exact = Number.isSafeInteger(Number(n)) ? Number(n) : n.toString()
+      return { ok: true, draft: { json: n.toString(), value: exact } }
     }
     case 'float64': {
       let s = raw.replace(/[\s  _]/g, '')
@@ -234,8 +249,10 @@ export function parseDraft(setting: TypedSetting, input: string | boolean): Pars
 export function sameValue(setting: TypedSetting, current: SettingValue | undefined, draft: Draft): boolean {
   if (current === null || current === undefined) return false
   switch (setting.type) {
-    case 'int64':
-      return typeof current === 'number' && Number.isSafeInteger(current) ? String(current) === draft.json : Number(draft.json) === current
+    case 'int64': {
+      const n = int64Of(current)
+      return n !== undefined && n.toString() === draft.json
+    }
     case 'float64':
       return Number(draft.value) === current
     case 'duration':
