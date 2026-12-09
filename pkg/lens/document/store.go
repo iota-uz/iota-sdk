@@ -414,6 +414,8 @@ func cloneLevel(level Level) Level {
 		presentation.Sortable = cloneBool(level.Presentation.Sortable)
 		presentation.Expandable = cloneBool(level.Presentation.Expandable)
 		presentation.Exportable = cloneBool(level.Presentation.Exportable)
+		presentation.LineSeries = slices.Clone(level.Presentation.LineSeries)
+		presentation.PinnedBottomIDs = slices.Clone(level.Presentation.PinnedBottomIDs)
 		level.Presentation = &presentation
 	}
 	if level.Status != nil {
@@ -425,6 +427,13 @@ func cloneLevel(level Level) Level {
 		source.Columns = make([]TableColumn, len(level.Source.Columns))
 		for index, column := range level.Source.Columns {
 			column.Action = cloneAction(column.Action)
+			if column.SecondaryAction != nil {
+				secondary := *column.SecondaryAction
+				if cloned := cloneAction(&secondary.Action); cloned != nil {
+					secondary.Action = *cloned
+				}
+				column.SecondaryAction = &secondary
+			}
 			source.Columns[index] = column
 		}
 		if level.Source.Format != nil {

@@ -6366,14 +6366,120 @@
     cursor: help;
   }
 
+  /* A header whose column carries a formula: the sort control and the ƒ are
+     siblings, so the ƒ never sorts. The sort control shrinks to its label so
+     the ƒ sits beside the words it explains rather than at the column's far
+     edge; in a right-aligned column the ƒ leads, so the label still ends over
+     the digits. */
+  .lens-table-heading-with-formula {
+    @apply lens:flex lens:items-center;
+  }
+
+  .lens-table th.lens-table-col-right .lens-table-heading-with-formula {
+    @apply lens:justify-end;
+  }
+
+  .lens-table th .lens-table-heading-with-formula > button {
+    @apply lens:w-auto lens:min-w-0 lens:flex-initial lens:pr-1;
+  }
+
+  .lens-table th .lens-table-heading-with-formula > .lens-table-heading-static {
+    @apply lens:pr-1;
+  }
+
+  .lens-table th.lens-table-col-right .lens-table-heading-with-formula > :is(button, .lens-table-heading-static) {
+    @apply lens:gap-1 lens:pl-1 lens:pr-3;
+  }
+
+  .lens-table-heading-formula {
+    @apply lens:flex lens:flex-none lens:items-center lens:pr-3;
+  }
+
+  .lens-table th.lens-table-col-right .lens-table-heading-formula {
+    @apply lens:order-first lens:pl-3 lens:pr-0;
+  }
+
+  /* An unsorted right-aligned header keeps its sort box reserved beside the
+     label; next to a ƒ that box only widens the gap, so it collapses until
+     the column is sorted or the header is approached. */
+  .lens-table th.lens-table-col-right .lens-table-heading-with-formula .lens-table-sort:not(.lens-table-sort-ascending, .lens-table-sort-descending) {
+    width: 0;
+  }
+
+  .lens-table th.lens-table-col-right .lens-table-heading-with-formula > button:is(:hover, :focus-visible) .lens-table-sort {
+    width: var(--lens-type-md);
+  }
+
+  /* `.lens-table th button` styles every button in a header as a full-width
+     sort control; the ƒ is a 16px glyph button and takes its own box back. */
+  .lens-table th .lens-table-heading-formula .lens-formula-button {
+    @apply lens:w-4 lens:min-h-0 lens:justify-center lens:rounded-sm lens:p-0 lens:text-muted;
+  }
+
+  .lens-table th .lens-table-heading-formula .lens-formula-button:hover,
+  .lens-table th .lens-table-heading-formula .lens-formula-button[aria-expanded='true'] {
+    @apply lens:bg-transparent lens:text-accent-700;
+  }
+
+  .lens-table th .lens-table-heading-formula .lens-info-tip-inline {
+    height: auto;
+  }
+
+  /* A cell with a per-row ƒ or a secondary link: the value and its controls on
+     one line. Muted ink at rest, not faint — the glyphs are controls and keep
+     a 3:1 contrast against both card surfaces; hover turns them accent. */
+  .lens-table-cell-inline {
+    @apply lens:inline-flex lens:max-w-full lens:items-center lens:gap-1.5;
+    vertical-align: middle;
+  }
+
+  .lens-table-cell-inline-end {
+    @apply lens:justify-end;
+  }
+
+  .lens-table-cell-formula {
+    @apply lens:flex lens:flex-none lens:items-center;
+  }
+
+  .lens-table-cell-formula .lens-info-tip-inline {
+    height: auto;
+  }
+
+  .lens-table-cell-formula .lens-icon-button.lens-formula-button {
+    @apply lens:size-4 lens:rounded-sm lens:text-muted;
+  }
+
+  .lens-table-cell-formula .lens-icon-button.lens-formula-button:hover,
+  .lens-table-cell-formula .lens-icon-button.lens-formula-button[aria-expanded='true'] {
+    @apply lens:bg-accent-100 lens:text-accent-700;
+  }
+
+  .lens-table-cell-secondary {
+    @apply lens:inline-flex lens:size-6 lens:flex-none lens:items-center lens:justify-center lens:rounded lens:text-muted lens:no-underline;
+    transition: background-color var(--lens-dur-fast) var(--lens-ease-standard), color var(--lens-dur-fast) var(--lens-ease-standard);
+  }
+
+  .lens-table-cell-secondary:hover {
+    @apply lens:bg-accent-100 lens:text-accent-700;
+  }
+
+  /* A summary row pinned under the ordinary rows: set apart by a rule and the
+     weight a total carries, never by a fill that would read as a group row. */
+  .lens-table tbody tr.lens-table-row-pinned > td {
+    @apply lens:font-semibold lens:text-strong;
+    border-top: 1px solid var(--lens-border-strong);
+  }
+
   /* Group toggle row: a chevron + label control standing in for a collapsed
      tail of rows. Its aggregate cells render through the normal cell path. */
-  .lens-table-group-toggle > td {
+  /* `.lens-table` scopes the fill so it also wins over the sticky first
+     cell's card background. */
+  .lens-table .lens-table-group-toggle > td {
     @apply lens:bg-inset;
   }
 
   .lens-table-group-toggle-btn {
-    @apply lens:flex lens:w-full lens:items-center lens:gap-2 lens:bg-transparent lens:text-left lens:font-sans lens:text-md lens:font-medium lens:text-strong;
+    @apply lens:flex lens:w-full lens:items-center lens:gap-2 lens:border-0 lens:bg-transparent lens:p-0 lens:text-left lens:font-sans lens:text-md lens:font-medium lens:text-strong;
   }
 
   .lens-table-group-chevron {

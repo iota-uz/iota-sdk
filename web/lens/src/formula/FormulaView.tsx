@@ -13,6 +13,12 @@ export interface FormulaViewProps {
   onError?: (error: unknown) => void
   /** Holds the view in its loading state; for stories that show the wait. */
   holdLoading?: boolean
+  /**
+   * The formula as a definition, bound to no row (a table column's header):
+   * symbols name their variable and its source and state no value, rather than
+   * reporting every operand as missing.
+   */
+  definitionOnly?: boolean
 }
 
 type RenderState = 'loading' | 'ready' | 'error'
@@ -57,6 +63,11 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
   const alt = () => props.formula.alt?.trim() || ''
   const variable = (key: string) => props.variables?.find((candidate) => candidate.key === key)
   const valueText = (entry: FormulaVariableView | undefined) => entry?.value ?? missingText(translate, entry)
+  const symbolLabel = (key: string, entry: FormulaVariableView | undefined) => {
+    const name = entry?.label ?? key
+    if (!props.definitionOnly) return `${name}: ${valueText(entry)}`
+    return entry?.source ? `${name}: ${entry.source}` : name
+  }
 
   createEffect(() => {
     const formula = props.formula
@@ -96,7 +107,7 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
       element.tabIndex = 0
       element.classList.add('lens-formula-var')
       element.setAttribute('role', 'button')
-      element.setAttribute('aria-label', `${entry?.label ?? key}: ${valueText(entry)}`)
+      element.setAttribute('aria-label', symbolLabel(key, entry))
       element.setAttribute('aria-describedby', tipId)
       const show = () => setHover({ key, element })
       const hide = () => setHover((current) => current?.key === key ? undefined : current)
@@ -177,7 +188,9 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
             style={{ left: `${current().left}px`, top: `${current().top + 6}px` }}
           >
             <span class="lens-formula-tip-label">{current().entry?.label ?? current().key}</span>
-            <span class="lens-formula-tip-value" data-missing={current().entry?.value === undefined || undefined}>{valueText(current().entry)}</span>
+            <Show when={!props.definitionOnly}>
+              <span class="lens-formula-tip-value" data-missing={current().entry?.value === undefined || undefined}>{valueText(current().entry)}</span>
+            </Show>
             <Show when={current().entry?.source}>
               <span class="lens-formula-tip-source">{current().entry?.source}</span>
             </Show>
@@ -202,7 +215,7 @@ function missingText(translate: ReturnType<typeof useTranslate>, entry: FormulaV
 }
 
 /** The variable list of the «How it is calculated» panel. */
-export function FormulaVariables(props: { variables: ReadonlyArray<FormulaVariableView> }): JSX.Element {
+export function FormulaVariables(props: { variables: ReadonlyArray<FormulaVariableView>; definitionOnly?: boolean }): JSX.Element {
   const translate = useTranslate()
   return (
     <Show when={props.variables.length > 0}>
@@ -211,11 +224,13 @@ export function FormulaVariables(props: { variables: ReadonlyArray<FormulaVariab
         <dl class="lens-formula-variable-list">
           <For each={props.variables}>
             {(entry) => (
-              <div class="lens-formula-variable">
+              <div class="lens-formula-variable" data-definition={props.definitionOnly || undefined}>
                 <dt>{entry.label}</dt>
-                <dd class="lens-formula-variable-value" data-missing={entry.value === undefined || undefined}>
-                  {entry.exact ?? entry.value ?? missingText(translate, entry)}
-                </dd>
+                <Show when={!props.definitionOnly}>
+                  <dd class="lens-formula-variable-value" data-missing={entry.value === undefined || undefined}>
+                    {entry.exact ?? entry.value ?? missingText(translate, entry)}
+                  </dd>
+                </Show>
                 <Show when={entry.source}>
                   <dd class="lens-formula-variable-source">
                     {translate('panel.formula.source', 'Source')}: {entry.source}

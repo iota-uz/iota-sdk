@@ -1357,6 +1357,14 @@ func validateTableColumns(panel Panel, frame Frame) error {
 			return err
 		}
 	}
+	if panel.Presentation != nil && len(panel.Presentation.PinnedBottomIDs) > 0 {
+		if strings.TrimSpace(panel.Encoding.ID) == "" {
+			return fmt.Errorf("panel %s pinned bottom rows require an id field", panel.ID)
+		}
+		if !frameHasColumn(frame, panel.Encoding.ID) {
+			return fmt.Errorf("panel %s pinned bottom rows reference missing id field %q", panel.ID, panel.Encoding.ID)
+		}
+	}
 	fields := make(map[string]struct{}, len(panel.Columns))
 	for index, column := range panel.Columns {
 		owner := fmt.Sprintf("panel %s table column %d", panel.ID, index)
@@ -1445,6 +1453,80 @@ func validateTableColumns(panel Panel, frame Frame) error {
 				return err
 			}
 			if err := validateActionFields(owner, *column.Action, frame); err != nil {
+				return err
+			}
+		}
+		if column.SecondaryAction != nil {
+			if err := validateTableSecondaryAction(owner, *column.SecondaryAction, frame); err != nil {
+				return err
+			}
+		}
+		if column.Formula != nil {
+			if err := validateColumnFormula(owner, *column.Formula, frame); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validateTableSecondaryAction(owner string, secondary TableColumnSecondaryAction, frame Frame) error {
+	owner += " secondary action"
+	if strings.TrimSpace(secondary.Label) == "" {
+		return fmt.Errorf("%s requires a label", owner)
+	}
+	switch secondary.Icon {
+	case TableActionIconBriefcase, TableActionIconFolder, TableActionIconFiles, TableActionIconExternal, TableActionIconList:
+	default:
+		return fmt.Errorf("%s has unsupported icon %q", owner, secondary.Icon)
+	}
+	switch secondary.Action.Kind {
+	case ActionNavigate, ActionNavigateToLeaf, ActionOpenDrawer:
+	default:
+		return fmt.Errorf("%s has unsupported kind %q", owner, secondary.Action.Kind)
+	}
+	if err := validateAction(owner, secondary.Action); err != nil {
+		return err
+	}
+	return validateActionFields(owner, secondary.Action, frame)
+}
+
+// validateColumnFormula checks that a column formula can bind every row: its
+// variables are keyed uniquely and each operand is a column of the frame. A
+// stage ref names a metric-flow element, which a table row does not have.
+func validateColumnFormula(owner string, formula Formula, frame Frame) error {
+	owner += " formula"
+	if strings.TrimSpace(formula.Latex) == "" {
+		return fmt.Errorf("%s requires latex", owner)
+	}
+	seen := make(map[string]struct{}, len(formula.Variables))
+	for _, variable := range formula.Variables {
+		key := strings.TrimSpace(variable.Key)
+		if key == "" {
+			return fmt.Errorf("%s variable key is required", owner)
+		}
+		if _, duplicate := seen[key]; duplicate {
+			return fmt.Errorf("%s variable %q is duplicated", owner, key)
+		}
+		seen[key] = struct{}{}
+		if variable.Ref == nil {
+			continue
+		}
+		switch variable.Ref.Kind {
+		case FormulaRefField, FormulaRefMeasure:
+		case FormulaRefStage:
+			return fmt.Errorf("%s variable %q: a table column cannot bind a stage ref", owner, key)
+		default:
+			return fmt.Errorf("%s variable %q has unknown ref kind %q", owner, key, variable.Ref.Kind)
+		}
+		if !frameHasColumn(frame, variable.Ref.Name) {
+			return fmt.Errorf("%s variable %q references missing field %q", owner, key, variable.Ref.Name)
+		}
+		if variable.Ref.Availability != "" {
+			if variable.Ref.Kind != FormulaRefField {
+				return fmt.Errorf("%s variable %q: an availability column applies to a field ref only", owner, key)
+			}
+			if err := requireStringFrameColumn(owner+" variable "+key, "availability", frame, variable.Ref.Availability); err != nil {
 				return err
 			}
 		}

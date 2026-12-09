@@ -707,6 +707,34 @@ func (c TableColumnSpec) AsShareOf(sourceField string) TableColumnSpec {
 	return c
 }
 
+// WithFormula attaches a per-row methodology to the column: the header shows
+// its definition and every cell shows it bound to that row's operands.
+func (c TableColumnSpec) WithFormula(f formula.Spec) TableColumnSpec {
+	c.Formula = &f
+	return c
+}
+
+// WithSecondaryAction adds a compact icon link beside the cell content. An
+// empty icon defaults to panel.TableActionIconExternal.
+func (c TableColumnSpec) WithSecondaryAction(act action.Spec, label string, icon string) TableColumnSpec {
+	c.SecondaryAction = &TableColumnSecondaryAction{Label: LiteralText(label), Icon: panel.TableActionIcon(icon), Action: act}
+	return c
+}
+
+// PinnedBottom keeps the rows with these ID-field values after every other
+// ordinary table row, regardless of sort, and above collapsed row groups.
+func (b *PanelBuilder) PinnedBottom(ids ...string) *PanelBuilder {
+	b.panel.Presentation.PinnedBottomIDs = append(b.panel.Presentation.PinnedBottomIDs, ids...)
+	return b
+}
+
+// RowGroupField names the frame column carrying per-row group tags; see
+// panel.PresentationHints.RowGroupField.
+func (b *PanelBuilder) RowGroupField(field string) *PanelBuilder {
+	b.panel.Presentation.RowGroupField = field
+	return b
+}
+
 // Searchable enables server-side substring search for a table panel.
 func (b *PanelBuilder) Searchable() *PanelBuilder {
 	b.panel.Table = &panel.TableOptions{Searchable: true}

@@ -578,6 +578,7 @@ func convertPresentation(hints panel.PresentationHints) *Presentation {
 		presentation.Exportable = mapping.Ptr(false)
 	}
 	presentation.RowGroupField = hints.RowGroupField
+	presentation.PinnedBottomIDs = append([]string(nil), hints.PinnedBottomIDs...)
 	presentation.LineSeries = append([]string(nil), hints.LineSeries...)
 	if hints.FocusCanvas {
 		presentation.Focus = FocusModeCanvas
@@ -989,6 +990,18 @@ func buildTableColumns(spec panel.Spec) []TableColumn {
 				wireColumn.Action = &converted
 			}
 		}
+		if column.SecondaryAction != nil {
+			if converted, ok := convertAction(column.SecondaryAction.Action, true); ok {
+				icon := TableActionIcon(column.SecondaryAction.Icon)
+				if icon == "" {
+					icon = TableActionIconExternal
+				}
+				wireColumn.SecondaryAction = &TableColumnSecondaryAction{
+					Label: column.SecondaryAction.Label, Icon: icon, Action: converted,
+				}
+			}
+		}
+		wireColumn.Formula = BuildFormula(fmt.Sprintf("%s column %s", spec.ID, column.Field.Name()), column.Formula)
 		columns = append(columns, wireColumn)
 	}
 	return columns
@@ -1146,11 +1159,31 @@ func buildPanelFrame(spec panel.Spec, source *frame.Frame, extra ...frameDepende
 		if spec.URLSource != nil {
 			addDependency(*spec.URLSource)
 		}
+		if spec.DrawerKey != nil {
+			addDependency(*spec.DrawerKey)
+		}
 		for _, param := range spec.Params {
 			addDependency(param.Source)
 		}
 		for _, source := range spec.Payload {
 			addDependency(source)
+		}
+	}
+
+	// A formula's variables are read from the served frame; keep their columns
+	// (and the availability companions) even when the table does not show them.
+	addFormulaDependencies := func(spec *formula.Spec) {
+		if spec == nil {
+			return
+		}
+		for _, variable := range spec.Variables {
+			if variable.Ref == nil || variable.Ref.Kind == formula.RefStage {
+				continue
+			}
+			addDependency(action.FieldValue(variable.Ref.Name))
+			if variable.Ref.Availability != "" {
+				addDependency(action.FieldValue(variable.Ref.Availability))
+			}
 		}
 	}
 
@@ -1178,6 +1211,12 @@ func buildPanelFrame(spec panel.Spec, source *frame.Frame, extra ...frameDepende
 			addDependency(action.FieldValue(column.ShareOf.Name()))
 		}
 		addActionDependencies(column.Action)
+		if column.SecondaryAction != nil {
+			addActionDependencies(&column.SecondaryAction.Action)
+		}
+		// A column formula binds each row's operands, which are often not
+		// columns of their own (the premium behind a ratio, say).
+		addFormulaDependencies(column.Formula)
 	}
 	if spec.Presentation.RowGroupField != "" {
 		addDependency(action.FieldValue(spec.Presentation.RowGroupField))
@@ -1185,13 +1224,7 @@ func buildPanelFrame(spec panel.Spec, source *frame.Frame, extra ...frameDepende
 	addActionDependencies(spec.Action)
 	// A formula's variables are read from the served frame; keep their columns
 	// even when the table does not show them.
-	if spec.Formula != nil {
-		for _, variable := range spec.Formula.Variables {
-			if variable.Ref != nil && variable.Ref.Kind != formula.RefStage {
-				addDependency(action.FieldValue(variable.Ref.Name))
-			}
-		}
-	}
+	addFormulaDependencies(spec.Formula)
 	for _, dependencies := range extra {
 		for _, source := range dependencies.sources {
 			addDependency(source)

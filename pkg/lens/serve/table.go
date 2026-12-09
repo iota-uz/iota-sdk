@@ -25,9 +25,11 @@ func tableFrameView(spec panel.Spec, source document.Frame, search string, order
 	view := document.Frame{Columns: append([]document.Column(nil), full.Columns...), Rows: make([][]any, 0, len(full.Rows)), Children: full.Children, Caption: source.Caption}
 	search = strings.ToLower(strings.TrimSpace(search))
 	searchIndexes := tableSearchIndexes(spec, source)
+	matchedGroups := searchMatchedGroups(spec, full, searchIndexes, search)
+	groupIndex := frameColumnIndex(full, spec.Presentation.RowGroupField)
 	for _, sourceRow := range full.Rows {
 		row := append([]any(nil), sourceRow...)
-		if search != "" && !tableRowMatches(row, searchIndexes, search) {
+		if search != "" && !tableRowMatches(row, searchIndexes, search) && !isMatchedGroupToggle(row, groupIndex, matchedGroups) {
 			continue
 		}
 		view.Rows = append(view.Rows, row)
@@ -49,7 +51,7 @@ func tableFrameView(spec panel.Spec, source document.Frame, search string, order
 		return view, nil
 	}
 	return view, &document.TableSummary{
-		Values: values, FullValues: fullValues, FilteredRows: len(view.Rows), TotalRows: len(full.Rows),
+		Values: values, FullValues: fullValues, FilteredRows: tableDataRowCount(spec, view), TotalRows: tableDataRowCount(spec, full),
 	}
 }
 
@@ -97,9 +99,10 @@ func tableTotals(spec panel.Spec, source document.Frame) map[string]any {
 		if index < 0 {
 			continue
 		}
+		groupIndex := frameColumnIndex(source, spec.Presentation.RowGroupField)
 		var total float64
 		for _, row := range source.Rows {
-			if index < len(row) {
+			if index < len(row) && !isGroupToggleRow(row, groupIndex) {
 				total += tableNumber(row[index])
 			}
 		}
@@ -136,6 +139,67 @@ func tableSearchIndexes(spec panel.Spec, source document.Frame) []int {
 	return indexes
 }
 
+const rowGroupToggleSuffix = ":toggle"
+
+// searchMatchedGroups names the row groups with at least one member matching
+// the search. A member is only reachable through its group's toggle row, so
+// the toggle must survive the search or the matched member silently vanishes.
+func searchMatchedGroups(spec panel.Spec, source document.Frame, indexes []int, search string) map[string]struct{} {
+	groupIndex := frameColumnIndex(source, spec.Presentation.RowGroupField)
+	if search == "" || groupIndex < 0 {
+		return nil
+	}
+	matched := make(map[string]struct{})
+	for _, row := range source.Rows {
+		if groupIndex >= len(row) {
+			continue
+		}
+		tag, _ := row[groupIndex].(string)
+		if tag == "" || strings.HasSuffix(tag, rowGroupToggleSuffix) {
+			continue
+		}
+		if tableRowMatches(row, indexes, search) {
+			matched[tag] = struct{}{}
+		}
+	}
+	return matched
+}
+
+// isGroupToggleRow reports a synthetic RowGroupField toggle row. It carries
+// its group's aggregate, so counting or summing it beside the members would
+// state every grouped figure twice.
+func isGroupToggleRow(row []any, groupIndex int) bool {
+	if groupIndex < 0 || groupIndex >= len(row) {
+		return false
+	}
+	tag, _ := row[groupIndex].(string)
+	return strings.HasSuffix(tag, rowGroupToggleSuffix)
+}
+
+func tableDataRowCount(spec panel.Spec, frame document.Frame) int {
+	groupIndex := frameColumnIndex(frame, spec.Presentation.RowGroupField)
+	count := 0
+	for _, row := range frame.Rows {
+		if !isGroupToggleRow(row, groupIndex) {
+			count++
+		}
+	}
+	return count
+}
+
+func isMatchedGroupToggle(row []any, groupIndex int, matched map[string]struct{}) bool {
+	if len(matched) == 0 || groupIndex < 0 || groupIndex >= len(row) {
+		return false
+	}
+	tag, _ := row[groupIndex].(string)
+	group, ok := strings.CutSuffix(tag, rowGroupToggleSuffix)
+	if !ok {
+		return false
+	}
+	_, retained := matched[group]
+	return retained
+}
+
 func tableRowMatches(row []any, indexes []int, search string) bool {
 	for _, index := range indexes {
 		if index < len(row) && strings.Contains(strings.ToLower(fmt.Sprint(row[index])), search) {
@@ -155,9 +219,10 @@ func recomputeShares(spec panel.Spec, frame *document.Frame) {
 		if output < 0 || source < 0 {
 			continue
 		}
+		groupIndex := frameColumnIndex(*frame, spec.Presentation.RowGroupField)
 		var total float64
 		for _, row := range frame.Rows {
-			if source < len(row) {
+			if source < len(row) && !isGroupToggleRow(row, groupIndex) {
 				total += tableNumber(row[source])
 			}
 		}
