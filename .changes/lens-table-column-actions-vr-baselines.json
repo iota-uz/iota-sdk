@@ -1,0 +1,4 @@
+{
+  "bump": "none",
+  "summary": "Add Linux Playwright visual regression baselines for table-column-actions Lens stories introduced in #1553."
+}
