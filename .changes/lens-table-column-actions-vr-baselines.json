@@ -1,5 +1,4 @@
 {
   "bump": "none",
-  "reason": "test-only Linux visual regression baseline snapshots for table-column-actions stories added in #1553",
-  "summary": "Add Linux Playwright visual regression baselines for table-column-actions Lens stories."
+  "summary": "Add Linux Playwright visual regression baselines for table-column-actions Lens stories introduced in #1553."
 }
