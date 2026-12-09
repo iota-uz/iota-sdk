@@ -1694,6 +1694,10 @@
         "Organization": "组织"
       },
       "Pages": {
+        "Runtime": {
+          "Name": "运行时设置",
+          "Summary": "运行开关和限制，附带更改历史"
+        },
         "General": {
           "Name": "常规",
           "Summary": "公司标志、电话和电子邮件"
@@ -2080,5 +2084,112 @@
 		"SVGMalformed": "此文件不是有效的 SVG 图片。",
 		"SVGTooLarge": "此 SVG 过大或过于复杂。",
 		"InvalidSlug": "slug 只能包含拉丁字母、数字、“-”和“_”（最多 128 个）。"
+	},
+	"RuntimeSettings": {
+		"Title": "运行时设置",
+		"Screen": {
+			"Subtitle": "无需重新部署即可生效的运行开关和限制。每次更改都会记录在历史中。",
+			"Back": "设置",
+			"Breadcrumb": "导航",
+			"Search": {
+				"Placeholder": "按键名、名称或描述搜索",
+				"Label": "搜索设置"
+			},
+			"Group": {
+				"All": "所有分组（{count}）",
+				"Label": "分组"
+			},
+			"Filter": {
+				"Label": "显示设置",
+				"All": "全部",
+				"Overridden": "仅已覆盖"
+			},
+			"Summary": "共 {total} 项设置，显示 {shown} 项 · 已覆盖 {overridden} 项",
+			"GroupCount": "{count} 项设置 · 已覆盖 {overridden} 项",
+			"UnknownGroup": "未找到分组“{group}”。已显示全部设置。",
+			"Source": {
+				"Default": "默认",
+				"Overridden": "已覆盖"
+			},
+			"Changed": "{when}更改",
+			"ChangedBy": "{who} 于{when}更改",
+			"DefaultValue": "默认值：{value}",
+			"ReadOnly": "只读",
+			"ReadOnlyHint": "您可以查看此设置，但不能更改。",
+			"ReasonRequired": "需填写原因",
+			"EmptyString": "（空）",
+			"Bool": {
+				"On": "开启",
+				"Off": "关闭"
+			},
+			"DurationHint": "时长，例如 500ms、30s、5m 或 1h30m",
+			"DurationPlaceholder": "例如 30s",
+			"Validation": {
+				"Required": "请输入值。",
+				"Integer": "请输入整数。",
+				"Range": "数字过大。",
+				"Number": "请输入数字。",
+				"Duration": "请输入时长，例如 30s、5m 或 2h。",
+				"Option": "请选择一个选项。",
+				"Nul": "值包含无效字符。",
+				"Bool": "请选择开启或关闭。"
+			},
+			"Actions": {
+				"Save": "保存",
+				"Cancel": "取消",
+				"Reset": "恢复默认",
+				"ResetFor": "恢复默认：{label}",
+				"History": "历史",
+				"HistoryFor": "历史：{label}",
+				"Retry": "重试",
+				"Close": "关闭"
+			},
+			"Reason": {
+				"Title": "确认更改“{label}”",
+				"Label": "原因",
+				"LabelOptional": "原因（可选）",
+				"Placeholder": "为什么需要此更改？",
+				"Hint": "原因将保存在更改历史中。",
+				"Required": "请输入原因：此设置的每次更改都需要填写原因。"
+			},
+			"Reset": {
+				"Title": "将“{label}”恢复为默认值？"
+			},
+			"Toast": {
+				"Saved": "“{label}”已保存",
+				"Reset": "“{label}”已恢复为默认值（{value}）"
+			},
+			"Errors": {
+				"Load": "无法加载设置。",
+				"Network": "无法连接服务器。请重试。",
+				"Conflict": "在此期间有人更改了此设置。已显示最新值：请检查后重试。",
+				"Forbidden": "您无权更改此设置。",
+				"NotFound": "此设置已不存在。",
+				"Invalid": "值无效。",
+				"Save": "更改未保存。请重试。"
+			},
+			"Empty": {
+				"Title": "没有运行时设置",
+				"Text": "没有您可以访问的运行时设置。"
+			},
+			"NoMatch": {
+				"Title": "没有匹配项",
+				"Text": "没有符合搜索或筛选条件的设置。",
+				"Clear": "清除筛选"
+			},
+			"History": {
+				"Title": "历史 · {label}",
+				"Current": "当前值",
+				"Count": "更改：{count}",
+				"Empty": "暂无更改：此设置一直使用默认值。",
+				"LoadFailed": "无法加载历史。",
+				"More": "显示更早的更改",
+				"ActionSet": "已更改",
+				"ActionReset": "已恢复默认",
+				"System": "系统",
+				"NoReason": "未填写原因",
+				"To": "更改为"
+			}
+		}
 	}
 }

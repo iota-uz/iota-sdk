@@ -1691,6 +1691,10 @@
         "Organization": "Organization"
       },
       "Pages": {
+        "Runtime": {
+          "Name": "Runtime settings",
+          "Summary": "Operational switches and limits with change history"
+        },
         "General": {
           "Name": "General",
           "Summary": "Company logo, phone and email"
@@ -2080,5 +2084,112 @@
 		"SVGMalformed": "This file is not a valid SVG image.",
 		"SVGTooLarge": "This SVG is too large or too complex.",
 		"InvalidSlug": "The slug may contain only Latin letters, digits, '-' and '_' (at most 128)."
+	},
+	"RuntimeSettings": {
+		"Title": "Runtime settings",
+		"Screen": {
+			"Subtitle": "Operational switches and limits that take effect without a redeploy. Every change is recorded in the history.",
+			"Back": "Settings",
+			"Breadcrumb": "Breadcrumb",
+			"Search": {
+				"Placeholder": "Search by key, name or description",
+				"Label": "Search settings"
+			},
+			"Group": {
+				"All": "All groups ({count})",
+				"Label": "Group"
+			},
+			"Filter": {
+				"Label": "Show settings",
+				"All": "All",
+				"Overridden": "Overridden only"
+			},
+			"Summary": "{shown} of {total} settings · {overridden} overridden",
+			"GroupCount": "{count} settings · {overridden} overridden",
+			"UnknownGroup": "Group “{group}” was not found. All settings are shown.",
+			"Source": {
+				"Default": "Default",
+				"Overridden": "Overridden"
+			},
+			"Changed": "Changed {when}",
+			"ChangedBy": "Changed {when} by {who}",
+			"DefaultValue": "Default: {value}",
+			"ReadOnly": "Read only",
+			"ReadOnlyHint": "You can view this setting but not change it.",
+			"ReasonRequired": "Reason required",
+			"EmptyString": "(empty)",
+			"Bool": {
+				"On": "On",
+				"Off": "Off"
+			},
+			"DurationHint": "Duration such as 500ms, 30s, 5m or 1h30m",
+			"DurationPlaceholder": "e.g. 30s",
+			"Validation": {
+				"Required": "Enter a value.",
+				"Integer": "Enter a whole number.",
+				"Range": "The number is too large.",
+				"Number": "Enter a number.",
+				"Duration": "Enter a duration such as 30s, 5m or 2h.",
+				"Option": "Choose one of the options.",
+				"Nul": "The value contains an invalid character.",
+				"Bool": "Choose on or off."
+			},
+			"Actions": {
+				"Save": "Save",
+				"Cancel": "Cancel",
+				"Reset": "Reset to default",
+				"ResetFor": "Reset to default: {label}",
+				"History": "History",
+				"HistoryFor": "History: {label}",
+				"Retry": "Retry",
+				"Close": "Close"
+			},
+			"Reason": {
+				"Title": "Confirm the change to {label}",
+				"Label": "Reason",
+				"LabelOptional": "Reason (optional)",
+				"Placeholder": "Why is this change needed?",
+				"Hint": "The reason is saved in the change history.",
+				"Required": "Enter a reason: this setting requires one for every change."
+			},
+			"Reset": {
+				"Title": "Reset {label} to default?"
+			},
+			"Toast": {
+				"Saved": "{label} saved",
+				"Reset": "{label} reset to default ({value})"
+			},
+			"Errors": {
+				"Load": "The settings could not be loaded.",
+				"Network": "No connection to the server. Try again.",
+				"Conflict": "Someone changed this setting meanwhile. The latest value is shown: review it and try again.",
+				"Forbidden": "You do not have permission to change this setting.",
+				"NotFound": "This setting no longer exists.",
+				"Invalid": "The value is not valid.",
+				"Save": "The change was not saved. Try again."
+			},
+			"Empty": {
+				"Title": "No runtime settings",
+				"Text": "There are no runtime settings you have access to."
+			},
+			"NoMatch": {
+				"Title": "Nothing matches",
+				"Text": "No settings match the search or the filter.",
+				"Clear": "Clear filters"
+			},
+			"History": {
+				"Title": "History · {label}",
+				"Current": "Current value",
+				"Count": "Changes: {count}",
+				"Empty": "No changes yet: the setting has always had its default value.",
+				"LoadFailed": "The history could not be loaded.",
+				"More": "Show earlier changes",
+				"ActionSet": "Changed",
+				"ActionReset": "Reset",
+				"System": "System",
+				"NoReason": "No reason given",
+				"To": "changed to"
+			}
+		}
 	}
 }

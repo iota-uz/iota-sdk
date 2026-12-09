@@ -12,3 +12,4 @@ packages:
   - modules/automations/presentation/integrations/web
   - modules/automations/presentation/graphs/web
   - modules/mcp/presentation/web
+  - modules/core/presentation/runtimesettings/web

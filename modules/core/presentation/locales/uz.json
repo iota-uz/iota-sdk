@@ -1690,6 +1690,10 @@
         "Organization": "Tashkilot"
       },
       "Pages": {
+        "Runtime": {
+          "Name": "Ish vaqti sozlamalari",
+          "Summary": "Ish kalitlari va limitlar, oʻzgarishlar tarixi bilan"
+        },
         "General": {
           "Name": "Umumiy",
           "Summary": "Kompaniya logotipi, telefon va email"
@@ -2079,5 +2083,112 @@
 		"SVGMalformed": "Bu fayl yaroqli SVG rasm emas.",
 		"SVGTooLarge": "Bu SVG juda katta yoki juda murakkab.",
 		"InvalidSlug": "Slag faqat lotin harflari, raqamlar, «-» va «_» belgilaridan iborat bo'lishi mumkin (ko'pi bilan 128)."
+	},
+	"RuntimeSettings": {
+		"Title": "Ish vaqti sozlamalari",
+		"Screen": {
+			"Subtitle": "Qayta joylashtirishsiz kuchga kiradigan ish kalitlari va limitlar. Har bir oʻzgarish tarixda saqlanadi.",
+			"Back": "Sozlamalar",
+			"Breadcrumb": "Navigatsiya",
+			"Search": {
+				"Placeholder": "Kalit, nom yoki tavsif boʻyicha qidirish",
+				"Label": "Sozlamalarni qidirish"
+			},
+			"Group": {
+				"All": "Barcha guruhlar ({count})",
+				"Label": "Guruh"
+			},
+			"Filter": {
+				"Label": "Sozlamalarni koʻrsatish",
+				"All": "Barchasi",
+				"Overridden": "Faqat oʻzgartirilganlar"
+			},
+			"Summary": "{total} ta sozlamadan {shown} ta · oʻzgartirilgan: {overridden}",
+			"GroupCount": "Sozlamalar: {count} · oʻzgartirilgan: {overridden}",
+			"UnknownGroup": "“{group}” guruhi topilmadi. Barcha sozlamalar koʻrsatilgan.",
+			"Source": {
+				"Default": "Standart",
+				"Overridden": "Oʻzgartirilgan"
+			},
+			"Changed": "Oʻzgartirilgan: {when}",
+			"ChangedBy": "Oʻzgartirdi: {who}, {when}",
+			"DefaultValue": "Standart: {value}",
+			"ReadOnly": "Faqat oʻqish",
+			"ReadOnlyHint": "Bu sozlamani koʻrishingiz mumkin, lekin oʻzgartira olmaysiz.",
+			"ReasonRequired": "Sabab talab qilinadi",
+			"EmptyString": "(boʻsh)",
+			"Bool": {
+				"On": "Yoqilgan",
+				"Off": "Oʻchirilgan"
+			},
+			"DurationHint": "Davomiylik, masalan 500ms, 30s, 5m yoki 1h30m",
+			"DurationPlaceholder": "masalan 30s",
+			"Validation": {
+				"Required": "Qiymat kiriting.",
+				"Integer": "Butun son kiriting.",
+				"Range": "Son juda katta.",
+				"Number": "Son kiriting.",
+				"Duration": "Davomiylikni kiriting, masalan 30s, 5m yoki 2h.",
+				"Option": "Variantlardan birini tanlang.",
+				"Nul": "Qiymatda notoʻgʻri belgi bor.",
+				"Bool": "Yoqilgan yoki oʻchirilganni tanlang."
+			},
+			"Actions": {
+				"Save": "Saqlash",
+				"Cancel": "Bekor qilish",
+				"Reset": "Standartga qaytarish",
+				"ResetFor": "Standartga qaytarish: {label}",
+				"History": "Tarix",
+				"HistoryFor": "Tarix: {label}",
+				"Retry": "Qayta urinish",
+				"Close": "Yopish"
+			},
+			"Reason": {
+				"Title": "“{label}” oʻzgarishini tasdiqlang",
+				"Label": "Sabab",
+				"LabelOptional": "Sabab (ixtiyoriy)",
+				"Placeholder": "Bu oʻzgarish nega kerak?",
+				"Hint": "Sabab oʻzgarishlar tarixida saqlanadi.",
+				"Required": "Sababni kiriting: bu sozlama har bir oʻzgarish uchun sabab talab qiladi."
+			},
+			"Reset": {
+				"Title": "“{label}” standartga qaytarilsinmi?"
+			},
+			"Toast": {
+				"Saved": "“{label}” saqlandi",
+				"Reset": "“{label}” standartga qaytarildi ({value})"
+			},
+			"Errors": {
+				"Load": "Sozlamalarni yuklab boʻlmadi.",
+				"Network": "Server bilan aloqa yoʻq. Qayta urinib koʻring.",
+				"Conflict": "Bu vaqtda sozlamani boshqa kimdir oʻzgartirdi. Soʻnggi qiymat koʻrsatildi: tekshirib, qayta urinib koʻring.",
+				"Forbidden": "Bu sozlamani oʻzgartirishga ruxsatingiz yoʻq.",
+				"NotFound": "Bu sozlama endi mavjud emas.",
+				"Invalid": "Qiymat notoʻgʻri.",
+				"Save": "Oʻzgarish saqlanmadi. Qayta urinib koʻring."
+			},
+			"Empty": {
+				"Title": "Sozlamalar yoʻq",
+				"Text": "Sizga ruxsat berilgan sozlamalar yoʻq."
+			},
+			"NoMatch": {
+				"Title": "Hech narsa topilmadi",
+				"Text": "Qidiruv yoki filtrga mos sozlama yoʻq.",
+				"Clear": "Filtrlarni tozalash"
+			},
+			"History": {
+				"Title": "Tarix · {label}",
+				"Current": "Joriy qiymat",
+				"Count": "Oʻzgarishlar: {count}",
+				"Empty": "Hali oʻzgarishlar yoʻq: sozlama doim standart qiymatda boʻlgan.",
+				"LoadFailed": "Tarixni yuklab boʻlmadi.",
+				"More": "Oldingi oʻzgarishlarni koʻrsatish",
+				"ActionSet": "Oʻzgartirildi",
+				"ActionReset": "Standartga qaytarildi",
+				"System": "Tizim",
+				"NoReason": "Sabab koʻrsatilmagan",
+				"To": "oʻzgardi:"
+			}
+		}
 	}
 }
