@@ -1,0 +1,14 @@
+{
+  "changes": [
+    {
+      "bump": "none",
+      "summary": "Add Linux Playwright visual regression baselines for table-column-actions Lens stories introduced in #1553."
+    },
+    {
+      "bump": "minor",
+      "summary": "Lens tables: per-column formulas (TableColumnSpec.WithFormula / panel.TableColumn.WithFormula) shown as a definition-only ƒ in the header and a row-bound ƒ in every data cell, with hidden operand columns kept in the projected frame; a secondary icon link per column (WithSecondaryAction, icons briefcase/folder/files/external/list); PresentationHints.PinnedBottomIDs (PinnedBottom builder) pins summary rows under sorted rows and above collapsed RowGroupField groups; server search keeps the toggle row of a group whose member matches and no longer counts or sums toggle rows in table summaries."
+    }
+  ],
+  "source": "fad7ff9a9b63ad617b05b9a0ae62f192d4ae82a1",
+  "version": "0.66.0"
+}
