@@ -1482,6 +1482,8 @@ func validateTableSecondaryAction(owner string, secondary TableColumnSecondaryAc
 	}
 	switch secondary.Action.Kind {
 	case ActionNavigate, ActionNavigateToLeaf, ActionOpenDrawer:
+	case ActionEmitEvent, ActionCubeDrill, ActionCrossFilter:
+		return fmt.Errorf("%s has unsupported kind %q", owner, secondary.Action.Kind)
 	default:
 		return fmt.Errorf("%s has unsupported kind %q", owner, secondary.Action.Kind)
 	}
