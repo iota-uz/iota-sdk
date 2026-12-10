@@ -1,0 +1,14 @@
+{
+  "changes": [
+    {
+      "bump": "patch",
+      "summary": "Lens formula tip: hover, focus or a single click now opens the full «How it is calculated» panel with every variable, its value and source, and the methodology version — no second click. A click pins it, a second click (or Escape, or a press outside) closes it without hover reopening it, a touch opens it on the first tap, and the panel is capped to the room beside the ƒ so it never covers its trigger."
+    },
+    {
+      "bump": "patch",
+      "summary": "Remove unused panel.formula.more key from Lens runtime i18n catalogue"
+    }
+  ],
+  "source": "c5c140add391891dad7d760fea45b3327795b85f",
+  "version": "0.67.1"
+}
