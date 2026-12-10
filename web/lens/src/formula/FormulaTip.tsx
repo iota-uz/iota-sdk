@@ -61,6 +61,7 @@ export function FormulaTip(props: FormulaTipProps) {
   // A pointer that closed the panel (second click, Escape) stays out of hover
   // until it leaves the ƒ, or it would reopen what it just closed.
   let dismissedPointer = false
+  let pointerInside = false
   let clearDismissListener: (() => void) | undefined
   const bubbleId = createUniqueId()
   const noteId = createUniqueId()
@@ -113,6 +114,7 @@ export function FormulaTip(props: FormulaTipProps) {
   }
   const close = () => {
     cancelClose()
+    pointerInside = false
     setPinned(false)
     setHovered(false)
   }
@@ -133,8 +135,16 @@ export function FormulaTip(props: FormulaTipProps) {
     if (isTouch(event)) return
     const next = event.relatedTarget
     if (next instanceof Node && other?.contains(next)) return
+    pointerInside = false
     cancelClose()
-    closeTimer = globalThis.setTimeout(() => setHovered(false), hoverBridgeDelay)
+    closeTimer = globalThis.setTimeout(() => {
+      if (!pointerInside) setHovered(false)
+    }, hoverBridgeDelay)
+  }
+  const onSurfaceFocusOut = (event: FocusEvent) => {
+    const next = event.relatedTarget
+    if (next instanceof Node && (wrapper?.contains(next) || bubbleRef()?.contains(next))) return
+    if (!pinned() && !pointerInside) setHovered(false)
   }
   const toggle = (event: MouseEvent) => {
     // A ƒ inside a clickable row, card or link explains the figure; it never
@@ -199,7 +209,11 @@ export function FormulaTip(props: FormulaTipProps) {
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
       }}
-      onPointerEnter={(event) => { if (!isTouch(event)) preview() }}
+      onPointerEnter={(event) => {
+        if (isTouch(event)) return
+        pointerInside = true
+        preview()
+      }}
       onPointerLeave={(event) => {
         clearDismissedPointer()
         leaving(event, bubbleRef())
@@ -215,11 +229,7 @@ export function FormulaTip(props: FormulaTipProps) {
           ? `lens-export-button lens-icon-button lens-info-tip-button lens-info-tip-button-inline lens-formula-button${open() ? ' lens-info-tip-button-open' : ''}`
           : `lens-export-button lens-icon-button lens-info-tip-button lens-formula-button${open() ? ' lens-info-tip-button-open' : ''}`}
         data-testid="lens-formula-button"
-        onBlur={(event) => {
-          const next = event.relatedTarget
-          if (next instanceof Node && bubbleRef()?.contains(next)) return
-          if (!pinned()) setHovered(false)
-        }}
+        onBlur={onSurfaceFocusOut}
         onClick={toggle}
         onFocus={() => {
           if (suppressFocus) return
@@ -246,7 +256,12 @@ export function FormulaTip(props: FormulaTipProps) {
             data-side={placement()?.side ?? 'below'}
             id={bubbleId}
             onClick={(event) => event.stopPropagation()}
-            onPointerEnter={(event) => { if (!isTouch(event)) preview() }}
+            onFocusOut={onSurfaceFocusOut}
+            onPointerEnter={(event) => {
+              if (isTouch(event)) return
+              pointerInside = true
+              preview()
+            }}
             onPointerLeave={(event) => leaving(event, wrapper)}
             ref={setBubbleRef}
             style={{

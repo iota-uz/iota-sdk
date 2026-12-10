@@ -232,6 +232,36 @@ describe('PanelFormula', () => {
     // The ⓘ named the note on focus; the ƒ must not make it silent.
     expect(screen.getByTestId('lens-formula-button')).toHaveAccessibleDescription('Net of reinsurance.')
   })
+
+  it('closes the unpinned preview when focus leaves the portaled panel', async () => {
+    render(() => (
+      <div>
+        <PanelFormula frame={frame} panel={panel} />
+        <button data-testid="after-formula" type="button">After</button>
+      </div>
+    ))
+    const trigger = screen.getByTestId('lens-formula-button')
+    const after = screen.getByTestId('after-formula')
+    fireEvent.focus(trigger)
+    const bubble = screen.getByRole('region', { name: 'How it is calculated' })
+    await waitFor(() => expect(bubble.querySelector('[data-var="N"]')).not.toBeNull())
+    const symbol = bubble.querySelector<HTMLElement>('[data-var="N"]')!
+
+    // Tabbing from the trigger into a symbol inside the portal keeps the preview open.
+    fireEvent.blur(trigger, { relatedTarget: symbol })
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+
+    // Tabbing out of the portal to an outside control closes the unpinned preview.
+    fireEvent.focusOut(bubble, { relatedTarget: after })
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+
+    // A pinned panel stays open when focus leaves.
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    const pinnedBubble = screen.getByRole('region', { name: 'How it is calculated' })
+    fireEvent.focusOut(pinnedBubble, { relatedTarget: after })
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  })
 })
 
 describe('value rules', () => {
