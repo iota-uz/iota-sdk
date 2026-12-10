@@ -1,0 +1,14 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Add PostgreSQL-backed typed runtime settings store (pkg/runtimesettings) with a single migration, composition registration allow-list, short-TTL in-memory cache with PostgreSQL LISTEN/NOTIFY cross-replica invalidation, authenticated HTTP JSON API (/api/settings/runtime), and read-only active overrides summary on /system/info."
+    },
+    {
+      "bump": "minor",
+      "summary": "Add the runtime settings page /settings/runtime (modules/core/presentation/runtimesettings): a Solid screen in the /settings hub (card core.runtime_settings for holders of RuntimeSettings.Read or RuntimeSettings.Update) over the /api/settings/runtime JSON API, with settings grouped by group, ?group=\u003cgroup\u003e deep links and search and 'Overridden only' filter kept in the URL, typed inline editors for bool, int64, float64, duration, string and enum with client checks and the server's Validate messages, a mandatory reason dialog for RequireReason settings, reset to default, read-only rendering for settings without write permission, a per-setting revision history drawer and en/ru/uz/uz-Cyrl/pt-BR/zh strings. The page carries its own embedded bundle (served at /assets/runtime-settings/), so applications need no frontend build. The embedded-bundle loader moved to pkg/clienthost/bundle (the automations screens use it from there), and the development server (cmd/server with -tags dev) registers showcase runtime settings from internal/devshowcase."
+    }
+  ],
+  "source": "984510d027e8278c0eb2be19f462a0480290c3d2",
+  "version": "0.67.0"
+}
