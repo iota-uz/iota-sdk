@@ -781,9 +781,9 @@ for (const [storyId, canvasCount, maxDiffPixels] of staticStories) {
     }
     if (storyId.startsWith('formula--formula-reader-aids')) {
       // The ƒ opens on a timer once its trigger mounts; wait for the real
-      // popover with the note and hint, and for both formulas to typeset.
+      // popover with the note and its variables, and for both formulas to typeset.
       await expect(page.getByTestId('lens-formula-note')).toBeVisible()
-      await expect(page.getByTestId('lens-formula-hint')).toBeVisible()
+      await expect(page.locator('.lens-formula-bubble .lens-formula-variable-list')).toBeVisible()
       await expect(page.locator('.lens-formula[data-state="ready"]')).toHaveCount(2)
     }
     if (storyId.startsWith('formula--formula-states')) {
