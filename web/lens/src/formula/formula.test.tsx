@@ -19,6 +19,13 @@ const panel = {
 } as unknown as Panel
 const frame: Frame = { columns: [{ name: 'roe', type: 'number' }, { name: 'net', type: 'number' }], rows: [[12.5, 300]] }
 
+// jsdom has no PointerEvent, so the pointer's kind is set on a plain event.
+function pointer(target: Element, type: 'pointerenter' | 'pointerleave', pointerType: 'mouse' | 'touch', relatedTarget: Element | null = null) {
+  const event = new MouseEvent(type, { relatedTarget })
+  Object.defineProperty(event, 'pointerType', { value: pointerType })
+  fireEvent(target, event)
+}
+
 describe('formula values', () => {
   it('reads variables from the figure frame, same row', () => {
     const vars = resolveFormulaVariables(formula, panel, frame, 'en')
@@ -143,14 +150,75 @@ describe('PanelFormula', () => {
     expect(await screen.findByTestId('lens-formula-value')).toHaveTextContent('ROE = 12.5')
   })
 
-  it('tells a hover reader that a click lists the variables', async () => {
+  it('lists the variables as soon as hover opens it, with no second click', async () => {
+    render(() => <PanelFormula frame={frame} panel={{ ...panel, formula: { ...formula, version: '2', date: '2026-01-01' } } as Panel} />)
+    const button = screen.getByTestId('lens-formula-button')
+    pointer(button.parentElement!, 'pointerenter', 'mouse')
+    const bubble = await screen.findByRole('region', { name: 'How it is calculated' })
+    expect(bubble).not.toHaveAttribute('data-detailed')
+    expect(screen.getByText('Equity').nextElementSibling).toHaveTextContent('no data')
+    expect(screen.getByText('Methodology v2 · 2026-01-01')).toBeInTheDocument()
+    expect(screen.queryByTestId('lens-formula-hint')).toBeNull()
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(button).toHaveAttribute('aria-controls', bubble.id)
+  })
+
+  it('pins on the first click over a hover and closes on the second', async () => {
+    const row = vi.fn()
+    render(() => (
+      // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a clickable row stand-in.
+      <div onClick={row}><PanelFormula frame={frame} panel={panel} /></div>
+    ))
+    const button = screen.getByTestId('lens-formula-button')
+    const wrapper = button.parentElement!
+    pointer(wrapper, 'pointerenter', 'mouse')
+    fireEvent.focus(button)
+    await screen.findByText('Equity')
+    fireEvent.click(button)
+    const bubble = screen.getByRole('region', { name: 'How it is calculated' })
+    expect(bubble).toHaveAttribute('data-detailed', 'true')
+    // Leaving with the panel pinned keeps it open.
+    pointer(wrapper, 'pointerleave', 'mouse', document.body)
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 200))
+    expect(screen.getByText('Equity')).toBeInTheDocument()
+    fireEvent.click(button)
+    await waitFor(() => expect(screen.queryByText('Equity')).toBeNull())
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    // The pointer that closed it does not reopen it until it leaves the ƒ.
+    pointer(wrapper, 'pointerenter', 'mouse')
+    expect(screen.queryByText('Equity')).toBeNull()
+    pointer(wrapper, 'pointerleave', 'mouse', document.body)
+    pointer(wrapper, 'pointerenter', 'mouse')
+    expect(await screen.findByText('Equity')).toBeInTheDocument()
+    expect(row).not.toHaveBeenCalled()
+  })
+
+  it('opens the full panel on a single tap without a hover', async () => {
     render(() => <PanelFormula frame={frame} panel={panel} />)
     const button = screen.getByTestId('lens-formula-button')
-    fireEvent.focus(button)
-    expect(await screen.findByTestId('lens-formula-hint')).toBeInTheDocument()
+    // A touch emits no hover that could open the panel ahead of the tap.
+    pointer(button.parentElement!, 'pointerenter', 'touch')
+    expect(screen.queryByText('Equity')).toBeNull()
     fireEvent.click(button)
-    await waitFor(() => expect(screen.queryByTestId('lens-formula-hint')).toBeNull())
-    expect(screen.getByText('Equity').nextElementSibling).toHaveTextContent('no data')
+    expect(await screen.findByText('Equity')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'How it is calculated' })).toHaveAttribute('data-detailed', 'true')
+    pointer(button.parentElement!, 'pointerleave', 'touch')
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 200))
+    expect(screen.getByText('Equity')).toBeInTheDocument()
+  })
+
+  it('closes on Escape and on a press outside', async () => {
+    render(() => <PanelFormula frame={frame} panel={panel} />)
+    const button = screen.getByTestId('lens-formula-button')
+    fireEvent.click(button)
+    await screen.findByText('Equity')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByText('Equity')).toBeNull())
+    expect(button).toHaveFocus()
+    fireEvent.click(button)
+    await screen.findByText('Equity')
+    fireEvent.pointerDown(document.body)
+    await waitFor(() => expect(screen.queryByText('Equity')).toBeNull())
   })
 
   it('says the panel note inside the formula', async () => {

@@ -97,8 +97,8 @@ const readerVariables: FormulaVariableView[] = [
 
 /**
  * What a reader is told around the figures: the real ƒ popover, opened the way
- * Tab opens it, with the panel's note (the ⓘ it replaced) and the hint that a
- * click lists the variables; beside it the pinned list with an operand in full
+ * Tab opens it, with the panel's note (the ⓘ it replaced) and the variables
+ * listed at once, no click needed; beside it the list with an operand in full
  * and one whose reason replaces «no data».
  */
 function ReaderAids(props: { theme: 'light' | 'dark' }): JSX.Element {
@@ -114,7 +114,7 @@ function ReaderAids(props: { theme: 'light' | 'dark' }): JSX.Element {
   return (
     <div class="lens-root lens-story-matrix" data-theme={props.theme} style={{ display: 'grid', gap: '16px', 'grid-template-columns': 'repeat(2, minmax(0, 1fr))', 'min-height': '420px' }}>
       <div class="lens-story-cell" ref={(el) => { tipCell = el }}>
-        <span class="lens-story-cell-label">ƒ preview: note and hint</span>
+        <span class="lens-story-cell-label">ƒ on focus: note and variables</span>
         <span>
           ROE{' '}
           <PanelFormula
@@ -124,7 +124,7 @@ function ReaderAids(props: { theme: 'light' | 'dark' }): JSX.Element {
           />
         </span>
       </div>
-      <Card label="pinned: exact operand, reason for a gap">
+      <Card label="variables: exact operand, reason for a gap">
         <FormulaView formula={formula} variables={readerVariables} />
         <FormulaVariables variables={readerVariables} />
       </Card>

@@ -7,7 +7,7 @@ import { DashboardRuntimeProvider, DocumentProvider } from '../runtime'
 import type { ChartAdapter, ChartInput } from '../charts/adapter'
 import { ChartPanel } from './ChartPanel'
 import { CoveragePanel } from './CoveragePanel'
-import { infoTipTailOffset, positionInfoTip } from './InfoTip'
+import { infoTipMaxHeight, infoTipTailOffset, positionInfoTip } from './InfoTip'
 import { StatMetric, StatPanel } from './StatPanel'
 import { PanelSkeletonBody } from './Skeleton'
 import { TablePanel } from './TablePanel'
@@ -193,6 +193,17 @@ describe('info tip placement', () => {
       { width: 320, height: 160 },
       { width: 1280, height: 720 },
     )).toEqual({ left: 400, top: 514, side: 'above' })
+  })
+
+  it('caps a bubble to the roomier side so it never covers its trigger', () => {
+    // A ƒ mid-screen: 306px below, 346px above. A taller bubble would fit
+    // neither side and be clamped over the trigger, swallowing its click.
+    const anchor = { left: 400, top: 360, bottom: 378 }
+    const height = infoTipMaxHeight(anchor, 720)
+    expect(height).toBe(346)
+    const placed = positionInfoTip(anchor, { width: 384, height }, { width: 1280, height: 720 })
+    expect(placed).toEqual({ left: 400, top: 8, side: 'above' })
+    expect(placed.top + height).toBeLessThanOrEqual(anchor.top)
   })
 
   it('points the tail at its trigger, and never past the bubble corners', () => {
