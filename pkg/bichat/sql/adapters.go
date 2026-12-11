@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -138,6 +139,29 @@ func NewQueryExecutorSchemaLister(executor QueryExecutor, opts ...SchemaListerOp
 	return l
 }
 
+// maxSchemaListPages bounds the keyset pagination in SchemaList so a
+// misbehaving executor cannot loop forever.
+const maxSchemaListPages = 1000
+
+// schemaListQuery builds the SchemaList catalog query for a constant WHERE
+// predicate (no user input).
+func schemaListQuery(predicate string) string {
+	return fmt.Sprintf(`
+		SELECT
+			n.nspname AS schema,
+			c.relname AS name,
+			GREATEST(c.reltuples, 0)::bigint AS approximate_row_count,
+			COALESCE(obj_description(c.oid, 'pg_class'), '') AS description,
+			c.relkind::text
+		FROM pg_class c
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE %s
+		  AND c.relkind IN ('v', 'r', 'm')
+		  AND has_table_privilege(current_user, c.oid, 'SELECT')
+		ORDER BY n.nspname, c.relname
+	`, predicate)
+}
+
 // SchemaList executes a query to list all tables and views the current
 // Postgres role can SELECT from. The allowlist filters by schema; the
 // has_table_privilege check filters by per-relation grant so a restricted
@@ -157,30 +181,45 @@ func (l *QueryExecutorSchemaLister) SchemaList(ctx context.Context) ([]TableInfo
 		args = nil
 	}
 
-	query := fmt.Sprintf(`
-		SELECT
-			n.nspname AS schema,
-			c.relname AS name,
-			GREATEST(c.reltuples, 0)::bigint AS approximate_row_count,
-			COALESCE(obj_description(c.oid, 'pg_class'), '') AS description,
-			c.relkind::text
-		FROM pg_class c
-		JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE %s
-		  AND c.relkind IN ('v', 'r', 'm')
-		  AND has_table_privilege(current_user, c.oid, 'SELECT')
-		ORDER BY n.nspname, c.relname
-	`, schemaPredicate)
+	// The executor caps every result (BIChatDefaults: 200 rows), so the
+	// catalog is read in keyset pages: each page after the first resumes
+	// after the last (schema, name) seen, until a page comes back complete.
+	// Every page is constant SQL, trusted by its exact text.
+	firstPage := schemaListQuery(schemaPredicate)
+	keyStart := len(args) + 1
+	nextPage := schemaListQuery(fmt.Sprintf(
+		"%s\n\t\t  AND (n.nspname, c.relname) > ($%d::name, $%d::name)",
+		schemaPredicate, keyStart, keyStart+1,
+	))
 
-	result, err := l.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, query), query, args, 10*time.Second)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list schema: %w", err)
+	var rows [][]any
+	query, pageArgs := firstPage, args
+	for page := 0; ; page++ {
+		if page >= maxSchemaListPages {
+			return nil, fmt.Errorf("failed to list schema: more than %d pages of relations", maxSchemaListPages)
+		}
+		result, err := l.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, query), query, pageArgs, 10*time.Second)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list schema: %w", err)
+		}
+		rows = append(rows, result.Rows...)
+		if !result.Truncated || len(result.Rows) == 0 {
+			break
+		}
+		last := result.Rows[len(result.Rows)-1]
+		if len(last) < 2 {
+			return nil, fmt.Errorf("failed to list schema: malformed catalog row")
+		}
+		lastSchema, _ := last[0].(string)
+		lastName, _ := last[1].(string)
+		query = nextPage
+		pageArgs = append(slices.Clone(args), lastSchema, lastName)
 	}
 
-	tables := make([]TableInfo, 0, len(result.Rows))
+	tables := make([]TableInfo, 0, len(rows))
 	var viewsNeedingCounts []string
 
-	for _, row := range result.Rows {
+	for _, row := range rows {
 		if len(row) < 5 {
 			continue
 		}
