@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Preserve page size and filters when opening the next page of a warehouse list."
+}
