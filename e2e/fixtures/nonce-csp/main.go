@@ -118,7 +118,10 @@ func main() {
 		ctx = intl.WithLocalizer(ctx, localizer)
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	})
-	log.Fatal(http.Serve(listener, middleware.CSP(middleware.CSPOptions{Mode: middleware.CSPModeEnforce})(handler)))
+	log.Fatal(http.Serve(listener, middleware.CSP(middleware.CSPOptions{
+		Mode:              middleware.CSPModeEnforce,
+		ExtraFrameOrigins: []string{os.Getenv("CSP_FIXTURE_FRAME_ORIGIN")},
+	})(handler)))
 }
 
 func upload(id string) templ.Component {

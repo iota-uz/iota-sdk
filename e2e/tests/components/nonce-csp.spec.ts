@@ -4,10 +4,14 @@ import { once } from 'node:events';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
+const allowedFrameOrigin = 'https://allowed-frame.example.test';
+const otherFrameOrigin = 'https://other-frame.example.test';
+
 const test = base.extend<object, { fixtureURL: string }>({
 	fixtureURL: [async ({}, use) => {
 		const child = spawn('go', ['run', './e2e/fixtures/nonce-csp'], {
 			cwd: path.resolve(__dirname, '../../..'),
+			env: { ...process.env, CSP_FIXTURE_FRAME_ORIGIN: allowedFrameOrigin },
 			detached: true,
 			stdio: ['ignore', 'pipe', 'inherit'],
 		});
@@ -27,6 +31,53 @@ const test = base.extend<object, { fixtureURL: string }>({
 			await stopped;
 		}
 	}, { scope: 'worker', timeout: 180_000 }],
+});
+
+test('enforced CSP allows configured child frames and blocks other origins and cross-origin parents', async ({ page, fixtureURL }) => {
+	await page.route(`${allowedFrameOrigin}/child`, route => route.fulfill({
+		contentType: 'text/html',
+		body: '<h1>Allowed child</h1>',
+	}));
+	await page.route(`${otherFrameOrigin}/child`, route => route.fulfill({
+		contentType: 'text/html',
+		body: '<h1>Unconfigured child</h1>',
+	}));
+
+	await page.addInitScript(() => {
+		document.addEventListener('securitypolicyviolation', event => {
+			if (event.effectiveDirective === 'frame-src' && event.disposition === 'enforce') {
+				document.documentElement.dataset.blockedFrame = new URL(event.blockedURI).origin;
+			}
+		});
+	});
+	policyNonce(await page.goto(fixtureURL));
+	await page.evaluate(({ allowedFrameOrigin, otherFrameOrigin }) => {
+		for (const [id, src] of [
+			['same-origin', '/forbidden'],
+			['allowed', `${allowedFrameOrigin}/child`],
+			['unconfigured', `${otherFrameOrigin}/child`],
+		]) {
+			const frame = document.createElement('iframe');
+			frame.id = id;
+			frame.src = src;
+			document.body.append(frame);
+		}
+	}, { allowedFrameOrigin, otherFrameOrigin });
+
+	await expect(page.frameLocator('#same-origin').getByText('Access Denied')).toBeVisible();
+	await expect(page.frameLocator('#allowed').getByRole('heading', { name: 'Allowed child' })).toBeVisible();
+	await expect(page.locator('html')).toHaveAttribute('data-blocked-frame', otherFrameOrigin);
+
+	await page.route(`${allowedFrameOrigin}/parent`, route => route.fulfill({
+		contentType: 'text/html',
+		body: `<iframe src="${fixtureURL}/forbidden"></iframe>`,
+	}));
+	const ancestorViolation = page.waitForEvent('console', {
+		predicate: message => message.type() === 'error' && /frame-ancestors 'self'/.test(message.text()),
+	});
+	await page.goto(`${allowedFrameOrigin}/parent`);
+	await ancestorViolation;
+	await expect.poll(() => page.mainFrame().childFrames()[0]?.url()).toBe('chrome-error://chromewebdata/');
 });
 
 function policyNonce(response: Response | null): string {

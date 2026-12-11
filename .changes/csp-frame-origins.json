@@ -1,0 +1,1 @@
+{"bump":"minor","summary":"Allow applications to configure explicit child iframe origins with CSPOptions.ExtraFrameOrigins while keeping script, connection, and parent framing policies separate."}
