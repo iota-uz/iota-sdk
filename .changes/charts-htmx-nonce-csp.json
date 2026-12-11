@@ -1,0 +1,1 @@
+{"bump":"minor","summary":"Render charts.Chart after HTMX swaps under enforced nonce CSP, with built-in formatters and registered application callbacks."}

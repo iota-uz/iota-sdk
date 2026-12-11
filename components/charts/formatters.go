@@ -3,6 +3,7 @@ package charts
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/a-h/templ"
@@ -21,12 +22,10 @@ import (
 // Example:
 //
 //	formatter := charts.AbbreviatedCurrency("ru-RU", "UZS")
-//	// Generates: function(value) { return window.formatCurrency(value, 'ru-RU') + ' UZS'; }
 //	// 1000000 → "1M UZS"
 //	// 1500000 → "1.5M UZS"
 func AbbreviatedCurrency(locale, currency string) templ.JSExpression {
-	js := fmt.Sprintf("function(value) { return window.formatCurrency(value, '%s') + ' %s'; }", locale, currency)
-	return templ.JSExpression(js)
+	return Callback("abbreviatedCurrency", locale, currency)
 }
 
 // FullCurrency generates a JavaScript formatter function that displays currency values
@@ -42,11 +41,9 @@ func AbbreviatedCurrency(locale, currency string) templ.JSExpression {
 // Example:
 //
 //	formatter := charts.FullCurrency("ru-RU", "UZS")
-//	// Generates: function(value) { return Math.round(value).toLocaleString('ru-RU') + ' UZS'; }
 //	// 1234567 → "1 234 567 UZS" (with non-breaking spaces in ru-RU)
 func FullCurrency(locale, currency string) templ.JSExpression {
-	js := fmt.Sprintf("function(value) { return Math.round(value).toLocaleString('%s') + ' %s'; }", locale, currency)
-	return templ.JSExpression(js)
+	return Callback("fullCurrency", locale, currency)
 }
 
 // Count generates a JavaScript formatter function that displays plain numeric values
@@ -61,11 +58,9 @@ func FullCurrency(locale, currency string) templ.JSExpression {
 // Example:
 //
 //	formatter := charts.Count("en-US")
-//	// Generates: function(value) { return Math.round(value).toLocaleString('en-US'); }
 //	// 1234567 → "1,234,567"
 func Count(locale string) templ.JSExpression {
-	js := fmt.Sprintf("function(value) { return Math.round(value).toLocaleString('%s'); }", locale)
-	return templ.JSExpression(js)
+	return Callback("count", locale)
 }
 
 // LabeledCount generates a JavaScript formatter function that displays numeric values
@@ -81,11 +76,9 @@ func Count(locale string) templ.JSExpression {
 // Example:
 //
 //	formatter := charts.LabeledCount("en-US", "Policies")
-//	// Generates: function(value) { return Math.round(value).toLocaleString('en-US') + ' Policies'; }
 //	// 1234 → "1,234 Policies"
 func LabeledCount(locale, label string) templ.JSExpression {
-	js := fmt.Sprintf("function(value) { return Math.round(value).toLocaleString('%s') + ' %s'; }", locale, label)
-	return templ.JSExpression(js)
+	return Callback("labeledCount", locale, label)
 }
 
 // Conditional generates a JavaScript formatter function that applies different formatting
@@ -113,13 +106,15 @@ func LabeledCount(locale, label string) templ.JSExpression {
 //	// 500000 → "500,000 USD"
 //	// 2500000 → "2.5M USD"
 func Conditional(jsCondition string, trueBranch, falseBranch templ.JSExpression) templ.JSExpression {
-	// Extract function bodies from the branch formatters
-	trueBody := extractFunctionBody(string(trueBranch))
-	falseBody := extractFunctionBody(string(falseBranch))
-
-	js := fmt.Sprintf("function(value) { if (%s) { %s } else { %s } }",
-		jsCondition, trueBody, falseBody)
-	return templ.JSExpression(js)
+	const identity = "function(value) { return value; }"
+	if strings.TrimSpace(string(trueBranch)) == "" {
+		trueBranch = identity
+	}
+	if strings.TrimSpace(string(falseBranch)) == "" {
+		falseBranch = identity
+	}
+	return templ.JSExpression(fmt.Sprintf("function(value) { return (%s) ? (%s).apply(this, arguments) : (%s).apply(this, arguments); }",
+		jsCondition, trueBranch, falseBranch))
 }
 
 // Percentage generates a JavaScript formatter function that displays values as percentages
@@ -134,12 +129,10 @@ func Conditional(jsCondition string, trueBranch, falseBranch templ.JSExpression)
 // Example:
 //
 //	formatter := charts.Percentage(1)
-//	// Generates: function(value) { return value.toFixed(1) + '%'; }
 //	// 45.67 → "45.7%"
 //	// 100 → "100.0%"
 func Percentage(decimals int) templ.JSExpression {
-	js := fmt.Sprintf("function(value) { return value.toFixed(%d) + '%%'; }", decimals)
-	return templ.JSExpression(js)
+	return Callback("percentage", decimals)
 }
 
 // ConditionalCurrency returns a formatter that uses abbreviated format for large values
@@ -156,30 +149,12 @@ func Percentage(decimals int) templ.JSExpression {
 //	// 500000 → "500,000 USD"
 //	// 2500000 → "2.5M USD"
 func ConditionalCurrency(locale, currency string, threshold float64) templ.JSExpression {
-	condition := fmt.Sprintf("value >= %f", threshold)
-	return Conditional(
-		condition,
-		AbbreviatedCurrency(locale, currency),
-		FullCurrency(locale, currency),
-	)
-}
-
-// extractFunctionBody extracts the body of a JavaScript function string.
-// Assumes input is in the form: "function(params) { body }"
-func extractFunctionBody(fn string) string {
-	// Find the opening brace
-	start := strings.Index(fn, "{")
-	if start == -1 {
-		return "return value;" // fallback
+	switch {
+	case math.IsNaN(threshold), math.IsInf(threshold, 1):
+		return FullCurrency(locale, currency)
+	case math.IsInf(threshold, -1):
+		return AbbreviatedCurrency(locale, currency)
+	default:
+		return Callback("conditionalCurrency", locale, currency, threshold)
 	}
-
-	// Find the matching closing brace (assumes balanced braces)
-	end := strings.LastIndex(fn, "}")
-	if end == -1 || end <= start {
-		return "return value;" // fallback
-	}
-
-	// Extract body between braces and trim whitespace
-	body := strings.TrimSpace(fn[start+1 : end])
-	return body
 }

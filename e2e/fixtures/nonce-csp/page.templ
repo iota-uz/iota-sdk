@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/base/selects"
+	"github.com/iota-uz/iota-sdk/components/charts"
 	"github.com/iota-uz/iota-sdk/components/multilang"
 	"github.com/iota-uz/iota-sdk/components/scaffold/actions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
@@ -56,4 +57,51 @@ templ searchPage() {
 			@selects.SearchSelect(&selects.SearchSelectProps{Placeholder: "Invalid search", Endpoint: "http://[", Name: "invalid"})
 		</main>
 	}
+}
+
+templ chartPage() {
+	@layouts.Base(&layouts.BaseProps{Title: "Charts under enforced CSP"}) {
+		<main class="mx-auto max-w-xl space-y-4 p-6">
+			<h1 class="text-xl font-semibold">Monthly policies</h1>
+			<button type="button" class="rounded border px-3 py-2" hx-get="/chart-fragment" hx-target="#chart-result">Refresh chart</button>
+			<div id="chart-result" data-lens-rerender-scope>
+				@policyChart(12, templ.JSExpression(`function () {
+					document.getElementById("chart-selection").textContent = "Selected initial bar";
+				}`))
+			</div>
+			<output id="chart-selection"></output>
+		</main>
+		<script src="/chart-callbacks.js"></script>
+	}
+}
+
+templ chartFragment() {
+	@policyChart(24, charts.Callback("fixture.drilldown", "chart-selection"))
+	<script nonce={ templ.GetNonce(ctx) }>
+		document.body.dataset.chartFragmentInline = 'ran';
+	</script>
+}
+
+templ policyChart(count float64, selection templ.JSExpression) {
+	@charts.Chart(charts.Props{
+		Options: charts.ChartOptions{
+			Chart: charts.ChartConfig{
+				Type:   charts.BarChartType,
+				Height: "280px",
+				Events: &charts.ChartEvents{DataPointSelection: selection},
+			},
+			DataLabels: &charts.DataLabels{Enabled: true, Formatter: charts.LabeledCount("en-US", "policies")},
+			Series: []charts.Series{
+				{Name: "Issued", Data: []interface{}{
+					map[string]any{"x": "April", "y": count, "$iotaChartLegacy": "metadata", "$iotaChartCallback": []string{"count"}},
+					map[string]any{"x": "May", "y": count + 3},
+				}},
+				{Name: "Renewed", Data: []interface{}{
+					map[string]any{"x": "April", "y": 10},
+					map[string]any{"x": "May", "y": 14},
+				}},
+			},
+			XAxis: charts.XAxisConfig{Categories: []string{"April", "May"}},
+		},
+	})
 }

@@ -1,6 +1,7 @@
 package js
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/a-h/templ"
@@ -265,4 +266,32 @@ func TestMustToJS(t *testing.T) {
 			_ = MustToJS([]string{"test"})
 		})
 	})
+}
+
+func TestToJSONExpressionHook(t *testing.T) {
+	t.Parallel()
+
+	literal, err := ToJSON(map[string]string{"name": "sales"}, nil)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"name":"sales"}`, literal)
+
+	expression := templ.JSExpression("window.format")
+	_, err = ToJSON(expression, nil)
+	require.ErrorContains(t, err, "without a hook")
+
+	value := map[string]any{"series": []any{expression}}
+	for _, invalid := range []json.RawMessage{nil, json.RawMessage("not JSON")} {
+		_, err = ToJSON(value, func([]string, string) (json.RawMessage, error) {
+			return invalid, nil
+		})
+		require.ErrorContains(t, err, "invalid JSON")
+	}
+
+	encoded, err := ToJSON(value, func(path []string, source string) (json.RawMessage, error) {
+		require.Equal(t, []string{"series", "0"}, path)
+		require.Equal(t, string(expression), source)
+		return json.RawMessage("null"), nil
+	})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"series":[null]}`, encoded)
 }

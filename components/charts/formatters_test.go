@@ -1,6 +1,8 @@
 package charts_test
 
 import (
+	"fmt"
+	"math"
 	"testing"
 
 	"github.com/a-h/templ"
@@ -21,19 +23,19 @@ func TestAbbreviatedCurrency(t *testing.T) {
 			name:     "Russian locale with UZS",
 			locale:   "ru-RU",
 			currency: "UZS",
-			expected: "function(value) { return window.formatCurrency(value, 'ru-RU') + ' UZS'; }",
+			expected: `window.iotaCharts.callback(["abbreviatedCurrency","ru-RU","UZS"])`,
 		},
 		{
 			name:     "US locale with USD",
 			locale:   "en-US",
 			currency: "USD",
-			expected: "function(value) { return window.formatCurrency(value, 'en-US') + ' USD'; }",
+			expected: `window.iotaCharts.callback(["abbreviatedCurrency","en-US","USD"])`,
 		},
 		{
 			name:     "Uzbek locale with UZS",
 			locale:   "uz-UZ",
 			currency: "UZS",
-			expected: "function(value) { return window.formatCurrency(value, 'uz-UZ') + ' UZS'; }",
+			expected: `window.iotaCharts.callback(["abbreviatedCurrency","uz-UZ","UZS"])`,
 		},
 	}
 
@@ -59,19 +61,19 @@ func TestFullCurrency(t *testing.T) {
 			name:     "Russian locale with UZS",
 			locale:   "ru-RU",
 			currency: "UZS",
-			expected: "function(value) { return Math.round(value).toLocaleString('ru-RU') + ' UZS'; }",
+			expected: `window.iotaCharts.callback(["fullCurrency","ru-RU","UZS"])`,
 		},
 		{
 			name:     "US locale with USD",
 			locale:   "en-US",
 			currency: "USD",
-			expected: "function(value) { return Math.round(value).toLocaleString('en-US') + ' USD'; }",
+			expected: `window.iotaCharts.callback(["fullCurrency","en-US","USD"])`,
 		},
 		{
 			name:     "Uzbek locale with EUR",
 			locale:   "uz-UZ",
 			currency: "EUR",
-			expected: "function(value) { return Math.round(value).toLocaleString('uz-UZ') + ' EUR'; }",
+			expected: `window.iotaCharts.callback(["fullCurrency","uz-UZ","EUR"])`,
 		},
 	}
 
@@ -95,17 +97,17 @@ func TestCount(t *testing.T) {
 		{
 			name:     "Russian locale",
 			locale:   "ru-RU",
-			expected: "function(value) { return Math.round(value).toLocaleString('ru-RU'); }",
+			expected: `window.iotaCharts.callback(["count","ru-RU"])`,
 		},
 		{
 			name:     "US locale",
 			locale:   "en-US",
-			expected: "function(value) { return Math.round(value).toLocaleString('en-US'); }",
+			expected: `window.iotaCharts.callback(["count","en-US"])`,
 		},
 		{
 			name:     "Uzbek locale",
 			locale:   "uz-UZ",
-			expected: "function(value) { return Math.round(value).toLocaleString('uz-UZ'); }",
+			expected: `window.iotaCharts.callback(["count","uz-UZ"])`,
 		},
 	}
 
@@ -131,19 +133,19 @@ func TestLabeledCount(t *testing.T) {
 			name:     "English Policies",
 			locale:   "en-US",
 			label:    "Policies",
-			expected: "function(value) { return Math.round(value).toLocaleString('en-US') + ' Policies'; }",
+			expected: `window.iotaCharts.callback(["labeledCount","en-US","Policies"])`,
 		},
 		{
 			name:     "Russian Contracts",
 			locale:   "ru-RU",
 			label:    "Контрактов",
-			expected: "function(value) { return Math.round(value).toLocaleString('ru-RU') + ' Контрактов'; }",
+			expected: `window.iotaCharts.callback(["labeledCount","ru-RU","Контрактов"])`,
 		},
 		{
 			name:     "Uzbek Clients",
 			locale:   "uz-UZ",
 			label:    "Mijozlar",
-			expected: "function(value) { return Math.round(value).toLocaleString('uz-UZ') + ' Mijozlar'; }",
+			expected: `window.iotaCharts.callback(["labeledCount","uz-UZ","Mijozlar"])`,
 		},
 	}
 
@@ -171,14 +173,14 @@ func TestConditional(t *testing.T) {
 			condition:   "value >= 1000000",
 			trueBranch:  "function(value) { return window.formatCurrency(value, 'en-US') + ' USD'; }",
 			falseBranch: "function(value) { return Math.round(value).toLocaleString('en-US') + ' USD'; }",
-			expected:    "function(value) { if (value >= 1000000) { return window.formatCurrency(value, 'en-US') + ' USD'; } else { return Math.round(value).toLocaleString('en-US') + ' USD'; } }",
+			expected:    "function(value) { return (value >= 1000000) ? (function(value) { return window.formatCurrency(value, 'en-US') + ' USD'; }).apply(this, arguments) : (function(value) { return Math.round(value).toLocaleString('en-US') + ' USD'; }).apply(this, arguments); }",
 		},
 		{
 			name:        "Positive vs negative",
 			condition:   "value >= 0",
 			trueBranch:  "function(value) { return Math.round(value).toLocaleString('ru-RU') + ' UZS'; }",
 			falseBranch: "function(value) { return '(' + Math.round(Math.abs(value)).toLocaleString('ru-RU') + ' UZS)'; }",
-			expected:    "function(value) { if (value >= 0) { return Math.round(value).toLocaleString('ru-RU') + ' UZS'; } else { return '(' + Math.round(Math.abs(value)).toLocaleString('ru-RU') + ' UZS)'; } }",
+			expected:    "function(value) { return (value >= 0) ? (function(value) { return Math.round(value).toLocaleString('ru-RU') + ' UZS'; }).apply(this, arguments) : (function(value) { return '(' + Math.round(Math.abs(value)).toLocaleString('ru-RU') + ' UZS)'; }).apply(this, arguments); }",
 		},
 	}
 
@@ -207,17 +209,17 @@ func TestPercentage(t *testing.T) {
 		{
 			name:     "No decimals",
 			decimals: 0,
-			expected: "function(value) { return value.toFixed(0) + '%'; }",
+			expected: `window.iotaCharts.callback(["percentage",0])`,
 		},
 		{
 			name:     "One decimal",
 			decimals: 1,
-			expected: "function(value) { return value.toFixed(1) + '%'; }",
+			expected: `window.iotaCharts.callback(["percentage",1])`,
 		},
 		{
 			name:     "Two decimals",
 			decimals: 2,
-			expected: "function(value) { return value.toFixed(2) + '%'; }",
+			expected: `window.iotaCharts.callback(["percentage",2])`,
 		},
 	}
 
@@ -268,9 +270,9 @@ func TestConditional_Integration(t *testing.T) {
 			// Verify it contains key components
 			resultStr := string(result)
 			assert.Contains(t, resultStr, "function(value)")
-			assert.Contains(t, resultStr, "if ("+tt.condition+")")
-			assert.Contains(t, resultStr, "window.formatCurrency")
-			assert.Contains(t, resultStr, "Math.round(value).toLocaleString")
+			assert.Contains(t, resultStr, "return ("+tt.condition+") ?")
+			assert.Contains(t, resultStr, "abbreviatedCurrency")
+			assert.Contains(t, resultStr, "fullCurrency")
 			assert.Contains(t, resultStr, tt.currency)
 		})
 	}
@@ -304,12 +306,26 @@ func TestConditionalCurrency(t *testing.T) {
 			t.Parallel()
 			result := charts.ConditionalCurrency(tt.locale, tt.currency, tt.threshold)
 
-			// Verify it contains key components
-			resultStr := string(result)
-			assert.Contains(t, resultStr, "function(value)")
-			assert.Contains(t, resultStr, "window.formatCurrency")
-			assert.Contains(t, resultStr, "Math.round(value).toLocaleString")
-			assert.Contains(t, resultStr, tt.currency)
+			assert.Equal(t, fmt.Sprintf(`window.iotaCharts.callback(["conditionalCurrency",%q,%q,%.0f])`,
+				tt.locale, tt.currency, tt.threshold), string(result))
 		})
 	}
+}
+
+func TestConditionalEmptyBranches(t *testing.T) {
+	t.Parallel()
+
+	formatter := charts.Count("en-US")
+	assert.Contains(t, string(charts.Conditional("value > 0", formatter, "")),
+		": (function(value) { return value; }).apply(this, arguments)")
+	assert.Contains(t, string(charts.Conditional("value > 0", " ", formatter)),
+		"? (function(value) { return value; }).apply(this, arguments)")
+}
+
+func TestConditionalCurrencyNonfiniteThreshold(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, charts.FullCurrency("en-US", "USD"), charts.ConditionalCurrency("en-US", "USD", math.NaN()))
+	assert.Equal(t, charts.FullCurrency("en-US", "USD"), charts.ConditionalCurrency("en-US", "USD", math.Inf(1)))
+	assert.Equal(t, charts.AbbreviatedCurrency("en-US", "USD"), charts.ConditionalCurrency("en-US", "USD", math.Inf(-1)))
 }
