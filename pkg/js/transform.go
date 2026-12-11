@@ -45,7 +45,7 @@ type encoder struct {
 
 func (e encoder) quote(s string) string {
 	if e.expression != nil {
-		encoded, _ := json.Marshal(s)
+		encoded, _ := json.Marshal(s) //nolint:errchkjson // A string always encodes as JSON.
 		return string(encoded)
 	}
 
