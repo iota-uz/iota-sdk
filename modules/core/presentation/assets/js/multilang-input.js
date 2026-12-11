@@ -60,7 +60,6 @@
 
   // Validate and update JSON
   window.validateAndUpdateJSON = function(input) {
-    window.validateLocaleCode(input);
     window.updateMultilangJSON(input);
   }
 
@@ -129,17 +128,7 @@
     const field = button.closest('.multilang-field');
     row.remove();
 
-    // Update JSON after removal - find any remaining input in the field
-    const remainingInput = field.querySelector('.locale-code, .locale-value');
-    if (remainingInput) {
-      window.updateMultilangJSON(remainingInput);
-    } else {
-      // No inputs left, clear the hidden field
-      const hiddenField = field.querySelector('.multilang-json');
-      if (hiddenField) {
-        hiddenField.value = '{}';
-      }
-    }
+    window.updateMultilangJSON(field);
   }
 
   // Sanitize input to prevent XSS and injection attacks
@@ -163,6 +152,7 @@
   // Update the hidden JSON field when inputs change
   window.updateMultilangJSON = function(input) {
     const field = input.closest('.multilang-field');
+    validateField(field);
     const rows = field.querySelectorAll('.locale-row');
     const data = {};
     let hasErrors = false;
@@ -204,21 +194,19 @@
         // Don't update the field if JSON creation fails
       }
     }
-
-    // Always keep add button enabled - no restrictions
-    const addButton = field.querySelector('.add-locale-btn');
-    if (addButton) {
-      addButton.disabled = false;
-      addButton.classList.remove('opacity-50', 'cursor-not-allowed');
-    }
   }
+
+  function validateField(field) {
+    field.querySelectorAll('.locale-code').forEach(window.validateLocaleCode);
+  }
+
   const initialized = new WeakSet();
   function initializeField(field) {
     if (initialized.has(field)) return;
     initialized.add(field);
-    const inputs = field.querySelectorAll('.locale-code');
-    inputs.forEach(window.validateLocaleCode);
-    if (inputs.length) window.updateMultilangJSON(inputs[0]);
+    validateField(field);
+    field.querySelector('.multilang-inputs').inert = false;
+    field.querySelector('.add-locale-btn').disabled = false;
   }
 
   function initialize(root) {
@@ -226,8 +214,6 @@
     root.querySelectorAll('.multilang-field').forEach(initializeField);
   }
 
-  initialize(document);
-  document.addEventListener('htmx:load', event => initialize(event.target));
   document.addEventListener('click', event => {
     const add = event.target.closest('.multilang-field .add-locale-btn');
     if (add) window.addLocaleInput(add);
@@ -244,4 +230,6 @@
   document.addEventListener('input', event => {
     if (event.target.matches('.multilang-field .locale-value')) window.updateMultilangJSON(event.target);
   });
+  document.addEventListener('htmx:load', event => initialize(event.target));
+  initialize(document);
 })();

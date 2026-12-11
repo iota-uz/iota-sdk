@@ -2,14 +2,16 @@ package main
 
 import (
 	"github.com/iota-uz/iota-sdk/components/base/button"
+	"github.com/iota-uz/iota-sdk/components/base/selects"
 	"github.com/iota-uz/iota-sdk/components/multilang"
 	"github.com/iota-uz/iota-sdk/components/scaffold/actions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/login"
 	"github.com/iota-uz/iota-sdk/pkg/crud"
+	"github.com/iota-uz/iota-sdk/pkg/crud/models"
 )
 
-templ page(initialUpload bool) {
+templ page(initialUpload bool, fragmentURL string) {
 	@layouts.Base(&layouts.BaseProps{Title: "SDK nonce CSP"}) {
 		@login.Header(nil)
 		<main class="mx-auto flex max-w-xl flex-col gap-4 p-6">
@@ -22,7 +24,7 @@ templ page(initialUpload bool) {
 				actions.WithVariant(button.VariantPrimary),
 				actions.WithAttrs(templ.Attributes{
 					"type":      "button",
-					"hx-get":    "/fragment",
+					"hx-get":    fragmentURL,
 					"hx-target": "#fragment",
 				}),
 			))
@@ -31,9 +33,9 @@ templ page(initialUpload bool) {
 	}
 }
 
-templ fragment() {
+templ fragment(translations models.MultiLang) {
 	@upload("swapped-file")
-	@multilang.FormInputWithJSAndLabel(ctx, crud.NewStringField("translations"), nil, "Translations")
+	@multilang.FormInputWithJSAndLabel(ctx, crud.NewStringField("translations"), translations, "Translations")
 	@actions.Action(actions.CustomAction("Load transfer", nil, actions.WithAttrs(templ.Attributes{
 		"type":      "button",
 		"hx-get":    "/transfer",
@@ -45,4 +47,13 @@ templ fragment() {
 	<script nonce={ templ.GetNonce(ctx) }>
 		document.body.dataset.fragmentInline = 'ran';
 	</script>
+}
+
+templ searchPage() {
+	@layouts.Base(&layouts.BaseProps{Title: "SDK search select"}) {
+		<main class="mx-auto max-w-xl space-y-24 p-6">
+			@selects.SearchSelect(&selects.SearchSelectProps{Placeholder: "Search fruit", Endpoint: "/search-options", Name: "fruit"})
+			@selects.SearchSelect(&selects.SearchSelectProps{Placeholder: "Invalid search", Endpoint: "http://[", Name: "invalid"})
+		</main>
+	}
 }

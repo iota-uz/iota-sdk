@@ -48,7 +48,7 @@ templ SearchSelect(props *SearchSelectProps) {
 			placeholder={ props.Placeholder }
 			x-model="query"
 			@input.debounce.300ms="fetchResults"
-			@focus="open = true"
+			@focus="openResults"
 			class="border p-2 w-full mt-1"
 			disabled?={ props.Attrs["readonly"] == true || props.Attrs["disabled"] == true }
 			{ props.Attrs... }

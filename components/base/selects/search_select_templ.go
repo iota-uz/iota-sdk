@@ -163,7 +163,7 @@ func SearchSelect(props *SearchSelectProps) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "\" x-model=\"query\" @input.debounce.300ms=\"fetchResults\" @focus=\"open = true\" class=\"border p-2 w-full mt-1\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "\" x-model=\"query\" @input.debounce.300ms=\"fetchResults\" @focus=\"openResults\" class=\"border p-2 w-full mt-1\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

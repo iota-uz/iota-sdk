@@ -12,6 +12,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/iota-uz/go-i18n/v2/i18n"
 	"github.com/iota-uz/iota-sdk/components"
+	"github.com/iota-uz/iota-sdk/components/base/selects"
 	internalassets "github.com/iota-uz/iota-sdk/internal/assets"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
@@ -22,6 +23,7 @@ import (
 	finance "github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
+	"github.com/iota-uz/iota-sdk/pkg/crud/models"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/iota-uz/iota-sdk/pkg/types"
@@ -46,10 +48,30 @@ func main() {
 	mux.Handle("/assets/"+internalassets.HashFS.HashName("images/logo.webp"),
 		http.StripPrefix("/assets/", http.FileServer(http.FS(internalassets.HashFS))))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		render(w, r, page(!r.URL.Query().Has("without-upload")))
+		query := r.URL.Query()
+		fragmentURL := "/fragment"
+		if query.Has("prefilled") {
+			fragmentURL += "?prefilled"
+		}
+		render(w, r, page(!query.Has("without-upload"), fragmentURL))
 	})
 	mux.HandleFunc("GET /fragment", func(w http.ResponseWriter, r *http.Request) {
-		render(w, r, fragment())
+		var translations models.MultiLang
+		if r.URL.Query().Has("prefilled") {
+			translations = models.NewMultiLang("", "Привет", "  Hello  ")
+		}
+		render(w, r, fragment(translations))
+	})
+	mux.HandleFunc("GET /search-select", func(w http.ResponseWriter, r *http.Request) {
+		render(w, r, searchPage())
+	})
+	mux.HandleFunc("GET /search-options", func(w http.ResponseWriter, r *http.Request) {
+		apple := &selects.Value{Value: "1", Label: "Apple"}
+		options := []*selects.Value{apple}
+		if r.URL.Query().Get("q") == "ap" {
+			options = append(options, &selects.Value{Value: "2", Label: "Apricot"})
+		}
+		render(w, r, selects.SearchOptions(&selects.SearchOptionsProps{Options: options}))
 	})
 	mux.HandleFunc("GET /transfer", func(w http.ResponseWriter, r *http.Request) {
 		render(w, r, moneyaccounts.TransferDrawer(&moneyaccounts.TransferDrawerProps{

@@ -3238,6 +3238,10 @@ Alpine.data("searchSelect", () => ({
   open: false,
   query: "",
   selectedId: "",
+  openResults() {
+    this.open = true;
+    if (this.query.length >= 2) this.fetchResults();
+  },
   async fetchResults() {
     const results = this.$refs.results;
     const query = this.query;
@@ -3251,9 +3255,9 @@ Alpine.data("searchSelect", () => ({
       showMessage("No results found.");
       return;
     }
-    const url = new URL(this.$root.getAttribute("endpoint"), window.location.href);
-    url.searchParams.set("q", query);
     try {
+      const url = new URL(this.$root.getAttribute("endpoint"), window.location.href);
+      url.searchParams.set("q", query);
       const response = await fetch(url);
       if (!response.ok) throw new Error(`Search failed (${response.status})`);
       const html = await response.text();
@@ -3266,5 +3270,6 @@ Alpine.data("searchSelect", () => ({
     this.query = name;
     this.selectedId = id;
     this.open = false;
+    this.$refs.results.replaceChildren();
   },
 }));

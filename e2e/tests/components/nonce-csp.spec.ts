@@ -148,3 +148,58 @@ test('recovery actions print and copy scoped codes, then navigate and go back', 
 	await page.getByRole('button', { name: 'Go Back' }).click();
 	await expect(page).toHaveURL(`${fixtureURL}/recovery`);
 });
+
+test('swapped multilingual controls wait for their runtime and preserve untouched translations', async ({ page, fixtureURL }) => {
+	let releaseRuntime!: () => void;
+	const runtimeGate = new Promise<void>(resolve => { releaseRuntime = resolve; });
+	await page.route(/\/assets\/js\/multilang-input-.*\.js$/, async route => {
+		await runtimeGate;
+		await route.continue();
+	});
+	await page.goto(`${fixtureURL}/?without-upload&prefilled`);
+	await page.getByRole('button', { name: 'Load attachment form' }).click();
+	const field = page.getByRole('group', { name: 'Translations' });
+	const add = field.getByRole('button', { name: 'Add Language' });
+	const hidden = field.locator('input[name="translations"]');
+	const readTranslations = () => hidden.inputValue().then(value => JSON.parse(value));
+	try {
+		await expect(add).toBeDisabled();
+		await expect(field.locator('.multilang-inputs')).toHaveAttribute('inert', '');
+	} finally {
+		releaseRuntime();
+	}
+	await expect(add).toBeEnabled();
+	expect(await readTranslations()).toEqual({ en: '  Hello  ', ru: 'Привет' });
+	await add.click();
+	await expect(field.locator('.locale-row')).toHaveCount(5);
+
+	const original = field.locator('.locale-row').filter({ has: page.getByPlaceholder('en', { exact: true }) }).first();
+	const renamed = field.locator('.locale-row').filter({ has: page.getByPlaceholder('ru', { exact: true }) });
+	await renamed.locator('.locale-code').fill('en');
+	await renamed.locator('.locale-code').press('Tab');
+	await expect(field.getByText('Duplicate language code')).toHaveCount(2);
+	expect(await readTranslations()).toEqual({ en: 'Hello', ru: 'Привет' });
+	await Promise.all([
+		page.waitForEvent('dialog').then(dialog => dialog.accept()),
+		original.getByTitle('Remove this language').click(),
+	]);
+	await expect(field.getByText('Duplicate language code')).toHaveCount(0);
+	expect(await readTranslations()).toEqual({ en: 'Привет' });
+});
+
+test('search select reloads for the selected label and reports invalid endpoints', async ({ page, fixtureURL }) => {
+	policyNonce(await page.goto(`${fixtureURL}/search-select`));
+	const search = page.getByPlaceholder('Search fruit');
+	await search.fill('ap');
+	await expect(page.getByText('Apricot', { exact: true })).toBeVisible();
+	await page.getByText('Apple', { exact: true }).click();
+	await expect(search).toHaveValue('Apple');
+	await expect(page.locator('input[name="fruit"]')).toHaveValue('1');
+	const refreshed = page.waitForResponse(response => new URL(response.url()).searchParams.get('q') === 'Apple');
+	await search.focus();
+	await refreshed;
+	await expect(page.getByText('Apple', { exact: true })).toBeVisible();
+	await expect(page.getByText('Apricot', { exact: true })).toHaveCount(0);
+	await page.getByPlaceholder('Invalid search').fill('ab');
+	await expect(page.getByText('Error loading results.', { exact: true })).toBeVisible();
+});
