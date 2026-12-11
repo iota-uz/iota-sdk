@@ -30,7 +30,7 @@ export function currentWorkerEnvironment(): WorkerEnvironment | undefined {
 
 const REQUIRED_CAPABILITIES = ['database.clone', 'process.dedicated'];
 
-function startDriver(state: IsolationState, workerIndex: number) {
+function startDriver(state: IsolationState, workerIndex: number, environment: Record<string, string> | undefined) {
 	// Global setup compiles both binaries once; `go run` stays the fallback for
 	// a state file written without them.
 	const driver = state.binaries ? [state.binaries.testenv] : ['go', 'run', './cmd/testenv'];
@@ -57,7 +57,7 @@ function startDriver(state: IsolationState, workerIndex: number) {
 		// scheduler so N workers do not each start one OS thread per host CPU
 		// (on many-core hosts with a thread cgroup limit that exhausts
 		// pthread_create before the suite finishes).
-		env: { ...process.env, GOMAXPROCS: process.env.E2E_SERVER_GOMAXPROCS ?? process.env.GOMAXPROCS ?? '4' },
+		env: { ...process.env, ...environment, GOMAXPROCS: process.env.E2E_SERVER_GOMAXPROCS ?? process.env.GOMAXPROCS ?? '4' },
 		// Without prebuilt binaries a cold `go run` dominates the first startup.
 		timeoutMs: 600_000,
 		spec: () => ({
@@ -71,15 +71,19 @@ function startDriver(state: IsolationState, workerIndex: number) {
 	});
 }
 
-export const test = base.extend<object, { workerEnvironment: WorkerEnvironment | undefined }>({
+export const test = base.extend<object, {
+	e2eServerEnv: Record<string, string> | undefined;
+	workerEnvironment: WorkerEnvironment | undefined;
+}>({
+	e2eServerEnv: [undefined, { scope: 'worker' }],
 	workerEnvironment: [
-		async ({}, use, workerInfo) => {
+		async ({ e2eServerEnv }, use, workerInfo) => {
 			const state = readIsolationState();
 			if (!state) {
 				await use(undefined);
 				return;
 			}
-			const driver = startDriver(state, workerInfo.workerIndex);
+			const driver = startDriver(state, workerInfo.workerIndex, e2eServerEnv);
 			const started = Date.now();
 			const lease = await acquireEnvironmentLease(driver.lifecycle, workerInfo.workerIndex, { closeDriver: driver.close });
 			console.log(`[e2e] worker ${workerInfo.workerIndex} environment ${lease.environment.environmentId} ready in ${Date.now() - started}ms`);

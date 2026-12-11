@@ -44,8 +44,9 @@ type CatalogEvent struct {
 
 // ParamRef names a param (and a field of its items).
 type ParamRef struct {
-	Param string `json:"param"`
-	Field string `json:"field,omitempty"`
+	Param string            `json:"param"`
+	Field string            `json:"field,omitempty"`
+	Map   map[string]string `json:"map,omitempty"`
 }
 
 // OptionalOutcome is an outcome that exists while a param is set.
@@ -237,7 +238,7 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 			}
 		}
 		if n.OutcomeRule.From != nil {
-			node.OutcomeRule.From = &ParamRef{Param: n.OutcomeRule.From.Param, Field: n.OutcomeRule.From.Field}
+			node.OutcomeRule.From = &ParamRef{Param: n.OutcomeRule.From.Param, Field: n.OutcomeRule.From.Field, Map: n.OutcomeRule.From.Map}
 		}
 		if n.OutcomeRule.Optional != nil {
 			node.OutcomeRule.Optional = &OptionalOutcome{Param: n.OutcomeRule.Optional.Param, Outcome: n.OutcomeRule.Optional.Outcome}

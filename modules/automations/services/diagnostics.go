@@ -11,16 +11,18 @@ import (
 type Reason string
 
 const (
-	ReasonAuth      Reason = "auth"       // the credentials are wrong, revoked or lack rights
-	ReasonNetwork   Reason = "network"    // the service did not answer or is unavailable
-	ReasonRateLimit Reason = "rate_limit" // the service throttles the account
-	ReasonConfig    Reason = "config"     // a setting (an address, an ID) is wrong
-	ReasonReauth    Reason = "reauth"     // an OAuth2 sign-in is required again
-	ReasonUnknown   Reason = "unknown"
+	ReasonAuth          Reason = "auth"       // the credentials are wrong, revoked or lack rights
+	ReasonNetwork       Reason = "network"    // the service did not answer or is unavailable
+	ReasonRateLimit     Reason = "rate_limit" // the service throttles the account
+	ReasonConfig        Reason = "config"     // a setting (an address, an ID) is wrong
+	ReasonReauth        Reason = "reauth"     // an OAuth2 sign-in is required again
+	ReasonUnknown       Reason = "unknown"
+	ReasonDidoxReauth   Reason = "didox_reauth"
+	ReasonAccountLocked Reason = "account_locked"
 )
 
 // Reasons are every Reason, for a client that maps them to phrases.
-var Reasons = []Reason{ReasonAuth, ReasonNetwork, ReasonRateLimit, ReasonConfig, ReasonReauth, ReasonUnknown}
+var Reasons = []Reason{ReasonAuth, ReasonNetwork, ReasonRateLimit, ReasonConfig, ReasonReauth, ReasonUnknown, ReasonDidoxReauth, ReasonAccountLocked}
 
 // IsReason reports whether s is a known Reason (a stored status reason of this module).
 func IsReason(s string) bool {

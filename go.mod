@@ -6,6 +6,7 @@ require (
 	cel.dev/cel-go v0.33.4
 	code.dny.dev/ssrf v0.3.0
 	filippo.io/csrf v0.2.1
+	github.com/digitorus/pkcs7 v0.0.0-20250730155240-ffadbf3f398c
 	github.com/99designs/gqlgen v0.17.57
 	github.com/BurntSushi/toml v1.5.0
 	github.com/DATA-DOG/go-sqlmock v1.5.2

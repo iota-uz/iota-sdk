@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/md5" //nolint:gosec // the upload table keys content by md5
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"os"
@@ -28,14 +29,31 @@ import (
 const (
 	EmailAttachmentsNamespace    = "automations-email"
 	TelegramAttachmentsNamespace = "automations-telegram"
+	DidoxDocumentsNamespace      = "automations-didox"
 )
 
 // attachmentNamespaces are the namespaces the attachments route serves.
-var attachmentNamespaces = []string{EmailAttachmentsNamespace, TelegramAttachmentsNamespace}
+var attachmentNamespaces = []string{EmailAttachmentsNamespace, TelegramAttachmentsNamespace, DidoxDocumentsNamespace}
 
 // AttachmentPath is where a tenant user opens a received file: a route that checks the session's tenant and
 // permission and serves the file as a download (presentation/attachments).
 func AttachmentPath(id string) string { return "/automations/attachments/" + id }
+
+// Didox PDFs use a UUID reference, while core uploads have a 32-bit primary key.
+// The last 32 bits of this application-defined UUID carry the existing upload ID.
+var didoxUploadPrefix = uuid.MustParse("16ce9e79-de67-82bb-8c1d-e3c900000000")
+
+func DidoxUploadID(id uint32) uuid.UUID {
+	ref := didoxUploadPrefix
+	binary.BigEndian.PutUint32(ref[12:], id)
+	return ref
+}
+
+func ParseDidoxUploadID(raw string) (uint, bool) {
+	ref, err := uuid.Parse(raw)
+	id := binary.BigEndian.Uint32(ref[12:])
+	return uint(id), err == nil && id != 0 && DidoxUploadID(id) == ref
+}
 
 // EmailAttachmentPath is AttachmentPath.
 func EmailAttachmentPath(id string) string { return AttachmentPath(id) }

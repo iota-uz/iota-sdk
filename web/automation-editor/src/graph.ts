@@ -70,7 +70,10 @@ export function nodeOutcomes(node: GraphNode, spec: CatalogNode | undefined): st
   const rule = spec.outcome_rule
   let outcomes: string[]
   if (rule && 'from' in rule && rule.from) {
-    outcomes = [...stringsOf(node.params[rule.from.param], rule.from.field), ...(rule.fixed ?? [])]
+    const selected = stringsOf(node.params[rule.from.param], rule.from.field)
+    const map = rule.from.map
+    const derived = map ? selected.map(value => Object.hasOwn(map, value) ? map[value] : undefined).filter(value => typeof value === 'string') : selected
+    outcomes = [...derived, ...(rule.fixed ?? [])]
   } else if (rule && 'fixed' in rule && (rule.fixed?.length ?? 0) > 0) {
     outcomes = [...(rule.fixed ?? [])]
   } else {

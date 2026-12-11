@@ -106,7 +106,8 @@ const (
 	IdentityEmail  IdentityKind = "email"
 	IdentityPhone  IdentityKind = "phone" // digits, optionally with + and separators
 	// IdentityServer is a server's software name and version with the number of tools it offers.
-	IdentityServer IdentityKind = "server"
+	IdentityServer  IdentityKind = "server"
+	IdentityCompany IdentityKind = "company"
 )
 
 // ConnectionStatus is the state of a connection.

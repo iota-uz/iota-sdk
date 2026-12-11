@@ -1,0 +1,130 @@
+package didoxform
+
+import "github.com/iota-uz/iota-sdk/components/base"
+
+type widgetProps struct {
+	Origin, Host, APIKey string
+	Redirect, Script string
+	ReadURL, PrepareURL, DecideURL, BackURL string
+	Auth bool
+	TIN, State, Content string
+	Unconfigured bool
+}
+
+templ authContent(content templ.Component) {
+	<div class="mx-auto max-w-3xl px-4 py-8">
+		<h1 class="mb-5 text-2xl font-semibold text-100">{ tr(ctx, "Connect", "Вход в Didox") }</h1>
+		@content
+	</div>
+}
+
+templ widget(p widgetProps) {
+	<section class="space-y-4 min-w-0" aria-label={ tr(ctx, "Section", "Подпись Didox") } data-testid="didox-widget">
+		if p.Redirect != "" {
+			<p class="text-sm text-200">{ tr(ctx, "OnDomain", "Подпись доступна на") } { p.Host }</p>
+			<a class="btn btn-primary btn-normal min-h-11" href={ templ.SafeURL(p.Redirect) }>{ tr(ctx, "OpenDomain", "Открыть на домене подписи") }</a>
+		} else if p.Unconfigured {
+			<p role="status" class="text-sm text-200">{ tr(ctx, "Unconfigured", "Подпись не настроена. Обратитесь к администратору.") }</p>
+		} else {
+			<div
+				class="space-y-4"
+				data-didox
+				data-origin={ p.Origin }
+				data-api-key={ p.APIKey }
+				data-read={ p.ReadURL }
+				data-prepare={ p.PrepareURL }
+				data-decide={ p.DecideURL }
+				data-back={ p.BackURL }
+				data-state={ p.State }
+				data-tin={ p.TIN }
+				data-content={ p.Content }
+				data-labels={ widgetLabels(ctx) }
+			>
+				if p.Auth {
+					<p class="text-sm text-200">{ tr(ctx, "ForTIN", "Вход в компанию с ИНН или ПИНФЛ") } <strong class="text-100">{ p.TIN }</strong></p>
+				} else {
+					<div data-document-skeleton aria-hidden="true" class="space-y-3 motion-safe:animate-pulse">
+						<div class="h-6 w-52 max-w-full rounded bg-surface-200"></div>
+						<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+							for range 3 {
+								<div class="h-10 w-full rounded bg-surface-200"></div>
+							}
+						</div>
+						<div class="h-11 w-52 max-w-full rounded bg-surface-200"></div>
+					</div>
+					<div data-document hidden class="space-y-3">
+						<h3 data-document-title class="break-words text-base font-semibold text-100"></h3>
+						<dl class="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
+							<div class="min-w-0">
+								<dt class="text-200">{ tr(ctx, "Partner", "Контрагент") }</dt>
+								<dd data-partner class="break-words text-100"></dd>
+							</div>
+							<div class="min-w-0">
+								<dt class="text-200">{ tr(ctx, "Amount", "Сумма") }</dt>
+								<dd data-amount class="break-words text-100 tabular-nums"></dd>
+							</div>
+							<div class="min-w-0">
+								<dt class="text-200">{ tr(ctx, "Status", "Статус в Didox") }</dt>
+								<dd data-document-status class="break-words text-100"></dd>
+							</div>
+						</dl>
+						<div class="flex flex-wrap items-center gap-2">
+							<a href={ templ.SafeURL(p.ReadURL + "/print/pdf") } class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "PDF", "Скачать PDF") }</a>
+							<button type="button" data-view aria-expanded="false" aria-controls="didox-print" class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "View", "Печатная форма") }</button>
+						</div>
+						<iframe hidden id="didox-print" sandbox="" referrerpolicy="no-referrer" title={ tr(ctx, "View", "Печатная форма") } class="h-80 w-full rounded-lg border border-200 bg-white"></iframe>
+					</div>
+				}
+				<p data-didox-status role="status" aria-live="polite" aria-atomic="true" class="break-words text-sm text-200">{ tr(ctx, "Loading", "Загружаем документ и проверяем E-IMZO…") }</p>
+				<p data-didox-error role="alert" tabindex="-1" hidden class="break-words rounded-lg border border-danger px-4 py-3 text-sm text-danger"></p>
+				<div data-help hidden class="space-y-3">
+					<p class="text-sm text-200">{ tr(ctx, "Launch", "Запустите E-IMZO и проверьте снова.") }</p>
+					<a href="https://e-imzo.uz/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "Install", "Установить E-IMZO") }</a>
+				</div>
+				<div data-controls hidden class="space-y-3">
+					<div data-key-field>
+						<div data-key-native>
+							<label for="didox-key" class="mb-1 block text-sm font-medium text-100">{ tr(ctx, "Key", "Ключ E-IMZO") }</label>
+							<select id="didox-key" class="form-control form-control-input min-h-11 w-full" aria-describedby="didox-key-details"></select>
+						</div>
+						<div data-key-enhanced hidden>
+							@base.Combobox(base.ComboboxProps{
+								Searchable: true,
+								Label: tr(ctx, "Key", "Ключ E-IMZO"),
+								Placeholder: tr(ctx, "Select", "Выбрать ключ"),
+								Attrs: templ.Attributes{"data-key-select": true},
+							})
+						</div>
+						<p id="didox-key-details" class="mt-1 break-words text-sm text-200"></p>
+					</div>
+					<div data-comment-field hidden>
+						<label for="didox-comment" class="mb-1 block text-sm font-medium text-100">{ tr(ctx, "Comment", "Причина отклонения") }</label>
+						<textarea id="didox-comment" rows="3" maxlength="4000" aria-describedby="didox-comment-hint" class="form-control form-control-input w-full"></textarea>
+						<p id="didox-comment-hint" class="mt-1 text-xs text-200">{ tr(ctx, "CommentHint", "Обязательно для отклонения. Причину увидит контрагент.") }</p>
+					</div>
+					<div data-confirm hidden role="group" aria-labelledby="didox-confirm-title" class="iota-reveal space-y-3 rounded-lg border border-danger px-4 py-3">
+						<h4 id="didox-confirm-title" class="text-sm font-medium text-100">{ tr(ctx, "ConfirmReject", "Отклонить документ?") }</h4>
+						<p class="text-sm text-200">{ tr(ctx, "ConfirmHint", "Подписанный отказ будет отправлен контрагенту.") }</p>
+						<div class="flex flex-wrap gap-2">
+							<button type="button" data-confirm-reject class="iota-press btn btn-danger btn-normal min-h-11">{ tr(ctx, "RejectSign", "Подписать отказ") }</button>
+							<button type="button" data-cancel class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "Cancel", "Отмена") }</button>
+						</div>
+					</div>
+					<div data-actions class="flex flex-wrap gap-2">
+						<button type="button" data-action="send" hidden class="iota-press btn btn-primary btn-normal min-h-11"></button>
+						<button type="button" data-action="accept" hidden class="iota-press btn btn-primary btn-normal min-h-11"></button>
+						<button type="button" data-action="reject" hidden class="iota-press btn btn-danger btn-normal min-h-11">{ tr(ctx, "Reject", "Отклонить") }</button>
+						<button type="button" data-action="login" hidden class="iota-press btn btn-primary btn-normal min-h-11">{ tr(ctx, "SignTIN", "Подписать и войти") }</button>
+					</div>
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<button type="button" data-retry hidden class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "CheckAgain", "Проверить снова") }</button>
+					<button type="button" data-retry-decision hidden class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "RetryDecision", "Повторить отправку") }</button>
+					<button type="button" data-copy hidden class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "Copy", "Скопировать ссылку на задачу") }</button>
+					<button type="button" data-done hidden class="btn btn-primary btn-normal min-h-11">{ tr(ctx, "Return", "Вернуться к задачам") }</button>
+				</div>
+			</div>
+			<script src={ p.Script } defer></script>
+		}
+	</section>
+}

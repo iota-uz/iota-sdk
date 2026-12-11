@@ -66,7 +66,7 @@ type TaskKey struct {
 // (Params).
 type TaskMeta struct {
 	RunID, AutomationID uuid.UUID
-	NodeID              string
+	NodeID, NodeType    string
 	Input, Params       json.RawMessage
 }
 
@@ -891,7 +891,7 @@ func agreeing(list []workflow.TaskDecision) int {
 func (s *Service) view(ctx context.Context, a actor, t workflow.Task, m TaskMeta, names map[int64]string, now time.Time) (TaskView, bool, error) {
 	me := a.subject.UserID
 	v := TaskView{
-		ID: t.ID, RunID: m.RunID, AutomationID: m.AutomationID, NodeID: m.NodeID,
+		ID: t.ID, RunID: m.RunID, AutomationID: m.AutomationID, NodeID: m.NodeID, NodeType: m.NodeType,
 		Quorum: Quorum{Required: max(t.Required, 1), Decided: agreeing(t.Decisions)},
 		DueAt:  t.DueAt, Escalated: t.EscalationLevel > 0, State: t.Status, CreatedAt: t.CreatedAt,
 		AllowDelegation: t.AllowDelegation,
@@ -977,8 +977,12 @@ func (s *Service) view(ctx context.Context, a actor, t workflow.Task, m TaskMeta
 	if f := strings.TrimSpace(string(rendered.Form)); f != "" && f != "null" {
 		v.DecisionSchema = rendered.Form
 	}
-	// The form's kind is read from the version the run is pinned to.
-	if kind, ok := FormKindOf(pinned.Form); ok && kind != "" {
+	// A specialized human node supplies its own form through the task bridge.
+	formSchema := pinned.Form
+	if len(formSchema) == 0 {
+		formSchema = rendered.Form
+	}
+	if kind, ok := FormKindOf(formSchema); ok && kind != "" {
 		v.FormKind = kind
 		form, found, err := s.form(kind)
 		v.FormUnavailable = err != nil || !found

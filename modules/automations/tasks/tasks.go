@@ -114,6 +114,7 @@ type TaskView struct {
 	RunID        uuid.UUID
 	AutomationID uuid.UUID
 	NodeID       string
+	NodeType     string
 	Title        string          // the node's rendered title
 	Instructions string          // the node's rendered text (markdown, shown without HTML)
 	Subject      *SubjectRef     // nil for a run without a subject
