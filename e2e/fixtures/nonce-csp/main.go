@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -96,7 +95,11 @@ func main() {
 			http.Error(w, "No file", http.StatusBadRequest)
 			return
 		}
-		defer file.Close()
+		if err := file.Close(); err != nil {
+			log.Print(err)
+			http.Error(w, "Could not close uploaded file", http.StatusInternalServerError)
+			return
+		}
 		render(w, r, components.UploadTarget(&components.UploadInputProps{
 			ID: r.FormValue("_id"), Name: r.FormValue("_name"), Form: r.FormValue("_formName"),
 			Uploads: []*viewmodels.Upload{{ID: "42", Name: header.Filename}},
@@ -106,7 +109,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("http://" + listener.Addr().String())
+	if _, err := os.Stdout.WriteString("http://" + listener.Addr().String() + "\n"); err != nil {
+		log.Fatal(err)
+	}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), constants.HeadKey, layouts.DefaultHead())
 		ctx = composables.WithPageCtx(ctx, types.NewPageContext(language.English, r.URL, localizer))
