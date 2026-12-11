@@ -7,6 +7,7 @@ import (
 	icons "github.com/iota-uz/icons/phosphor"
 
 	"github.com/iota-uz/iota-sdk/modules/automations/tasks"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 )
 
@@ -253,27 +254,10 @@ templ meta(v tasks.TaskView, compact bool) {
 	</div>
 }
 
-// relativeTimes refreshes every relative time of the screen with one timer a minute.
+var relativeTimesURL = "/assets/" + assets.HashFS.HashName("js/task-relative-times.js")
+
 templ relativeTimes() {
-	<script nonce={ templ.GetNonce(ctx) }>
-		(function () {
-			if (window.__iotaTaskTimes) { window.__iotaTaskTimes(); return; }
-			var lang = document.documentElement.lang || navigator.language || "en";
-			var fmt;
-			try { fmt = new Intl.RelativeTimeFormat(lang, { numeric: "auto" }); } catch (e) { return; }
-			function update() {
-				var now = Date.now();
-				document.querySelectorAll("[data-relative-time]").forEach(function (el) {
-					var at = Date.parse(el.getAttribute("data-relative-time"));
-					if (isNaN(at)) { return; }
-					var min = Math.round((at - now) / 60000), abs = Math.abs(min);
-					el.textContent = abs < 60 ? fmt.format(min, "minute") : abs < 2880 ? fmt.format(Math.round(min / 60), "hour") : fmt.format(Math.round(min / 1440), "day");
-				});
-			}
-			window.__iotaTaskTimes = update;
-			setInterval(update, 60000);
-		})();
-	</script>
+	<script src={ relativeTimesURL }></script>
 }
 
 // ---- one task ----

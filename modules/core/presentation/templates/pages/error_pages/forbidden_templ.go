@@ -120,7 +120,7 @@ func ForbiddenBody() templ.Component {
 		})
 		templ_7745c5c3_Err = button.Secondary(button.Props{
 			Attrs: templ.Attributes{
-				"onclick": "history.back()",
+				"data-iota-history-back": true,
 			},
 		}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var6), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {

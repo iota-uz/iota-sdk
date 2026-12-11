@@ -3217,3 +3217,59 @@ Alpine.data("tableKeyboardNav", tableKeyboardNav);
 Alpine.data("filterBuilder", filterBuilder);
 Alpine.data("fbPanel", fbPanel);
 Sortable(Alpine);
+
+Alpine.data("crmChatList", () => ({
+  selectedChatID: new URLSearchParams(window.location.search).get("chat_id"),
+  selectChat(id) {
+    this.selectedChatID = id;
+    if (window.matchMedia("(min-width: 768px)").matches) return;
+    const chat = this.$root.closest("#chat");
+    const list = chat?.querySelector("[data-chat-list]");
+    const contents = chat?.querySelector("[data-chat-contents]");
+    if (list && contents) {
+      list.classList.add("hidden");
+      contents.classList.remove("hidden");
+      contents.classList.add("flex", "flex-col");
+    }
+  },
+}));
+
+Alpine.data("searchSelect", () => ({
+  open: false,
+  query: "",
+  selectedId: "",
+  openResults() {
+    this.open = true;
+    if (this.query.length >= 2) this.fetchResults();
+  },
+  async fetchResults() {
+    const results = this.$refs.results;
+    const query = this.query;
+    const showMessage = message => {
+      const row = document.createElement("li");
+      row.className = "p-2 text-gray-300";
+      row.textContent = message;
+      results.replaceChildren(row);
+    };
+    if (query.length < 2) {
+      showMessage("No results found.");
+      return;
+    }
+    try {
+      const url = new URL(this.$root.getAttribute("endpoint"), window.location.href);
+      url.searchParams.set("q", query);
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Search failed (${response.status})`);
+      const html = await response.text();
+      if (this.query === query) results.innerHTML = html;
+    } catch {
+      if (this.query === query) showMessage("Error loading results.");
+    }
+  },
+  selectResult(name, id) {
+    this.query = name;
+    this.selectedId = id;
+    this.open = false;
+    this.$refs.results.replaceChildren();
+  },
+}));

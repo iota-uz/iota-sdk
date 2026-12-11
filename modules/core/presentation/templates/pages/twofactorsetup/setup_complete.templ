@@ -5,6 +5,7 @@ import (
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/security"
 	pkgtwofactor "github.com/iota-uz/iota-sdk/pkg/twofactor"
 )
 
@@ -17,7 +18,7 @@ type SetupCompleteProps struct {
 templ SetupComplete(p *SetupCompleteProps) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	@layouts.Base(&layouts.BaseProps{Title: pageCtx.T("TwoFactor.Setup.Meta.Complete")}) {
-		<div class="flex flex-col h-screen overflow-y-auto">
+		<div data-iota-recovery-codes class="flex flex-col h-screen overflow-y-auto">
 			<div class="flex-1 flex items-center justify-center">
 				<div class="mx-4 max-w-md w-full p-6 md:p-11 flex flex-col gap-6">
 					<!-- Success Message -->
@@ -50,7 +51,7 @@ templ SetupComplete(p *SetupCompleteProps) {
 								<!-- Recovery Codes Display -->
 								<div class="grid grid-cols-2 gap-2 bg-white p-3 rounded border border-amber-200 font-mono text-sm">
 									for _, code := range p.RecoveryCodes {
-										<div class="p-2 bg-gray-50 rounded text-center font-medium text-100 select-all">
+										<div data-iota-recovery-code class="p-2 bg-gray-50 rounded text-center font-medium text-100 select-all">
 											{ code }
 										</div>
 									}
@@ -68,14 +69,16 @@ templ SetupComplete(p *SetupCompleteProps) {
 					<!-- Action Buttons -->
 					<div class="flex flex-col gap-3">
 						<button
-							onclick="window.print()"
+							type="button"
+							data-iota-print
 							class="w-full px-4 py-2 text-center font-medium text-primary border-2 border-primary rounded-lg hover:bg-primary/5 transition-colors flex items-center justify-center gap-2"
 						>
 							@icons.Printer(icons.Props{Size: "18"})
 							{ pageCtx.T("TwoFactor.Setup.PrintCodes") }
 						</button>
 						<button
-							onclick="copyRecoveryCodes()"
+							type="button"
+							data-iota-copy-recovery-codes
 							class="w-full px-4 py-2 text-center font-medium text-primary border-2 border-primary rounded-lg hover:bg-primary/5 transition-colors flex items-center justify-center gap-2"
 						>
 							@icons.Copy(icons.Props{Size: "18"})
@@ -84,11 +87,7 @@ templ SetupComplete(p *SetupCompleteProps) {
 						@button.Primary(button.Props{
 							Size:  button.SizeNormal,
 							Class: "justify-center",
-							Href:  "#",
-							Attrs: templ.Attributes{
-								"data-next-url": p.NextURL,
-								"onclick":       "event.preventDefault(); window.location.href = this.dataset.nextUrl;",
-							},
+							Href:  security.GetValidatedRedirect(p.NextURL),
 						}) {
 							{ pageCtx.T("TwoFactor.Setup.Continue") }
 						}
@@ -110,14 +109,4 @@ templ SetupComplete(p *SetupCompleteProps) {
 			</div>
 		</div>
 	}
-	<script nonce={ templ.GetNonce(ctx) }>
-		function copyRecoveryCodes() {
-			const codes = Array.from(document.querySelectorAll('[class*="grid"] > div'))
-				.map(el => el.textContent.trim())
-				.join('\n');
-			navigator.clipboard.writeText(codes).then(() => {
-				alert('Recovery codes copied to clipboard');
-			});
-		}
-	</script>
 }

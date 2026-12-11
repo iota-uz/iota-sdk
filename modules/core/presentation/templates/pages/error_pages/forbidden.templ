@@ -35,7 +35,7 @@ templ ForbiddenBody() {
 				}
 				@button.Secondary(button.Props{
 					Attrs: templ.Attributes{
-						"onclick": "history.back()",
+						"data-iota-history-back": true,
 					},
 				}) {
 					{ intl.MustT(ctx, "ErrorPages.Forbidden.GoBack") }
