@@ -16,10 +16,11 @@ import (
 	octoapi "github.com/iota-uz/octo"
 )
 
+// OctoConfig configures the Octo provider. The notify URL is the environment's; the shop and its secrets
+// are the company's, read per payment through Credentials.
 type OctoConfig struct {
-	OctoShopID int32
-	OctoSecret string
-	NotifyURL  string
+	NotifyURL   string
+	Credentials *billing.CredentialsResolver
 }
 
 // NewOctoProvider creates a new Octo provider with the given configuration.
@@ -51,13 +52,19 @@ func (o *octoProvider) Create(ctx context.Context, t billing.Transaction) (billi
 		return nil, serrors.Wrap(op, err)
 	}
 
+	creds, t, err := credentialsForCreate(ctx, o.config.Credentials, t)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	shop := creds.Octo
+
 	apiClient := newAPIClient(o.logger)
 
 	initTime := t.CreatedAt().Format("2006-01-02 15:04:05")
 
 	req := octoapi.PreparePaymentRequest{
-		OctoShopId:        o.config.OctoShopID,
-		OctoSecret:        o.config.OctoSecret,
+		OctoShopId:        shop.ShopID,
+		OctoSecret:        shop.Secret,
 		ShopTransactionId: octoDetails.ShopTransactionID(),
 		InitTime:          initTime,
 		AutoCapture:       octoDetails.AutoCapture(),
@@ -90,7 +97,7 @@ func (o *octoProvider) Create(ctx context.Context, t billing.Transaction) (billi
 
 	octoDetails = octoDetails.
 		SetInitTime(initTime).
-		SetOctoShopID(o.config.OctoShopID).
+		SetOctoShopID(shop.ShopID).
 		SetNotifyURL(o.config.NotifyURL)
 
 	if resp.GetError() != 0 {
@@ -156,13 +163,19 @@ func (o *octoProvider) Refund(ctx context.Context, t billing.Transaction, amount
 		return nil, serrors.New(serrors.Invalid, "cannot refund: octo_payment_uuid not found in details").WithOp(op)
 	}
 
+	// The refund goes to the shop that captured the payment, with that shop's secret.
+	creds, err := credentialsForExisting(ctx, o.config.Credentials, t)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+
 	apiClient := newAPIClient(o.logger)
 
 	shopRefundID := fmt.Sprintf("ref_%s_%d", t.ID().String(), time.Now().UnixNano())
 
 	req := octoapi.RefundRequest{
-		OctoShopId:      o.config.OctoShopID,
-		OctoSecret:      o.config.OctoSecret,
+		OctoShopId:      creds.Octo.ShopID,
+		OctoSecret:      creds.Octo.Secret,
 		OctoPaymentUUID: octoDetails.OctoPaymentUUID(),
 		ShopRefundId:    shopRefundID,
 		Amount:          amount,
@@ -200,14 +213,23 @@ func (o *octoProvider) Refund(ctx context.Context, t billing.Transaction, amount
 	return t.SetDetails(octoDetails).SetStatus(newStatus), nil
 }
 
-// CheckStatus checks the current status of a transaction via Octo's API.
-// This is used after responding with capture to get the final transaction status.
+// CheckStatus checks the current status of a transaction via Octo's API, asking the shop the payment was
+// prepared in. This is used after responding with capture to get the final transaction status.
 // Implements the billing.StatusChecker interface.
-func (o *octoProvider) CheckStatus(ctx context.Context, shopTransactionID string) (*billing.StatusCheckResult, error) {
+func (o *octoProvider) CheckStatus(ctx context.Context, t billing.Transaction) (*billing.StatusCheckResult, error) {
 	const op serrors.Op = "octoProvider.CheckStatus"
+	octoDetails, err := toOctoDetails(t.Details())
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	creds, err := credentialsForExisting(ctx, o.config.Credentials, t)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+
 	apiClient := newAPIClient(o.logger)
 
-	req := octoapi.NewCheckStatusRequest(o.config.OctoShopID, o.config.OctoSecret, shopTransactionID)
+	req := octoapi.NewCheckStatusRequest(creds.Octo.ShopID, creds.Octo.Secret, octoDetails.ShopTransactionID())
 
 	resp, httpResp, err := apiClient.StatusAPI.
 		CheckStatus(ctx).

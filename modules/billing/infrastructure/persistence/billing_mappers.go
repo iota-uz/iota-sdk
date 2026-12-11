@@ -4,6 +4,7 @@ package persistence
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/billing"
@@ -30,12 +31,22 @@ func ToDomainTransaction(dbRow *models.Transaction) (billing.Transaction, error)
 		return nil, fmt.Errorf("failed to parse details: %w", err)
 	}
 
+	var merchant billing.MerchantBinding
+	if dbRow.MerchantConnectionID != nil && dbRow.MerchantCredentialsVersion != nil && dbRow.MerchantAccount != nil {
+		merchant = billing.MerchantBinding{
+			ConnectionID: *dbRow.MerchantConnectionID,
+			Version:      int(*dbRow.MerchantCredentialsVersion),
+			Account:      *dbRow.MerchantAccount,
+		}
+	}
+
 	return billing.New(
 		dbRow.Quantity,
 		billing.Currency(dbRow.Currency),
 		billing.Gateway(dbRow.Gateway),
 		d,
 		billing.WithTenantID(tenantID),
+		billing.WithMerchant(merchant),
 		billing.WithID(transactionID),
 		billing.WithStatus(billing.Status(dbRow.Status)),
 		billing.WithCreatedAt(dbRow.CreatedAt),
@@ -49,7 +60,7 @@ func ToDBTransaction(entity billing.Transaction) (*models.Transaction, error) {
 		return nil, fmt.Errorf("failed to serialize details: %w", err)
 	}
 
-	return &models.Transaction{
+	row := &models.Transaction{
 		ID:        entity.ID().String(),
 		TenantID:  entity.TenantID().String(),
 		Status:    string(entity.Status()),
@@ -59,7 +70,21 @@ func ToDBTransaction(entity billing.Transaction) (*models.Transaction, error) {
 		Details:   d,
 		CreatedAt: entity.CreatedAt(),
 		UpdatedAt: entity.UpdatedAt(),
-	}, nil
+
+		MerchantConnectionID:       nil,
+		MerchantCredentialsVersion: nil,
+		MerchantAccount:            nil,
+	}
+	if merchant := entity.Merchant(); !merchant.IsZero() {
+		if merchant.Version < 1 || merchant.Version > math.MaxInt32 {
+			return nil, fmt.Errorf("invalid merchant credentials version %d", merchant.Version)
+		}
+		version := int32(merchant.Version)
+		row.MerchantConnectionID = &merchant.ConnectionID
+		row.MerchantCredentialsVersion = &version
+		row.MerchantAccount = &merchant.Account
+	}
+	return row, nil
 }
 
 func ToDomainDetails(gateway billing.Gateway, data json.RawMessage) (details.Details, error) {
