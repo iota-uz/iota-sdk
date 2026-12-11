@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Apply the avatar chosen on the user edit form; a non-image or other-tenant upload is refused as a form error instead of a 500."}

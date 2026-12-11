@@ -191,7 +191,8 @@ func (dto *UpdateUserDTO) Apply(u user.User, roles []role.Role, permissions []pe
 		SetUILanguage(user.UILanguage(dto.Language)).
 		SetRoles(roles).
 		SetGroupIDs(groupUUIDs).
-		SetPermissions(permissions)
+		SetPermissions(permissions).
+		SetAvatarID(dto.AvatarID)
 
 	if dto.Phone != "" {
 		p, err := phone.NewFromE164(dto.Phone)

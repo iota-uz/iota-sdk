@@ -15,6 +15,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/users"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
 	"github.com/iota-uz/iota-sdk/pkg/serrors/serrorhttp"
 	"github.com/iota-uz/iota-sdk/pkg/shared"
 	"github.com/iota-uz/iota-sdk/pkg/validators"
@@ -241,6 +242,10 @@ func (c *UsersController) Update(
 		}
 		if rejection, ok := upload.AsRejection(err); ok {
 			respondWithForm(map[string]string{"AvatarID": rejection.Message(r.Context())}, dto)
+			return
+		}
+		if errors.Is(err, upload.ErrAvatarType) {
+			respondWithForm(map[string]string{"AvatarID": intl.MustT(r.Context(), "Onboarding.Errors.AvatarNotImage")}, dto)
 			return
 		}
 		if respondPrivilegeDenied(w, r, err) {
