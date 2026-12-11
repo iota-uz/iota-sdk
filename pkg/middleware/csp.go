@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -62,6 +64,10 @@ type CSPOptions struct {
 	// ExtraOrigins are external origins pages load scripts from and connect
 	// to. Only scheme://host[:port] of each entry is kept.
 	ExtraOrigins []string
+	// ExtraFrameOrigins adds explicit HTTP(S) origins to frame-src alongside
+	// 'self'. Only scheme://host[:port] of each entry is kept. Wildcards
+	// are ignored.
+	ExtraFrameOrigins []string
 	// SkipPrefixes are path prefixes whose responses get no page policy and
 	// no framing headers, e.g. raw uploaded files that carry their own
 	// sandbox policy.
@@ -107,7 +113,8 @@ func CSP(opts CSPOptions) mux.MiddlewareFunc {
 		registerer = prometheus.DefaultRegisterer
 	}
 	metrics := newCSPMetrics(registerer, logger)
-	origins := cspOrigins(opts.ExtraOrigins)
+	origins := cspOrigins(opts.ExtraOrigins, func(u *url.URL) string { return u.Host })
+	frameOrigins := cspOrigins(opts.ExtraFrameOrigins, cspFrameHost)
 	skip := append([]string(nil), opts.SkipPrefixes...)
 	nonceFunc := opts.nonce
 	if nonceFunc == nil {
@@ -158,10 +165,10 @@ func CSP(opts CSPOptions) mux.MiddlewareFunc {
 				return
 			}
 			if mode == CSPModeEnforce {
-				h.Add("Content-Security-Policy", CSPPolicy(nonce, origins))
+				h.Add("Content-Security-Policy", cspPolicy(nonce, origins, frameOrigins))
 			} else {
 				addFraming()
-				h.Add("Content-Security-Policy-Report-Only", CSPPolicy(nonce, origins))
+				h.Add("Content-Security-Policy-Report-Only", cspPolicy(nonce, origins, frameOrigins))
 			}
 			h.Add("Reporting-Endpoints", `csp="`+CSPReportPath+`"`)
 			next.ServeHTTP(w, r.WithContext(context.WithValue(templ.WithNonce(r.Context(), nonce), cspHandledKey{}, true)))
@@ -173,26 +180,36 @@ func CSP(opts CSPOptions) mux.MiddlewareFunc {
 // evaluates attribute expressions with new Function, hence 'unsafe-eval';
 // Tailwind, Alpine and htmx write inline styles, hence style-src
 // 'unsafe-inline'. extraOrigins are inserted verbatim; CSP reduces
-// CSPOptions.ExtraOrigins to bare origins before calling it.
+// CSPOptions.ExtraOrigins to bare origins when rendering its own policy.
 func CSPPolicy(nonce string, extraOrigins []string) string {
+	return cspPolicy(nonce, extraOrigins, nil)
+}
+
+func cspPolicy(nonce string, extraOrigins, frameOrigins []string) string {
 	extra := ""
 	if len(extraOrigins) > 0 {
 		extra = " " + strings.Join(extraOrigins, " ")
 	}
-	return strings.Join([]string{
+	directives := []string{
 		"default-src 'self'",
 		"script-src 'self' 'nonce-" + nonce + "' 'unsafe-eval'" + extra,
 		"style-src 'self' 'unsafe-inline'",
 		"img-src 'self' data: blob: https:",
 		"font-src 'self' data:",
 		"connect-src 'self' ws: wss:" + extra,
+	}
+	if len(frameOrigins) > 0 {
+		directives = append(directives, "frame-src 'self' "+strings.Join(frameOrigins, " "))
+	}
+	directives = append(directives,
 		"frame-ancestors 'self'",
 		"object-src 'none'",
 		"base-uri 'self'",
 		"form-action 'self'",
-		"report-uri " + CSPReportPath,
+		"report-uri "+CSPReportPath,
 		"report-to csp",
-	}, "; ")
+	)
+	return strings.Join(directives, "; ")
 }
 
 // cspDeclares reports whether any of policies, each one header value that may
@@ -228,7 +245,7 @@ func normalizeCSPMode(mode string) string {
 
 // cspOrigins keeps only scheme://host[:port] of each configured URL, so a
 // configured path or a stray quote cannot alter the policy grammar.
-func cspOrigins(raw []string) []string {
+func cspOrigins(raw []string, normalizeHost func(*url.URL) string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(raw))
 	for _, value := range raw {
@@ -239,13 +256,37 @@ func cspOrigins(raw []string) []string {
 		if strings.ContainsAny(u.Host, " ;'\",") {
 			continue
 		}
-		origin := u.Scheme + "://" + u.Host
+		host := normalizeHost(u)
+		if host == "" {
+			continue
+		}
+		origin := u.Scheme + "://" + host
 		if !seen[origin] {
 			seen[origin] = true
 			out = append(out, origin)
 		}
 	}
 	return out
+}
+
+var cspFrameHostPattern = regexp.MustCompile(`^[a-z0-9.-]+$`)
+
+func cspFrameHost(u *url.URL) string {
+	host := strings.ToLower(u.Hostname())
+	if strings.HasPrefix(u.Host, "[") || !cspFrameHostPattern.MatchString(host) {
+		return ""
+	}
+	if port := u.Port(); port != "" {
+		number, err := strconv.ParseUint(port, 10, 16)
+		if err != nil {
+			return ""
+		}
+		if (u.Scheme == "http" && number == 80) || (u.Scheme == "https" && number == 443) {
+			return host
+		}
+		return host + ":" + strconv.FormatUint(number, 10)
+	}
+	return host
 }
 
 func newCSPNonce() (string, error) {
