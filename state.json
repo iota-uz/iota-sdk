@@ -610,7 +610,7 @@
     "version": "0.68.0",
     "source": "89184b800269f8769690f02200ea4f8a97e352ac",
     "sha": "47b7b6334bf0fb8666233c83dc9309e03097c414",
-    "phase": "testing",
+    "phase": "failed",
     "run_id": "48707009048"
   },
   "ready": {
