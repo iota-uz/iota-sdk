@@ -86,7 +86,7 @@ templ policyChart(count float64, selection templ.JSExpression) {
 	@charts.Chart(charts.Props{
 		Options: charts.ChartOptions{
 			Chart: charts.ChartConfig{
-				Type: charts.BarChartType,
+				Type:   charts.BarChartType,
 				Height: "280px",
 				Events: &charts.ChartEvents{DataPointSelection: selection},
 			},
