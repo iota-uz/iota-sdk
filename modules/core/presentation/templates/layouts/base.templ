@@ -3,6 +3,7 @@ package layouts
 import (
 	"strings"
 
+	"github.com/iota-uz/iota-sdk/components/charts"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
@@ -51,6 +52,7 @@ templ DefaultHead() {
 	<script src={ htmxSSE }></script>
 	<script src={ htmxStream }></script>
 	<script src={ apexJs }></script>
+	@charts.RuntimeScript()
 	<script defer src={ chartEvents }></script>
 	<script src={ htmxWS }></script>
 	<script src={ htmxAlpineInit }></script>

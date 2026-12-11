@@ -61,6 +61,15 @@ func main() {
 		}
 		render(w, r, fragment(translations))
 	})
+	mux.HandleFunc("GET /chart", func(w http.ResponseWriter, r *http.Request) {
+		render(w, r, chartPage())
+	})
+	mux.HandleFunc("GET /chart-callbacks.js", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "e2e/fixtures/nonce-csp/chart-callbacks.js")
+	})
+	mux.HandleFunc("GET /chart-fragment", func(w http.ResponseWriter, r *http.Request) {
+		render(w, r, chartFragment())
+	})
 	mux.HandleFunc("GET /search-select", func(w http.ResponseWriter, r *http.Request) {
 		render(w, r, searchPage())
 	})

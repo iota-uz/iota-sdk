@@ -203,3 +203,51 @@ test('search select reloads for the selected label and reports invalid endpoints
 	await page.getByPlaceholder('Invalid search').fill('ab');
 	await expect(page.getByText('Error loading results.', { exact: true })).toBeVisible();
 });
+
+test('a chart refresh preserves formatters, legend state and drilldown under enforced CSP', async ({ page, fixtureURL }) => {
+	await page.addInitScript(() => {
+		document.addEventListener('securitypolicyviolation', event => {
+			if (event.effectiveDirective === 'script-src-elem' && event.blockedURI === 'inline') {
+				document.documentElement.dataset.chartInlineBlocked = 'yes';
+			}
+		});
+	});
+	const documentNonce = policyNonce(await page.goto(`${fixtureURL}/chart`));
+	const result = page.locator('#chart-result');
+	const bars = result.locator('.apexcharts-bar-area');
+	const renewed = result.locator('.apexcharts-legend-series').filter({ hasText: 'Renewed' });
+	const output = page.locator('#chart-selection');
+
+	await expect(result.getByText('12 policies', { exact: true })).toBeVisible();
+	await bars.first().click();
+	await expect(output).toHaveText('Selected initial bar');
+	await expect(page.locator('html')).not.toHaveAttribute('data-chart-inline-blocked');
+	await renewed.click();
+	await expect(renewed).toHaveClass(/apexcharts-inactive-legend/);
+
+	const fragmentReady = page.waitForResponse(response => response.url() === `${fixtureURL}/chart-fragment`);
+	await page.getByRole('button', { name: 'Refresh chart' }).click();
+	const fragment = await fragmentReady;
+	expect(fragment.request().headers()['hx-request']).toBe('true');
+	const fragmentNonce = policyNonce(fragment);
+	expect(fragmentNonce).not.toBe(documentNonce);
+	expect(await fragment.text()).toContain(`nonce="${fragmentNonce}"`);
+
+	await expect(result.getByText('24 policies', { exact: true })).toBeVisible();
+	await expect(renewed).toHaveClass(/apexcharts-inactive-legend/);
+	const canvas = await result.locator('.apexcharts-canvas').elementHandle();
+	try {
+		await result.evaluate(root => document.dispatchEvent(new CustomEvent('sdk:rerenderCharts', { detail: { root } })));
+		await expect.poll(() => canvas.evaluate(element => element.isConnected)).toBe(false);
+		await expect(renewed).toHaveClass(/apexcharts-inactive-legend/);
+	} finally {
+		await canvas.dispose();
+	}
+	await renewed.click();
+	await expect(renewed).not.toHaveClass(/apexcharts-inactive-legend/);
+	await bars.first().click();
+	await expect(output).toHaveText('Selected 24');
+
+	await expect(page.locator('html')).toHaveAttribute('data-chart-inline-blocked', 'yes');
+	await expect(page.locator('body')).not.toHaveAttribute('data-chart-fragment-inline');
+});

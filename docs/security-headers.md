@@ -143,9 +143,40 @@ scoped event listeners. Upload consumers can keep rendering
 helpers. Serve the SDK core assets so the component script URLs resolve.
 `layouts.Base` loads the shared navigation and recovery-code listeners.
 Custom document layouts can load `/assets/js/ui-controls.js` directly.
-The legacy ApexCharts `charts.Chart` API accepts server-authored JavaScript
-expressions in its options. Render those charts in a full document under
-enforced CSP.
+
+### Charts
+
+`charts.Chart` renders charts in documents and HTMX fragments using the
+same-origin SDK runtime. Built-in formatters such as `charts.Count`,
+`charts.LabeledCount`, and `charts.ConditionalCurrency` work in either
+response. Chart options and callback arguments travel as JSON.
+
+Register custom formatters and chart event callbacks in an application
+JavaScript asset. This factory handles drilldown for a report.
+
+```js
+window.iotaCharts.registerCallback('reports.drilldown', reportID => (_event, chart, options) => {
+    openReportDetail(reportID, options.seriesIndex, options.dataPointIndex);
+});
+```
+
+Reference the factory from the option field that takes the event callback.
+
+```go
+DataPointSelection: charts.Callback("reports.drilldown", reportID),
+```
+
+Load the application asset after the chart runtime and before the chart
+mounts. `layouts.DefaultHead()` includes the runtime. Custom layouts that
+register callbacks can render `charts.RuntimeScript()` before their
+registration asset and should continue loading ApexCharts. Use a factory
+that accepts data and returns the callback ApexCharts will invoke.
+
+Trusted raw `templ.JSExpression` callbacks, including the arbitrary
+condition passed to `charts.Conditional`, still work in full documents.
+In enforcing documents, HTMX swaps omit those callbacks when the browser
+blocks their fragment script. Migrate them to registered factories before
+enforcing CSP on the page.
 
 ### Scaffold actions
 
