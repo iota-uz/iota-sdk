@@ -182,6 +182,9 @@ templ UploadTarget(p *UploadInputProps) {
 			</div>
 		}
 	</div>
+	if len(p.Uploads) > 0 {
+		@UploadHelpersScript()
+	}
 }
 
 templ (p *UploadInputProps) render() {

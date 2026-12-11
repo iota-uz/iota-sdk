@@ -141,8 +141,8 @@ fields and the finance transfer drawer, use same-origin initializers and
 scoped event listeners. Upload consumers can keep rendering
 `components.UploadHelpersScript()` to load the existing `window.__upload`
 helpers. Serve the SDK core assets so the component script URLs resolve.
-Custom layouts that render SDK fragment bodies directly can render
-`layouts.Base` to include the shared navigation and recovery-code listeners.
+`layouts.Base` loads the shared navigation and recovery-code listeners.
+Custom document layouts can load `/assets/js/ui-controls.js` directly.
 The legacy ApexCharts `charts.Chart` API accepts server-authored JavaScript
 expressions in its options. Render those charts in a full document under
 enforced CSP.
