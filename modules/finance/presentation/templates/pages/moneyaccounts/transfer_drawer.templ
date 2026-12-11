@@ -6,6 +6,7 @@ import (
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/base/dialog"
 	"github.com/iota-uz/iota-sdk/components/base/input"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
@@ -17,6 +18,8 @@ type TransferDrawerProps struct {
 	TransferData        dtos.TransferDTO
 	Errors              map[string]string
 }
+
+var transferDrawerJS = "/assets/" + assets.HashFS.HashName("js/transfer-drawer.js")
 
 templ TransferDrawer(props *TransferDrawerProps) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
@@ -34,6 +37,7 @@ templ TransferDrawer(props *TransferDrawerProps) {
 			<form
 				id={ fmt.Sprintf("transfer-form-%s", props.SourceAccount.ID) }
 				method="post"
+				data-iota-transfer-form
 				hx-post={ fmt.Sprintf("/finance/accounts/%s/transfer", props.SourceAccount.ID) }
 				hx-target={ fmt.Sprintf("#transfer-drawer-%s", props.SourceAccount.ID) }
 				hx-swap="outerHTML"
@@ -69,9 +73,9 @@ templ TransferDrawer(props *TransferDrawerProps) {
 								name="DestinationAccountID"
 								required
 								id="destination-account-select"
+								data-iota-transfer-destination
 								data-source-currency={ props.SourceAccount.CurrencyCode }
 								class="w-full rounded-md border-default shadow-sm focus:border-blue-500 focus:ring-blue-500"
-								onchange="checkCurrencyMismatch()"
 							>
 								<option value="">{ pageCtx.T("Transfers.Single.SelectDestinationAccount") }</option>
 								for _, account := range props.DestinationAccounts {
@@ -102,7 +106,7 @@ templ TransferDrawer(props *TransferDrawerProps) {
 							Error: props.Errors["Amount"],
 						})
 						<!-- Exchange Rate Fields (shown only for cross-currency transfers) -->
-						<div id="exchange-fields" class="space-y-4" style="display: none;">
+						<div id="exchange-fields" data-iota-transfer-exchange class="space-y-4" hidden>
 							<div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
 								<div class="flex items-center gap-2 mb-3">
 									<div class="w-5 h-5 bg-yellow-100 rounded-full flex items-center justify-center">
@@ -175,108 +179,5 @@ templ TransferDrawer(props *TransferDrawerProps) {
 			</form>
 		}
 	</div>
-	<!-- JavaScript for exchange rate calculations -->
-	<script nonce={ templ.GetNonce(ctx) }>
-		function checkCurrencyMismatch() {
-			const select = document.getElementById('destination-account-select');
-			const exchangeFields = document.getElementById('exchange-fields');
-			const isExchangeField = document.getElementById('is-exchange');
-			
-			if (!select || !exchangeFields || !isExchangeField) {
-				return;
-			}
-			
-			const sourceCurrency = select.dataset.sourceCurrency;
-			const selectedOption = select.options[select.selectedIndex];
-			const destCurrency = selectedOption ? selectedOption.dataset.currency : null;
-			
-			if (sourceCurrency && destCurrency && sourceCurrency !== destCurrency) {
-				// Show exchange fields for cross-currency transfer
-				exchangeFields.style.display = 'block';
-				isExchangeField.value = 'true';
-				
-				// Set a default exchange rate if none exists
-				const rateField = document.querySelector('input[name="ExchangeRate"]');
-				if (rateField && (!rateField.value || rateField.value === '0.000000')) {
-					rateField.value = '1.000000';
-				}
-				
-				// Setup event listeners if not already done
-				setupEventListeners();
-				updateDestinationAmount();
-			} else {
-				// Hide exchange fields for same currency transfer
-				exchangeFields.style.display = 'none';
-				isExchangeField.value = 'false';
-			}
-		}
-		
-		function setupEventListeners() {
-			const amountField = document.querySelector('input[name="Amount"]');
-			const rateField = document.querySelector('input[name="ExchangeRate"]');
-			const destAmountField = document.querySelector('input[name="DestinationAmount"]');
-			
-			if (amountField && !amountField.hasExchangeListener) {
-				amountField.addEventListener('input', updateDestinationAmount);
-				amountField.hasExchangeListener = true;
-			}
-			
-			if (rateField && !rateField.hasExchangeListener) {
-				rateField.addEventListener('input', updateDestinationAmount);
-				rateField.hasExchangeListener = true;
-			}
-			
-			if (destAmountField && !destAmountField.hasExchangeListener) {
-				destAmountField.addEventListener('input', updateExchangeRate);
-				destAmountField.hasExchangeListener = true;
-			}
-		}
-		
-		function updateExchangeCalculations() {
-			updateDestinationAmount();
-		}
-		
-		function updateDestinationAmount() {
-			const amountField = document.querySelector('input[name="Amount"]');
-			const rateField = document.querySelector('input[name="ExchangeRate"]');
-			const destAmountField = document.querySelector('input[name="DestinationAmount"]');
-			
-			if (!amountField || !rateField || !destAmountField) {
-				return;
-			}
-			
-			const amount = parseFloat(amountField.value) || 0;
-			const rate = parseFloat(rateField.value) || 1;
-			const result = (amount * rate).toFixed(2);
-			
-			destAmountField.value = result;
-		}
-		
-		function updateExchangeRate() {
-			const amountField = document.querySelector('input[name="Amount"]');
-			const rateField = document.querySelector('input[name="ExchangeRate"]');
-			const destAmountField = document.querySelector('input[name="DestinationAmount"]');
-			
-			if (!amountField || !rateField || !destAmountField) {
-				return;
-			}
-			
-			const amount = parseFloat(amountField.value) || 0;
-			const destAmount = parseFloat(destAmountField.value) || 0;
-			if (amount > 0) {
-				const result = (destAmount / amount).toFixed(6);
-				rateField.value = result;
-			}
-		}
-		
-		// Initialize when DOM is ready
-		document.addEventListener('DOMContentLoaded', function() {
-			setTimeout(checkCurrencyMismatch, 100);
-		});
-		
-		// Also initialize immediately for HTMX dynamic loading
-		setTimeout(function() {
-			checkCurrencyMismatch();
-		}, 50);
-	</script>
+	<script src={ transferDrawerJS }></script>
 }

@@ -1,0 +1,48 @@
+package main
+
+import (
+	"github.com/iota-uz/iota-sdk/components/base/button"
+	"github.com/iota-uz/iota-sdk/components/multilang"
+	"github.com/iota-uz/iota-sdk/components/scaffold/actions"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/login"
+	"github.com/iota-uz/iota-sdk/pkg/crud"
+)
+
+templ page(initialUpload bool) {
+	@layouts.Base(&layouts.BaseProps{Title: "SDK nonce CSP"}) {
+		@login.Header(nil)
+		<main class="mx-auto flex max-w-xl flex-col gap-4 p-6">
+			<h1 class="text-xl font-semibold">Attachments</h1>
+			<form id="fixture-form"></form>
+			if initialUpload {
+				@upload("initial-file")
+			}
+			@actions.Action(actions.CustomAction("Load attachment form", nil,
+				actions.WithVariant(button.VariantPrimary),
+				actions.WithAttrs(templ.Attributes{
+					"type":      "button",
+					"hx-get":    "/fragment",
+					"hx-target": "#fragment",
+				}),
+			))
+			<div id="fragment"></div>
+		</main>
+	}
+}
+
+templ fragment() {
+	@upload("swapped-file")
+	@multilang.FormInputWithJSAndLabel(ctx, crud.NewStringField("translations"), nil, "Translations")
+	@actions.Action(actions.CustomAction("Load transfer", nil, actions.WithAttrs(templ.Attributes{
+		"type":      "button",
+		"hx-get":    "/transfer",
+		"hx-target": "#transfer",
+	})))
+	<div id="transfer"></div>
+	@templ.Raw(`<button type="button" id="injected-click" onclick="document.body.dataset.nativeClick = 'ran'">Injected handler</button>`)
+	@templ.Raw(`<img src="/missing.png" alt="" onerror="document.body.dataset.nativeError = 'ran'">`)
+	<script nonce={ templ.GetNonce(ctx) }>
+		document.body.dataset.fragmentInline = 'ran';
+	</script>
+}

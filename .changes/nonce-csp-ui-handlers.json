@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Keep SDK theme, file upload, multilingual fields, transfer and navigation controls working under enforced nonce CSP, including controls added through HTMX swaps."}

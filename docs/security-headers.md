@@ -123,10 +123,56 @@ authentication.
    may embed in an `<iframe>`. The BiChat artifact preview embeds an
    external office document viewer and absolute artifact URLs; those are
    reported now and would be blocked in enforce mode.
-6. htmx executes inline scripts of swapped fragments; such a fragment rendered
-   in its own request carries that request's nonce, not the page's. Move
-   fragment scripts into external files or Alpine components. The SDK does not
-   set htmx `inlineScriptNonce`: it would give the page nonce to every script
-   in any swapped response, including one injected into it. SDK fragments
-   (the CRM selected chat, for example) carry no inline script.
+6. Move code needed by swapped components into same-origin assets or the
+   SDK's Alpine runtime. Keep nonce-bearing inline scripts in document
+   responses. See [HTMX swaps](#htmx-swaps).
 7. Switch `HTTP_CSP_MODE=enforce` once reports stop.
+
+### HTMX swaps
+
+The browser keeps enforcing the document's policy across swaps. An HTMX
+response still gets a fresh nonce, so its inline scripts cannot run in the
+existing document. The SDK leaves HTMX's `inlineScriptNonce` unset. Setting it
+to the document nonce would authorize every inline script in a swapped
+response.
+
+Components that can arrive through swaps, including UploadInput, multilingual
+fields and the finance transfer drawer, use same-origin initializers and
+scoped event listeners. Upload consumers can keep rendering
+`components.UploadHelpersScript()` to load the existing `window.__upload`
+helpers. Serve the SDK core assets so the component script URLs resolve.
+Custom layouts that render SDK fragment bodies directly can render
+`layouts.Base` to include the shared navigation and recovery-code listeners.
+The legacy ApexCharts `charts.Chart` API accepts server-authored JavaScript
+expressions in its options. Render those charts in a full document under
+enforced CSP.
+
+### Scaffold actions
+
+`actions.ActionProps.OnClick` and `actions.WithOnClick` remain available for
+consumers that permit native inline handlers. Migrate these callers before
+enforcing CSP. Set `Href` for navigation or use `actions.WithAttrs` to supply
+HTMX request and swap attributes.
+
+```go
+actions.CustomAction("Load attachment form", nil, actions.WithAttrs(templ.Attributes{
+    "type":      "button",
+    "hx-get":    "/attachments/form",
+    "hx-target": "#attachment-form",
+}))
+```
+
+For application-specific behavior, give the action a `data-*` marker and use a
+delegated listener in your own same-origin asset. This also handles actions
+added by a swap. Keep callback code in that asset and pass values through
+attributes as data.
+
+### Browser regression
+
+Run the CSP component spec from the repository root after installing the E2E
+npm dependencies and Playwright Chromium. It starts a local Go fixture using
+the real CSP middleware and SDK components.
+
+```sh
+pnpm --dir e2e exec playwright test --config playwright.components.config.ts nonce-csp
+```

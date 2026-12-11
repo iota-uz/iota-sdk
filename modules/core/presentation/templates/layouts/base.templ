@@ -29,6 +29,7 @@ var (
 	htmxAlpineInit = "/assets/" + assets.HashFS.HashName("js/lib/htmx-alpine-init.js")
 	permissionsJs  = "/assets/" + assets.HashFS.HashName("js/permissions.js")
 
+	controlsJS       = "/assets/" + assets.HashFS.HashName("js/ui-controls.js")
 	formValidationJs = "/assets/" + assets.HashFS.HashName("js/form-validation.js")
 )
 
@@ -93,6 +94,7 @@ templ Base(props *BaseProps) {
 		</head>
 		<body { bodyAttrs... }>
 			{ children... }
+			<script src={ controlsJS } defer></script>
 			<script src={ formValidationJs } data-required={ intl.TWithDefault(ctx, "FormValidation.Required", "Please fill out this field.") } data-email={ intl.TWithDefault(ctx, "FormValidation.InvalidEmail", "Enter a valid email address.") } data-url={ intl.TWithDefault(ctx, "FormValidation.InvalidUrl", "Enter a valid URL.") } data-format={ intl.TWithDefault(ctx, "FormValidation.InvalidFormat", "Match the requested format.") }></script>
 		</body>
 	</html>
