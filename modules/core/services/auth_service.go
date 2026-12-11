@@ -354,7 +354,7 @@ func (s *AuthService) createSession(
 	}
 
 	// Create the session
-	s.logger.Infof("Creating session in DB for user ID: %d, token: %s (partial)", u.ID(), token[:5])
+	s.logger.Infof("Creating session in DB for user ID: %d", u.ID())
 	if err := s.sessionService.Create(ctx, sess); err != nil {
 		s.logger.Errorf("Failed to create session in DB: %v", err)
 		return nil, err
@@ -429,7 +429,7 @@ func (s *AuthService) Authenticate(ctx context.Context, email, password string) 
 		return nil, nil, err
 	}
 
-	s.logger.Infof("Session created successfully with token: %s (partial)", sess.Token()[:5])
+	s.logger.Info("Session created successfully")
 	return u, sess, nil
 }
 

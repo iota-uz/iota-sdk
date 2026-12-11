@@ -163,7 +163,7 @@ func (c *UsersController) RevokeUserSession(
 	for _, s := range sessions {
 		sessionVM := viewmodels.SessionToViewModel(s, "")
 		if sessionVM.TokenID == tokenID {
-			sessionToRevoke = s.Token()
+			sessionToRevoke = s.Reference()
 			break
 		}
 	}
@@ -174,7 +174,7 @@ func (c *UsersController) RevokeUserSession(
 		return
 	}
 
-	if err := sessionService.TerminateUserSession(r.Context(), userID, sessionToRevoke); err != nil {
+	if err := sessionService.TerminateUserSessionByReference(r.Context(), userID, sessionToRevoke); err != nil {
 		if respondPrivilegeDenied(w, r, err) {
 			return
 		}

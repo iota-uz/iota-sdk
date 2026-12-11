@@ -175,6 +175,8 @@ CREATE TABLE user_permissions (
 );
 
 CREATE TABLE sessions (
+    is_restricted boolean NOT NULL DEFAULT FALSE,
+    CONSTRAINT sessions_token_hash_check CHECK (token ~ '^[0-9a-f]{64}$'),
     token varchar(255) NOT NULL PRIMARY KEY,
     tenant_id uuid REFERENCES tenants (id) ON DELETE CASCADE,
     user_id integer NOT NULL REFERENCES users (id) ON DELETE CASCADE,

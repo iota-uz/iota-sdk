@@ -340,15 +340,16 @@ func ToDomainCurrency(dbCurrency *models.Currency) (currency.Currency, error) {
 
 func ToDBSession(s session.Session) *models.Session {
 	return &models.Session{
-		UserID:    s.UserID(),
-		TenantID:  s.TenantID().String(),
-		Token:     s.Token(),
-		IP:        s.IP(),
-		UserAgent: s.UserAgent(),
-		CreatedAt: s.CreatedAt(),
-		ExpiresAt: s.ExpiresAt(),
-		Audience:  string(s.Audience()),
-		Status:    string(s.Status()),
+		UserID:     s.UserID(),
+		TenantID:   s.TenantID().String(),
+		Token:      session.StoredToken(s.Token()),
+		Restricted: s.IsRestricted() || session.IsRestrictedToken(s.Token()),
+		IP:         s.IP(),
+		UserAgent:  s.UserAgent(),
+		CreatedAt:  s.CreatedAt(),
+		ExpiresAt:  s.ExpiresAt(),
+		Audience:   string(s.Audience()),
+		Status:     string(s.Status()),
 	}
 }
 
@@ -360,6 +361,8 @@ func ToDomainSession(dbSession *models.Session) session.Session {
 
 	opts := []session.Option{
 		session.WithCreatedAt(dbSession.CreatedAt),
+		session.WithRestricted(dbSession.Restricted),
+		session.WithReference("sha256:" + dbSession.Token),
 		session.WithExpiresAt(dbSession.ExpiresAt),
 	}
 
@@ -372,7 +375,7 @@ func ToDomainSession(dbSession *models.Session) session.Session {
 	}
 
 	return session.New(
-		dbSession.Token,
+		"sha256:"+dbSession.Token,
 		dbSession.UserID,
 		tenantID,
 		dbSession.IP,

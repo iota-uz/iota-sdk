@@ -10,6 +10,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence/models"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
+	"github.com/iota-uz/iota-sdk/pkg/serrors"
 
 	"github.com/go-faster/errors"
 )
@@ -19,7 +20,7 @@ var (
 )
 
 const (
-	selectSessionQuery = `SELECT token, user_id, expires_at, ip, user_agent, created_at, tenant_id, audience, status FROM sessions`
+	selectSessionQuery = `SELECT token, user_id, expires_at, ip, user_agent, created_at, tenant_id, audience, status, is_restricted FROM sessions`
 	countSessionQuery  = `SELECT COUNT(*) as count FROM sessions`
 	insertSessionQuery = `
         INSERT INTO sessions (
@@ -31,9 +32,10 @@ const (
             created_at,
             tenant_id,
             audience,
-            status
+            status,
+            is_restricted
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
 	updateSessionQuery = `
         UPDATE sessions
         SET expires_at = $1,
@@ -76,8 +78,7 @@ func (g *SessionRepository) GetPaginated(ctx context.Context, params *session.Fi
 		return nil, err
 	}
 
-	// Use table alias for select query (must match querySessions scan: 9 columns including status)
-	selectQuery := "SELECT s.token, s.user_id, s.expires_at, s.ip, s.user_agent, s.created_at, s.tenant_id, s.audience, s.status FROM sessions s"
+	selectQuery := "SELECT s.token, s.user_id, s.expires_at, s.ip, s.user_agent, s.created_at, s.tenant_id, s.audience, s.status, s.is_restricted FROM sessions s"
 
 	query := repo.Join(
 		selectQuery,
@@ -103,7 +104,7 @@ func (g *SessionRepository) findWhere(ctx context.Context, params *session.FindP
 	where := []string{fmt.Sprintf("s.tenant_id = $%d", len(args))}
 
 	if params.Token != "" {
-		args = append(args, params.Token)
+		args = append(args, session.HashToken(params.Token))
 		where = append(where, fmt.Sprintf("s.token = $%d", len(args)))
 	}
 
@@ -177,6 +178,8 @@ func (g *SessionRepository) GetAll(ctx context.Context) ([]session.Session, erro
 }
 
 func (g *SessionRepository) GetByToken(ctx context.Context, token string) (session.Session, error) {
+	rawToken := token
+	token = session.HashToken(token)
 	// First try with tenant from context
 	tenantID, err := composables.UseTenantID(ctx)
 
@@ -196,7 +199,7 @@ func (g *SessionRepository) GetByToken(ctx context.Context, token string) (sessi
 		if len(sessions) == 0 {
 			return nil, ErrSessionNotFound
 		}
-		return sessions[0], nil
+		return session.WithToken(sessions[0], rawToken), nil
 	}
 
 	// Normal flow with tenant from context
@@ -207,13 +210,15 @@ func (g *SessionRepository) GetByToken(ctx context.Context, token string) (sessi
 	if len(sessions) == 0 {
 		return nil, ErrSessionNotFound
 	}
-	return sessions[0], nil
+	return session.WithToken(sessions[0], rawToken), nil
 }
 
 // GetByTokenAnyTenant intentionally bypasses tenant filtering for opaque browser-cookie resolution.
 // Callers must re-scope subsequent tenant access with the returned session's TenantID.
 // Use GetByToken for ordinary tenant-scoped lookups.
 func (g *SessionRepository) GetByTokenAnyTenant(ctx context.Context, token string) (session.Session, error) {
+	rawToken := token
+	token = session.HashToken(token)
 	sessions, err := g.querySessions(ctx, repo.Join(selectSessionQuery, "WHERE token = $1"), token)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get browser session by token")
@@ -221,10 +226,12 @@ func (g *SessionRepository) GetByTokenAnyTenant(ctx context.Context, token strin
 	if len(sessions) == 0 {
 		return nil, ErrSessionNotFound
 	}
-	return sessions[0], nil
+	return session.WithToken(sessions[0], rawToken), nil
 }
 
 func (g *SessionRepository) GetByTokenAndAudience(ctx context.Context, token string, audience session.SessionAudience) (session.Session, error) {
+	rawToken := token
+	token = session.HashToken(token)
 	// First try with tenant from context
 	tenantID, err := composables.UseTenantID(ctx)
 
@@ -244,7 +251,7 @@ func (g *SessionRepository) GetByTokenAndAudience(ctx context.Context, token str
 		if len(sessions) == 0 {
 			return nil, ErrSessionNotFound
 		}
-		return sessions[0], nil
+		return session.WithToken(sessions[0], rawToken), nil
 	}
 
 	// Normal flow with tenant from context
@@ -255,11 +262,36 @@ func (g *SessionRepository) GetByTokenAndAudience(ctx context.Context, token str
 	if len(sessions) == 0 {
 		return nil, ErrSessionNotFound
 	}
+	return session.WithToken(sessions[0], rawToken), nil
+}
+
+// GetByReference is for management operations, never authentication.
+func (g *SessionRepository) GetByReference(ctx context.Context, reference string) (session.Session, error) {
+	const op serrors.Op = "SessionRepository.GetByReference"
+	hash, err := session.ReferenceHash(reference)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	sessions, err := g.querySessions(ctx, selectSessionQuery+" WHERE token = $1 AND tenant_id = $2", hash, tenantID)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	if len(sessions) == 0 {
+		return nil, ErrSessionNotFound
+	}
 	return sessions[0], nil
 }
 
 func (g *SessionRepository) Create(ctx context.Context, data session.Session) error {
+	if !data.HasCredential() {
+		return session.ErrCredentialUnavailable
+	}
 	dbSession := ToDBSession(data)
+	dbSession.Token = session.HashToken(data.Token())
 
 	// First try to get tenant from context
 	tenantID, err := composables.UseTenantID(ctx)
@@ -279,11 +311,31 @@ func (g *SessionRepository) Create(ctx context.Context, data session.Session) er
 		dbSession.TenantID,
 		dbSession.Audience,
 		dbSession.Status,
+		dbSession.Restricted,
 	)
 }
 
 func (g *SessionRepository) Update(ctx context.Context, data session.Session) error {
+	if !data.HasCredential() {
+		return session.ErrCredentialUnavailable
+	}
+	return g.update(ctx, data, session.HashToken(data.Token()))
+}
+
+func (g *SessionRepository) UpdateByReference(ctx context.Context, reference string, data session.Session) error {
+	hash, err := session.ReferenceHash(reference)
+	if err != nil {
+		return err
+	}
+	if _, err := composables.UseTenantID(ctx); err != nil {
+		return err
+	}
+	return g.update(ctx, data, hash)
+}
+
+func (g *SessionRepository) update(ctx context.Context, data session.Session, hash string) error {
 	dbSession := ToDBSession(data)
+	dbSession.Token = hash
 
 	// First try to get tenant from context
 	tenantID, err := composables.UseTenantID(ctx)
@@ -291,7 +343,7 @@ func (g *SessionRepository) Update(ctx context.Context, data session.Session) er
 		dbSession.TenantID = tenantID.String()
 	} else if dbSession.TenantID == uuid.Nil.String() {
 		// If tenant is not in context and session has no TenantID, get the current session's tenant ID
-		existingSession, err := g.GetByToken(ctx, dbSession.Token)
+		existingSession, err := g.GetByToken(ctx, data.Token())
 		if err != nil {
 			return err
 		}
@@ -315,7 +367,19 @@ func (g *SessionRepository) Delete(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
-	return g.execQuery(ctx, deleteSessionQuery, token, sess.TenantID())
+	return g.execQuery(ctx, deleteSessionQuery, session.HashToken(token), sess.TenantID())
+}
+
+func (g *SessionRepository) DeleteByReference(ctx context.Context, reference string) error {
+	hash, err := session.ReferenceHash(reference)
+	if err != nil {
+		return err
+	}
+	sess, err := g.GetByReference(ctx, reference)
+	if err != nil {
+		return err
+	}
+	return g.execQuery(ctx, deleteSessionQuery, hash, sess.TenantID())
 }
 
 func (g *SessionRepository) UpdateStatus(ctx context.Context, id uint, status session.SessionStatus) error {
@@ -380,7 +444,7 @@ func (g *SessionRepository) DeleteAllExceptToken(ctx context.Context, userID uin
 		return 0, err
 	}
 
-	result, err := tx.Exec(ctx, deleteAllExceptTokenQuery, userID, exceptToken, tenantID)
+	result, err := tx.Exec(ctx, deleteAllExceptTokenQuery, userID, session.HashToken(exceptToken), tenantID)
 	if err != nil {
 		return 0, err
 	}
@@ -413,6 +477,7 @@ func (g *SessionRepository) querySessions(ctx context.Context, query string, arg
 			&sessionRow.TenantID,
 			&sessionRow.Audience,
 			&sessionRow.Status,
+			&sessionRow.Restricted,
 		); err != nil {
 			return nil, err
 		}

@@ -45,6 +45,10 @@ func (s *SessionService) GetByToken(ctx context.Context, id string) (session.Ses
 	return s.repo.GetByToken(ctx, id)
 }
 
+func (s *SessionService) GetByReference(ctx context.Context, reference string) (session.Session, error) {
+	return s.repo.GetByReference(ctx, reference)
+}
+
 func (s *SessionService) GetBrowserSessionByToken(ctx context.Context, token string) (session.Session, error) {
 	return s.repo.GetByTokenAnyTenant(ctx, token)
 }
@@ -77,42 +81,74 @@ func (s *SessionService) Create(ctx context.Context, data *session.CreateDTO) er
 }
 
 func (s *SessionService) Update(ctx context.Context, data session.Session) error {
-	if session.IsRestrictedToken(data.Token()) {
+	if data.IsRestricted() || session.IsRestrictedToken(data.Token()) {
+		return session.ErrRestrictedSession
+	}
+	if !data.HasCredential() {
+		return session.ErrCredentialUnavailable
+	}
+	return s.update(ctx, data,
+		func(ctx context.Context) (session.Session, error) { return s.repo.GetByToken(ctx, data.Token()) },
+		func(ctx context.Context) error { return s.repo.Update(ctx, data) })
+}
+
+func (s *SessionService) UpdateByReference(ctx context.Context, reference string, data session.Session) error {
+	return s.update(ctx, data,
+		func(ctx context.Context) (session.Session, error) { return s.repo.GetByReference(ctx, reference) },
+		func(ctx context.Context) error { return s.repo.UpdateByReference(ctx, reference, data) })
+}
+
+func (s *SessionService) update(ctx context.Context, data session.Session, find func(context.Context) (session.Session, error), save func(context.Context) error) error {
+	if data.IsRestricted() {
 		return session.ErrRestrictedSession
 	}
 	updatedEvent, err := session.NewUpdatedEvent(data)
 	if err != nil {
 		return err
 	}
-	var updatedSession session.Session
 	err = composables.InTx(ctx, func(txCtx context.Context) error {
-		if err := s.repo.Update(txCtx, data); err != nil {
+		existing, err := find(txCtx)
+		if err != nil {
 			return err
 		}
-		if updated, err := s.repo.GetByToken(txCtx, data.Token()); err != nil {
-			return err
-		} else {
-			updatedSession = updated
+		if existing.IsRestricted() {
+			return session.ErrRestrictedSession
 		}
-		return nil
+		if err := save(txCtx); err != nil {
+			return err
+		}
+		updatedEvent.Result, err = find(txCtx)
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	updatedEvent.Result = updatedSession
 	s.publisher.Publish(updatedEvent)
 	return nil
 }
 
+// Delete revokes a client credential, including credentials containing the reference prefix.
 func (s *SessionService) Delete(ctx context.Context, token string) error {
+	return s.delete(ctx,
+		func(ctx context.Context) (session.Session, error) { return s.repo.GetByToken(ctx, token) },
+		func(ctx context.Context) error { return s.repo.Delete(ctx, token) })
+}
+
+func (s *SessionService) DeleteByReference(ctx context.Context, reference string) error {
+	return s.delete(ctx,
+		func(ctx context.Context) (session.Session, error) { return s.repo.GetByReference(ctx, reference) },
+		func(ctx context.Context) error { return s.repo.DeleteByReference(ctx, reference) })
+}
+
+func (s *SessionService) delete(ctx context.Context, find func(context.Context) (session.Session, error), remove func(context.Context) error) error {
 	var deletedSession session.Session
 	err := composables.InTx(ctx, func(txCtx context.Context) error {
-		if ses, err := s.repo.GetByToken(txCtx, token); err != nil {
+		var err error
+		deletedSession, err = find(txCtx)
+		if err != nil {
 			return err
-		} else {
-			deletedSession = ses
 		}
-		return s.repo.Delete(txCtx, token)
+		return remove(txCtx)
 	})
 	if err != nil {
 		return err
@@ -172,6 +208,22 @@ func (s *SessionService) TerminateUserSession(ctx context.Context, userID uint, 
 	})
 }
 
+func (s *SessionService) TerminateUserSessionByReference(ctx context.Context, userID uint, token string) error {
+	return composables.InTx(ctx, func(txCtx context.Context) error {
+		if _, err := s.policy.AuthorizeUserTarget(txCtx, userID, "session.revoke"); err != nil {
+			return err
+		}
+		sess, err := s.repo.GetByReference(txCtx, token)
+		if err != nil {
+			return err
+		}
+		if sess.UserID() != userID {
+			return s.policy.InvalidSelection(txCtx, "session.revoke", "session", "")
+		}
+		return s.DeleteByReference(txCtx, token)
+	})
+}
+
 func (s *SessionService) TerminateOtherSessions(ctx context.Context, userID uint, currentToken string) (int, error) {
 	var deletedSessions []session.Session
 	var count int
@@ -183,7 +235,7 @@ func (s *SessionService) TerminateOtherSessions(ctx context.Context, userID uint
 		}
 		// Filter sessions to be deleted (all except current token)
 		for _, sess := range allSessions {
-			if sess.Token() != currentToken {
+			if sess.Reference() != session.TokenReference(currentToken) {
 				deletedSessions = append(deletedSessions, sess)
 			}
 		}

@@ -58,11 +58,24 @@ func WithStatus(status SessionStatus) Option {
 	}
 }
 
+func WithRestricted(restricted bool) Option {
+	return func(s *session) { s.restricted = restricted }
+}
+
+// WithReference explicitly constructs a management-only session representation.
+func WithReference(reference string) Option {
+	return func(s *session) { s.token = reference; s.reference = reference; s.hasCredential = false }
+}
+
 // --- Interface ---
 
 // Session represents a user session
 type Session interface {
+	// Token is the client credential after authentication, or a non-authenticating
+	// reference on sessions returned by list methods.
 	Token() string
+	Reference() string
+	HasCredential() bool
 	UserID() uint
 	TenantID() uuid.UUID
 	IP() string
@@ -72,6 +85,7 @@ type Session interface {
 	Audience() SessionAudience
 	Status() SessionStatus
 
+	IsRestricted() bool
 	IsExpired() bool
 	IsPending() bool
 	IsPendingOnboarding() bool
@@ -83,15 +97,18 @@ type Session interface {
 // New creates a new Session with required fields
 func New(token string, userID uint, tenantID uuid.UUID, ip, userAgent string, opts ...Option) Session {
 	s := &session{
-		token:     token,
-		userID:    userID,
-		tenantID:  tenantID,
-		ip:        ip,
-		userAgent: userAgent,
-		expiresAt: time.Now().Add(defaultSessionDuration),
-		createdAt: time.Now(),
-		audience:  "",
-		status:    StatusActive,
+		token:         token,
+		reference:     TokenReference(token),
+		hasCredential: true,
+		restricted:    IsRestrictedToken(token),
+		userID:        userID,
+		tenantID:      tenantID,
+		ip:            ip,
+		userAgent:     userAgent,
+		expiresAt:     time.Now().Add(defaultSessionDuration),
+		createdAt:     time.Now(),
+		audience:      "",
+		status:        StatusActive,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -100,16 +117,24 @@ func New(token string, userID uint, tenantID uuid.UUID, ip, userAgent string, op
 }
 
 type session struct {
-	token     string
-	userID    uint
-	tenantID  uuid.UUID
-	ip        string
-	userAgent string
-	expiresAt time.Time
-	createdAt time.Time
-	audience  SessionAudience
-	status    SessionStatus
+	token         string
+	reference     string
+	hasCredential bool
+	restricted    bool
+	userID        uint
+	tenantID      uuid.UUID
+	ip            string
+	userAgent     string
+	expiresAt     time.Time
+	createdAt     time.Time
+	audience      SessionAudience
+	status        SessionStatus
 }
+
+func (s *session) Reference() string   { return s.reference }
+func (s *session) HasCredential() bool { return s.hasCredential }
+
+func (s *session) IsRestricted() bool { return s.restricted }
 
 func (s *session) Token() string {
 	return s.token
