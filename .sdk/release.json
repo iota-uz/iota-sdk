@@ -1,0 +1,14 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Render charts.Chart after HTMX swaps under enforced nonce CSP, with built-in formatters and registered application callbacks."
+    },
+    {
+      "bump": "minor",
+      "summary": "Allow applications to configure explicit child iframe origins with CSPOptions.ExtraFrameOrigins while keeping script, connection, and parent framing policies separate."
+    }
+  ],
+  "source": "89184b800269f8769690f02200ea4f8a97e352ac",
+  "version": "0.68.0"
+}
