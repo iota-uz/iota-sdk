@@ -133,6 +133,65 @@ func TestCSP_ExtraOriginsAreReducedToOrigins(t *testing.T) {
 	assert.NotContains(t, policy, "javascript:")
 }
 
+func TestCSPPolicy_DefaultIsCompatible(t *testing.T) {
+	t.Parallel()
+
+	const want = "default-src 'self'; script-src 'self' 'nonce-test' 'unsafe-eval'; " +
+		"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; " +
+		"connect-src 'self' ws: wss:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; " +
+		"form-action 'self'; report-uri /__csp-report; report-to csp"
+	assert.Equal(t, want, CSPPolicy("test", nil))
+
+	rec, _ := serveCSP(t, CSPOptions{
+		Mode:              CSPModeEnforce,
+		ExtraFrameOrigins: []string{"https://*", "//preview.example.test"},
+		nonce:             func() (string, error) { return "test", nil },
+	}, httptest.NewRequest(http.MethodGet, "/", nil))
+	assert.Equal(t, want, rec.Header().Get("Content-Security-Policy"))
+}
+
+func TestCSP_ExtraFrameOriginsOnlyExtendFrameSrc(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		mode   string
+		header string
+	}{
+		{CSPModeReportOnly, "Content-Security-Policy-Report-Only"},
+		{CSPModeEnforce, "Content-Security-Policy"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			t.Parallel()
+			rec, nonce := serveCSP(t, CSPOptions{
+				Mode:         tc.mode,
+				ExtraOrigins: []string{"https://analytics.example.test/ingest"},
+				ExtraFrameOrigins: []string{
+					" HTTPS://PREVIEW.example.test:443/embed?key=value#section ",
+					"https://preview.example.test",
+					"http://viewer.example.test:8080/embed",
+					"http://viewer.example.test:08080",
+					"https://*.example.test",
+					"https://preview.example.test:*",
+					"https://preview.example.test:65536",
+					"https://:443",
+					"https://x.test; script-src *",
+					"data:text/html,preview",
+				},
+			}, httptest.NewRequest(http.MethodGet, "/", nil))
+
+			const frameDirective = "; frame-src 'self' https://preview.example.test http://viewer.example.test:8080"
+			policy := rec.Header().Get(tc.header)
+			require.Contains(t, policy, frameDirective+";")
+			assert.Equal(t, CSPPolicy(nonce, []string{"https://analytics.example.test"}),
+				strings.Replace(policy, frameDirective, "", 1))
+			assert.Equal(t, "SAMEORIGIN", rec.Header().Get("X-Frame-Options"))
+			if tc.mode == CSPModeReportOnly {
+				assert.Equal(t, framingOnlyPolicy, rec.Header().Get("Content-Security-Policy"))
+			}
+		})
+	}
+}
+
 func TestCSP_SkipPrefixes(t *testing.T) {
 	t.Parallel()
 

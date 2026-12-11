@@ -16,6 +16,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/config"
 	"github.com/iota-uz/iota-sdk/pkg/config/providers/static"
+	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/iota-uz/iota-sdk/pkg/server"
 )
 
@@ -63,6 +64,17 @@ func TestNew_WithoutSecurityHeadersRemovesThem(t *testing.T) {
 	assert.Empty(t, rec.Header().Get("X-Frame-Options"))
 	assert.Empty(t, rec.Header().Get("Content-Security-Policy"))
 	assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
+}
+
+func TestNew_AllowsConfiguredFrameOrigin(t *testing.T) {
+	srv, err := server.New(newTestRuntime(t), server.WithSecurityHeaders(middleware.CSPOptions{
+		ExtraFrameOrigins: []string{"https://preview.example.test/embed"},
+	}))
+	require.NoError(t, err)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/no-such-page", nil))
+	assert.Contains(t, rec.Header().Get("Content-Security-Policy-Report-Only"),
+		"frame-src 'self' https://preview.example.test;")
 }
 
 type testSessionGuard struct {
