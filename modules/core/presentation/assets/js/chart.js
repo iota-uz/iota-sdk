@@ -35,6 +35,15 @@
 		console.error('Chart rendering failed:', error);
 	}
 
+	function disposeChart(container) {
+		const chart = container.__apexChart;
+		if (!chart) return;
+		// ApexCharts does not cancel its pending resize redraw in destroy().
+		clearTimeout(chart.w.globals.resizeTimer);
+		chart.destroy();
+		container.__apexChart = null;
+	}
+
 	function createChart(container, options) {
 		const hiddenSeriesNames = (chart) => {
 			const globals = chart && chart.w && chart.w.globals;
@@ -164,7 +173,9 @@
 			const delay = dynamic && dynamic.enabled !== false
 				? Math.max(0, Number(dynamic.speed) || 350) + 32
 				: 0;
-			setTimeout(() => recomputeManualLogAxis(container, container.__apexChart || chartLike), delay);
+			setTimeout(() => {
+				if (ownsContainer()) recomputeManualLogAxis(container, container.__apexChart || chartLike);
+			}, delay);
 		}
 		const isCircularChart = (chartCtx) => {
 			const type = chartCtx && chartCtx.w && chartCtx.w.config && chartCtx.w.config.chart
@@ -210,10 +221,10 @@
 		}
 		const bindCircularLegend = (container) => {
 			const type = options.chart && options.chart.type;
-			if ((type !== 'pie' && type !== 'donut' && type !== 'polarArea') || container.__apexCircularLegendBound) {
+			if ((type !== 'pie' && type !== 'donut' && type !== 'polarArea') || container.__apexCircularLegend) {
 				return;
 			}
-			container.addEventListener('click', (event) => {
+			const listener = (event) => {
 				// Apex renders an SVG marker inside an HTML legend item. Walking the
 				// composed event path is reliable across that namespace/realm boundary,
 				// while Element.closest() can stop at the SVG root.
@@ -247,14 +258,15 @@
 				event.preventDefault();
 				event.stopImmediatePropagation();
 				setTimeout(() => {
-					if (!container.isConnected) return;
+					if (!ownsContainer()) return;
 					const names = hiddenSeriesNames(chartCtx);
 					container.__apexHiddenSeries = names;
 					writeSharedHidden(container, names);
 					scheduleManualLogAxisRecompute(container, chartCtx || container.__apexChart);
 				}, 0);
-			}, true);
-			container.__apexCircularLegendBound = true;
+			};
+			container.addEventListener('click', listener, true);
+			container.__apexCircularLegend = listener;
 		}
 		const bindSharedLegend = (container) => {
 			options.chart = options.chart || {};
@@ -275,7 +287,7 @@
 					// Read the chart that fired this click (chartCtx), not
 					// container.__apexChart — a re-render may have replaced the latter
 					// by the time this tick runs, which would publish the wrong set.
-					if (!container.isConnected) return;
+					if (!ownsContainer()) return;
 					const names = hiddenSeriesNames(chartCtx || container.__apexChart);
 					container.__apexHiddenSeries = names;
 					writeSharedHidden(container, names);
@@ -285,15 +297,16 @@
 			options.chart.events.__sdkSharedHiddenBound = true;
 		}
 
+		const ownsContainer = () => container.isConnected && charts.get(container) === scheduleRender;
 		const renderChart = () => {
-			if (!container.isConnected) return;
+			if (!ownsContainer()) return;
 			bindSharedLegend(container);
 			bindCircularLegend(container);
 			// Prefer the scope-shared selection (if any) so all charts in a tab group
 			// stay in sync; otherwise fall back to this chart's own state.
 			const sharedHidden = readSharedHidden(container);
 			const hidden = new Set(sharedHidden !== null ? sharedHidden : (container.__apexHiddenSeries || []));
-			if (container.__apexChart && typeof container.__apexChart.destroy === 'function') {
+			if (container.__apexChart) {
 				// When a shared scope exists it is the source of truth for the tab
 				// group; merging the outgoing chart's own hidden set would re-hide
 				// series the user un-hid elsewhere. Only fall back to it when there
@@ -301,8 +314,7 @@
 				if (sharedHidden === null) {
 					hiddenSeriesNames(container.__apexChart).forEach((name) => hidden.add(name));
 				}
-				container.__apexChart.destroy();
-				container.__apexChart = null;
+				disposeChart(container);
 			}
 			container.innerHTML = '';
 			container.__apexCircularOriginalSeries = Array.isArray(options.series)
@@ -312,7 +324,7 @@
 			container.__apexChart = chart;
 			container.__apexHiddenSeries = Array.from(hidden);
 			return Promise.resolve(chart.render()).then(() => {
-				if (!container.isConnected) return;
+				if (!ownsContainer()) return;
 				const globals = chart.w && chart.w.globals;
 				const seriesNames = (globals && globals.seriesNames) || [];
 				const names = seriesNames.length > 0 ? seriesNames : ((globals && globals.labels) || []);
@@ -345,18 +357,6 @@
 			container.__apexRenderPromise = Promise.resolve(pending).then(renderChart).catch(reportError);
 			return container.__apexRenderPromise;
 		}
-		const renderWhenReady = () => {
-			scheduleRender();
-			requestAnimationFrame(() => {
-				setTimeout(() => {
-					// Second pass is queued behind the first render() so it never
-					// destroys an instance whose mount() has not resolved yet.
-					scheduleRender();
-				}, 0);
-			});
-		};
-
-		renderWhenReady();
 		return scheduleRender;
 	}
 
@@ -369,29 +369,42 @@
 		root.querySelectorAll(selector).forEach(visit);
 	}
 
-	function resolveOptions(value, legacy) {
-		if (!value || typeof value !== 'object') return value;
-		if (Object.hasOwn(value, '$iotaChartCallback')) return callback(value.$iotaChartCallback);
-		if (Object.hasOwn(value, '$iotaChartLegacy')) {
-			const index = value.$iotaChartLegacy;
-			return Number.isInteger(index) ? legacy?.[index] : undefined;
+	function setCallback(options, path, resolve) {
+		if (!Array.isArray(path) || !path.length) return;
+		let parent = options;
+		for (const key of path.slice(0, -1)) {
+			if (!parent || typeof parent !== 'object' || !Object.hasOwn(parent, key)) return;
+			parent = parent[key];
 		}
-		for (const key of Object.keys(value)) {
-			const resolved = key === '__proto__' || key === 'constructor' || key === 'prototype'
-				? undefined
-				: resolveOptions(value[key], legacy);
-			if (resolved === undefined) delete value[key];
-			else value[key] = resolved;
+		const key = path.at(-1);
+		if (!parent || typeof parent !== 'object' || !Object.hasOwn(parent, key) || parent[key] !== null) return;
+		const value = resolve();
+		if (value === undefined) delete parent[key];
+		else parent[key] = value;
+	}
+
+	function resolveOptions(container) {
+		const { options, callbacks = [], legacy = [] } = JSON.parse(container.dataset.iotaChartOptions, (key, value) =>
+			key === '__proto__' || key === 'constructor' || key === 'prototype' ? undefined : value);
+		const rawCallbacks = container.__iotaChartLegacy?.();
+		for (const { path, reference } of callbacks) {
+			setCallback(options, path, () => callback(reference));
 		}
-		return value;
+		legacy.forEach((path, index) => {
+			setCallback(options, path, () => rawCallbacks?.[index]);
+		});
+		return options;
 	}
 
 	function mount(container) {
 		if (!container.isConnected || charts.has(container)) return;
 		try {
-			const legacy = container.__iotaChartLegacy?.();
-			const options = resolveOptions(JSON.parse(container.dataset.iotaChartOptions), legacy);
-			charts.set(container, createChart(container, options));
+			const render = createChart(container, resolveOptions(container));
+			charts.set(container, render);
+			render();
+			requestAnimationFrame(() => setTimeout(() => {
+				if (charts.get(container) === render) render();
+			}, 0));
 		} catch (error) {
 			reportError(error);
 		}
@@ -399,10 +412,13 @@
 
 	function unmount(container) {
 		if (container.isConnected || !charts.delete(container)) return;
+		if (container.__apexCircularLegend) {
+			container.removeEventListener('click', container.__apexCircularLegend, true);
+			delete container.__apexCircularLegend;
+		}
 		container.__apexRenderPromise.then(() => {
 			if (container.isConnected) return;
-			container.__apexChart?.destroy();
-			container.__apexChart = null;
+			disposeChart(container);
 		}).catch(reportError);
 	}
 

@@ -21,28 +21,42 @@ func Callback(name string, args ...any) templ.JSExpression {
 	return templ.JSExpression(callbackPrefix + string(ref) + ")")
 }
 
+type chartCallback struct {
+	Path      []string        `json:"path"`
+	Reference json.RawMessage `json:"reference"`
+}
+
+type chartPayload struct {
+	Options   json.RawMessage `json:"options"`
+	Callbacks []chartCallback `json:"callbacks,omitempty"`
+	Legacy    [][]string      `json:"legacy,omitempty"`
+}
+
 func chartOptions(options ChartOptions) (string, templ.JSExpression, error) {
+	var payload chartPayload
 	var legacy []string
-	data, err := js.ToJSON(options, func(expr string) (json.RawMessage, error) {
+	data, err := js.ToJSON(options, func(path []string, expr string) (json.RawMessage, error) {
 		if ref, ok := strings.CutPrefix(expr, callbackPrefix); ok {
-			if ref, ok := strings.CutSuffix(ref, ")"); ok && json.Valid([]byte(ref)) {
-				return json.Marshal(struct {
-					Callback json.RawMessage `json:"$iotaChartCallback"`
-				}{json.RawMessage(ref)})
+			if ref, ok := strings.CutSuffix(ref, ")"); ok && strings.HasPrefix(ref, "[") && json.Valid([]byte(ref)) {
+				payload.Callbacks = append(payload.Callbacks, chartCallback{Path: path, Reference: json.RawMessage(ref)})
+				return json.RawMessage("null"), nil
 			}
 		}
 
-		index := len(legacy)
+		payload.Legacy = append(payload.Legacy, path)
 		legacy = append(legacy, "("+expr+")")
-		return json.Marshal(struct {
-			Index int `json:"$iotaChartLegacy"`
-		}{index})
+		return json.RawMessage("null"), nil
 	})
 	if err != nil {
 		return "", "", err
 	}
-	if len(legacy) == 0 {
-		return data, "", nil
+	payload.Options = json.RawMessage(data)
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return "", "", err
 	}
-	return data, templ.JSExpression("[" + strings.Join(legacy, ",\n") + "\n]"), nil
+	if len(legacy) == 0 {
+		return string(encoded), "", nil
+	}
+	return string(encoded), templ.JSExpression("[" + strings.Join(legacy, ",\n") + "\n]"), nil
 }

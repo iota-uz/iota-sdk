@@ -3,6 +3,8 @@ package charts
 
 import (
 	"fmt"
+	"math"
+	"strings"
 
 	"github.com/a-h/templ"
 )
@@ -104,6 +106,13 @@ func LabeledCount(locale, label string) templ.JSExpression {
 //	// 500000 → "500,000 USD"
 //	// 2500000 → "2.5M USD"
 func Conditional(jsCondition string, trueBranch, falseBranch templ.JSExpression) templ.JSExpression {
+	const identity = "function(value) { return value; }"
+	if strings.TrimSpace(string(trueBranch)) == "" {
+		trueBranch = identity
+	}
+	if strings.TrimSpace(string(falseBranch)) == "" {
+		falseBranch = identity
+	}
 	return templ.JSExpression(fmt.Sprintf("function(value) { return (%s) ? (%s).apply(this, arguments) : (%s).apply(this, arguments); }",
 		jsCondition, trueBranch, falseBranch))
 }
@@ -140,5 +149,12 @@ func Percentage(decimals int) templ.JSExpression {
 //	// 500000 → "500,000 USD"
 //	// 2500000 → "2.5M USD"
 func ConditionalCurrency(locale, currency string, threshold float64) templ.JSExpression {
-	return Callback("conditionalCurrency", locale, currency, threshold)
+	switch {
+	case math.IsNaN(threshold), math.IsInf(threshold, 1):
+		return FullCurrency(locale, currency)
+	case math.IsInf(threshold, -1):
+		return AbbreviatedCurrency(locale, currency)
+	default:
+		return Callback("conditionalCurrency", locale, currency, threshold)
+	}
 }

@@ -19,7 +19,9 @@ func TestChartOptionsCallbackEncoding(t *testing.T) {
 				DataPointSelection: Callback("reports.drilldown", 42, label),
 			},
 		},
-		Series: []Series{{Name: label, Data: []any{12}}},
+		Series: []Series{{Name: label, Data: []any{
+			map[string]any{"x": "April", "y": 12, "$iotaChartCallback": []string{"count"}, "$iotaChartLegacy": "metadata"},
+		}}},
 		Responsive: []ResponsiveBreakpoint{{
 			Breakpoint: 500,
 			Options: ResponsiveOptions{
@@ -30,11 +32,15 @@ func TestChartOptionsCallbackEncoding(t *testing.T) {
 	data, legacy, err := chartOptions(options)
 	require.NoError(t, err)
 	require.JSONEq(t, `{
-		"chart":{"type":"bar","toolbar":{"show":false},"events":{"dataPointSelection":{"$iotaChartCallback":["reports.drilldown",42,"</script><quoted \"label\">"]}}},
-		"series":[{"name":"</script><quoted \"label\">","data":[12]}],
-		"xaxis":{},
-		"yaxis":[],
-		"responsive":[{"breakpoint":500,"options":{"yaxis":[{"labels":{"formatter":{"$iotaChartLegacy":0}}}]}}]
+		"options":{
+			"chart":{"type":"bar","toolbar":{"show":false},"events":{"dataPointSelection":null}},
+			"series":[{"name":"</script><quoted \"label\">","data":[{"x":"April","y":12,"$iotaChartCallback":["count"],"$iotaChartLegacy":"metadata"}]}],
+			"xaxis":{},
+			"yaxis":[],
+			"responsive":[{"breakpoint":500,"options":{"yaxis":[{"labels":{"formatter":null}}]}}]
+		},
+		"callbacks":[{"path":["chart","events","dataPointSelection"],"reference":["reports.drilldown",42,"</script><quoted \"label\">"]}],
+		"legacy":[["responsive","0","options","yaxis","0","labels","formatter"]]
 	}`, data)
 	require.Equal(t, "[("+raw+")\n]", string(legacy))
 	require.NotContains(t, data, "</script>")

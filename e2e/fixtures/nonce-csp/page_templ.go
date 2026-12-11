@@ -354,8 +354,14 @@ func policyChart(count float64, selection templ.JSExpression) templ.Component {
 				},
 				DataLabels: &charts.DataLabels{Enabled: true, Formatter: charts.LabeledCount("en-US", "policies")},
 				Series: []charts.Series{
-					{Name: "Issued", Data: []interface{}{count, count + 3}},
-					{Name: "Renewed", Data: []interface{}{10, 14}},
+					{Name: "Issued", Data: []interface{}{
+						map[string]any{"x": "April", "y": count, "$iotaChartLegacy": "metadata", "$iotaChartCallback": []string{"count"}},
+						map[string]any{"x": "May", "y": count + 3},
+					}},
+					{Name: "Renewed", Data: []interface{}{
+						map[string]any{"x": "April", "y": 10},
+						map[string]any{"x": "May", "y": 14},
+					}},
 				},
 				XAxis: charts.XAxisConfig{Categories: []string{"April", "May"}},
 			},

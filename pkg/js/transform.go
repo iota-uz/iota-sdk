@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -13,7 +15,7 @@ import (
 // It supports basic types, nested structs, maps, slices, and can include
 // function references.
 func ToJS(v interface{}) (string, error) {
-	return (encoder{}).encode(reflect.ValueOf(v))
+	return (encoder{}).encode(reflect.ValueOf(v), nil)
 }
 
 // MustToJS is like ToJS but panics if an error occurs.
@@ -34,17 +36,34 @@ func MustToJS(v interface{}) string {
 }
 
 // ToJSON encodes the same option structure as ToJS, using encodeExpression
-// to replace typed JavaScript expressions with JSON values.
-func ToJSON(v any, encodeExpression func(string) (json.RawMessage, error)) (string, error) {
-	return (encoder{expression: encodeExpression}).encode(reflect.ValueOf(v))
+// to replace typed JavaScript expressions with JSON values. The hook receives
+// the expression's path as object keys or decimal array indexes. A nil hook
+// rejects values containing JavaScript expressions.
+func ToJSON(v any, encodeExpression func(path []string, expression string) (json.RawMessage, error)) (string, error) {
+	return (encoder{jsonMode: true, expression: encodeExpression}).encode(reflect.ValueOf(v), nil)
 }
 
 type encoder struct {
-	expression func(string) (json.RawMessage, error)
+	jsonMode   bool
+	expression func([]string, string) (json.RawMessage, error)
+}
+
+func (e encoder) childPath(path []string, key string) []string {
+	if !e.jsonMode {
+		return nil
+	}
+	return append(path, key)
+}
+
+func (e encoder) childIndex(path []string, index int) []string {
+	if !e.jsonMode {
+		return nil
+	}
+	return append(path, strconv.Itoa(index))
 }
 
 func (e encoder) quote(s string) string {
-	if e.expression != nil {
+	if e.jsonMode {
 		encoded, _ := json.Marshal(s) //nolint:errchkjson // A string always encodes as JSON.
 		return string(encoded)
 	}
@@ -57,7 +76,7 @@ func (e encoder) quote(s string) string {
 	return fmt.Sprintf("'%s'", s)
 }
 
-func (e encoder) encode(v reflect.Value) (string, error) {
+func (e encoder) encode(v reflect.Value, path []string) (string, error) {
 	// Handle nil values
 	if !v.IsValid() || (v.Kind() == reflect.Ptr && v.IsNil()) {
 		return "null", nil
@@ -65,14 +84,23 @@ func (e encoder) encode(v reflect.Value) (string, error) {
 
 	// Dereference pointers
 	if v.Kind() == reflect.Ptr {
-		return e.encode(v.Elem())
+		return e.encode(v.Elem(), path)
 	}
 
 	// Check if the value is a templ.JSExpression
 	if v.Type().String() == "templ.JSExpression" {
-		if e.expression != nil {
-			encoded, err := e.expression(v.String())
-			return string(encoded), err
+		if e.jsonMode {
+			if e.expression == nil {
+				return "", fmt.Errorf("cannot encode JavaScript expression at %v as JSON without a hook", path)
+			}
+			encoded, err := e.expression(slices.Clone(path), v.String())
+			if err != nil {
+				return "", err
+			}
+			if !json.Valid(encoded) {
+				return "", fmt.Errorf("invalid JSON for JavaScript expression at %v", path)
+			}
+			return string(encoded), nil
 		}
 		return v.String(), nil
 	}
@@ -92,7 +120,7 @@ func (e encoder) encode(v reflect.Value) (string, error) {
 
 	case reflect.Float32, reflect.Float64:
 		value := v.Float()
-		if e.expression != nil && (math.IsNaN(value) || math.IsInf(value, 0)) {
+		if e.jsonMode && (math.IsNaN(value) || math.IsInf(value, 0)) {
 			return "null", nil
 		}
 		return fmt.Sprintf("%v", value), nil
@@ -104,7 +132,7 @@ func (e encoder) encode(v reflect.Value) (string, error) {
 		return e.quote(v.String()), nil
 
 	case reflect.Func:
-		if e.expression != nil {
+		if e.jsonMode {
 			return "", fmt.Errorf("cannot encode Go function %s as JSON", v.Type())
 		}
 		// For function types, we create a placeholder that can be filled in
@@ -113,7 +141,7 @@ func (e encoder) encode(v reflect.Value) (string, error) {
 
 	case reflect.Interface:
 		// Unwrap interface and recursively process the contained value
-		return e.encode(v.Elem())
+		return e.encode(v.Elem(), path)
 
 	case reflect.Chan, reflect.Ptr, reflect.UnsafePointer, reflect.Uintptr:
 		// For these types, try to marshal to JSON if possible
@@ -130,7 +158,7 @@ func (e encoder) encode(v reflect.Value) (string, error) {
 
 		parts := make([]string, 0, v.Len())
 		for i := 0; i < v.Len(); i++ {
-			part, err := e.encode(v.Index(i))
+			part, err := e.encode(v.Index(i), e.childIndex(path, i))
 			if err != nil {
 				return "", err
 			}
@@ -159,14 +187,14 @@ func (e encoder) encode(v reflect.Value) (string, error) {
 				keyStr = string(keyBytes)
 			}
 
-			valueStr, err := e.encode(val)
+			valueStr, err := e.encode(val, e.childPath(path, keyStr))
 			if err != nil {
 				return "", err
 			}
 
 			// Format the key appropriately for JS
 			keyJS := keyStr
-			if e.expression != nil {
+			if e.jsonMode {
 				keyJS = e.quote(keyStr)
 			} else if k.Kind() == reflect.String {
 				keyJS = fmt.Sprintf("'%s'", strings.ReplaceAll(keyStr, "'", "\\'"))
@@ -257,7 +285,7 @@ func (e encoder) encode(v reflect.Value) (string, error) {
 				}
 			}
 
-			valueStr, err := e.encode(fieldValue)
+			valueStr, err := e.encode(fieldValue, e.childPath(path, fieldName))
 			if err != nil {
 				return "", err
 			}

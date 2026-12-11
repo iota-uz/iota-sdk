@@ -2,6 +2,7 @@ package charts_test
 
 import (
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/a-h/templ"
@@ -309,4 +310,22 @@ func TestConditionalCurrency(t *testing.T) {
 				tt.locale, tt.currency, tt.threshold), string(result))
 		})
 	}
+}
+
+func TestConditionalEmptyBranches(t *testing.T) {
+	t.Parallel()
+
+	formatter := charts.Count("en-US")
+	assert.Contains(t, string(charts.Conditional("value > 0", formatter, "")),
+		": (function(value) { return value; }).apply(this, arguments)")
+	assert.Contains(t, string(charts.Conditional("value > 0", " ", formatter)),
+		"? (function(value) { return value; }).apply(this, arguments)")
+}
+
+func TestConditionalCurrencyNonfiniteThreshold(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, charts.FullCurrency("en-US", "USD"), charts.ConditionalCurrency("en-US", "USD", math.NaN()))
+	assert.Equal(t, charts.FullCurrency("en-US", "USD"), charts.ConditionalCurrency("en-US", "USD", math.Inf(1)))
+	assert.Equal(t, charts.AbbreviatedCurrency("en-US", "USD"), charts.ConditionalCurrency("en-US", "USD", math.Inf(-1)))
 }
