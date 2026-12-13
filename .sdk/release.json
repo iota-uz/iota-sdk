@@ -1,0 +1,18 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Render charts.Chart after HTMX swaps under enforced nonce CSP, with built-in formatters and registered application callbacks."
+    },
+    {
+      "bump": "minor",
+      "summary": "Allow applications to configure explicit child iframe origins with CSPOptions.ExtraFrameOrigins while keeping script, connection, and parent framing policies separate."
+    },
+    {
+      "bump": "patch",
+      "summary": "Preserve public messages and localization arguments from typed runtime setting validators in settings API responses and inline value errors."
+    }
+  ],
+  "source": "d170ddc5423a321ca0c202de905d00e890b7a46a",
+  "version": "0.68.0"
+}
