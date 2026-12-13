@@ -9,8 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestValidationFailedError_ContextWrappers(t *testing.T) {
+func TestValidationFailedError_PublicMessage(t *testing.T) {
 	const fallback = "Check the supplied information."
+	const minimum = "minimum is 10"
+	publicError := serrors.NewInvalid("private diagnostic").WithPublic(serrors.Message{Text: minimum})
 	for _, tt := range []struct {
 		name    string
 		err     error
@@ -29,6 +31,21 @@ func TestValidationFailedError_ContextWrappers(t *testing.T) {
 		{
 			name:    "classified error joined after cancellation",
 			err:     errors.Join(context.Canceled, serrors.NewInternal("private diagnostic")),
+			message: fallback,
+		},
+		{
+			name:    "public message joined after cancellation",
+			err:     errors.Join(context.Canceled, publicError),
+			message: minimum,
+		},
+		{
+			name:    "public message joined before cancellation",
+			err:     errors.Join(publicError, context.Canceled),
+			message: minimum,
+		},
+		{
+			name:    "first explicit code has no public message",
+			err:     errors.Join(context.Canceled, serrors.NewInternal("private diagnostic"), publicError),
 			message: fallback,
 		},
 	} {

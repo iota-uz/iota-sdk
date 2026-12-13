@@ -312,14 +312,6 @@ func CodeOf(err error) Code {
 
 func HasCode(err error, code Code) bool { return err != nil && CodeOf(err) == code }
 
-// HasExplicitCode reports whether any wrapped error carries a code set by serrors.
-func HasExplicitCode(err error) bool {
-	return walk(err, func(err error) bool {
-		e, ok := err.(*Error)
-		return ok && e.code != 0
-	})
-}
-
 // frame selects the first explicit classification, so outer Internal cannot
 // accidentally inherit public fields or messages from an inner client error.
 func frame(err error) *Error {
@@ -379,6 +371,22 @@ func MessageOf(err error) Message {
 	}
 	return Message{}
 }
+
+// ExplicitMessageOf returns the public message of the first explicitly coded
+// error, skipping context sentinels. The boolean reports whether such an error
+// was found, even when it has no public message.
+func ExplicitMessageOf(err error) (Message, bool) {
+	var message Message
+	found := walk(err, func(err error) bool {
+		if e, ok := err.(*Error); ok && e.code != 0 {
+			message = cloneMessage(e.public)
+			return true
+		}
+		return false
+	})
+	return message, found
+}
+
 func Multi(errs ...error) error { return errors.Join(errs...) }
 
 func cloneMessage(m Message) Message {

@@ -1175,8 +1175,8 @@ func invalidValueError(op serrors.Op, err error) error {
 
 func validationFailedError(op serrors.Op, err error) error {
 	diagnostic := err.Error()
-	message := serrors.MessageOf(err)
-	if !serrors.HasExplicitCode(err) {
+	message, classified := serrors.ExplicitMessageOf(err)
+	if !classified {
 		message = serrors.Message{Text: diagnostic}
 	}
 
