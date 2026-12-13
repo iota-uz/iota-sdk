@@ -1174,16 +1174,22 @@ func invalidValueError(op serrors.Op, err error) error {
 }
 
 func validationFailedError(op serrors.Op, err error) error {
+	diagnostic := err.Error()
+	message, classified := serrors.ExplicitMessageOf(err)
+	if !classified {
+		message = serrors.Message{Text: diagnostic}
+	}
+
 	cause := fmt.Errorf("%w: %w", ErrValidationFailed, err)
-	return serrors.New(serrors.Invalid, err.Error()).
+	return serrors.New(serrors.Invalid, diagnostic).
 		WithOp(op).
 		WithCause(cause).
 		WithReason("validation_failed").
-		WithPublic(serrors.Message{Text: err.Error()}).
+		WithPublic(message).
 		WithFields(serrors.FieldViolation{
 			Field:   "value",
 			Reason:  "validation_failed",
-			Message: serrors.Message{Text: err.Error()},
+			Message: message,
 		})
 }
 

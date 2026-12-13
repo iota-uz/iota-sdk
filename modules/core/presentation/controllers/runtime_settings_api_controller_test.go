@@ -4,10 +4,12 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/iota-uz/go-i18n/v2/i18n"
 	"github.com/iota-uz/iota-sdk/modules/core"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	coreperms "github.com/iota-uz/iota-sdk/modules/core/permissions"
@@ -18,10 +20,14 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	"github.com/iota-uz/iota-sdk/pkg/rbac"
 	"github.com/iota-uz/iota-sdk/pkg/runtimesettings"
+	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/iota-uz/iota-sdk/pkg/serrors/serrorhttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/language"
 )
+
+const timeoutMinimumMessageID = "TestRuntimeSettings.TimeoutMinimum"
 
 type runtimeSettingsTestComponent struct {
 	defs []runtimesettings.Definition
@@ -79,6 +85,17 @@ func setupRuntimeSettingsAPITest(t *testing.T, perms ...permission.Permission) (
 			Default:         30 * time.Second,
 			ReadPermission:  coreperms.RuntimeSettingsRead,
 			WritePermission: coreperms.RuntimeSettingsUpdate,
+			Validate: func(v any) error {
+				const minimum = 10 * time.Second
+				if v.(time.Duration) < minimum {
+					return fmt.Errorf("timeout validation: %w", serrors.NewInvalid("adapter timeout below minimum").
+						WithPublic(serrors.Message{
+							ID:   timeoutMinimumMessageID,
+							Args: map[string]serrors.Value{"Minimum": serrors.Text(minimum.String())},
+						}))
+				}
+				return nil
+			},
 		},
 		{
 			Key:      "edo.mode",
@@ -184,7 +201,10 @@ func TestRuntimeSettingsAPI_UpdateValidationRequireReasonConcurrencyResetAndHist
 		Expect(t).
 		Status(http.StatusBadRequest)
 	require.NoError(t, json.Unmarshal([]byte(valResp.Body()), &problem))
-	assert.Contains(t, problem.Detail, "BRV must be at least 100000 UZS")
+	const brvMinimumMessage = "BRV must be at least 100000 UZS"
+	assert.Equal(t, brvMinimumMessage, problem.Detail)
+	assert.Equal(t, serrors.Reason("validation_failed"), problem.Reason)
+	assert.Equal(t, []serrors.PublicField{{Field: "value", Reason: "validation_failed", Message: brvMinimumMessage}}, problem.Fields)
 
 	// 3. Invalid JSON type for int64 (float / string) returns 400.
 	suite.PUT("/api/settings/runtime/insurance.brv").
@@ -280,6 +300,57 @@ func TestRuntimeSettingsAPI_UpdateValidationRequireReasonConcurrencyResetAndHist
 	assert.Equal(t, "Rollout complete", histPage.Items[0].Reason)
 	assert.Equal(t, true, histPage.Items[0].OldValue)
 	assert.Equal(t, false, histPage.Items[0].NewValue)
+}
+
+func TestRuntimeSettingsAPI_LocalizesTypedValidationError(t *testing.T) {
+	suite, store := setupRuntimeSettingsAPITest(t, coreperms.RuntimeSettingsRead, coreperms.RuntimeSettingsUpdate)
+	bundle := suite.Environment().App.Bundle()
+	require.NoError(t, bundle.AddMessages(language.English, &i18n.Message{
+		ID: timeoutMinimumMessageID, Other: "Timeout must be at least {{.Minimum}}.",
+	}))
+	require.NoError(t, bundle.AddMessages(language.Russian, &i18n.Message{
+		ID: timeoutMinimumMessageID, Other: "Время ожидания должно быть не меньше {{.Minimum}}.",
+	}))
+
+	const key = "edo.timeout"
+	const path = "/api/settings/runtime/" + key
+	suite.PUT(path).JSON(map[string]any{"value": "45s"}).Expect(t).Status(http.StatusOK)
+
+	for _, tt := range []struct {
+		locale  string
+		message string
+	}{
+		{locale: "en", message: "Timeout must be at least 10s."},
+		{locale: "ru", message: "Время ожидания должно быть не меньше 10s."},
+	} {
+		t.Run(tt.locale, func(t *testing.T) {
+			resp := suite.PUT(path).
+				Header("Accept-Language", tt.locale).
+				JSON(map[string]any{"value": "5s", "revision": 1}).
+				Expect(t).
+				Status(http.StatusBadRequest)
+			var problem serrorhttp.Problem
+			require.NoError(t, json.Unmarshal([]byte(resp.Body()), &problem))
+			assert.Equal(t, "invalid", problem.Code)
+			assert.Equal(t, serrors.Reason("validation_failed"), problem.Reason)
+			assert.Equal(t, tt.message, problem.Detail)
+			assert.Equal(t, []serrors.PublicField{{Field: "value", Reason: "validation_failed", Message: tt.message}}, problem.Fields)
+		})
+	}
+
+	ctx := suite.Environment().Ctx
+	_, err := store.Set(ctx, key, 5*time.Second, "")
+	require.ErrorIs(t, err, runtimesettings.ErrValidationFailed)
+
+	resp := suite.GET(path).Expect(t).Status(http.StatusOK)
+	var current controllers.RuntimeSettingResponse
+	require.NoError(t, json.Unmarshal([]byte(resp.Body()), &current))
+	assert.Equal(t, "45s", current.Value)
+	assert.Equal(t, int64(1), current.Revision)
+
+	history, err := store.History(ctx, key, runtimesettings.HistoryOptions{Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), history.Total)
 }
 
 func TestSystemInfo_RendersReadableActiveRuntimeSettingOverrides(t *testing.T) {
