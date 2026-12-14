@@ -377,7 +377,7 @@ function GroupTabs(props: {
             class={`-mb-px inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-t-md border-b-2 px-3 pb-2.5 pt-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 ${selected() ? 'border-brand text-100' : 'border-transparent text-200 hover:border-default hover:text-100'}`}
             onClick={() => props.onSelect(key)} data-testid="group-tab" data-group={key} data-count={tab().count}>
             <span>{tab().label}</span>
-            <span class={`min-w-[1.5rem] rounded-full px-1.5 py-0.5 text-center text-xs font-medium tabular-nums ${selected() ? 'bg-badge-blue text-blue' : 'bg-badge-gray text-200'}`} data-testid="group-tab-count">{tab().count}</span>
+            <span class={`min-w-[1.5rem] rounded-full px-1.5 py-0.5 text-center text-xs font-medium tabular-nums ${selected() ? 'bg-primary-500 text-white' : 'bg-badge-gray text-200'}`} data-testid="group-tab-count">{tab().count}</span>
           </button>
         )
       }}</For>
