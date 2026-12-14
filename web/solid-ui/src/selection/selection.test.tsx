@@ -199,6 +199,87 @@ describe('Combobox', () => {
     searchInput!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outside }))
     expect(searchFocusOut).toHaveBeenCalledWith('search-ctx', expect.any(FocusEvent))
   })
+
+  it('focuses the input when opening via the toggle arrow from outside focus so Escape dismisses the list', () => {
+    const openChanges = vi.fn()
+    const outside = document.createElement('input')
+    document.body.append(outside)
+    try {
+      mount(() => (
+        <Combobox
+          searchable
+          onOpenChange={openChanges}
+          options={[{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }]}
+        />
+      ))
+      const input = host.querySelector<HTMLInputElement>('[role="combobox"]')!
+      const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="Toggle options"]')!
+
+      outside.focus()
+      expect(document.activeElement).toBe(outside)
+
+      toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      toggle.click()
+
+      expect(input.getAttribute('aria-expanded')).toBe('true')
+      expect(host.querySelector('[role="listbox"]')).not.toBeNull()
+      expect(document.activeElement).toBe(input)
+      expect(openChanges).toHaveBeenCalledTimes(1)
+      expect(openChanges).toHaveBeenLastCalledWith(true)
+
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      expect(input.getAttribute('aria-expanded')).toBe('false')
+      expect(host.querySelector('[role="listbox"]')).toBeNull()
+      expect(openChanges).toHaveBeenLastCalledWith(false)
+
+      // Opening again via toggle and clicking toggle again explicitly closes without reopening.
+      outside.focus()
+      toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      toggle.click()
+      expect(input.getAttribute('aria-expanded')).toBe('true')
+      toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      toggle.click()
+      expect(input.getAttribute('aria-expanded')).toBe('false')
+      expect(host.querySelector('[role="listbox"]')).toBeNull()
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it('preserves controlled open behavior when opening via the toggle arrow from outside focus', () => {
+    const [controlledOpen, setControlledOpen] = createSignal(false)
+    const openChanges = vi.fn((next: boolean) => setControlledOpen(next))
+    const outside = document.createElement('input')
+    document.body.append(outside)
+    try {
+      mount(() => (
+        <Combobox
+          searchable
+          open={controlledOpen()}
+          onOpenChange={openChanges}
+          options={[{ value: 'one', label: 'One' }]}
+        />
+      ))
+      const input = host.querySelector<HTMLInputElement>('[role="combobox"]')!
+      const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="Toggle options"]')!
+
+      outside.focus()
+      toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      toggle.click()
+
+      expect(openChanges).toHaveBeenCalledTimes(1)
+      expect(openChanges).toHaveBeenLastCalledWith(true)
+      expect(document.activeElement).toBe(input)
+      expect(input.getAttribute('aria-expanded')).toBe('true')
+
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      expect(openChanges).toHaveBeenCalledTimes(2)
+      expect(openChanges).toHaveBeenLastCalledWith(false)
+      expect(input.getAttribute('aria-expanded')).toBe('false')
+    } finally {
+      outside.remove()
+    }
+  })
 })
 
 describe('SearchSelect', () => {

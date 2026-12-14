@@ -295,7 +295,20 @@ export function Combobox(props: ComboboxProps) {
             onInput={(event) => search(event.currentTarget.value)}
             onKeyDown={keydown}
           />
-          <button class={classes('inline-flex duration-200 cursor-pointer ml-auto', open() && 'rotate-180')} tabindex="-1" type="button" aria-label="Toggle options" disabled={inactive()} onMouseDown={(event) => event.preventDefault()} onClick={() => !inactive() && setOpen((value) => !value)}>
+          <button
+            class={classes('inline-flex duration-200 cursor-pointer ml-auto', open() && 'rotate-180')}
+            tabindex="-1"
+            type="button"
+            aria-label="Toggle options"
+            disabled={inactive()}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              if (inactive()) return
+              const nextOpen = !open()
+              setOpen(nextOpen)
+              if (nextOpen) focusInputWithoutOpen()
+            }}
+          >
             <CaretDownIcon size={16} />
           </button>
         </div>

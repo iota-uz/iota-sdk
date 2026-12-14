@@ -1,9 +1,9 @@
 {
-  "sdkCommit": "19a6adb5ecdbf3b152e2424b0a4c7bf3e75cf419",
+  "sdkCommit": "4bd8a7ed3a40dadf003dbeb2323071bfc15d0946",
   "releasePlaceholder": "0.0.0-iota-automations-release",
   "protocolVersion": "1.0.0",
-  "entry": "assets/automations-C5CKxm2N.js",
+  "entry": "assets/automations-ZvHiUc0M.js",
   "styles": [
-    "assets/automations-ffuySXBy.css"
+    "assets/automations-BrRddUvW.css"
   ]
 }

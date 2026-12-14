@@ -74,15 +74,31 @@ export function TableContent(props: TableContentProps) {
   const tableColumns = createMemo(() => {
     const current = columns()
     if (!hasHeaderSettingsOverlay()) return current
-    let lastVisible = -1
-    for (let index = current.length - 1; index >= 0; index--) {
-      if (current[index]?.visible !== false) {
-        lastVisible = index
-        break
+    const lastVisibleAt = (maxPriority?: number) => {
+      for (let index = current.length - 1; index >= 0; index--) {
+        const col = current[index]
+        if (!col || col.visible === false) continue
+        if (maxPriority !== undefined && (col.priority ?? 0) >= maxPriority) continue
+        return index
       }
+      return -1
     }
-    if (lastVisible < 0) return current
-    return current.map((column, index) => index === lastVisible ? { ...column, headerClass: classes(column.headerClass, 'pr-11') } : column)
+    const lastSm = lastVisibleAt(2)
+    const lastMd = lastVisibleAt(3)
+    const lastLg = lastVisibleAt()
+    return current.map((column, index) => {
+      const sm = index === lastSm
+      const md = index === lastMd
+      const lg = index === lastLg
+      let clearance: string | undefined
+      if (sm && md && lg) clearance = 'pr-11'
+      else if (sm && md) clearance = 'max-lg:pr-11'
+      else if (md && lg) clearance = 'md:pr-11'
+      else if (sm) clearance = 'max-md:pr-11'
+      else if (md) clearance = 'md:max-lg:pr-11'
+      else if (lg) clearance = 'lg:pr-11'
+      return clearance ? { ...column, headerClass: classes(column.headerClass, clearance) } : column
+    })
   })
   const openSettings = () => { setSettingsOpen(true); local.onOpenSettings?.() }
   return <div class={classes('bg-surface-600 border border-subtle rounded-lg', local.fullHeight && 'flex flex-col h-full min-h-0 overflow-hidden')}><Show when={hasToolbarControls()}><div data-table-toolbar class={classes('p-4 flex gap-3', local.stackedToolbar ? 'flex-col' : 'flex-col md:flex-row items-center', local.fullHeight && 'shrink-0')}><Show when={!local.withoutSearch}><div class={classes('flex items-center gap-3', !local.stackedToolbar && 'flex-1')}><div class="flex-1 min-w-0"><Input name="Search" value={local.search ?? ''} placeholder={local.searchPlaceholder ?? 'Search'} addonLeft={<span aria-hidden="true">⌕</span>} addonRight={local.searchClearable ? <SearchClearButton visible={Boolean(local.search)} onClear={() => local.onSearchChange?.('')} /> : undefined} onInput={(event) => local.onSearchChange?.(event.currentTarget.value)} /></div>{local.stackedToolbar && local.configurable && <TableSettingsTrigger onClick={openSettings} />}</div></Show><Show when={local.stackedToolbar && local.withoutSearch} fallback={<>{local.filters && <div class="hidden md:flex gap-3 h-full">{local.filters}</div>}{local.actions && <div class="hidden md:flex gap-3 ml-auto h-full">{local.actions}</div>}{!local.stackedToolbar && local.configurable && <TableSettingsTrigger onClick={openSettings} />}</>}><div class="flex items-center gap-3">{local.filters && <div class="hidden md:flex gap-3 flex-1 min-w-0">{local.filters}</div>}{local.actions && <div class="hidden md:flex gap-3 ml-auto">{local.actions}</div>}{local.configurable && <TableSettingsTrigger onClick={openSettings} />}</div></Show></div></Show><div class={classes('relative', local.fullHeight ? 'flex-1 min-h-0' : 'overflow-x-auto')}>{hasHeaderSettingsOverlay() && <div data-header-table-settings class="absolute top-1.5 right-2 z-20"><TableSettingsTrigger class="!h-7 !w-7 !p-0 !min-w-0 justify-center" onClick={openSettings} /></div>}<Table {...tableProps} columns={tableColumns()} /></div><Show when={local.configurable}><Drawer open={settingsOpen()} onOpenChange={setSettingsOpen} direction="rtl" class="max-w-96 ml-auto flex items-stretch"><div class="p-4 w-full"><div class="flex flex-col h-full bg-surface-300 rounded-lg"><div class="flex justify-between px-4 py-3 border-b border-subtle"><h3 class="font-medium">Table settings</h3><button type="button" class="cursor-pointer" aria-label="Close table settings" onClick={() => setSettingsOpen(false)}>×</button></div><div class="flex-1 min-h-0 overflow-y-auto"><div class="p-4 flex flex-col gap-4"><div><h4 class="text-sm font-medium text-100 mb-2">Columns</h4><ul class="flex flex-col gap-2"><For each={columns().filter((column) => !column.sticky)}>{(column) => <li class="flex items-center justify-between gap-2"><label for={`${instance}-col-${column.key}`} class="text-sm font-medium">{column.label}</label><Switch id={`${instance}-col-${column.key}`} size="sm" checked={column.visible !== false} onChange={() => toggleColumn(column.key)} /></li>}</For></ul></div><div><h4 class="text-sm font-medium text-100 mb-2">Grid</h4><ul class="flex flex-col gap-2"><li class="flex items-center justify-between gap-2"><label for={`${instance}-grid-vertical`} class="text-sm font-medium">Vertical lines</label><Switch id={`${instance}-grid-vertical`} size="sm" checked={local.gridVertical ?? true} onChange={(event) => setGrid({ vertical: event.currentTarget.checked })} /></li><li class="flex items-center justify-between gap-2"><label for={`${instance}-grid-horizontal`} class="text-sm font-medium">Horizontal lines</label><Switch id={`${instance}-grid-horizontal`} size="sm" checked={local.gridHorizontal ?? true} onChange={(event) => setGrid({ horizontal: event.currentTarget.checked })} /></li></ul></div></div></div></div></div></Drawer></Show></div>
