@@ -2345,7 +2345,7 @@ let tableConfig = (id) => ({
       let lastVisible = null;
       headers.forEach(th => {
         th.classList.remove("pr-11");
-        let isHidden = th.style.display === "none" || th.classList.contains("hidden") || window.getComputedStyle(th).display === "none";
+        let isHidden = th.style.display === "none" || window.getComputedStyle(th).display === "none";
         if (!isHidden) {
           lastVisible = th;
         }
