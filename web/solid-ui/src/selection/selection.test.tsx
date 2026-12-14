@@ -127,6 +127,48 @@ describe('Combobox', () => {
     form.append(host)
     expect(new FormData(form).get('customer')).toBe('42')
   })
+
+  it('closes on single-select option click even after option receives focus, without reopening', () => {
+    const changed = vi.fn()
+    mount(() => <Combobox searchable hint="Start typing to filter" options={[
+      { value: 'one', label: 'One' }, { value: 'two', label: 'Two' },
+    ]} onValueChange={changed} />)
+    const input = host.querySelector<HTMLInputElement>('[role="combobox"]')!
+    expect(input.getAttribute('aria-describedby')).toBe(`${input.id.replace(/-input$/, '')}-hint`)
+    expect(host.querySelector('[data-field-hint]')?.textContent).toBe('Start typing to filter')
+
+    input.focus()
+    expect(input.getAttribute('aria-expanded')).toBe('true')
+    const option = host.querySelectorAll<HTMLElement>('[role="option"]')[1]!
+    // Real browser clicks move focus to tabindex="0" option before click fires.
+    option.focus()
+    option.click()
+
+    expect(changed).toHaveBeenCalledWith('two')
+    expect(document.activeElement).toBe(input)
+    expect(input.getAttribute('aria-expanded')).toBe('false')
+    expect(host.querySelector('[role="listbox"]')).toBeNull()
+
+    // Explicit click reopens after selection.
+    input.click()
+    expect(input.getAttribute('aria-expanded')).toBe('true')
+    expect(host.querySelector('[role="listbox"]')).not.toBeNull()
+
+    // Moving focus outside closes the listbox.
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outside }))
+    expect(input.getAttribute('aria-expanded')).toBe('false')
+    expect(host.querySelector('[role="listbox"]')).toBeNull()
+  })
+
+  it('never expands on focus when disabled or readOnly', () => {
+    mount(() => <Combobox disabled options={[{ value: 'one', label: 'One' }]} />)
+    const input = host.querySelector<HTMLInputElement>('[role="combobox"]')!
+    input.dispatchEvent(new FocusEvent('focus'))
+    expect(input.getAttribute('aria-expanded')).toBe('false')
+    expect(host.querySelector('[role="listbox"]')).toBeNull()
+  })
 })
 
 describe('SearchSelect', () => {

@@ -235,7 +235,10 @@ test.describe('accessibility', () => {
     await comboboxes.nth(0).focus()
     await expect(comboboxes.nth(0)).toHaveAttribute('aria-expanded', 'true')
     await expect(page.getByRole('listbox')).toBeVisible()
-    await page.keyboard.press('Escape')
+    await page.getByRole('option').first().click()
+    await expect(comboboxes.nth(0)).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+    await expect(comboboxes.nth(0)).toBeFocused()
 
     await comboboxes.nth(1).fill('a')
     await expect(page.getByRole('option', { name: 'Acme Insurance LLC' })).toBeVisible()

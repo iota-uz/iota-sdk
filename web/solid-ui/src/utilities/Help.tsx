@@ -2,7 +2,24 @@ import { createSignal, For, onCleanup, onMount, Show, splitProps, type JSX } fro
 import { classes } from '../internal/classes'
 import { createFloatingPlacement, floatingPlacementClasses } from '../internal/floating'
 
-const defaultHelpLabel = 'Open help article'
+const defaultHelpLabels: Record<string, string> = {
+  en: 'Open help article',
+  ru: 'Открыть статью справки',
+  uz: 'Yordam maqolasini ochish',
+  'uz-cyrl': 'Ёрдам мақоласини очиш',
+  'pt-br': 'Abrir artigo de ajuda',
+  zh: '打开帮助文章',
+}
+
+export function defaultHelpLabel(locale?: string): string {
+  const raw = (locale?.trim() || (typeof document !== 'undefined' ? document.documentElement.lang : '')).trim()
+  if (!raw) return defaultHelpLabels.en!
+  const normalized = raw.replace(/_/g, '-').toLowerCase()
+  if (defaultHelpLabels[normalized]) return defaultHelpLabels[normalized]!
+  if (normalized.startsWith('uz-cyrl')) return defaultHelpLabels['uz-cyrl']!
+  const base = normalized.split('-')[0] ?? ''
+  return defaultHelpLabels[base] ?? defaultHelpLabels.en!
+}
 
 function InfoIcon(props: { size: number }) {
   return <svg aria-hidden="true" width={props.size} height={props.size} viewBox="0 0 256 256"><circle cx="128" cy="128" r="96" fill="none" stroke="currentColor" stroke-width="16"/><line x1="128" y1="116" x2="128" y2="176" stroke="currentColor" stroke-linecap="round" stroke-width="16"/><circle cx="128" cy="84" r="10" fill="currentColor"/></svg>
@@ -25,12 +42,13 @@ export interface HelpLinkProps extends JSX.AnchorHTMLAttributes<HTMLAnchorElemen
   basePath?: string
   label?: string
   tooltip?: string
+  locale?: string
   newTab?: boolean
 }
 
 export function HelpLink(props: HelpLinkProps) {
-  const [local, native] = splitProps(props, ['path', 'basePath', 'label', 'tooltip', 'newTab', 'class', 'href'])
-  const label = () => local.label?.trim() || defaultHelpLabel
+  const [local, native] = splitProps(props, ['path', 'basePath', 'label', 'tooltip', 'locale', 'newTab', 'class', 'href'])
+  const label = () => local.label?.trim() || defaultHelpLabel(local.locale)
   return (
     <a
       {...native}
@@ -57,6 +75,7 @@ export interface HelpContextProps extends Omit<JSX.HTMLAttributes<HTMLDivElement
   screenPath?: string
   screenLabel?: JSX.Element
   label?: string
+  locale?: string
   sections?: readonly HelpContextSection[]
   open?: boolean
   defaultOpen?: boolean
@@ -64,12 +83,13 @@ export interface HelpContextProps extends Omit<JSX.HTMLAttributes<HTMLDivElement
 }
 
 export function HelpContext(props: HelpContextProps) {
-  const [local, native] = splitProps(props, ['title', 'summary', 'articlePath', 'articleLabel', 'screenPath', 'screenLabel', 'label', 'sections', 'open', 'defaultOpen', 'onOpenChange', 'class', 'ref'])
+  const [local, native] = splitProps(props, ['title', 'summary', 'articlePath', 'articleLabel', 'screenPath', 'screenLabel', 'label', 'locale', 'sections', 'open', 'defaultOpen', 'onOpenChange', 'class', 'ref'])
   const [internalOpen, setInternalOpen] = createSignal(local.defaultOpen ?? false)
   let root!: HTMLDivElement
   let trigger!: HTMLButtonElement
   let popover: HTMLDivElement | undefined
   const open = () => local.open ?? internalOpen()
+  const resolvedLabel = () => local.label?.trim() || defaultHelpLabel(local.locale)
   const setOpen = (value: boolean, restoreFocus = false) => {
     if (local.open === undefined) setInternalOpen(value)
     local.onOpenChange?.(value)
@@ -85,8 +105,8 @@ export function HelpContext(props: HelpContextProps) {
   })
   return (
     <div {...native} ref={(element) => { root = element; if (typeof local.ref === 'function') local.ref(element) }} class={classes('relative inline-flex shrink-0', local.class)}>
-      <button ref={trigger} type="button" class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-default bg-surface-300 text-gray-700 shadow-sm transition-colors hover:border-brand hover:bg-surface-400 hover:text-brand-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2" aria-haspopup="dialog" aria-expanded={open()} aria-label={local.label?.trim() || defaultHelpLabel} onClick={() => setOpen(!open())}>
-        <QuestionIcon size={17} /><span class="sr-only">{local.label?.trim() || defaultHelpLabel}</span>
+      <button ref={trigger} type="button" class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-default bg-surface-300 text-gray-700 shadow-sm transition-colors hover:border-brand hover:bg-surface-400 hover:text-brand-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2" aria-haspopup="dialog" aria-expanded={open()} aria-label={resolvedLabel()} onClick={() => setOpen(!open())}>
+        <QuestionIcon size={17} /><span class="sr-only">{resolvedLabel()}</span>
       </button>
       <Show when={open()}>
         <div ref={popover} role="dialog" aria-modal="false" class={classes('absolute z-[90] w-[min(23rem,calc(100vw-1rem))] max-h-[calc(100vh-1rem)] overflow-y-auto rounded-xl border border-subtle bg-surface-300 text-left shadow-xl', ...floatingPlacementClasses(floating.placement(), 'mt-2'))}>

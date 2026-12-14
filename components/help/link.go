@@ -1,15 +1,62 @@
 package help
 
 import (
+	"context"
 	"strings"
 
 	"github.com/a-h/templ"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"golang.org/x/text/language"
 )
 
 const (
 	defaultBasePath = "/help"
 	defaultLabel    = "Open help article"
+	defaultLabelKey = "Common.OpenHelpArticle"
 )
+
+var fallbackHelpLabels = map[string]string{
+	"en":      "Open help article",
+	"ru":      "Открыть статью справки",
+	"uz":      "Yordam maqolasini ochish",
+	"uz-cyrl": "Ёрдам мақоласини очиш",
+	"pt-br":   "Abrir artigo de ajuda",
+	"zh":      "打开帮助文章",
+}
+
+func localizedFallbackLabel(locale string) string {
+	normalized := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(locale), "_", "-"))
+	if normalized == "" {
+		return defaultLabel
+	}
+	if label, ok := fallbackHelpLabels[normalized]; ok {
+		return label
+	}
+	if strings.HasPrefix(normalized, "uz-cyrl") {
+		return fallbackHelpLabels["uz-cyrl"]
+	}
+	if base, _, found := strings.Cut(normalized, "-"); found {
+		if label, ok := fallbackHelpLabels[base]; ok {
+			return label
+		}
+	}
+	return defaultLabel
+}
+
+func defaultHelpArticleLabel(ctx context.Context) string {
+	if ctx == nil {
+		return defaultLabel
+	}
+	if pageCtx, ok := composables.TryUsePageCtx(ctx); ok && pageCtx != nil {
+		if translated := strings.TrimSpace(pageCtx.TSafe(defaultLabelKey)); translated != "" && translated != defaultLabelKey {
+			return translated
+		}
+		if loc := pageCtx.GetLocale(); loc != language.Und {
+			return localizedFallbackLabel(loc.String())
+		}
+	}
+	return defaultLabel
+}
 
 // LinkProps configures a contextual Help Center link.
 type LinkProps struct {
@@ -48,23 +95,23 @@ func resolveBasePath(basePath string) string {
 	return basePath
 }
 
-func resolvedLabel(props LinkProps) string {
+func resolvedLabel(ctx context.Context, props LinkProps) string {
 	if strings.TrimSpace(props.Label) != "" {
 		return props.Label
 	}
-	return defaultLabel
+	return defaultHelpArticleLabel(ctx)
 }
 
-func resolvedTooltip(props LinkProps) string {
+func resolvedTooltip(ctx context.Context, props LinkProps) string {
 	if strings.TrimSpace(props.Tooltip) != "" {
 		return props.Tooltip
 	}
-	return resolvedLabel(props)
+	return resolvedLabel(ctx, props)
 }
 
-func linkAttrs(props LinkProps) templ.Attributes {
+func linkAttrs(ctx context.Context, props LinkProps) templ.Attributes {
 	attrs := templ.Attributes{
-		"x-tooltip.raw": resolvedTooltip(props),
+		"x-tooltip.raw": resolvedTooltip(ctx, props),
 	}
 	if props.NewTab {
 		attrs["target"] = "_blank"

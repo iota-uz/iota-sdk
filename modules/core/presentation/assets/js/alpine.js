@@ -2163,6 +2163,10 @@ let fillerRows = (rowHeight = 49) => ({
     if (!tbody || !thead) return;
     tbody.querySelectorAll('.grid-filler').forEach(r => r.remove());
     const scEl = wrapper.querySelector('[x-ref=sc]');
+    if (getComputedStyle(thead).display === 'none') {
+      if (scEl) scEl.style.overflowY = '';
+      return;
+    }
     if (tbody.querySelector('tr:not(.hidden) > td[colspan]')) {
       if (scEl) scEl.style.overflowY = 'hidden';
       return;
@@ -2537,6 +2541,7 @@ let scrollAffordance = () => ({
   canScrollLeft: false,
   canScrollRight: false,
   stickyR: 0,
+  sbGap: 0,
   // Declared so that components nested in the table (emptyStateCentering,
   // cellTruncate) keep their own observers instead of overwriting these.
   sc: null,
@@ -2558,6 +2563,7 @@ let scrollAffordance = () => ({
   measure() {
     const sc = this.sc;
     if (!sc || !sc.isConnected) return;
+    this.sbGap = sc.offsetWidth - sc.clientWidth;
     let sr = 0;
     sc.querySelectorAll('thead th').forEach(th => {
       const s = getComputedStyle(th);
@@ -2569,8 +2575,9 @@ let scrollAffordance = () => ({
   onScroll() {
     const sc = this.sc;
     if (!sc) return;
-    this.canScrollLeft = sc.scrollLeft > 0;
-    this.canScrollRight = sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 1;
+    const overflow = sc.scrollWidth - sc.clientWidth > 2;
+    this.canScrollLeft = overflow && sc.scrollLeft > 1;
+    this.canScrollRight = overflow && (sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 2);
   },
 });
 

@@ -28,13 +28,16 @@ templ Chip(props Props, idx int, c filterq.Condition) {
 					x-on:click={ fmt.Sprintf("edit(%d)", idx) }
 					x-bind:aria-expanded={ fmt.Sprintf("editing === %d", idx) }
 				>
-					<span class="font-medium whitespace-nowrap">{ field.Label }</span>
 					if field.Type == filterq.FieldTypeBool {
 						<!-- A flag chip states its value: "Overdue: no" must not read as "Overdue". -->
+						<span class="font-medium whitespace-nowrap">{ field.Label }:</span>
 						<span class="text-200 whitespace-nowrap">{ chipValueSummary(pageCtx, field, c) }</span>
 					} else {
 						{{ _, isPreset := c.Preset() }}
-						if !isPreset {
+						if isPreset || c.Op == filterq.OpIs {
+							<span class="font-medium whitespace-nowrap">{ field.Label }:</span>
+						} else {
+							<span class="font-medium whitespace-nowrap">{ field.Label }</span>
 							<span class="text-200 whitespace-nowrap">{ pageCtx.T(operatorKey(c.Op)) }</span>
 						}
 						<span class="max-w-56 truncate" title={ chipValueSummary(pageCtx, field, c) }>

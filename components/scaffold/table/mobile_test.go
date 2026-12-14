@@ -275,9 +275,40 @@ func TestCardLayoutKeepsSortControls(t *testing.T) {
 
 	out := renderIn(t, ctx, Table(cfg))
 	assert.Contains(t, out, "data-mobile-sort")
+	assert.Contains(t, out, "data-mobile-sort-trigger")
+	assert.Contains(t, out, "data-mobile-sort-menu")
 	assert.Contains(t, out, `hx-get="/transfers?sort=date&amp;order=asc"`)
 	assert.Contains(t, out, `aria-pressed="true"`)
 
 	cfg.MobileLayout = MobileLayoutTable
 	assert.NotContains(t, renderIn(t, ctx, Table(cfg)), "data-mobile-sort")
+}
+
+func TestLonelySettingsGearAvoidsEmptyToolbarStrip(t *testing.T) {
+	ctx := testPageCtx(t, "/claims")
+
+	t.Run("attaches inline to filter bar without an empty toolbar row", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims",
+			WithoutSearch(),
+			WithFilterBar(templ.Raw(`<div id="chips">chips</div>`), nil),
+		)
+		cfg.Configurable = true
+		cfg.AddCols(Column("a", "A"), Column("b", "B"), Column("c", "C"))
+
+		out := renderIn(t, ctx, TableContent(cfg))
+		assert.NotContains(t, out, "data-table-toolbar")
+		assert.Contains(t, out, "data-filter-bar")
+		assert.Contains(t, out, "$dispatch(&#39;open-table-settings&#39;)")
+	})
+
+	t.Run("attaches to table header when no toolbar or filter bar exists", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims", WithoutSearch())
+		cfg.Configurable = true
+		cfg.AddCols(Column("a", "A"), Column("b", "B"), Column("c", "C"))
+
+		out := renderIn(t, ctx, TableContent(cfg))
+		assert.NotContains(t, out, "data-table-toolbar")
+		assert.Contains(t, out, "data-header-table-settings")
+		assert.Contains(t, out, "pr-11")
+	})
 }

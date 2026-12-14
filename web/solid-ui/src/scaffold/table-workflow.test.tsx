@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@solidjs/testing-library'
 import { describe, expect, it, vi } from 'vitest'
-import { ContentHTMX, DateTime, DefaultPanelSkeleton, FillerRowsWrapper, SearchClearButton, Table, type ScaffoldTableLoadRequest, type ScaffoldTableResult } from './TableWorkflow'
+import { ContentHTMX, DateTime, DefaultPanelSkeleton, FillerRowsWrapper, SearchClearButton, Table, TableContent, type ScaffoldTableLoadRequest, type ScaffoldTableResult } from './TableWorkflow'
 
 const columns = [{ key: 'name', label: 'Name', sortable: true }, { key: 'owner', label: 'Owner', priority: 3 }]
 
@@ -39,5 +39,11 @@ describe('scaffold table workflow', () => {
     render(() => <><DateTime value="2026-09-14T10:00:00Z" locale="en" /><DefaultPanelSkeleton /></>)
     expect(document.querySelector('time')).toHaveAttribute('datetime', '2026-09-14T10:00:00.000Z')
     expect(document.querySelector('[aria-busy="true"]')).toHaveClass('flex', 'flex-wrap', 'gap-3')
+  })
+
+  it('omits the empty toolbar strip when only column settings are enabled', () => {
+    render(() => <TableContent withoutSearch configurable columns={columns} result={{ rows: [{ key: 'p1', cells: { name: 'CASCO', owner: 'Alice' } }] }} />)
+    expect(document.querySelector('[data-table-toolbar]')).toBeNull()
+    expect(document.querySelector('[data-header-table-settings]')).not.toBeNull()
   })
 })

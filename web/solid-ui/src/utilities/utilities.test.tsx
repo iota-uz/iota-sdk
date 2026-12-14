@@ -110,6 +110,35 @@ describe('help utilities', () => {
     expect(link.rel).toBe('noopener noreferrer')
   })
 
+  it('localizes the default help article label across ru, en, uz and uz-Cyrl', () => {
+    const cases = [
+      ['ru', 'Открыть статью справки'],
+      ['en', 'Open help article'],
+      ['uz', 'Yordam maqolasini ochish'],
+      ['uz-Cyrl', 'Ёрдам мақоласини очиш'],
+    ] as const
+    for (const [locale, expected] of cases) {
+      dispose?.()
+      host?.remove()
+      mount(() => <><HelpLink path="guide.md" locale={locale} /><HelpContext title="Guide" locale={locale} /></>)
+      const link = host.querySelector('a')!
+      expect(link.getAttribute('aria-label')).toBe(expected)
+      expect(link.getAttribute('title')).toBe(expected)
+      expect(host.querySelector('button')!.getAttribute('aria-label')).toBe(expected)
+    }
+
+    const previousLang = document.documentElement.lang
+    try {
+      document.documentElement.lang = 'ru'
+      dispose?.()
+      host?.remove()
+      mount(() => <HelpLink path="guide.md" />)
+      expect(host.querySelector('a')!.getAttribute('aria-label')).toBe('Открыть статью справки')
+    } finally {
+      document.documentElement.lang = previousLang
+    }
+  })
+
   it('opens contextual help and restores focus after Escape', async () => {
     mount(() => <HelpContext title="Export" summary="How it works" sections={[{ title: 'Steps', items: ['Choose format'] }]} />)
     const button = host.querySelector('button')!

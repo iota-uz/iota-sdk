@@ -277,3 +277,19 @@ func (c *TableConfig) sortableColumns() []TableColumn {
 	}
 	return cols
 }
+
+// hasToolbarControls reports whether the table toolbar renders any control
+// besides the standalone column-settings gear button.
+func (c *TableConfig) hasToolbarControls() bool {
+	if c.StackedToolbar {
+		return !c.WithoutSearch || len(c.Filters) > 0
+	}
+	return !c.WithoutSearch || len(c.Filters) > 0 || len(c.Actions) > 0
+}
+
+// hasInlineHeaderSettings reports whether the column-settings gear should
+// attach compactly to the table header instead of rendering an empty toolbar
+// strip above the table.
+func (c *TableConfig) hasInlineHeaderSettings() bool {
+	return c.Configurable && !c.hasToolbarControls() && c.FilterBar == nil
+}

@@ -373,6 +373,15 @@ templ tableInner(config *TableConfig, pageCtx types.PageContext) {
 	>
 		if config.UsesCards() {
 			@mobileSortBar(config, pageCtx)
+		} else if config.hasInlineHeaderSettings() {
+			<div class="flex justify-end px-4 py-2 border-b border-subtle sm:hidden" data-mobile-table-settings>
+				@TableSettingsTrigger()
+			</div>
+		}
+		if config.hasInlineHeaderSettings() {
+			<div class="hidden sm:flex items-center absolute top-1.5 right-2 z-20" data-header-table-settings>
+				@compactTableSettingsTrigger()
+			</div>
 		}
 		{{ headAttrs := templ.Attributes{} }}
 		{{
@@ -634,7 +643,7 @@ templ TableContent(config *TableConfig) {
 			),
 		}
 	>
-		if config.Configurable || !config.WithoutSearch || len(config.Filters) > 0 || len(config.Actions) > 0 {
+		if config.hasToolbarControls() {
 			if config.StackedToolbar {
 				<!-- Stacked toolbar: search on top, filter chips on the row below. -->
 				<!-- Actions render on the title row (see Content), not here. -->
@@ -645,19 +654,27 @@ templ TableContent(config *TableConfig) {
 							templ.KV("shrink-0", config.FullHeight),
 						),
 					}
+					data-table-toolbar
 				>
 					if !config.WithoutSearch {
-						@toolbarSearch(config)
-					}
-					if len(config.Filters) > 0 {
-						<div x-data="disableFormElementsWhen('(max-width: 48rem)')" class="hidden md:block">
-							for _, filter := range config.Filters {
-								@filter
+						<div class="flex items-center gap-3">
+							@toolbarSearch(config)
+							if config.Configurable {
+								@TableSettingsTrigger()
 							}
 						</div>
 					}
-					if config.Configurable {
-						@TableSettingsTrigger()
+					if len(config.Filters) > 0 {
+						<div class="hidden md:flex items-center gap-3">
+							<div x-data="disableFormElementsWhen('(max-width: 48rem)')" class="flex-1 min-w-0">
+								for _, filter := range config.Filters {
+									@filter
+								}
+							</div>
+							if config.WithoutSearch && config.Configurable {
+								@TableSettingsTrigger()
+							}
+						</div>
 					}
 				</div>
 			} else {
@@ -668,6 +685,7 @@ templ TableContent(config *TableConfig) {
 							templ.KV("shrink-0", config.FullHeight),
 						),
 					}
+					data-table-toolbar
 				>
 					if !config.WithoutSearch {
 						@toolbarSearch(config)
@@ -697,14 +715,21 @@ templ TableContent(config *TableConfig) {
 			<div
 				class={
 					templ.Classes(
-						"px-4 pb-4",
-						templ.KV("pt-4", config.WithoutSearch && len(config.Filters) == 0 && len(config.Actions) == 0 && !config.Configurable),
+						"px-4 pb-4 flex items-start gap-3",
+						templ.KV("pt-4", !config.hasToolbarControls()),
 						templ.KV("shrink-0", config.FullHeight),
 					),
 				}
 				data-filter-bar
 			>
-				@config.FilterBar
+				<div class="min-w-0 flex-1">
+					@config.FilterBar
+				</div>
+				if config.Configurable && !config.hasToolbarControls() {
+					<div class="shrink-0">
+						@TableSettingsTrigger()
+					</div>
+				}
 			</div>
 		}
 		if len(config.PanelsAt(PanelInTable)) > 0 {
@@ -873,6 +898,20 @@ templ TableSettingsTrigger() {
 	}) {
 		<span class="sr-only">{ pageCtx.T("Scaffold.Table.TableSettings") }</span>
 	}
+}
+
+templ compactTableSettingsTrigger() {
+	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	<button
+		type="button"
+		class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-200 hover:border-default hover:bg-surface-400 hover:text-100 transition-colors cursor-pointer"
+		@click="$dispatch('open-table-settings')"
+		aria-label={ pageCtx.T("Scaffold.Table.TableSettings") }
+		title={ pageCtx.T("Scaffold.Table.TableSettings") }
+	>
+		@icons.Gear(icons.Props{Size: "16"})
+		<span class="sr-only">{ pageCtx.T("Scaffold.Table.TableSettings") }</span>
+	</button>
 }
 
 // EmbeddedContent renders the table content without margins for embedded view
@@ -1056,9 +1095,11 @@ templ Page(config *TableConfig) {
 
 // Helper to convert scaffold columns to base table columns
 func toBaseTableColumns(config *TableConfig, pageCtx types.PageContext) []*base.TableColumn {
+	inlineHeaderSettings := config.hasInlineHeaderSettings()
 	result := make([]*base.TableColumn, len(config.Columns))
 	for i, col := range config.Columns {
 		_, truncWidth := config.resolvedTruncate(col)
+		actionsCol := isActionsColumn(col)
 		result[i] = &base.TableColumn{
 			Key:   col.Key(),
 			Label: col.Label(),
@@ -1066,14 +1107,15 @@ func toBaseTableColumns(config *TableConfig, pageCtx types.PageContext) []*base.
 				templ.KV("bg-surface-500 sticky", col.StickyPos().Right() || col.StickyPos().Left()),
 				templ.KV("right-0 shadow-[inset_1px_0_0_0_oklch(var(--clr-border-default))]", col.StickyPos().Right()),
 				templ.KV("left-0 shadow-[inset_-1px_0_0_0_oklch(var(--clr-border-default))]", col.StickyPos().Left()),
+				templ.KV("pr-11", inlineHeaderSettings && i == len(config.Columns)-1),
 				col.Class(),
 			).String(),
 			Sortable:      col.Sortable(),
 			SortDir:       col.SortDir(),
 			SortURL:       col.SortURL(),
-			Configurable:  config.Configurable && !col.StickyPos().Left() && !col.StickyPos().Right(),
-			Sticky:        !col.StickyPos().Unknown(),
-			DefaultHidden: col.DefaultHidden() && config.Configurable && !col.StickyPos().Left() && !col.StickyPos().Right(),
+			Configurable:  config.Configurable && !col.StickyPos().Left() && !col.StickyPos().Right() && !actionsCol,
+			Sticky:        !col.StickyPos().Unknown() || actionsCol,
+			DefaultHidden: col.DefaultHidden() && config.Configurable && !col.StickyPos().Left() && !col.StickyPos().Right() && !actionsCol,
 			AddonBottom:   col.AddonBottom(),
 			TruncateWidth: truncWidth,
 			Priority:      config.resolvedPriority(col),
@@ -1086,7 +1128,9 @@ func toBaseTableColumns(config *TableConfig, pageCtx types.PageContext) []*base.
 			label = pageCtx.TSafe("Actions")
 		}
 		result = append(result, &base.TableColumn{
-			Label: label,
+			Key:    "actions",
+			Label:  label,
+			Sticky: true,
 		})
 	}
 	return result
@@ -1135,36 +1179,95 @@ func requestQuery(ctx context.Context) url.Values {
 	return url.Values{}
 }
 
-// mobileSortBar replaces the hidden table header in the card layout: one button
-// per sortable column, using the header's own sort request and swap.
+// mobileSortBar replaces the hidden table header in the card layout with a
+// compact single-button sort dropdown so rows stay visible above the fold.
 templ mobileSortBar(config *TableConfig, pageCtx types.PageContext) {
-	{{ cols := config.sortableColumns() }}
-	if len(cols) > 0 {
+	{{
+		cols := config.sortableColumns()
+		var activeCol TableColumn
+		for _, col := range cols {
+			if !col.SortDir().IsNone() {
+				activeCol = col
+				break
+			}
+		}
+		showInlineSettings := config.hasInlineHeaderSettings()
+	}}
+	if len(cols) > 0 || showInlineSettings {
 		<div
-			class="flex flex-wrap items-center gap-2 px-4 pb-3 sm:hidden"
-			role="group"
-			aria-label={ pageCtx.T("Scaffold.Table.SortBy") }
+			class="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-subtle sm:hidden"
 			data-mobile-sort
 		>
-			for _, col := range cols {
-				<button
-					type="button"
-					class="inline-flex h-8 items-center gap-1 rounded-full border border-default bg-surface-500 px-3 text-sm text-100 cursor-pointer"
-					hx-get={ col.SortURL() }
-					hx-target="#sortable-table-container"
-					hx-swap="outerHTML"
-					hx-include="closest form"
-					aria-pressed={ strconv.FormatBool(!col.SortDir().IsNone()) }
+			if len(cols) > 0 {
+				<div
+					class="relative min-w-0"
+					x-data="{ open: false }"
+					@keydown.escape.window="open = false"
+					@click.outside="open = false"
 				>
-					<span>{ col.Label() }</span>
-					if col.SortDir().IsAsc() {
-						@icons.CaretDown(icons.Props{Size: "14"})
-					} else if col.SortDir().IsDesc() {
-						@icons.CaretUp(icons.Props{Size: "14"})
-					} else {
-						@icons.CaretUpDown(icons.Props{Size: "14", Class: "opacity-30"})
-					}
-				</button>
+					<button
+						type="button"
+						class="inline-flex h-9 max-w-full items-center gap-1.5 rounded-lg border border-default bg-surface-500 px-3 text-sm font-medium text-100 hover:bg-surface-400 transition-colors cursor-pointer"
+						@click="open = !open"
+						:aria-expanded="open"
+						aria-haspopup="true"
+						data-mobile-sort-trigger
+					>
+						@icons.ArrowsDownUp(icons.Props{Size: "15", Class: "shrink-0 text-200"})
+						<span class="truncate">
+							if activeCol != nil {
+								{ pageCtx.T("Scaffold.Table.SortBy") }: { activeCol.Label() }
+							} else {
+								{ pageCtx.T("Scaffold.Table.SortBy") }
+							}
+						</span>
+						if activeCol != nil && activeCol.SortDir().IsAsc() {
+							@icons.CaretDown(icons.Props{Size: "14", Class: "shrink-0"})
+						} else if activeCol != nil && activeCol.SortDir().IsDesc() {
+							@icons.CaretUp(icons.Props{Size: "14", Class: "shrink-0"})
+						} else {
+							@icons.CaretDown(icons.Props{Size: "14", Class: "shrink-0 text-200"})
+						}
+					</button>
+					<div
+						x-show="open"
+						x-cloak
+						x-transition.opacity
+						role="group"
+						aria-label={ pageCtx.T("Scaffold.Table.SortBy") }
+						data-mobile-sort-menu
+						class="absolute left-0 top-full z-30 mt-1.5 w-64 max-w-[calc(100vw-2rem)] max-h-72 overflow-y-auto rounded-lg border border-subtle bg-surface-600 p-1.5 shadow-lg flex flex-col gap-0.5"
+					>
+						for _, col := range cols {
+							<button
+								type="button"
+								class={
+									"flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors cursor-pointer hover:bg-surface-400",
+									templ.KV("bg-surface-500 font-medium text-100", !col.SortDir().IsNone()),
+									templ.KV("text-200", col.SortDir().IsNone()),
+								}
+								hx-get={ col.SortURL() }
+								hx-target="#sortable-table-container"
+								hx-swap="outerHTML"
+								hx-include="closest form"
+								aria-pressed={ strconv.FormatBool(!col.SortDir().IsNone()) }
+								@click="open = false"
+							>
+								<span class="truncate">{ col.Label() }</span>
+								if col.SortDir().IsAsc() {
+									@icons.CaretDown(icons.Props{Size: "14", Class: "shrink-0"})
+								} else if col.SortDir().IsDesc() {
+									@icons.CaretUp(icons.Props{Size: "14", Class: "shrink-0"})
+								} else {
+									@icons.CaretUpDown(icons.Props{Size: "14", Class: "shrink-0 opacity-30"})
+								}
+							</button>
+						}
+					</div>
+				</div>
+			}
+			if showInlineSettings {
+				@TableSettingsTrigger()
 			}
 		</div>
 	}

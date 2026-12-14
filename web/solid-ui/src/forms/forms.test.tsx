@@ -100,6 +100,29 @@ describe('Input', () => {
     expect(host.querySelector('[role="dialog"]')!.textContent).toContain('Used by integrations')
   })
 
+  it('renders visible inline hints alongside optional description popovers across form controls', () => {
+    mount(() => (
+      <>
+        <Input id="inn" label="INN" description="Taxpayer identifier" hint="9 digits without spaces" />
+        <Textarea id="comment" label="Comment" hint="Visible on the printed certificate" />
+        <Select id="currency" label="Currency" hint="Default settlement currency" options={[{ value: 'UZS', label: 'UZS' }]} />
+        <MoneyInput id="premium" name="premium" currency="UZS" label="Premium" hint="Amount in UZS" />
+      </>
+    ))
+    const hints = [...host.querySelectorAll('[data-field-hint]')]
+    expect(hints.map((node) => node.textContent)).toEqual([
+      '9 digits without spaces',
+      'Visible on the printed certificate',
+      'Default settlement currency',
+      'Amount in UZS',
+    ])
+    expect(host.querySelector('#inn')!.getAttribute('aria-describedby')).toBe('inn-hint')
+    expect(host.querySelector('#comment')!.getAttribute('aria-describedby')).toBe('comment-hint')
+    expect(host.querySelector('#currency')!.getAttribute('aria-describedby')).toBe('currency-hint')
+    expect(host.querySelector('#premium')!.getAttribute('aria-describedby')).toBe('premium-hint')
+    expect(host.querySelector('[data-field-help]')).not.toBeNull()
+  })
+
   it('toggles password visibility without losing native value', () => {
     mount(() => <PasswordInput defaultValue="secret" />)
     const password = host.querySelector('input:not(.password-lock)') as HTMLInputElement

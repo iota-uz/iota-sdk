@@ -26,6 +26,8 @@ export interface SearchSelectProps extends Omit<JSX.HTMLAttributes<HTMLDivElemen
   minQueryLength?: number
   debounceMs?: number
   label?: JSX.Element
+  hint?: JSX.Element
+  error?: JSX.Element
   placeholder?: string
   name?: string
   form?: string
@@ -46,7 +48,7 @@ export function SearchSelect(props: SearchSelectProps) {
   const generatedID = createUniqueId()
   const [local, native] = splitProps(props, [
     'value', 'defaultValue', 'selectedOption', 'defaultSelectedOption', 'onValueChange', 'loadOptions', 'endpoint', 'minQueryLength',
-    'debounceMs', 'label', 'placeholder', 'name', 'form', 'disabled', 'readOnly', 'required', 'inputProps', 'labels', 'class', 'id', 'ref',
+    'debounceMs', 'label', 'hint', 'error', 'placeholder', 'name', 'form', 'disabled', 'readOnly', 'required', 'inputProps', 'labels', 'class', 'id', 'ref', 'onFocusOut',
   ])
   const initialOption = local.selectedOption ?? local.defaultSelectedOption
   const [internalValue, setInternalValue] = createSignal(local.defaultValue ?? initialOption?.value ?? '')
@@ -61,8 +63,21 @@ export function SearchSelect(props: SearchSelectProps) {
   let list!: HTMLUListElement
   let timer: ReturnType<typeof setTimeout> | undefined
   let request: AbortController | undefined
+  let suppressFocusOpen = false
   const id = () => local.id ?? `search-select-${generatedID}`
   const listID = () => `${id()}-results`
+  const hintID = () => `${id()}-hint`
+  const errorID = () => `${id()}-error`
+  const hasHint = () => local.hint !== undefined && local.hint !== ''
+  const focusInputWithoutOpen = () => {
+    if (!input || !input.isConnected || document.activeElement === input) return
+    suppressFocusOpen = true
+    try {
+      input.focus()
+    } finally {
+      suppressFocusOpen = false
+    }
+  }
   const value = () => local.value ?? internalValue()
   const labels = () => ({ ...defaultLabels, ...local.labels })
   const inactive = () => Boolean(local.disabled || local.readOnly)
@@ -112,7 +127,7 @@ export function SearchSelect(props: SearchSelectProps) {
     setQuery(option.label)
     setOpen(false)
     local.onValueChange?.(option.value, option)
-    input.focus()
+    focusInputWithoutOpen()
   }
   const move = (delta: number) => {
     const enabled = options().map((item, index) => item.disabled ? -1 : index).filter((index) => index >= 0)
@@ -155,7 +170,20 @@ export function SearchSelect(props: SearchSelectProps) {
   })
 
   return (
-    <div {...native} ref={(element) => { root = element; if (typeof local.ref === 'function') local.ref(element) }} id={id()} class={classes('relative', local.class)} data-endpoint={local.endpoint}>
+    <div
+      {...native}
+      ref={(element) => { root = element; if (typeof local.ref === 'function') local.ref(element) }}
+      id={id()}
+      class={classes('relative', local.class)}
+      data-endpoint={local.endpoint}
+      onFocusOut={(event) => {
+        const next = event.relatedTarget as Node | null
+        if (!next || !root.contains(next)) {
+          if (open()) setOpen(false)
+        }
+        callHandler(local.onFocusOut, event)
+      }}
+    >
       <Show when={local.label}><label for={`${id()}-input`} class="block text-sm font-medium text-200">{local.label}</label></Show>
       <input
         {...local.inputProps}
@@ -170,17 +198,26 @@ export function SearchSelect(props: SearchSelectProps) {
         readOnly={local.readOnly}
         required={local.required}
         autocomplete="off"
-        aria-expanded={open()}
+        aria-expanded={open() && !inactive()}
         aria-controls={listID()}
         aria-autocomplete="list"
         aria-activedescendant={open() && !inactive() && activeIndex() >= 0 ? `${id()}-option-${activeIndex()}` : undefined}
-        onFocus={(event) => { if (!inactive()) setOpen(true); callHandler(local.inputProps?.onFocus, event) }}
+        aria-invalid={local.error ? true : local.inputProps?.['aria-invalid']}
+        aria-describedby={[local.inputProps?.['aria-describedby'], hasHint() ? hintID() : undefined, local.error ? errorID() : undefined].filter(Boolean).join(' ') || undefined}
+        onFocus={(event) => {
+          if (suppressFocusOpen) {
+            suppressFocusOpen = false
+          } else if (!inactive()) {
+            setOpen(true)
+          }
+          callHandler(local.inputProps?.onFocus, event)
+        }}
         onInput={(event) => { search(event.currentTarget.value); callHandler(local.inputProps?.onInput, event) }}
         onKeyDown={keydown}
       />
       <input type="hidden" name={local.name} form={local.form} value={value()} disabled={local.disabled} />
       <Show when={open() && !inactive()}>
-        <ul ref={list} id={listID()} role="listbox" class={classes('absolute z-10 max-h-[min(15rem,calc(100vh-1rem))] w-full max-w-[calc(100vw-1rem)] overflow-auto border bg-surface-300', ...floatingPlacementClasses(floating.placement(), 'mt-1'))}>
+        <ul ref={list} id={listID()} role="listbox" onMouseDown={(event) => event.preventDefault()} class={classes('absolute z-10 max-h-[min(15rem,calc(100vh-1rem))] w-full max-w-[calc(100vw-1rem)] overflow-auto border bg-surface-300', ...floatingPlacementClasses(floating.placement(), 'mt-1'))}>
           <Show when={loading()}><li class="p-2 text-gray-300" role="status">{labels().loading}</li></Show>
           <Show when={!loading() && failed()}><li class="p-2 text-gray-300" role="alert">{labels().loadError}</li></Show>
           <Show when={!loading() && !failed() && options().length === 0}><li class="p-2 text-gray-300">{labels().nothingFound}</li></Show>
@@ -197,6 +234,12 @@ export function SearchSelect(props: SearchSelectProps) {
             >{option.label}</li>
           )}</For>
         </ul>
+      </Show>
+      <Show when={hasHint()}>
+        <p id={hintID()} class="text-xs text-200 mt-1 leading-4" data-field-hint>{local.hint}</p>
+      </Show>
+      <Show when={local.error}>
+        <small id={errorID()} class="text-xs text-red-500 mt-1" data-testid="field-error" data-field-id={`${id()}-input`} role="alert">{local.error}</small>
       </Show>
     </div>
   )
