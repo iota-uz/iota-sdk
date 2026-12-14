@@ -788,7 +788,10 @@ for (const width of [1366, 390]) {
       await openStory(page, 'choropleth-map--dense-region-labels', 1)
       await expect(page.locator('.lens-root').first()).toHaveAttribute('data-theme', theme)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-      await screenshot(page, `dense-map-${width}-${theme}`, { maxDiffPixels: 10 })
+      // The small city polygon sits inside its surrounding region in this fixture.
+      await page.locator('canvas').hover({ position: { x: width === 390 ? 258 : 315, y: 152 } })
+      await expect(page.locator('.lens-echarts-tooltip')).toContainText('город Ташкент')
+      await screenshot(page, `dense-map-${width}-${theme}`, { pointer: 'keep', maxDiffPixels: 10 })
     })
   }
 }
