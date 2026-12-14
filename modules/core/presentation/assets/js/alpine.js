@@ -2163,6 +2163,10 @@ let fillerRows = (rowHeight = 49) => ({
     if (!tbody || !thead) return;
     tbody.querySelectorAll('.grid-filler').forEach(r => r.remove());
     const scEl = wrapper.querySelector('[x-ref=sc]');
+    if (getComputedStyle(thead).display === 'none') {
+      if (scEl) scEl.style.overflowY = '';
+      return;
+    }
     if (tbody.querySelector('tr:not(.hidden) > td[colspan]')) {
       if (scEl) scEl.style.overflowY = 'hidden';
       return;
@@ -2331,6 +2335,27 @@ let tableConfig = (id) => ({
     row.appendChild(fragment);
   },
 
+  syncInlineSettingsClearance() {
+    if (!this.table || !this.rootEl || !this.rootEl.querySelector("[data-header-table-settings]")) return;
+    let tHead = this.table.querySelector("thead");
+    if (!tHead) return;
+    let headerRows = tHead.querySelectorAll("tr");
+    headerRows.forEach(row => {
+      let headers = Array.from(row.querySelectorAll("th"));
+      let lastVisible = null;
+      headers.forEach(th => {
+        th.classList.remove("pr-11");
+        let isHidden = th.style.display === "none" || window.getComputedStyle(th).display === "none";
+        if (!isHidden) {
+          lastVisible = th;
+        }
+      });
+      if (lastVisible) {
+        lastVisible.classList.add("pr-11");
+      }
+    });
+  },
+
   applyConfiguration() {
     if (!this.table) return;
 
@@ -2351,6 +2376,8 @@ let tableConfig = (id) => ({
       let footerRows = tFoot.querySelectorAll("tr");
       footerRows.forEach(row => this.reorderRow(row));
     }
+
+    this.syncInlineSettingsClearance();
   },
 
   syncConfiguration(domColumns) {
@@ -2490,10 +2517,19 @@ let tableConfig = (id) => ({
     for (let body of tBodies) {
       this.observer.observe(body, { childList: true });
     }
+
+    if (this.rootEl && this.rootEl.querySelector("[data-header-table-settings]")) {
+      this._onClearanceResize = () => this.syncInlineSettingsClearance();
+      window.addEventListener("resize", this._onClearanceResize);
+    }
   },
 
   destroy() {
     if (this.observer) this.observer.disconnect();
+    if (this._onClearanceResize) {
+      window.removeEventListener("resize", this._onClearanceResize);
+      this._onClearanceResize = null;
+    }
   },
 })
 
@@ -2537,6 +2573,7 @@ let scrollAffordance = () => ({
   canScrollLeft: false,
   canScrollRight: false,
   stickyR: 0,
+  sbGap: 0,
   // Declared so that components nested in the table (emptyStateCentering,
   // cellTruncate) keep their own observers instead of overwriting these.
   sc: null,
@@ -2558,6 +2595,7 @@ let scrollAffordance = () => ({
   measure() {
     const sc = this.sc;
     if (!sc || !sc.isConnected) return;
+    this.sbGap = sc.offsetWidth - sc.clientWidth;
     let sr = 0;
     sc.querySelectorAll('thead th').forEach(th => {
       const s = getComputedStyle(th);
@@ -2569,8 +2607,9 @@ let scrollAffordance = () => ({
   onScroll() {
     const sc = this.sc;
     if (!sc) return;
-    this.canScrollLeft = sc.scrollLeft > 0;
-    this.canScrollRight = sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 1;
+    const overflow = sc.scrollWidth - sc.clientWidth > 2;
+    this.canScrollLeft = overflow && sc.scrollLeft > 1;
+    this.canScrollRight = overflow && (sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 2);
   },
 });
 
