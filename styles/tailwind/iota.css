@@ -1587,6 +1587,15 @@
   scale: 1;
 }
 
+th.text-right .table-th-content {
+  justify-content: flex-end;
+}
+
+.table-filler-container > #sortable-table-container > [data-mobile-sort] {
+  flex: 0 0 auto;
+  height: auto;
+}
+
 /*
  * Card layout of scaffold tables below 640px (components/scaffold/table). Each
  * row becomes a card: the primary cell is the title, the amount sits at the
@@ -1606,19 +1615,22 @@
     min-width: 0;
   }
 
-  .table-cards thead {
-    display: none;
+  .table-cards thead,
+  .table-cards .proxy-scrollbar,
+  .table-cards [data-scroll-affordance],
+  .table-cards tbody tr.grid-filler {
+    display: none !important;
   }
 
-  .table-cards tbody tr:not(.hidden):not([data-empty-state]),
+  .table-cards tbody tr:not(.hidden):not([data-empty-state]):not(.grid-filler),
   .table-cards tfoot tr {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     column-gap: 0.75rem;
-    row-gap: 0.125rem;
+    row-gap: 0.25rem;
     min-height: 3.5rem;
-    padding: 0.625rem 1rem;
+    padding: 0.75rem 1rem;
     border-bottom: 1px solid oklch(var(--clr-border-subtle));
   }
 
@@ -1658,7 +1670,8 @@
 
   .table-cards td[data-mobile-role="primary"] {
     order: 1;
-    flex: 1 1 0;
+    flex: 1 1 8rem;
+    min-width: 8rem;
     font-size: 0.9375rem;
     font-weight: 500;
     color: oklch(var(--clr-text-100));

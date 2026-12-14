@@ -234,7 +234,8 @@
     "SaveFailed": "Não foi possível salvar",
     "NetworkError": "Sem conexão com o servidor",
     "NetworkErrorHint": "Verifique a conexão e tente novamente.",
-    "TogglePassword": "Mostrar senha"
+    "TogglePassword": "Mostrar senha",
+    "OpenHelpArticle": "Abrir artigo de ajuda"
   },
   "ConfirmDelete": "Tem certeza de que deseja excluir este item?",
   "Countries": {

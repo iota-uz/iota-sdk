@@ -1491,7 +1491,7 @@ let sidebarCollapsedMenus = () => ({
   open(navKey, anchorEl, groupId, depth, isCollapsed) {
     if (!isCollapsed || !navKey || !groupId || Number.isNaN(depth)) return;
 
-    const menus = this.menusByNav[navKey] || [];
+    const menus = this.menusByNav?.[navKey] || [];
     const current = menus[depth];
     if (current && current.id === groupId) {
       this.setMenus(navKey, menus.slice(0, depth));
@@ -1511,7 +1511,7 @@ let sidebarCollapsedMenus = () => ({
   },
 
   close(navKey) {
-    if (!navKey || !this.menusByNav[navKey]) return;
+    if (!navKey || !this.menusByNav?.[navKey]) return;
 
     const next = { ...this.menusByNav };
     delete next[navKey];
@@ -1549,7 +1549,7 @@ let sidebarCollapsedMenus = () => ({
     // x-bind dataset attributes are not applied yet and navKey is still empty.
     // Without this, the early return below skips the reactive read and x-show
     // never re-evaluates after the store updates (collapsed flyouts never open).
-    const menusForNav = this.menusByNav[navKey];
+    const menusForNav = this.menusByNav?.[navKey];
     if (!navKey || !groupId || Number.isNaN(depth)) return null;
 
     const menu = menusForNav?.[depth];
@@ -1648,7 +1648,7 @@ let sidebarNavigation = () => ({
   isCollapsedMenuOpen(groupId, depth) {
     if (!this.isCollapsed) return false;
 
-    const menu = this.$store.sidebarCollapsedMenus.menusByNav[this.navInstanceID]?.[depth];
+    const menu = this.$store.sidebarCollapsedMenus.menusByNav?.[this.navInstanceID]?.[depth];
     return menu?.id === groupId;
   },
 
@@ -1661,7 +1661,7 @@ let sidebarNavigation = () => ({
   },
 
   handleCollapsedMenuOutsideClick(event) {
-    if (!this.isCollapsed || Object.keys(this.$store.sidebarCollapsedMenus.menusByNav).length === 0) return;
+    if (!this.isCollapsed || !this.$store.sidebarCollapsedMenus?.menusByNav?.[this.navInstanceID]?.length) return;
 
     const target = event.target;
     if (
@@ -2163,6 +2163,10 @@ let fillerRows = (rowHeight = 49) => ({
     if (!tbody || !thead) return;
     tbody.querySelectorAll('.grid-filler').forEach(r => r.remove());
     const scEl = wrapper.querySelector('[x-ref=sc]');
+    if (getComputedStyle(thead).display === 'none') {
+      if (scEl) scEl.style.overflowY = '';
+      return;
+    }
     if (tbody.querySelector('tr:not(.hidden) > td[colspan]')) {
       if (scEl) scEl.style.overflowY = 'hidden';
       return;
@@ -2331,6 +2335,27 @@ let tableConfig = (id) => ({
     row.appendChild(fragment);
   },
 
+  syncInlineSettingsClearance() {
+    if (!this.table || !this.rootEl || !this.rootEl.querySelector("[data-header-table-settings]")) return;
+    let tHead = this.table.querySelector("thead");
+    if (!tHead) return;
+    let headerRows = tHead.querySelectorAll("tr");
+    headerRows.forEach(row => {
+      let headers = Array.from(row.querySelectorAll("th"));
+      let lastVisible = null;
+      headers.forEach(th => {
+        th.classList.remove("pr-11");
+        let isHidden = th.style.display === "none" || window.getComputedStyle(th).display === "none";
+        if (!isHidden) {
+          lastVisible = th;
+        }
+      });
+      if (lastVisible) {
+        lastVisible.classList.add("pr-11");
+      }
+    });
+  },
+
   applyConfiguration() {
     if (!this.table) return;
 
@@ -2351,6 +2376,8 @@ let tableConfig = (id) => ({
       let footerRows = tFoot.querySelectorAll("tr");
       footerRows.forEach(row => this.reorderRow(row));
     }
+
+    this.syncInlineSettingsClearance();
   },
 
   syncConfiguration(domColumns) {
@@ -2490,10 +2517,19 @@ let tableConfig = (id) => ({
     for (let body of tBodies) {
       this.observer.observe(body, { childList: true });
     }
+
+    if (this.rootEl && this.rootEl.querySelector("[data-header-table-settings]")) {
+      this._onClearanceResize = () => this.syncInlineSettingsClearance();
+      window.addEventListener("resize", this._onClearanceResize);
+    }
   },
 
   destroy() {
     if (this.observer) this.observer.disconnect();
+    if (this._onClearanceResize) {
+      window.removeEventListener("resize", this._onClearanceResize);
+      this._onClearanceResize = null;
+    }
   },
 })
 
@@ -2537,6 +2573,7 @@ let scrollAffordance = () => ({
   canScrollLeft: false,
   canScrollRight: false,
   stickyR: 0,
+  sbGap: 0,
   // Declared so that components nested in the table (emptyStateCentering,
   // cellTruncate) keep their own observers instead of overwriting these.
   sc: null,
@@ -2558,6 +2595,7 @@ let scrollAffordance = () => ({
   measure() {
     const sc = this.sc;
     if (!sc || !sc.isConnected) return;
+    this.sbGap = sc.offsetWidth - sc.clientWidth;
     let sr = 0;
     sc.querySelectorAll('thead th').forEach(th => {
       const s = getComputedStyle(th);
@@ -2569,8 +2607,9 @@ let scrollAffordance = () => ({
   onScroll() {
     const sc = this.sc;
     if (!sc) return;
-    this.canScrollLeft = sc.scrollLeft > 0;
-    this.canScrollRight = sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 1;
+    const overflow = sc.scrollWidth - sc.clientWidth > 2;
+    this.canScrollLeft = overflow && sc.scrollLeft > 1;
+    this.canScrollRight = overflow && (sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 2);
   },
 });
 
