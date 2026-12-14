@@ -156,7 +156,7 @@ test.describe('automations: my tasks screen states', () => {
 					await s.page.evaluate(() => document.fonts.ready);
 					// Incoming task notifications can reach the shell at any point in this loop.
 					await s.page.evaluate(() => {
-						for (const element of document.querySelectorAll<HTMLElement>('[data-testid="notification-unread-count"], [data-toast-container]')) {
+						for (const element of document.querySelectorAll<HTMLElement>('#notification-bell-count, [data-toast-container]')) {
 							element.style.display = 'none';
 						}
 					});
