@@ -146,7 +146,9 @@
       "Email": "Endereço de e-mail",
       "EmailPlaceholder": "Insira o endereço de e-mail"
     },
-    "Sessions": {"SignedIn": "Entrou em",
+    "Sessions": {
+      "LoadMore": "Carregar mais sessões",
+      "SignedIn": "Entrou em",
       "Title": "Sessões ativas",
       "DescText": "Gerencie suas sessões ativas em diferentes dispositivos",
       "CurrentDevice": "Atual",

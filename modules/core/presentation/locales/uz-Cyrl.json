@@ -146,7 +146,9 @@
       "Email": "Электрон почта манзили",
       "EmailPlaceholder": "Электрон почта манзилини киритинг"
     },
-    "Sessions": {"SignedIn": "Кириш",
+    "Sessions": {
+      "LoadMore": "Яна сеансларни юклаш",
+      "SignedIn": "Кириш",
       "Title": "Faol sessiyalar",
       "DescText": "Turli qurilmalardagi faol sessiyalarni boshqarish",
       "CurrentDevice": "Joriy",

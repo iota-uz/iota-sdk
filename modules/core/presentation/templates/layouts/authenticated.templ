@@ -166,7 +166,7 @@ templ Navbar(pageCtx types.PageContext, navbarLeft templ.Component) {
 				if len(browserSessions) > 0 {
 					<li class="pb-1 border-b border-secondary">
 						<details
-							class="group"
+							class="group/account-disclosure"
 							data-testid="navbar-account-disclosure"
 							x-data
 							@keydown.escape.stop="$el.removeAttribute('open'); $el.querySelector('[data-testid=navbar-account-disclosure-toggle]').focus()"
@@ -189,7 +189,7 @@ templ Navbar(pageCtx types.PageContext, navbarLeft templ.Component) {
 											<span class="block truncate font-medium">{ account.Title() }</span>
 											<span class="block truncate text-xs text-200">{ account.Email }</span>
 										</span>
-										<span class="shrink-0 transition-transform duration-200 group-open:rotate-180" aria-hidden="true">
+										<span class="shrink-0 transition-transform duration-200 group-open/account-disclosure:rotate-180" aria-hidden="true">
 											@icons.CaretDown(icons.Props{Size: "18"})
 										</span>
 									</summary>
@@ -224,46 +224,42 @@ templ Navbar(pageCtx types.PageContext, navbarLeft templ.Component) {
 									}
 								}
 								@base.DropdownItem(base.DropdownItemProps{Href: "/login?next=" + url.QueryEscape(nextURL) + "#login-methods"}) {
-									<span class="flex items-center gap-3" data-testid="navbar-add-account">
-										<span class="text-200" aria-hidden="true">
-											@icons.PlusCircle(icons.Props{Size: "20"})
-										</span>
-										{ pageCtx.T("NavigationLinks.Navbar.AddAccount") }
-									</span>
+									@accountMenuLabel(icons.PlusCircle(icons.Props{Size: "20"}), pageCtx.T("NavigationLinks.Navbar.AddAccount"), "navbar-add-account")
 								}
 								@base.DropdownFormItem(base.DropdownFormItemProps{Action: "/logout/all", Method: "post"}) {
-									<span class="flex items-center gap-3" data-testid="navbar-logout-all">
-										<span class="text-200" aria-hidden="true">
-											@icons.SignOut(icons.Props{Size: "20"})
-										</span>
-										{ pageCtx.T("NavigationLinks.Navbar.LogoutAll") }
-									</span>
+									@accountMenuLabel(icons.SignOut(icons.Props{Size: "20"}), pageCtx.T("NavigationLinks.Navbar.LogoutAll"), "navbar-logout-all")
 								}
 							</ul>
 						</details>
 					</li>
 				}
 				@base.DropdownItem(base.DropdownItemProps{Href: "/account"}) {
-					{ pageCtx.T("NavigationLinks.Navbar.Profile") }
+					@accountMenuLabel(icons.User(icons.Props{Size: "20"}), pageCtx.T("NavigationLinks.Navbar.Profile"), "")
 				}
 				@base.DropdownItem(base.DropdownItemProps{Href: "/account/sessions"}) {
-					{ pageCtx.T("NavigationLinks.Navbar.Sessions") }
+					@accountMenuLabel(icons.Devices(icons.Props{Size: "20"}), pageCtx.T("NavigationLinks.Navbar.Sessions"), "")
 				}
 				@base.DropdownItem(base.DropdownItemProps{Href: "/settings"}) {
-					{ pageCtx.T("NavigationLinks.Navbar.Settings") }
+					@accountMenuLabel(icons.Gear(icons.Props{Size: "20"}), pageCtx.T("NavigationLinks.Navbar.Settings"), "")
 				}
 				@base.DropdownFormItem(base.DropdownFormItemProps{Action: "/logout", Method: "post"}) {
-					<span class="flex items-center gap-3" data-testid="navbar-logout-current">
-						<span class="text-200" aria-hidden="true">
-							@icons.SignOut(icons.Props{Size: "20"})
-						</span>
-						{ pageCtx.T("NavigationLinks.Navbar.LogoutCurrent") }
-					</span>
+					@accountMenuLabel(icons.SignOut(icons.Props{Size: "20"}), pageCtx.T("NavigationLinks.Navbar.LogoutCurrent"), "navbar-logout-current")
 				}
 			}
 			@SidebarTrigger("lg:hidden")
 		</div>
 	</section>
+}
+
+templ accountMenuLabel(icon templ.Component, label, testID string) {
+	<span class="flex items-center gap-3" if testID != "" {
+		data-testid={ testID }
+	}>
+		<span class="grid size-5 shrink-0 place-items-center text-200" aria-hidden="true">
+			@icon
+		</span>
+		{ label }
+	</span>
 }
 
 templ DefaultSidebarFooter() {

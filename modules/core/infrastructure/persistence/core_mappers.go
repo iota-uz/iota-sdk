@@ -340,15 +340,16 @@ func ToDomainCurrency(dbCurrency *models.Currency) (currency.Currency, error) {
 
 func ToDBSession(s session.Session) *models.Session {
 	return &models.Session{
-		UserID:    s.UserID(),
-		TenantID:  s.TenantID().String(),
-		Token:     s.Token(),
-		IP:        s.IP(),
-		UserAgent: s.UserAgent(),
-		CreatedAt: s.CreatedAt(),
-		ExpiresAt: s.ExpiresAt(),
-		Audience:  string(s.Audience()),
-		Status:    string(s.Status()),
+		UserID:         s.UserID(),
+		TenantID:       s.TenantID().String(),
+		Token:          s.Token(),
+		IP:             s.IP(),
+		UserAgent:      s.UserAgent(),
+		CreatedAt:      s.CreatedAt(),
+		LastActivityAt: session.LastActivityAt(s),
+		ExpiresAt:      s.ExpiresAt(),
+		Audience:       string(s.Audience()),
+		Status:         string(s.Status()),
 	}
 }
 
