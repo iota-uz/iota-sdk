@@ -41,15 +41,15 @@ templ Content[C Card](cfg *Config[C]) {
 			<input type="hidden" name={ FormParamCardOldIndex } form={ cardTriggerFormID } x-model="card.oldIndex"/>
 			<input type="hidden" name={ FormParamCardNewIndex } form={ cardTriggerFormID } x-model="card.newIndex"/>
 		</div>
-		<div class="flex bg-gray-200 rounded-lg h-full overflow-hidden">
-			<div class="w-full overflow-x-auto overscroll-x-contain [touch-action:pan-x_pinch-zoom] [-webkit-overflow-scrolling:touch]">
+		<div class="flex min-w-0 bg-surface-400 rounded-lg h-full overflow-hidden">
+			<div class="w-full min-w-0 overflow-x-auto overscroll-x-contain [touch-action:pan-x_pinch-zoom] [-webkit-overflow-scrolling:touch]">
 				<ol
-					class="flex w-max min-w-full divide-x divide-subtle"
+					class="flex divide-x divide-subtle"
 					x-sort.ghost
 					x-sort:config={ columnSortConfig(columnTriggerID) }
 				>
 					for _, c := range cfg.Board.Columns() {
-						<li data-col-key={ c.Key() } x-sort:item class="flex w-72 shrink-0 flex-col gap-2 p-3">
+						<li data-col-key={ c.Key() } x-sort:item class="flex min-w-0 basis-72 shrink-0 flex-col gap-2 p-3">
 							<header class="font-medium">
 								@c.Title()
 							</header>
