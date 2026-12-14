@@ -3,6 +3,30 @@ import { login } from '../../fixtures/auth';
 import { withDatabase } from '../../fixtures/database';
 import { randomUUID } from 'node:crypto';
 
+test('the notification inbox filters work with missing collapsed sidebar menu state', async ({ page }) => {
+	await login(page, 'test@gmail.com', 'TestPass123!');
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	await page.addInitScript(() => localStorage.setItem('sidebar-collapsed', 'true'));
+	await page.goto('/notifications');
+	await expect(page.getByTestId('notification-center')).toBeVisible();
+	await expect(page.locator('.sidebar-collapsed:visible')).toBeVisible();
+	await page.evaluate(() => {
+		const { Alpine } = window as Window & {
+			Alpine: { store(name: string): { menusByNav: object | null } };
+		};
+		Alpine.store('sidebarCollapsedMenus').menusByNav = null;
+	});
+
+	const filters = page.locator('#notification-filters');
+	await filters.getByRole('button', { name: /add filter/i }).click();
+	await filters.locator('[data-fb-label="Unread"]').click();
+	await expect(page).toHaveURL((url) => url.searchParams.get('f') === 'unread:is:true');
+	await filters.getByRole('button', { name: 'Clear all' }).click();
+	await expect(page).toHaveURL((url) => !url.searchParams.has('f'));
+	expect(errors).toEqual([]);
+});
+
 /**
  * Notifications are configured by automation graphs (#1351): the former settings page leads to the section
  * «Notifications» of automations, where an event gets a graph from the template; an event of the outbox is
