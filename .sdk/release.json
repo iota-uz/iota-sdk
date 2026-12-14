@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "patch",
+      "summary": "Show unlinked notification channels as off and disabled, and guard collapsed sidebar menus against missing state."
+    }
+  ],
+  "source": "0d540cc5f3a991779b581f67d0d8940056c1ef26",
+  "version": "0.68.2"
+}
