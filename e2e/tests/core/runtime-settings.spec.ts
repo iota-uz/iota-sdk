@@ -211,7 +211,9 @@ test.describe('runtime settings page', () => {
 	test('RequireReason blocks a save and a reset without a reason', async ({ page }) => {
 		await page.goto('/settings/runtime');
 		const provider = row(page, 'showcase.billing.payment_provider');
-		// The list carries no «reason required» badge; the dialog still asks for the reason.
+		// The list carries no «reason required» badge; the dialog still asks for the reason. The rows
+		// are loaded first, so the absence is not checked against the loading skeleton.
+		await expect(provider).toBeVisible();
 		await expect(page.getByTestId('reason-badge')).toHaveCount(0);
 		await expect(page.getByText('Reason required')).toHaveCount(0);
 		await provider.getByTestId('value-select').selectOption('click');

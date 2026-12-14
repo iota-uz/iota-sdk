@@ -21,10 +21,11 @@ let dispose: (() => void) | undefined
 let root: HTMLElement
 const realFetch = window.fetch
 
-function mount(opts: Partial<FakeOptions> = {}, search = '') {
+function mount(opts: Partial<FakeOptions> = {}, search = '', wrapFetch?: (f: typeof window.fetch) => typeof window.fetch) {
   window.history.replaceState(null, '', `/settings/runtime${search}`)
   const fake: FakeOptions = { scenario: 'default', delay: 0, readOnly: false, conflictOnce: false, historyFails: false, calls: [], ...opts }
   installFake(API, fake)
+  if (wrapFetch) window.fetch = wrapFetch(window.fetch)
   root = document.createElement('div')
   document.body.append(root)
   dispose = mountSolidClientRoute({
@@ -121,6 +122,26 @@ describe('RuntimeSettings', () => {
     window.dispatchEvent(new PopStateEvent('popstate'))
     await waitFor(() => expect(root.querySelector('[data-testid="group-tab"][aria-selected="true"]')!.getAttribute('data-group')).toBe('notifications'))
     expect([...root.querySelectorAll('[data-testid="group"]')].map((g) => g.getAttribute('data-group'))).toEqual(['notifications'])
+  })
+
+  it('treats a listed group without a readable setting as unknown, so the tabs and the list agree', async () => {
+    // The API still lists «archive» (its last setting left the list), but it has no tab.
+    mount({}, '?group=archive', (f) => async (input, init) => {
+      const res = await f(input, init)
+      if (String(input).endsWith(API) && (init?.method ?? 'GET') === 'GET') {
+        const body = await res.json() as { groups: unknown[]; items: unknown[] }
+        body.groups.push({ key: 'archive', label: 'Archive', order: 99, count: 0, overridden_count: 0 })
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return res
+    })
+    await loaded()
+    expect(root.querySelector('[data-testid="unknown-group"]')!.textContent).toContain('archive')
+    const tabs = [...root.querySelectorAll<HTMLElement>('[data-testid="group-tab"]')]
+    expect(tabs.map((x) => x.dataset.group)).toEqual(['', 'billing', 'osago', 'notifications'])
+    expect(tabs.filter((x) => x.getAttribute('aria-selected') === 'true').map((x) => x.dataset.group)).toEqual([''])
+    expect(root.querySelector('[role="tabpanel"]')!.getAttribute('aria-labelledby')).toBe(tabs[0]!.id)
+    expect(root.querySelectorAll('[data-testid="group"]').length).toBe(3)
   })
 
   it('shows no «reason required» badge in the list', async () => {

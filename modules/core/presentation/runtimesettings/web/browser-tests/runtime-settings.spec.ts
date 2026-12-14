@@ -101,6 +101,15 @@ for (const width of [1366, 1440, 390]) {
   }
 }
 
+test('a narrower window keeps the active group tab in view', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?group=notifications')
+  const active = tab(page, 'notifications')
+  await expect(active).toHaveAttribute('aria-selected', 'true')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(active).toBeInViewport({ ratio: 0.9 })
+})
+
 test('the list has no «reason required» badge, and a RequireReason setting still asks for one', async ({ page }) => {
   await page.goto('/?group=billing')
   const provider = row(page, 'billing.payment_provider')

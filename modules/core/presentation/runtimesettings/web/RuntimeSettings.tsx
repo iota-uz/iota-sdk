@@ -81,9 +81,13 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
 
   const items = () => data()?.items ?? []
   const groups = () => data()?.groups ?? []
+  const tabs = createMemo(() => groupTabs(groups(), items(), view(), t('Screen.Group.All')))
+  // A group is known while it has a tab, i.e. a readable setting: a group the API still lists after its
+  // last setting left the list (a lost permission) falls back to «all» like an unknown one, so the
+  // active tab and the filtered list never disagree.
   const unknownGroup = createMemo(() => {
     const g = view().group
-    return g !== '' && data() !== undefined && !groups().some((x) => x.key === g) && !items().some((s) => s.group === g)
+    return g !== '' && data() !== undefined && !tabs().some((x) => x.key === g)
   })
   const effectiveView = createMemo<ViewState>(() => unknownGroup() ? { ...view(), group: '' } : view())
   const visible = createMemo(() => filterSettings(items(), effectiveView()))
@@ -91,7 +95,6 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
   const overriddenTotal = createMemo(() => items().filter((s) => s.is_overridden).length)
   const byKey = createMemo(() => new Map(items().map((s) => [s.key, s])))
   const sectionByKey = createMemo(() => new Map(sections().map((sec) => [sec.group.key, sec])))
-  const tabs = createMemo(() => groupTabs(groups(), items(), view(), t('Screen.Group.All')))
   // The tablist and its one panel: the panel is the list of the active tab (index-based ids, a group key
   // is not a safe id).
   const uid = createUniqueId()
@@ -329,10 +332,23 @@ function GroupTabs(props: {
     const max = list.scrollWidth - list.clientWidth
     setHidden({ start: max > 1 && list.scrollLeft > 1, end: max > 1 && list.scrollLeft < max - 1 })
   }
+  // reveal scrolls the active tab into the row's view (a deep link to a late group on a phone); only the
+  // row scrolls, never the page.
+  const reveal = () => {
+    const tab = tabEls()[props.tabs.findIndex((x) => x.key === props.active)]
+    if (tab && list.scrollWidth > list.clientWidth) {
+      const pad = 32
+      if (tab.offsetLeft - pad < list.scrollLeft) list.scrollLeft = Math.max(0, tab.offsetLeft - pad)
+      else if (tab.offsetLeft + tab.offsetWidth + pad > list.scrollLeft + list.clientWidth) list.scrollLeft = tab.offsetLeft + tab.offsetWidth + pad - list.clientWidth
+    }
+    measure()
+  }
   onMount(() => {
     measure()
     if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
+    // A narrower row may hide the active tab: a resize reveals it again. A scroll by the user only
+    // measures, so the row can still be scrolled by hand.
+    const observer = new ResizeObserver(reveal)
     observer.observe(list)
     onCleanup(() => observer.disconnect())
   })
@@ -342,17 +358,7 @@ function GroupTabs(props: {
     const mask = `linear-gradient(to right, ${h.start ? 'transparent 0, #000 2rem' : '#000 0'}, ${h.end ? '#000 calc(100% - 2rem), transparent 100%' : '#000 100%'})`
     return { 'mask-image': mask, '-webkit-mask-image': mask }
   }
-  // The active tab scrolls into the row's view (a deep link to a late group on a phone); only the row
-  // scrolls, never the page.
-  createEffect(() => {
-    const index = props.tabs.findIndex((x) => x.key === props.active)
-    const tab = tabEls()[index]
-    if (!tab || list.scrollWidth <= list.clientWidth) return
-    const pad = 32
-    if (tab.offsetLeft - pad < list.scrollLeft) list.scrollLeft = Math.max(0, tab.offsetLeft - pad)
-    else if (tab.offsetLeft + tab.offsetWidth + pad > list.scrollLeft + list.clientWidth) list.scrollLeft = tab.offsetLeft + tab.offsetWidth + pad - list.clientWidth
-    measure()
-  })
+  createEffect(reveal)
   const onKeyDown = (e: KeyboardEvent) => {
     if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return
     const tabs = tabEls()
