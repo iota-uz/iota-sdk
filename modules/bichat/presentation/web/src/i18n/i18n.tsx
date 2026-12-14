@@ -2,6 +2,12 @@ import { createContext, useContext, type Accessor, type JSX } from 'solid-js'
 import { en } from './locales/en'
 import { ru } from './locales/ru'
 import { uz } from './locales/uz'
+import { BiChat as enMessages } from '../../../locales/en.json'
+import { BiChat as ruMessages } from '../../../locales/ru.json'
+import { BiChat as uzMessages } from '../../../locales/uz.json'
+import { BiChat as uzCyrlMessages } from '../../../locales/uz-Cyrl.json'
+import { BiChat as ptBRMessages } from '../../../locales/pt-BR.json'
+import { BiChat as zhMessages } from '../../../locales/zh.json'
 import type { ResolvedAppContext } from '../context/appContext'
 
 export type Dictionary = Record<string, string>
@@ -17,11 +23,25 @@ export type I18n = {
   t: (key: string, vars?: Record<string, string | number>) => string
 }
 
+const untitledSessionKey = 'BiChat.Chat.UntitledSession'
+const untitledSessions: Record<string, string> = {
+  en: enMessages.Chat.UntitledSession,
+  ru: ruMessages.Chat.UntitledSession,
+  uz: uzMessages.Chat.UntitledSession,
+  'uz-Cyrl': uzCyrlMessages.Chat.UntitledSession,
+  'pt-BR': ptBRMessages.Chat.UntitledSession,
+  zh: zhMessages.Chat.UntitledSession,
+}
+
+export function sessionTitle(title: string | null | undefined, t: I18n['t']): string {
+  return title === 'Untitled Session' ? t(untitledSessionKey) : (title ?? '')
+}
+
 const I18nContext = createContext<I18n>()
 
 export function resolveDictionary(language: string, overrides: Record<string, string>): Dictionary {
   const base = DICTIONARIES[language] ?? en
-  return Object.keys(overrides).length > 0 ? { ...base, ...overrides } : base
+  return { ...base, [untitledSessionKey]: untitledSessions[language] ?? enMessages.Chat.UntitledSession, ...overrides }
 }
 
 export function createTranslator(ctx: ResolvedAppContext): I18n {

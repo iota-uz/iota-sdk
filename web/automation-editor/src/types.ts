@@ -30,6 +30,7 @@ export type OutcomeRule =
 
 /** Catalog view of #1322 for one tenant and author (filtered by permissions). */
 export type EditorCatalog = {
+  outcome_labels?: Record<string, string>
   revision: string
   events: CatalogEvent[]
   nodes: CatalogNode[]
@@ -71,7 +72,6 @@ export type CatalogNode = {
   behavior: NodeBehavior
   params: JsonSchema
   outcomes: string[]
-  outcome_labels?: Record<string, string>
   outcome_rule: OutcomeRule
   expressions: { param: string; type: ExpressionType }[]
   templates: string[]

@@ -2,6 +2,7 @@
 // highlighted matches, keyboard navigation (K5). It also serves "connect <outcome> to…" (ED4) as a list
 // of targets with "not connected". At a released outcome it opens at the release point (ED3).
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js'
+import { outcomeLabel } from './graph'
 import { describeItem } from './names'
 import { Icon } from './icons'
 import { isCoarse, useDismiss, useFocusTrap } from './layer'
@@ -187,9 +188,9 @@ export function Palette(props: PaletteProps): JSX.Element {
 
   const title = () => {
     const mode = props.mode
-    if (mode.kind === 'connect') return t().palette.titleConnect(mode.from.outcome)
+    if (mode.kind === 'connect') return t().palette.titleConnect(outcomeLabel(mode.from.outcome, props.catalog.outcome_labels))
     if (mode.kind === 'trigger') return t().states.addTrigger
-    return mode.from ? t().palette.titleFor(mode.from.outcome) : t().palette.title
+    return mode.from ? t().palette.titleFor(outcomeLabel(mode.from.outcome, props.catalog.outcome_labels)) : t().palette.title
   }
 
   const position = (): JSX.CSSProperties => {

@@ -10,6 +10,7 @@ import DateGroupHeader from './DateGroupHeader';
 import { EmptyState } from './EmptyState';
 import LoadingSpinner from './LoadingSpinner';
 import AllChatsList from './AllChatsList';
+import { sessionTitle } from '../utils/sessionTitle';
 import { useTranslation } from '../hooks/useTranslation';
 import { useToast } from '../hooks/useToast';
 import { groupSessionsByDate } from '../utils/sessionGrouping';
@@ -430,7 +431,7 @@ export default function Sidebar(solidProps2Input: SidebarProps) {
             return sessions();
         }
         const q = createMemo(() => searchQuery().toLowerCase());
-        return sessions().filter((s) => s.title?.toLowerCase().includes(q()));
+        return sessions().filter((s) => sessionTitle(s.title, solidState3.t).toLowerCase().includes(q()));
     });
     // Separate pinned and unpinned
     const pinnedSessions = createMemo(() => filteredSessions().filter((s) => s.pinned));
@@ -543,17 +544,18 @@ export default function Sidebar(solidProps2Input: SidebarProps) {
             {collapsedIndicators().length > 0 && (<div class="flex flex-col items-center gap-1.5 mt-1">
                 {collapsedIndicators().map((session) => {
                     const isActive = createMemo(() => session.id === solidProps2.activeSessionId);
-                    const initial = session.title?.trim()?.[0]?.toUpperCase();
+                    const title = sessionTitle(session.title, solidState3.t);
+                    const initial = title.trim()[0]?.toUpperCase();
                     return (<div class="group/indicator relative">
                       <button onClick={(e) => {
                             e.stopPropagation();
                             solidProps2.onSessionSelect?.(session.id);
                         }} class={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-medium cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary-400/50 focus-visible:outline-none ${isActive() ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300 ring-2 ring-primary-500 dark:ring-primary-400'
-                            : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'}`} aria-label={session.title || solidState3.t('BiChat.Chat.NewChat')}>
+                            : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'}`} aria-label={title || solidState3.t('BiChat.Chat.NewChat')}>
                         {initial ? (initial) : (<ChatCircle size={16} weight="fill"/>)}
                       </button>
                       <div class="pointer-events-none absolute left-full ml-2 top-1/2 -translate-y-1/2 w-52 rounded-lg bg-gray-900 dark:bg-gray-100 px-3 py-2 text-xs font-medium text-white dark:text-gray-900 opacity-0 group-hover/indicator:opacity-100 group-focus-within/indicator:opacity-100 transition-opacity shadow-lg break-words">
-                        {session.title || solidState3.t('BiChat.Chat.NewChat')}
+                        {title || solidState3.t('BiChat.Chat.NewChat')}
                       </div>
                     </div>);
                 })}

@@ -2,7 +2,8 @@ import { render } from '@solidjs/testing-library';
 import { describe, expect, it, vi } from 'vitest';
 import { IotaContextProvider } from '../context/IotaContext';
 import type { IotaContext } from '../types/iota';
-import type { ConversationTurn } from '../types';
+import type { ConversationTurn, Session } from '../types';
+import { ChatHeader } from './ChatHeader';
 import { StreamError } from './StreamError';
 import { UserAvatar } from './UserAvatar';
 import { UserMessage } from './UserMessage';
@@ -44,5 +45,19 @@ describe('avatar initials', () => {
  it('passes the placeholder to a custom avatar slot when initials are omitted', () => {
   const view = render(() => <IotaContextProvider context={context()}><UserMessage turn={turn().userTurn} slots={{ avatar: (props) => <span data-testid="custom-avatar">{props.initials}</span> }}/></IotaContextProvider>);
   expect(view.getByTestId('custom-avatar').textContent).toBe('?');
+ });
+});
+
+describe('ChatHeader', () => {
+ it('localizes the SDK placeholder and preserves custom titles', () => {
+  const app = context({ 'BiChat.Chat.UntitledSession': 'Сессия без названия' });
+  const view = render(() => (
+   <IotaContextProvider context={app}>
+    <ChatHeader session={{ title: 'Untitled Session' } as Session}/>
+    <ChatHeader session={{ title: 'Project notes' } as Session}/>
+   </IotaContextProvider>
+  ));
+  expect(view.getByRole('heading', { name: 'Сессия без названия' })).toBeTruthy();
+  expect(view.getByRole('heading', { name: 'Project notes' })).toBeTruthy();
  });
 });
