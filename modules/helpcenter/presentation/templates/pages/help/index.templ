@@ -527,8 +527,10 @@ templ Index(props IndexProps) {
 				document.body.addEventListener("htmx:afterSwap", (event) => {
 					enhanceHelpDocument(event.detail.target);
 					if (event.detail.target?.id === "help-doc-pane") {
+						const restoreFocus = library?.contains(document.activeElement);
 						library?.removeAttribute("open");
 						document.querySelector(".help-main")?.scrollTo({ top: 0 });
+						if (restoreFocus) library.querySelector(":scope > summary")?.focus({ preventScroll: true });
 					}
 				});
 			})();

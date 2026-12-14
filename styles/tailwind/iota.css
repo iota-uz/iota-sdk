@@ -1750,7 +1750,7 @@ td:has(.table-cell-link):not(.sticky) {
  */
 @layer components {
   .drawer-close {
-    @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-primary;
+    @apply focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary;
     align-items: center;
     border-radius: 9999px;
     cursor: pointer;

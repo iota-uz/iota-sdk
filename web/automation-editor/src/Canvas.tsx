@@ -413,7 +413,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
       const prefetch = { x: ends.x - 64, y: ends.y - 64, width: ends.width + 640, height: ends.height + 224 }
       if (!keepVisible && !rectsOverlap(rect, prefetch) && !(gliding && previous.nearby.includes(key))) continue
       nearby.push(key)
-      if (!keepVisible) {
+      if (!keepVisible && !gliding) {
         const handles = edgeHandles(place, geometries, node, key.slice(dot + 1), target)
         if (!handles) continue
         const { port, entry } = handles
