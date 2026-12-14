@@ -9,7 +9,7 @@ import {
 } from './backtestsModel'
 import { useApp } from './context'
 import { Icon } from './Icon'
-import { absoluteTime, counted, errorCode, graphPath, inputFields, inputValue, relativeTime, type GetResult } from './model'
+import { absoluteTime, counted, errorCode, graphPath, inputFields, inputValue, type GetResult } from './model'
 
 /** How often the section re-reads jobs in progress. */
 const POLL_MS = 2000
@@ -321,7 +321,7 @@ function Overview(props: { data: BacktestsResult; flashing: (id: string) => bool
                         <Show when={b.by_agent}><Icon name="robot" size={12} /></Show>{b.created_by}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <time class="tabular-nums" datetime={b.created_at} title={absoluteTime(b.created_at, app.lang)}>{relativeTime(b.created_at, app.now(), app.lang)}</time>
+                      <time class="tabular-nums" datetime={b.created_at}>{absoluteTime(b.created_at, app.lang)}</time>
                     </span>
                   </div>
                   <div class="flex flex-col gap-1 md:w-64">
