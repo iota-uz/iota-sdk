@@ -2096,8 +2096,8 @@
 				"Label": "搜索设置"
 			},
 			"Group": {
-				"All": "所有分组（{count}）",
-				"Label": "分组"
+				"All": "所有分组",
+				"Label": "设置分组"
 			},
 			"Filter": {
 				"Label": "显示设置",
@@ -2116,7 +2116,6 @@
 			"DefaultValue": "默认值：{value}",
 			"ReadOnly": "只读",
 			"ReadOnlyHint": "您可以查看此设置，但不能更改。",
-			"ReasonRequired": "需填写原因",
 			"EmptyString": "（空）",
 			"Bool": {
 				"On": "开启",

@@ -86,7 +86,7 @@ test.describe('runtime settings page', () => {
 		await page.goto('/settings/runtime?group=showcase-registry');
 		await expect(page.getByTestId('group')).toHaveCount(1);
 		await expect(page.getByTestId('group')).toHaveAttribute('data-group', 'showcase-registry');
-		await expect(page.getByTestId('group-filter')).toHaveValue('showcase-registry');
+		await expect(page.getByRole('tab', { selected: true })).toHaveAttribute('data-group', 'showcase-registry');
 
 		await page.getByTestId('search').fill('timeout');
 		await expect(page.getByTestId('setting-row')).toHaveCount(1);
@@ -100,6 +100,67 @@ test.describe('runtime settings page', () => {
 		await expect(page.getByTestId('group')).toHaveCount(3);
 		await expect(page).toHaveURL(/\/settings\/runtime$/);
 	});
+
+	for (const viewport of [{ width: 1366, height: 900 }, { width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+		for (const scheme of ['light', 'dark'] as const) {
+			test(`group tabs filter with counts and ?group= (${viewport.width}px, ${scheme})`, async ({ page }) => {
+				await apiSet(page, 'showcase.registry.request_timeout', '45s');
+				await page.setViewportSize(viewport);
+				await page.emulateMedia({ colorScheme: scheme });
+				await page.goto('/settings/runtime');
+
+				const tablist = page.getByRole('tablist', { name: 'Setting groups' });
+				const tab = (group: string) => tablist.locator(`[data-testid="group-tab"][data-group="${group}"]`);
+				const count = async (group: string) => Number(await tab(group).getAttribute('data-count'));
+				await expect(tablist.getByRole('tab')).toHaveCount(4);
+				await expect(tablist.getByRole('tab').nth(0)).toContainText('All groups');
+				await expect(tab('')).toHaveAttribute('aria-selected', 'true');
+				await expect(page.getByTestId('group-filter')).toHaveCount(0);
+				// Each tab counts its group's settings; «all» counts every one.
+				const rows = await page.getByTestId('setting-row').count();
+				expect(await count('')).toBe(rows);
+				for (const group of ['showcase-billing', 'showcase-registry', 'showcase-notifications']) {
+					expect(await count(group)).toBe(await page.locator(`[data-testid="group"][data-group="${group}"] [data-testid="setting-row"]`).count());
+				}
+				// The page never scrolls sideways; on a phone the tab row does.
+				expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+
+				await tab('showcase-notifications').click();
+				await expect(page).toHaveURL(/[?&]group=showcase-notifications(&|$)/);
+				await expect(tab('showcase-notifications')).toHaveAttribute('aria-selected', 'true');
+				await expect(tab('showcase-notifications')).toBeInViewport({ ratio: 0.9 });
+				await expect(page.getByTestId('group')).toHaveCount(1);
+				await expect(page.getByTestId('group')).toHaveAttribute('data-group', 'showcase-notifications');
+
+				// «Overridden only» and the search work inside the tab and recount the tabs.
+				await tab('showcase-registry').click();
+				await page.getByTestId('source-overridden').click();
+				await expect(page).toHaveURL(/overridden=1/);
+				await expect(page).toHaveURL(/group=showcase-registry/);
+				await expect(page.getByTestId('setting-row')).toHaveCount(1);
+				await expect(row(page, 'showcase.registry.request_timeout')).toBeVisible();
+				await expect(tab('showcase-registry')).toHaveAttribute('data-count', '1');
+				await expect(tab('showcase-billing')).toHaveAttribute('data-count', '0');
+				await page.getByTestId('source-all').click();
+				await page.getByTestId('search').fill('timeout');
+				await expect(page).toHaveURL(/q=timeout/);
+				await expect(page.getByTestId('setting-row')).toHaveCount(1);
+				await expect(tab('showcase-registry')).toHaveAttribute('data-count', '1');
+
+				// Keyboard: Home goes back to «all» and keeps the search.
+				await tab('showcase-registry').focus();
+				await page.keyboard.press('Home');
+				await expect(tab('')).toBeFocused();
+				await expect(page).not.toHaveURL(/group=/);
+				await expect(page).toHaveURL(/q=timeout/);
+
+				// A reload keeps the tab from the URL.
+				await page.goto('/settings/runtime?group=showcase-billing');
+				await expect(tab('showcase-billing')).toHaveAttribute('aria-selected', 'true');
+				await expect(page.getByTestId('group')).toHaveAttribute('data-group', 'showcase-billing');
+			});
+		}
+	}
 
 	test('typed editors validate on the client and surface the server Validate hook', async ({ page }) => {
 		await page.goto('/settings/runtime');
@@ -150,7 +211,9 @@ test.describe('runtime settings page', () => {
 	test('RequireReason blocks a save and a reset without a reason', async ({ page }) => {
 		await page.goto('/settings/runtime');
 		const provider = row(page, 'showcase.billing.payment_provider');
-		await expect(provider.getByTestId('reason-badge')).toBeVisible();
+		// The list carries no «reason required» badge; the dialog still asks for the reason.
+		await expect(page.getByTestId('reason-badge')).toHaveCount(0);
+		await expect(page.getByText('Reason required')).toHaveCount(0);
 		await provider.getByTestId('value-select').selectOption('click');
 		await provider.getByTestId('save').click();
 

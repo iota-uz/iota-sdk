@@ -1,13 +1,13 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type Component, type JSX } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onMount, type Component, type JSX } from 'solid-js'
 import { useClientHost, type SolidRouteProps } from '@iota-uz/sdk/solid'
-import { Button, EmptyState, ErrorAlert, Input, Select, Skeleton, ToastProvider, useToast } from '@iota-uz/sdk/solid-ui'
+import { Button, EmptyState, ErrorAlert, Input, Skeleton, ToastProvider, useToast } from '@iota-uz/sdk/solid-ui'
 import type { Props } from './RuntimeSettings.solid.generated'
 import { ApiError, createApi, type RuntimeSettingsApi } from './api'
 import { ChangeDialog, type ChangeRequest, type SubmitOutcome } from './ChangeDialog'
 import { HistoryDrawer } from './HistoryDrawer'
 import {
-  explainProblem, filterSettings, formatValue, groupSettings, readViewState, translator, writeViewState,
-  type Draft, type ExplainedError, type Setting, type SettingsList, type SourceFilter, type Translator, type ViewState,
+  explainProblem, filterSettings, formatValue, groupSettings, groupTabs, readViewState, translator, writeViewState,
+  type Draft, type ExplainedError, type GroupTab, type Setting, type SettingsList, type SourceFilter, type Translator, type ViewState,
 } from './model'
 import { SettingRow, type RowActions } from './SettingRow'
 
@@ -91,6 +91,12 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
   const overriddenTotal = createMemo(() => items().filter((s) => s.is_overridden).length)
   const byKey = createMemo(() => new Map(items().map((s) => [s.key, s])))
   const sectionByKey = createMemo(() => new Map(sections().map((sec) => [sec.group.key, sec])))
+  const tabs = createMemo(() => groupTabs(groups(), items(), view(), t('Screen.Group.All')))
+  // The tablist and its one panel: the panel is the list of the active tab (index-based ids, a group key
+  // is not a safe id).
+  const uid = createUniqueId()
+  const panelId = `rs-groups-${uid}-panel`
+  const tabId = (index: number) => `rs-groups-${uid}-tab-${index}`
   const filtered = () => effectiveView().group !== '' || effectiveView().query.trim() !== '' || effectiveView().source !== 'all'
 
   const replace = (updated: Setting) => {
@@ -198,8 +204,11 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
               <EmptyState class="py-16" title={t('Screen.Empty.Title')} description={t('Screen.Empty.Text')} />
             </div>
           }>
-            <Toolbar t={t} view={view()} effective={effectiveView()} groups={groups()} items={items()} onChange={patchView} />
-            <p class="-mt-3 text-sm text-200" data-testid="summary" aria-live="polite">
+            <Toolbar t={t} view={view()} onChange={patchView} />
+            <GroupTabs t={t} tabs={tabs()} active={effectiveView().group} panelId={panelId} tabId={tabId} onSelect={(group) => patchView({ group })} />
+            <div id={panelId} role="tabpanel" aria-labelledby={tabId(Math.max(0, tabs().findIndex((x) => x.key === effectiveView().group)))}
+              class="-mt-2 flex flex-col gap-4" data-testid="group-panel">
+            <p class="text-sm text-200" data-testid="summary" aria-live="polite">
               {t('Screen.Summary', { shown: visible().length, total: items().length, overridden: overriddenTotal() })}
             </p>
             <Show when={unknownGroup()}>
@@ -248,6 +257,7 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
                 )}</For>
               </div>
             </Show>
+            </div>
           </Show>
         </Show>
       </Show>
@@ -265,9 +275,6 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
 function Toolbar(props: {
   t: Translator
   view: ViewState
-  effective: ViewState
-  groups: SettingsList['groups']
-  items: Setting[]
   onChange: (patch: Partial<ViewState>) => void
 }): JSX.Element {
   const t = props.t
@@ -275,15 +282,11 @@ function Toolbar(props: {
     { value: 'all', label: () => t('Screen.Filter.All') },
     { value: 'overridden', label: () => t('Screen.Filter.Overridden') },
   ]
-  const groupOptions = () => [
-    { value: '', label: t('Screen.Group.All', { count: props.items.length }) },
-    ...props.groups.map((g) => ({ value: g.key, label: `${g.label} (${props.items.filter((s) => s.group === g.key).length})` })),
-  ]
   return (
-    <div class="flex flex-col gap-3 lg:flex-row lg:items-end" role="search" data-testid="toolbar">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-end" role="search" data-testid="toolbar">
       <Input
         type="text"
-        wrapperClass="lg:max-w-md"
+        wrapperClass="sm:max-w-md sm:flex-1"
         value={props.view.query}
         placeholder={t('Screen.Search.Placeholder')}
         aria-label={t('Screen.Search.Label')}
@@ -292,15 +295,7 @@ function Toolbar(props: {
         onKeyDown={(e) => { if (e.key === 'Escape' && props.view.query) { e.preventDefault(); props.onChange({ query: '' }) } }}
         data-testid="search"
       />
-      <Select
-        wrapperClass="lg:w-64"
-        aria-label={t('Screen.Group.Label')}
-        value={props.effective.group}
-        options={groupOptions()}
-        onChange={(e) => props.onChange({ group: e.currentTarget.value })}
-        data-testid="group-filter"
-      />
-      <div class="inline-flex h-[2.6875rem] shrink-0 items-stretch rounded-lg border border-default bg-surface-300 p-1" role="group" aria-label={t('Screen.Filter.Label')} data-testid="source-filter">
+      <div class="inline-flex h-[2.6875rem] shrink-0 items-stretch self-start rounded-lg border border-default bg-surface-300 p-1 sm:self-auto" role="group" aria-label={t('Screen.Filter.Label')} data-testid="source-filter">
         <For each={sources}>{(s) => (
           <button type="button" aria-pressed={props.view.source === s.value}
             class={`rounded-md px-3 text-sm font-medium transition-colors ${props.view.source === s.value ? 'bg-surface-500 text-100 shadow-sm' : 'text-200 hover:text-100'}`}
@@ -309,6 +304,83 @@ function Toolbar(props: {
           </button>
         )}</For>
       </div>
+    </div>
+  )
+}
+
+/**
+ * GroupTabs is the group filter: a horizontal tablist, «all» first, each tab with the number of settings
+ * that pass the search and the source filter. On a narrow screen the row scrolls sideways and keeps the
+ * active tab in view. Arrow keys, Home and End move between tabs and open them.
+ */
+function GroupTabs(props: {
+  t: Translator
+  tabs: GroupTab[]
+  active: string
+  panelId: string
+  tabId: (index: number) => string
+  onSelect: (group: string) => void
+}): JSX.Element {
+  let list!: HTMLDivElement
+  const tabEls = () => Array.from(list.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+  // Which ends of the row hide tabs: a hidden end fades out, so the row reads as scrollable.
+  const [hidden, setHidden] = createSignal({ start: false, end: false })
+  const measure = () => {
+    const max = list.scrollWidth - list.clientWidth
+    setHidden({ start: max > 1 && list.scrollLeft > 1, end: max > 1 && list.scrollLeft < max - 1 })
+  }
+  onMount(() => {
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    onCleanup(() => observer.disconnect())
+  })
+  const fade = (): JSX.CSSProperties | undefined => {
+    const h = hidden()
+    if (!h.start && !h.end) return undefined
+    const mask = `linear-gradient(to right, ${h.start ? 'transparent 0, #000 2rem' : '#000 0'}, ${h.end ? '#000 calc(100% - 2rem), transparent 100%' : '#000 100%'})`
+    return { 'mask-image': mask, '-webkit-mask-image': mask }
+  }
+  // The active tab scrolls into the row's view (a deep link to a late group on a phone); only the row
+  // scrolls, never the page.
+  createEffect(() => {
+    const index = props.tabs.findIndex((x) => x.key === props.active)
+    const tab = tabEls()[index]
+    if (!tab || list.scrollWidth <= list.clientWidth) return
+    const pad = 32
+    if (tab.offsetLeft - pad < list.scrollLeft) list.scrollLeft = Math.max(0, tab.offsetLeft - pad)
+    else if (tab.offsetLeft + tab.offsetWidth + pad > list.scrollLeft + list.clientWidth) list.scrollLeft = tab.offsetLeft + tab.offsetWidth + pad - list.clientWidth
+    measure()
+  })
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return
+    const tabs = tabEls()
+    const current = tabs.indexOf(e.target as HTMLButtonElement)
+    if (current < 0) return
+    e.preventDefault()
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (current + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
+    tabs[next]?.focus()
+    props.onSelect(props.tabs[next]!.key)
+  }
+  return (
+    <div ref={list} role="tablist" aria-label={props.t('Screen.Group.Label')} onKeyDown={onKeyDown} onScroll={measure} style={fade()}
+      class="relative flex gap-1 overflow-x-auto overscroll-x-contain border-b border-subtle [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      data-testid="group-tabs">
+      {/* Keyed by the group key, not the tab object: the counts change on every keystroke, and a
+          remounted tab would lose the keyboard focus. */}
+      <For each={props.tabs.map((x) => x.key)}>{(key, i) => {
+        const tab = () => props.tabs[i()]!
+        const selected = () => key === props.active
+        return (
+          <button type="button" role="tab" id={props.tabId(i())} aria-controls={props.panelId} aria-selected={selected()} tabIndex={selected() ? 0 : -1}
+            class={`-mb-px inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-t-md border-b-2 px-3 pb-2.5 pt-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 ${selected() ? 'border-brand text-100' : 'border-transparent text-200 hover:border-default hover:text-100'}`}
+            onClick={() => props.onSelect(key)} data-testid="group-tab" data-group={key} data-count={tab().count}>
+            <span>{tab().label}</span>
+            <span class={`min-w-[1.5rem] rounded-full px-1.5 py-0.5 text-center text-xs font-medium tabular-nums ${selected() ? 'bg-badge-blue text-blue' : 'bg-badge-gray text-200'}`} data-testid="group-tab-count">{tab().count}</span>
+          </button>
+        )
+      }}</For>
     </div>
   )
 }

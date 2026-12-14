@@ -14,6 +14,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	coreperms "github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
+	runtimesettingsui "github.com/iota-uz/iota-sdk/modules/core/presentation/runtimesettings"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
@@ -429,4 +430,62 @@ func TestRuntimeSettingsAPI_OriginGuardRejectsSameSiteAndCrossSiteWrites(t *test
 		JSON(map[string]any{"reason": "legit reset"}).
 		Expect(t).
 		Status(http.StatusOK)
+}
+
+// The list carries what the screen's group tabs and its reason dialog need: every readable group in
+// Group.Order with its count and overridden count (also under ?group=, so every tab stays), and each
+// setting's require_reason, which the screen reads to ask for a reason instead of a list badge.
+func TestRuntimeSettingsAPI_ListFeedsGroupTabsAndReasonDialog(t *testing.T) {
+	suite, _ := setupRuntimeSettingsAPITest(t, coreperms.RuntimeSettingsRead, coreperms.RuntimeSettingsUpdate)
+	suite.PUT("/api/settings/runtime/insurance.brv").
+		JSON(map[string]any{"value": 400000, "revision": 0}).
+		Expect(t).
+		Status(http.StatusOK)
+
+	type tab struct {
+		Key             string
+		Order           int
+		Count           int
+		OverriddenCount int
+	}
+	tabs := func(list controllers.RuntimeSettingsListResponse) []tab {
+		out := make([]tab, 0, len(list.Groups))
+		for _, g := range list.Groups {
+			out = append(out, tab{Key: g.Key, Order: g.Order, Count: g.Count, OverriddenCount: g.OverriddenCount})
+		}
+		return out
+	}
+	want := []tab{{"osago24", 10, 1, 0}, {"insurance", 20, 1, 1}, {"edo", 30, 1, 0}}
+	for _, path := range []string{"/api/settings/runtime", "/api/settings/runtime?group=insurance", "/api/settings/runtime?q=timeout"} {
+		var list controllers.RuntimeSettingsListResponse
+		require.NoError(t, json.Unmarshal([]byte(suite.GET(path).Expect(t).Status(http.StatusOK).Body()), &list))
+		assert.Equal(t, want, tabs(list), path)
+	}
+
+	var list controllers.RuntimeSettingsListResponse
+	require.NoError(t, json.Unmarshal([]byte(suite.GET("/api/settings/runtime").Expect(t).Status(http.StatusOK).Body()), &list))
+	reason := map[string]bool{}
+	for _, item := range list.Items {
+		reason[item.Key] = item.RequireReason
+	}
+	assert.Equal(t, map[string]bool{"osago24.uzum_payouts": true, "insurance.brv": false, "edo.timeout": false}, reason)
+}
+
+// /settings/runtime?group=<group> renders the screen (the group is read by the client) with the strings
+// of its group tabs, and without the removed «reason required» badge's string.
+func TestRuntimeSettingsPage_GroupDeepLinkRendersTheTabbedScreen(t *testing.T) {
+	suite, _ := setupRuntimeSettingsAPITest(t, coreperms.RuntimeSettingsRead)
+	b, err := runtimesettingsui.DefaultBundle()
+	require.NoError(t, err)
+	keys, err := core.RuntimeSettingsMessageKeys()
+	require.NoError(t, err)
+	assert.Contains(t, keys, "RuntimeSettings.Screen.Group.All")
+	assert.Contains(t, keys, "RuntimeSettings.Screen.Group.Label")
+	assert.NotContains(t, keys, "RuntimeSettings.Screen.ReasonRequired")
+	page, err := runtimesettingsui.NewController(runtimesettingsui.Config{Host: b.Manifest, Assets: b.Handler, MessageKeys: keys})
+	require.NoError(t, err)
+	suite.Register(page)
+
+	resp := suite.GET("/settings/runtime?group=insurance").Expect(t).Status(http.StatusOK)
+	resp.Contains("Setting groups").Contains("All groups").NotContains("Reason required")
 }
