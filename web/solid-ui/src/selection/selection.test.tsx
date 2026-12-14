@@ -169,6 +169,36 @@ describe('Combobox', () => {
     expect(input.getAttribute('aria-expanded')).toBe('false')
     expect(host.querySelector('[role="listbox"]')).toBeNull()
   })
+
+  it('notifies onOpenChange in uncontrolled mode and invokes bound tuple focusout handlers', () => {
+    const openChanges = vi.fn()
+    const comboFocusOut = vi.fn()
+    const searchFocusOut = vi.fn()
+    mount(() => (
+      <>
+        <Combobox
+          searchable
+          onOpenChange={openChanges}
+          onFocusOut={[comboFocusOut, 'combo-ctx']}
+          options={[{ value: 'one', label: 'One' }]}
+        />
+        <SearchSelect onFocusOut={[searchFocusOut, 'search-ctx']} />
+      </>
+    ))
+    const [comboInput, searchInput] = host.querySelectorAll<HTMLInputElement>('[role="combobox"]')
+    comboInput!.focus()
+    expect(openChanges).toHaveBeenLastCalledWith(true)
+
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    comboInput!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outside }))
+    expect(openChanges).toHaveBeenLastCalledWith(false)
+    expect(comboFocusOut).toHaveBeenCalledWith('combo-ctx', expect.any(FocusEvent))
+
+    searchInput!.focus()
+    searchInput!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outside }))
+    expect(searchFocusOut).toHaveBeenCalledWith('search-ctx', expect.any(FocusEvent))
+  })
 })
 
 describe('SearchSelect', () => {

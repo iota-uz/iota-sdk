@@ -1,8 +1,8 @@
-import { createMemo, createSignal, createUniqueId, Show, splitProps, type JSX } from 'solid-js'
+import { children, createMemo, createSignal, createUniqueId, Show, splitProps, type JSX } from 'solid-js'
 import { classes } from '../internal/classes'
 import { callHandler } from '../internal/events'
 import { EyeIcon, EyeSlashIcon } from '../internal/icons'
-import { Field } from './Field'
+import { Field, hasFieldSlot } from './Field'
 
 export type InputType = 'text' | 'number' | 'email' | 'tel' | 'date' | 'datetime-local' | 'color' | 'password'
 
@@ -38,7 +38,8 @@ export function Input(props: InputProps) {
   const id = () => local.id ?? generatedID
   const hintID = () => `${id()}-hint`
   const errorID = () => `${id()}-error`
-  const hasHint = () => local.hint !== undefined && local.hint !== ''
+  const resolvedHint = children(() => local.hint)
+  const hasHint = () => hasFieldSlot(resolvedHint())
   const describedBy = () => [local['aria-describedby'], hasHint() ? hintID() : undefined, local.error ? errorID() : undefined].filter(Boolean).join(' ') || undefined
 
   if (local.type === 'color') {
@@ -59,14 +60,14 @@ export function Input(props: InputProps) {
           aria-describedby={describedBy()}
         />
         <Show when={hasHint()}>
-          <p id={hintID()} class="text-xs text-200 mt-1 leading-4" data-field-hint>{local.hint}</p>
+          <p id={hintID()} class="text-xs text-200 mt-1 leading-4" data-field-hint>{resolvedHint()}</p>
         </Show>
       </div>
     )
   }
 
   return (
-    <Field class={local.wrapperClass} label={local.label} description={local.description} helpLabel={local.helpLabel} hint={local.hint} hintId={hintID()} labelFor={id()} error={local.error} errorId={errorID()} required={native.required}>
+    <Field class={local.wrapperClass} label={local.label} description={local.description} helpLabel={local.helpLabel} hint={resolvedHint()} hintId={hintID()} labelFor={id()} error={local.error} errorId={errorID()} required={native.required}>
       <div
         {...local.wrapperProps}
         class={classes('flex items-center w-full relative form-control', local.controlClass, local.wrapperProps?.class)}
@@ -167,7 +168,8 @@ export function MoneyInput(props: MoneyInputProps) {
   const precision = () => local.precision ?? 2
   const cents = () => local.value ?? internalValue()
   const hintID = () => `${id()}-hint`
-  const hasHint = () => local.hint !== undefined && local.hint !== ''
+  const resolvedHint = children(() => local.hint)
+  const hasHint = () => hasFieldSlot(resolvedHint())
   const errorID = () => `${id()}-error`
   const validationErrorID = () => `${id()}-validation-error`
   const conversionID = () => `${id()}-conversion`
@@ -211,7 +213,7 @@ export function MoneyInput(props: MoneyInputProps) {
   }
 
   return (
-    <Field class={local.wrapperClass} label={local.label} description={local.description} helpLabel={local.helpLabel} hint={local.hint} hintId={hintID()} labelFor={id()} required={native.required}>
+    <Field class={local.wrapperClass} label={local.label} description={local.description} helpLabel={local.helpLabel} hint={resolvedHint()} hintId={hintID()} labelFor={id()} required={native.required}>
       <div class="w-full">
         <input type="hidden" name={local.name} value={cents() ?? ''} />
         <div {...local.wrapperProps} class={classes('flex items-center w-full relative form-control', local.controlClass, local.wrapperProps?.class)}>

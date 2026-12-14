@@ -1,4 +1,4 @@
-import { Show, splitProps, type JSX } from 'solid-js'
+import { children, Show, splitProps, type JSX } from 'solid-js'
 import { classes } from '../internal/classes'
 
 export type StatusBadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'error' | 'purple'
@@ -25,6 +25,10 @@ const sizeClasses: Record<StatusBadgeSize, string> = {
   md: 'min-h-7 px-3 py-1 text-sm leading-5',
 }
 
+function hasSlotContent(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== '' && value !== false && (!Array.isArray(value) || value.length > 0)
+}
+
 export function StatusBadge(props: StatusBadgeProps) {
   const [local, native] = splitProps(props, ['children', 'class', 'tone', 'size', 'dot', 'icon'])
   const normalizedTone = (): Exclude<StatusBadgeTone, 'error'> => {
@@ -32,6 +36,7 @@ export function StatusBadge(props: StatusBadgeProps) {
     return local.tone ?? 'neutral'
   }
   const size = () => local.size ?? 'sm'
+  const resolvedIcon = children(() => local.icon)
   return (
     <span
       {...native}
@@ -46,8 +51,8 @@ export function StatusBadge(props: StatusBadgeProps) {
       <Show when={local.dot}>
         <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-current" />
       </Show>
-      <Show when={local.icon}>
-        <span aria-hidden="true" class="inline-flex shrink-0 items-center">{local.icon}</span>
+      <Show when={hasSlotContent(resolvedIcon())}>
+        <span aria-hidden="true" class="inline-flex shrink-0 items-center">{resolvedIcon()}</span>
       </Show>
       {local.children}
     </span>

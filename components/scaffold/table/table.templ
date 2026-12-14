@@ -650,7 +650,9 @@ templ TableContent(config *TableConfig) {
 				<div
 					class={
 						templ.Classes(
-							"p-4 flex flex-col gap-3",
+							"p-4 flex-col gap-3",
+							templ.KV("hidden md:flex", config.WithoutSearch && len(config.Filters) > 0 && config.FilterBar != nil),
+							templ.KV("flex", !(config.WithoutSearch && len(config.Filters) > 0 && config.FilterBar != nil)),
 							templ.KV("shrink-0", config.FullHeight),
 						),
 					}
@@ -665,8 +667,8 @@ templ TableContent(config *TableConfig) {
 						</div>
 					}
 					if len(config.Filters) > 0 {
-						<div class="hidden md:flex items-center gap-3">
-							<div x-data="disableFormElementsWhen('(max-width: 48rem)')" class="flex-1 min-w-0">
+						<div class="flex items-center gap-3">
+							<div x-data="disableFormElementsWhen('(max-width: 48rem)')" class="hidden md:block flex-1 min-w-0">
 								for _, filter := range config.Filters {
 									@filter
 								}
@@ -712,11 +714,13 @@ templ TableContent(config *TableConfig) {
 		}
 		if config.FilterBar != nil {
 			<!-- Filter chips: on every screen width, never folded into the filters drawer. -->
+			{{ stackedFiltersOnlyToolbar := config.StackedToolbar && config.WithoutSearch && len(config.Filters) > 0 }}
 			<div
 				class={
 					templ.Classes(
 						"px-4 pb-4 flex items-start gap-3",
 						templ.KV("pt-4", !config.hasToolbarControls()),
+						templ.KV("pt-4 md:pt-0", stackedFiltersOnlyToolbar),
 						templ.KV("shrink-0", config.FullHeight),
 					),
 				}
@@ -727,6 +731,10 @@ templ TableContent(config *TableConfig) {
 				</div>
 				if config.Configurable && !config.hasToolbarControls() {
 					<div class="shrink-0">
+						@TableSettingsTrigger()
+					</div>
+				} else if config.Configurable && stackedFiltersOnlyToolbar {
+					<div class="shrink-0 md:hidden">
 						@TableSettingsTrigger()
 					</div>
 				}
@@ -1201,14 +1209,42 @@ templ mobileSortBar(config *TableConfig, pageCtx types.PageContext) {
 			if len(cols) > 0 {
 				<div
 					class="relative min-w-0"
-					x-data="{ open: false }"
+					x-data="{
+						open: false,
+						left: 0,
+						top: 0,
+						maxHeight: 288,
+						place() {
+							const gutter = 16;
+							const gap = 6;
+							const vw = document.documentElement.clientWidth;
+							const vh = document.documentElement.clientHeight;
+							const r = this.$refs.trigger.getBoundingClientRect();
+							const menuW = Math.min(256, vw - 2 * gutter);
+							this.left = Math.max(gutter, Math.min(r.left, vw - gutter - menuW));
+							const below = vh - r.bottom - gap - gutter;
+							const above = r.top - gap - gutter;
+							const openAbove = below < 160 && above > below;
+							const room = Math.max(96, Math.min(288, openAbove ? above : below));
+							this.maxHeight = room;
+							this.top = openAbove ? Math.max(gutter, r.top - gap - room) : r.bottom + gap;
+						},
+						toggle() {
+							if (this.open) { this.open = false; return; }
+							this.open = true;
+							this.$nextTick(() => this.place());
+						}
+					}"
 					@keydown.escape.window="open = false"
 					@click.outside="open = false"
+					@resize.window="open && place()"
+					@scroll.window.capture.passive="open && !($event.target instanceof Node && $refs.menu && $refs.menu.contains($event.target)) && place()"
 				>
 					<button
 						type="button"
+						x-ref="trigger"
 						class="inline-flex h-9 max-w-full items-center gap-1.5 rounded-lg border border-default bg-surface-500 px-3 text-sm font-medium text-100 hover:bg-surface-400 transition-colors cursor-pointer"
-						@click="open = !open"
+						@click="toggle()"
 						:aria-expanded="open"
 						aria-haspopup="true"
 						data-mobile-sort-trigger
@@ -1232,11 +1268,13 @@ templ mobileSortBar(config *TableConfig, pageCtx types.PageContext) {
 					<div
 						x-show="open"
 						x-cloak
+						x-ref="menu"
 						x-transition.opacity
 						role="group"
 						aria-label={ pageCtx.T("Scaffold.Table.SortBy") }
 						data-mobile-sort-menu
-						class="absolute left-0 top-full z-30 mt-1.5 w-64 max-w-[calc(100vw-2rem)] max-h-72 overflow-y-auto rounded-lg border border-subtle bg-surface-600 p-1.5 shadow-lg flex flex-col gap-0.5"
+						x-bind:style="{ left: left + 'px', top: top + 'px', maxHeight: maxHeight + 'px' }"
+						class="fixed z-50 w-64 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-lg border border-subtle bg-surface-600 p-1.5 shadow-lg flex flex-col gap-0.5"
 					>
 						for _, col := range cols {
 							<button

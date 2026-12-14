@@ -1,6 +1,6 @@
-import { createUniqueId, splitProps, type JSX } from 'solid-js'
+import { children, createUniqueId, splitProps, type JSX } from 'solid-js'
 import { classes } from '../internal/classes'
-import { Field } from './Field'
+import { Field, hasFieldSlot } from './Field'
 
 export interface TextareaProps extends JSX.TextareaHTMLAttributes<HTMLTextAreaElement> {
   defaultValue?: string
@@ -17,10 +17,11 @@ export function Textarea(props: TextareaProps) {
   const [local, native] = splitProps(props, ['label', 'description', 'helpLabel', 'hint', 'error', 'wrapperClass', 'class', 'id', 'value', 'defaultValue', 'aria-describedby'])
   const id = () => local.id ?? generatedID
   const hintID = () => `${id()}-hint`
-  const hasHint = () => local.hint !== undefined && local.hint !== ''
+  const resolvedHint = children(() => local.hint)
+  const hasHint = () => hasFieldSlot(resolvedHint())
   const errorID = () => `${id()}-error`
   return (
-    <Field class={local.wrapperClass} label={local.label} description={local.description} helpLabel={local.helpLabel} hint={local.hint} hintId={hintID()} labelFor={id()} error={local.error} errorId={errorID()} required={native.required}>
+    <Field class={local.wrapperClass} label={local.label} description={local.description} helpLabel={local.helpLabel} hint={resolvedHint()} hintId={hintID()} labelFor={id()} error={local.error} errorId={errorID()} required={native.required}>
       <textarea
         {...native}
         id={id()}

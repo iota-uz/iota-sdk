@@ -1,4 +1,5 @@
-import { createEffect, createSignal, createUniqueId, For, onCleanup, onMount, Show, splitProps, type JSX } from 'solid-js'
+import { children, createEffect, createSignal, createUniqueId, For, onCleanup, onMount, Show, splitProps, type JSX } from 'solid-js'
+import { hasFieldSlot } from '../forms/Field'
 import { classes } from '../internal/classes'
 import { callHandler } from '../internal/events'
 import { createFloatingPlacement, floatingPlacementClasses } from '../internal/floating'
@@ -68,7 +69,8 @@ export function SearchSelect(props: SearchSelectProps) {
   const listID = () => `${id()}-results`
   const hintID = () => `${id()}-hint`
   const errorID = () => `${id()}-error`
-  const hasHint = () => local.hint !== undefined && local.hint !== ''
+  const resolvedHint = children(() => local.hint)
+  const hasHint = () => hasFieldSlot(resolvedHint())
   const focusInputWithoutOpen = () => {
     if (!input || !input.isConnected || document.activeElement === input) return
     suppressFocusOpen = true
@@ -236,7 +238,7 @@ export function SearchSelect(props: SearchSelectProps) {
         </ul>
       </Show>
       <Show when={hasHint()}>
-        <p id={hintID()} class="text-xs text-200 mt-1 leading-4" data-field-hint>{local.hint}</p>
+        <p id={hintID()} class="text-xs text-200 mt-1 leading-4" data-field-hint>{resolvedHint()}</p>
       </Show>
       <Show when={local.error}>
         <small id={errorID()} class="text-xs text-red-500 mt-1" data-testid="field-error" data-field-id={`${id()}-input`} role="alert">{local.error}</small>

@@ -1,6 +1,10 @@
-import { createUniqueId, Show, splitProps, type JSX } from 'solid-js'
+import { children, createUniqueId, Show, splitProps, type JSX } from 'solid-js'
 import { classes } from '../internal/classes'
 import { HelpHint } from '../utilities/Help'
+
+export function hasFieldSlot(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== '' && value !== false && (!Array.isArray(value) || value.length > 0)
+}
 
 export interface LabelProps extends JSX.LabelHTMLAttributes<HTMLLabelElement> {
   required?: boolean
@@ -33,6 +37,7 @@ export function Field(props: FieldProps) {
   const generatedID = createUniqueId()
   const hintID = () => local.hintId ?? `${local.labelFor ?? generatedID}-hint`
   const errorID = () => local.errorId ?? `${local.labelFor ?? generatedID}-error`
+  const resolvedHint = children(() => local.hint)
   return (
     <div {...native} class={classes('flex flex-col w-full', local.class)}>
       <Show when={local.label !== undefined && local.label !== ''}>
@@ -49,9 +54,9 @@ export function Field(props: FieldProps) {
         </div>
       </Show>
       {local.children}
-      <Show when={local.hint !== undefined && local.hint !== ''}>
+      <Show when={hasFieldSlot(resolvedHint())}>
         <p id={hintID()} class="text-xs text-200 mt-1 leading-4" data-field-hint>
-          {local.hint}
+          {resolvedHint()}
         </p>
       </Show>
       <Show when={local.error}>

@@ -1,7 +1,7 @@
 import { children, createEffect, createSignal, createUniqueId, For, Show, splitProps, type JSX } from 'solid-js'
 import { classes } from '../internal/classes'
 import { CaretDownIcon } from '../internal/icons'
-import { Field } from './Field'
+import { Field, hasFieldSlot } from './Field'
 
 export interface SelectOption {
   value: string
@@ -31,7 +31,8 @@ export function Select(props: SelectProps) {
   const [uncontrolledValue, setUncontrolledValue] = createSignal(local.defaultValue ?? '')
   const id = () => local.id ?? generatedID
   const hintID = () => `${id()}-hint`
-  const hasHint = () => local.hint !== undefined && local.hint !== ''
+  const resolvedHint = children(() => local.hint)
+  const hasHint = () => hasFieldSlot(resolvedHint())
   const errorID = () => `${id()}-error`
   const resolvedChildren = children(() => local.children)
   const initiallySelected = (value: string) => {
@@ -56,7 +57,7 @@ export function Select(props: SelectProps) {
   })
 
   return (
-    <Field class={classes('shrink-0', local.wrapperClass)} label={local.label} description={local.description} helpLabel={local.helpLabel} hint={local.hint} hintId={hintID()} labelFor={id()} error={local.error} errorId={errorID()} required={native.required}>
+    <Field class={classes('shrink-0', local.wrapperClass)} label={local.label} description={local.description} helpLabel={local.helpLabel} hint={resolvedHint()} hintId={hintID()} labelFor={id()} error={local.error} errorId={errorID()} required={native.required}>
       <div class="w-full relative flex items-center">
         <Show when={local.prefix !== undefined && local.prefix !== ''}>
           <label class="inline-flex items-center justify-center text-300 text-sm whitespace-nowrap h-[2.6875rem] border-l border-t border-b border-default rounded-l-lg px-[var(--form-control-size-x)]" for={id()}>

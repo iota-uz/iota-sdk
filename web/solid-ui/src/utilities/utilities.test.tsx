@@ -110,12 +110,14 @@ describe('help utilities', () => {
     expect(link.rel).toBe('noopener noreferrer')
   })
 
-  it('localizes the default help article label across ru, en, uz and uz-Cyrl', () => {
+  it('localizes the default help article label across ru, en, uz, uz-Cyrl and regional BCP-47 tags', () => {
     const cases = [
       ['ru', 'Открыть статью справки'],
       ['en', 'Open help article'],
       ['uz', 'Yordam maqolasini ochish'],
       ['uz-Cyrl', 'Ёрдам мақоласини очиш'],
+      ['pt-BR', 'Abrir artigo de ajuda'],
+      ['pt-BR-u-nu-latn', 'Abrir artigo de ajuda'],
     ] as const
     for (const [locale, expected] of cases) {
       dispose?.()

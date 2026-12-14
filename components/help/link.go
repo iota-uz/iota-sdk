@@ -29,14 +29,19 @@ func localizedFallbackLabel(locale string) string {
 	if normalized == "" {
 		return defaultLabel
 	}
-	if label, ok := fallbackHelpLabels[normalized]; ok {
-		return label
+	subtags := strings.Split(normalized, "-")
+	core := make([]string, 0, len(subtags))
+	for i, part := range subtags {
+		if part == "" {
+			continue
+		}
+		if i > 0 && len(part) == 1 {
+			break
+		}
+		core = append(core, part)
 	}
-	if strings.HasPrefix(normalized, "uz-cyrl") {
-		return fallbackHelpLabels["uz-cyrl"]
-	}
-	if base, _, found := strings.Cut(normalized, "-"); found {
-		if label, ok := fallbackHelpLabels[base]; ok {
+	for n := len(core); n >= 1; n-- {
+		if label, ok := fallbackHelpLabels[strings.Join(core[:n], "-")]; ok {
 			return label
 		}
 	}

@@ -277,7 +277,9 @@ func TestCardLayoutKeepsSortControls(t *testing.T) {
 	assert.Contains(t, out, "data-mobile-sort")
 	assert.Contains(t, out, "data-mobile-sort-trigger")
 	assert.Contains(t, out, "data-mobile-sort-menu")
+	assert.Contains(t, out, `class="fixed z-50`)
 	assert.Contains(t, out, `hx-get="/transfers?sort=date&amp;order=asc"`)
+	assert.Contains(t, out, `hx-include="closest form"`)
 	assert.Contains(t, out, `aria-pressed="true"`)
 
 	cfg.MobileLayout = MobileLayoutTable
@@ -310,5 +312,42 @@ func TestLonelySettingsGearAvoidsEmptyToolbarStrip(t *testing.T) {
 		assert.NotContains(t, out, "data-table-toolbar")
 		assert.Contains(t, out, "data-header-table-settings")
 		assert.Contains(t, out, "pr-11")
+	})
+
+	t.Run("keeps settings trigger visible below md for StackedToolbar with WithoutSearch and Filters", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims",
+			WithoutSearch(),
+			WithStackedToolbar(),
+		)
+		cfg.Configurable = true
+		cfg.AddFilters(templ.Raw(`<select name="status"><option value="open">Open</option></select>`))
+		cfg.AddCols(Column("a", "A"), Column("b", "B"), Column("c", "C"))
+
+		out := renderIn(t, ctx, TableContent(cfg))
+		assert.Contains(t, out, "data-table-toolbar")
+		// Settings button must sit outside the hidden md:block filter wrapper.
+		filterWrapIdx := strings.Index(out, `class="hidden md:block flex-1 min-w-0"`)
+		require.Positive(t, filterWrapIdx)
+		afterFilterWrap := out[filterWrapIdx:]
+		closeDivIdx := strings.Index(afterFilterWrap, `</div>`)
+		require.Positive(t, closeDivIdx)
+		assert.Contains(t, afterFilterWrap[closeDivIdx:], "$dispatch(&#39;open-table-settings&#39;)")
+	})
+
+	t.Run("keeps settings trigger visible below md for StackedToolbar with WithoutSearch, Filters and FilterBar", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims",
+			WithoutSearch(),
+			WithStackedToolbar(),
+			WithFilterBar(templ.Raw(`<div id="chips">chips</div>`), nil),
+		)
+		cfg.Configurable = true
+		cfg.AddFilters(templ.Raw(`<select name="status"><option value="open">Open</option></select>`))
+		cfg.AddCols(Column("a", "A"), Column("b", "B"), Column("c", "C"))
+
+		out := renderIn(t, ctx, TableContent(cfg))
+		filterBarIdx := strings.Index(out, "data-filter-bar")
+		require.Positive(t, filterBarIdx)
+		assert.Contains(t, out[filterBarIdx:], "md:hidden")
+		assert.Contains(t, out[filterBarIdx:], "$dispatch(&#39;open-table-settings&#39;)")
 	})
 }

@@ -123,6 +123,23 @@ describe('Input', () => {
     expect(host.querySelector('[data-field-help]')).not.toBeNull()
   })
 
+  it('constructs hint JSX slots only once across Input, MoneyInput, Textarea and Select', () => {
+    const counts = { input: 0, money: 0, textarea: 0, select: 0 }
+    const Hint = (props: { name: keyof typeof counts }) => {
+      counts[props.name]++
+      return <span>{props.name} hint</span>
+    }
+    mount(() => (
+      <>
+        <Input label="A" hint={<Hint name="input" />} />
+        <MoneyInput name="m" currency="UZS" label="B" hint={<Hint name="money" />} />
+        <Textarea label="C" hint={<Hint name="textarea" />} />
+        <Select label="D" hint={<Hint name="select" />} options={[{ value: '1', label: 'One' }]} />
+      </>
+    ))
+    expect(counts).toEqual({ input: 1, money: 1, textarea: 1, select: 1 })
+  })
+
   it('toggles password visibility without losing native value', () => {
     mount(() => <PasswordInput defaultValue="secret" />)
     const password = host.querySelector('input:not(.password-lock)') as HTMLInputElement

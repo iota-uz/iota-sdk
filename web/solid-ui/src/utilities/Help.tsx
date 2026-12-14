@@ -14,11 +14,14 @@ const defaultHelpLabels: Record<string, string> = {
 export function defaultHelpLabel(locale?: string): string {
   const raw = (locale?.trim() || (typeof document !== 'undefined' ? document.documentElement.lang : '')).trim()
   if (!raw) return defaultHelpLabels.en!
-  const normalized = raw.replace(/_/g, '-').toLowerCase()
-  if (defaultHelpLabels[normalized]) return defaultHelpLabels[normalized]!
-  if (normalized.startsWith('uz-cyrl')) return defaultHelpLabels['uz-cyrl']!
-  const base = normalized.split('-')[0] ?? ''
-  return defaultHelpLabels[base] ?? defaultHelpLabels.en!
+  const subtags = raw.replace(/_/g, '-').toLowerCase().split('-').filter(Boolean)
+  const extensionIndex = subtags.findIndex((part, index) => index > 0 && part.length === 1)
+  const core = extensionIndex >= 0 ? subtags.slice(0, extensionIndex) : subtags
+  for (let len = core.length; len >= 1; len--) {
+    const candidate = core.slice(0, len).join('-')
+    if (defaultHelpLabels[candidate]) return defaultHelpLabels[candidate]!
+  }
+  return defaultHelpLabels.en!
 }
 
 function InfoIcon(props: { size: number }) {

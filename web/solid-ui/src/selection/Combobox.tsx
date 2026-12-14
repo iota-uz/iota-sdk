@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, splitProps, type JSX } from 'solid-js'
+import { children, createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, splitProps, type JSX } from 'solid-js'
+import { hasFieldSlot } from '../forms/Field'
 import { classes } from '../internal/classes'
 import { callHandler } from '../internal/events'
 import { CaretDownIcon, CheckIcon } from '../internal/icons'
@@ -85,12 +86,14 @@ export function Combobox(props: ComboboxProps) {
   const listID = () => `${id()}-listbox`
   const hintID = () => `${id()}-hint`
   const errorID = () => `${id()}-error`
-  const hasHint = () => local.hint !== undefined && local.hint !== ''
+  const resolvedHint = children(() => local.hint)
+  const hasHint = () => hasFieldSlot(resolvedHint())
   const open = () => local.open ?? internalOpen()
   const setOpen = (next: boolean | ((previous: boolean) => boolean)) => {
-    const resolved = typeof next === 'function' ? next(open()) : next
+    const previous = open()
+    const resolved = typeof next === 'function' ? next(previous) : next
     if (local.open === undefined) setInternalOpen(resolved)
-    if (resolved !== open() || local.open !== undefined) local.onOpenChange?.(resolved)
+    if (resolved !== previous || local.open !== undefined) local.onOpenChange?.(resolved)
   }
   const focusInputWithoutOpen = () => {
     if (!input || !input.isConnected) return
@@ -340,7 +343,7 @@ export function Combobox(props: ComboboxProps) {
         </Show>
       </div>
       <Show when={hasHint()}>
-        <p id={hintID()} class="text-xs text-200 mt-1 leading-4" data-field-hint>{local.hint}</p>
+        <p id={hintID()} class="text-xs text-200 mt-1 leading-4" data-field-hint>{resolvedHint()}</p>
       </Show>
       <Show when={local.error}>
         <small id={errorID()} class="text-xs text-red-500 mt-1" data-testid="field-error" data-field-id={`${id()}-input`} role="alert">{local.error}</small>

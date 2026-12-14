@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { createSignal } from 'solid-js'
 import { render } from 'solid-js/web'
 import { Alert } from './Alert'
 import { Badge } from './Badge'
@@ -125,6 +126,40 @@ describe('display primitives', () => {
     expect(nodes[1]!.dataset.callout).toBe('danger')
     expect(nodes[1]!.querySelector('svg')).toBeNull()
     expect(nodes[2]!.getAttribute('role')).toBe('note')
+  })
+
+  it('updates Callout default icon reactively when tone changes', () => {
+    let setTone!: (next: 'success' | 'danger') => void
+    mount(() => {
+      const [tone, update] = createSignal<'success' | 'danger'>('success')
+      setTone = update
+      return <Callout tone={tone()}>Status message</Callout>
+    })
+    expect(host.querySelector('svg polyline')).not.toBeNull()
+    setTone('danger')
+    expect(host.querySelector('svg polyline')).toBeNull()
+    expect(host.querySelector('svg line')).not.toBeNull()
+  })
+
+  it('constructs JSX slot children only once in Callout and StatusBadge', () => {
+    const counts = { icon: 0, title: 0, body: 0, actions: 0, badgeIcon: 0 }
+    const Track = (props: { name: keyof typeof counts }) => {
+      counts[props.name]++
+      return <span>{props.name}</span>
+    }
+    mount(() => (
+      <>
+        <Callout
+          icon={<Track name="icon" />}
+          title={<Track name="title" />}
+          actions={<Track name="actions" />}
+        >
+          <Track name="body" />
+        </Callout>
+        <StatusBadge icon={<Track name="badgeIcon" />}>Active</StatusBadge>
+      </>
+    ))
+    expect(counts).toEqual({ icon: 1, title: 1, body: 1, actions: 1, badgeIcon: 1 })
   })
 })
 

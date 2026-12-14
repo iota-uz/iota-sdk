@@ -41,9 +41,23 @@ describe('scaffold table workflow', () => {
     expect(document.querySelector('[aria-busy="true"]')).toHaveClass('flex', 'flex-wrap', 'gap-3')
   })
 
-  it('omits the empty toolbar strip when only column settings are enabled', () => {
+  it('omits the empty toolbar strip when only column settings are enabled and reserves header space', () => {
     render(() => <TableContent withoutSearch configurable columns={columns} result={{ rows: [{ key: 'p1', cells: { name: 'CASCO', owner: 'Alice' } }] }} />)
     expect(document.querySelector('[data-table-toolbar]')).toBeNull()
     expect(document.querySelector('[data-header-table-settings]')).not.toBeNull()
+    const headers = document.querySelectorAll('thead th')
+    expect(headers[headers.length - 1]).toHaveClass('pr-11')
+  })
+
+  it('keeps the settings trigger visible for stackedToolbar + withoutSearch with actions or filters', () => {
+    const first = render(() => <TableContent stackedToolbar withoutSearch configurable actions={<button type="button">Export</button>} columns={columns} result={{ rows: [] }} />)
+    const actionsBtn = first.getByRole('button', { name: 'Table settings' })
+    expect(actionsBtn.closest('.hidden')).toBeNull()
+    first.unmount()
+
+    const second = render(() => <TableContent stackedToolbar withoutSearch configurable filters={<span>Status</span>} columns={columns} result={{ rows: [] }} />)
+    const filtersBtn = second.getByRole('button', { name: 'Table settings' })
+    expect(filtersBtn.closest('.hidden')).toBeNull()
+    second.unmount()
   })
 })

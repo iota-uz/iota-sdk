@@ -108,6 +108,8 @@ func TestLinkAndContext_LocalizedDefaultLabel(t *testing.T) {
 		{name: "en fallback", locale: language.English, want: "Open help article"},
 		{name: "uz fallback", locale: language.MustParse("uz"), want: "Yordam maqolasini ochish"},
 		{name: "uz-Cyrl fallback", locale: language.MustParse("uz-Cyrl"), want: "Ёрдам мақоласини очиш"},
+		{name: "pt-BR fallback", locale: language.MustParse("pt-BR"), want: "Abrir artigo de ajuda"},
+		{name: "pt-BR extension fallback", locale: language.MustParse("pt-BR-u-nu-latn"), want: "Abrir artigo de ajuda"},
 		{name: "from PageCtx translation", locale: language.Russian, tr: map[string]string{"Common.OpenHelpArticle": "Справка по разделу"}, want: "Справка по разделу"},
 	}
 
