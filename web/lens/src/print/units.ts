@@ -1,5 +1,5 @@
 import type { FieldFormat } from '../contract'
-import { formatFieldValue } from '../runtime'
+import { axisUnit, formatFieldValue } from '../runtime'
 
 /**
  * How one column of numbers is printed once its unit has been said in the
@@ -74,7 +74,7 @@ export function columnUnit(
     .map((value) => scaled(value, field))
     .filter((value): value is number => value !== undefined && value !== 0)
   if (numbers.length === 0) return fallback
-  const currency = field.kind === 'money' ? (field.currency ?? '').trim() : ''
+  const currency = axisUnit(field)
   const magnitudes = numbers.map((value) => Math.abs(value))
   const largest = Math.max(...magnitudes)
   const smallest = Math.min(...magnitudes)

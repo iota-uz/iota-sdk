@@ -102,15 +102,11 @@ function formatCompactNumber(value: number, field: FieldFormat, locale: string, 
 function formatMoney(value: number, field: FieldFormat, locale: string): string {
   const currency = field.currency ?? 'USD'
   const scaled = field.minorUnits ? value / 100 : value
-  // The host's own grapheme wins over the ISO code in every form of a money
-  // figure; compact amounts used to print «UZS» next to exact ones printing «so’m».
-  if (field.compact) return formatCompactNumber(scaled, field, locale, field.symbol?.trim() || currency)
-  // A document that pins the currency's grapheme wants the server formatter's
-  // "<amount> <symbol>" shape (UZS → "so’m"), not the locale's own currency
-  // display for the ISO code.
-  if (field.symbol) {
+  if (field.compact) return formatCompactNumber(scaled, field, locale, axisUnit(field) || currency)
+  const symbol = field.symbol?.trim()
+  if (symbol) {
     const decimal = new Intl.NumberFormat(locale, precisionOptions(field.precision))
-    return joinUnit(writeNumberParts(decimal.formatToParts(scaled), field.decimalSeparator), field.symbol)
+    return joinUnit(writeNumberParts(decimal.formatToParts(scaled), field.decimalSeparator), symbol)
   }
   const base = new Intl.NumberFormat(locale, { style: 'currency', currency, ...precisionOptions(field.precision) })
   return writeNumberParts(base.formatToParts(scaled), field.decimalSeparator)
@@ -194,7 +190,7 @@ export function formatAxis(value: unknown, field: FieldFormat | undefined, local
  */
 export function axisUnit(field: FieldFormat | undefined): string {
   if (!field || field.kind !== 'money') return ''
-  return field.symbol ?? field.currency ?? ''
+  return field.symbol?.trim() || field.currency?.trim() || ''
 }
 
 /**
@@ -210,7 +206,7 @@ export function formatFieldValueExact(value: unknown, field: FieldFormat | undef
   if (Math.abs(scaled) < COMPACT_FLOOR) return undefined
   const grouped = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
   const text = writeNumberParts(grouped.formatToParts(scaled), field.decimalSeparator)
-  return field.kind === 'money' ? joinUnit(text, field.currency) : text
+  return field.kind === 'money' ? joinUnit(text, axisUnit(field)) : text
 }
 
 /**
@@ -334,5 +330,5 @@ export function formatFieldValueAtReference(value: unknown, reference: number, f
   const mantissa = new Intl.NumberFormat(locale, precisionOptions(field.precision))
   const numeral = writeNumberParts(mantissa.formatToParts(scaledNumber / divisor), field.decimalSeparator)
   const text = compactPart ? `${numeral}${compactGlue}${compactPart}` : numeral
-  return field.kind === 'money' ? joinUnit(text, field.currency ?? 'USD') : text
+  return field.kind === 'money' ? joinUnit(text, axisUnit(field) || 'USD') : text
 }
