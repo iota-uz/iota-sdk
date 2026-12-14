@@ -80,17 +80,18 @@ type ExpressionParam struct {
 
 // CatalogNode is a node type a graph may use.
 type CatalogNode struct {
-	Type        string            `json:"type"`
-	Title       string            `json:"title"`
-	Description string            `json:"description"`
-	Group       string            `json:"group"`
-	Behavior    string            `json:"behavior"`
-	Params      map[string]any    `json:"params"`
-	Outcomes    []string          `json:"outcomes"`
-	OutcomeRule OutcomeRule       `json:"outcome_rule"`
-	Expressions []ExpressionParam `json:"expressions"`
-	Templates   []string          `json:"templates"`
-	Output      *map[string]any   `json:"output"`
+	Type          string            `json:"type"`
+	Title         string            `json:"title"`
+	Description   string            `json:"description"`
+	Group         string            `json:"group"`
+	Behavior      string            `json:"behavior"`
+	Params        map[string]any    `json:"params"`
+	Outcomes      []string          `json:"outcomes"`
+	OutcomeLabels map[string]string `json:"outcome_labels,omitempty"`
+	OutcomeRule   OutcomeRule       `json:"outcome_rule"`
+	Expressions   []ExpressionParam `json:"expressions"`
+	Templates     []string          `json:"templates"`
+	Output        *map[string]any   `json:"output"`
 	// Connector is the first connector kind the node works with; Requires lists them all.
 	Connector            string   `json:"connector,omitempty"`
 	Requires             []string `json:"requires,omitempty"`
@@ -221,7 +222,7 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 	}
 	for _, n := range cv.Nodes {
 		node := CatalogNode{
-			Type: n.Type, Title: n.Title, Description: n.Description, Group: groupTitle(ctx, nodeGroup(n)),
+			Type: n.Type, Title: intl.TWithDefault(ctx, "Automations.NodeTitles."+n.Type, n.Title), Description: n.Description, Group: groupTitle(ctx, nodeGroup(n)),
 			Behavior: string(n.Behavior), Params: schemaMap(n.Params), Outcomes: append([]string{}, n.OutcomeRule.Fixed...),
 			OutcomeRule: OutcomeRule{Fixed: append([]string{}, n.OutcomeRule.Fixed...)},
 			Expressions: []ExpressionParam{}, Templates: append([]string{}, n.Templates...), Output: optionalSchema(n.Output),
@@ -241,6 +242,12 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 		}
 		if n.OutcomeRule.Optional != nil {
 			node.OutcomeRule.Optional = &OptionalOutcome{Param: n.OutcomeRule.Optional.Param, Outcome: n.OutcomeRule.Optional.Outcome}
+		}
+		for _, code := range node.Outcomes {
+			addOutcomeLabel(ctx, &node, code)
+		}
+		if node.OutcomeRule.Optional != nil {
+			addOutcomeLabel(ctx, &node, node.OutcomeRule.Optional.Outcome)
 		}
 		for _, x := range n.Expressions {
 			node.Expressions = append(node.Expressions, ExpressionParam{Param: x.Param, Type: exprType(string(x.Type))})
@@ -264,6 +271,15 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 	}
 	sort.Strings(out.Subjects)
 	return out
+}
+
+func addOutcomeLabel(ctx context.Context, node *CatalogNode, code string) {
+	if label, ok := intl.T(ctx, "Automations.OutcomeLabels."+code); ok {
+		if node.OutcomeLabels == nil {
+			node.OutcomeLabels = make(map[string]string)
+		}
+		node.OutcomeLabels[code] = label
+	}
 }
 
 func exprType(t string) ExpressionType {

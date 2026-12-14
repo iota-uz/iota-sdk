@@ -71,6 +71,7 @@ export type CatalogNode = {
   behavior: NodeBehavior
   params: JsonSchema
   outcomes: string[]
+  outcome_labels?: Record<string, string>
   outcome_rule: OutcomeRule
   expressions: { param: string; type: ExpressionType }[]
   templates: string[]
