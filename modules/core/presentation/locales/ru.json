@@ -236,7 +236,8 @@
     "SaveFailed": "Не удалось сохранить",
     "NetworkError": "Нет связи с сервером",
     "NetworkErrorHint": "Проверьте подключение и повторите попытку.",
-    "TogglePassword": "Показать пароль"
+    "TogglePassword": "Показать пароль",
+    "OpenHelpArticle": "Открыть статью справки"
   },
   "ConfirmDelete": "Вы уверены, что хотите удалить этот элемент?",
   "Countries": {

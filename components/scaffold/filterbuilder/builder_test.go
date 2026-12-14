@@ -84,6 +84,12 @@ func TestBuilderRendersChipsAndHiddenInputs(t *testing.T) {
 	// Chip summaries resolve option labels and preset locale keys.
 	assert.Contains(t, html, "Active, Annulled")
 	assert.Contains(t, html, "Scaffold.FilterBuilder.Presets.ThisYear")
+	// Default OpIs chip renders "Field: Value" without the calque operator label.
+	firstChipEnd := strings.Index(html, `data-fb-chip="1"`)
+	require.Positive(t, firstChipEnd)
+	firstChip := html[:firstChipEnd]
+	assert.Contains(t, firstChip, ">Status:<")
+	assert.NotContains(t, firstChip[:strings.Index(firstChip, "data-fb-popover")], "Scaffold.FilterBuilder.Operators.Is")
 	// Alpine root + add button.
 	assert.Contains(t, html, `x-data="filterBuilder"`)
 	assert.Contains(t, html, "Scaffold.FilterBuilder.AddFilter")

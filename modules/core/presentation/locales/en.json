@@ -236,7 +236,8 @@
     "SaveFailed": "Could not save changes",
     "NetworkError": "No connection to the server",
     "NetworkErrorHint": "Check your connection and try again.",
-    "TogglePassword": "Show password"
+    "TogglePassword": "Show password",
+    "OpenHelpArticle": "Open help article"
   },
   "ConfirmDelete": "Are you sure you want to delete this item?",
   "Countries": {

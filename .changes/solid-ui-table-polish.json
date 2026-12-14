@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Hide table column drag handles until header hover (excluding Actions and <=2-column tables, aligned beside right-aligned numeric headers), replace the mobile sort pill wall with a compact single-button dropdown and fix mobile card height/filler gaps on 390x844, replace overflow-x-hidden on sdk-touch-table-scroll with overflow-x-auto and subtle edge scroll shadows, remove empty toolbar strips when only the settings gear is rendered, fix Combobox/SearchSelect focus/close regressions, add canonical StatusBadge and Callout/Notice solid-ui exports, add visible inline hint support to form fields, localize the default Open help article label across supported locales, and format default filter chips as Field: Value."
+}

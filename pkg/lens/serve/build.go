@@ -107,6 +107,7 @@ func (h *Handlers) BuildDocument(ctx context.Context, req lensruntime.Request, o
 	}
 	defaults.SnapshotID, defaults.GeneratedAt = opts.SnapshotID, opts.GeneratedAt
 	defaults.Theme = opts.Theme
+	defaults.CurrencySymbolResolver = opts.CurrencySymbolResolver
 	doc, err := document.Build(h.spec, result, defaults)
 	if err != nil {
 		return nil, err

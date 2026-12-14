@@ -1216,10 +1216,8 @@ type FieldFormat struct {
 	// server formatter uses a dot in every locale, so a document that must
 	// match it byte for byte sets "." here.
 	DecimalSeparator string `json:"decimalSeparator,omitempty"`
-	// Symbol is the currency's display grapheme (UZS → "so’m"), taken from the
-	// same pkg/money definition the server formatter uses. When set, money
-	// renders as "<amount> <symbol>" instead of the locale's own currency
-	// display for the ISO code.
+	// Symbol is the currency label resolved for the document locale. When
+	// provided, the renderer displays it after the amount.
 	Symbol string `json:"symbol,omitempty"`
 }
 
