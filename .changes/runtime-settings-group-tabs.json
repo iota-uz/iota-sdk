@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Runtime settings page: group filter as horizontal tabs with counts synced to ?group= (search and «Overridden only» recount them), and no «Reason required» badge on rows; the reason dialog and API check are unchanged."
+}

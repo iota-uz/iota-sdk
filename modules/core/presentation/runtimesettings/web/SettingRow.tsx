@@ -153,9 +153,6 @@ export function SettingRow(props: { setting: Setting; t: Translator; lang: strin
       <div class="flex min-w-0 flex-col gap-1">
         <div class="flex flex-wrap items-center gap-2">
           <label for={s().can_write ? inputId() : undefined} class="font-medium text-100" data-testid="setting-label">{s().label}</label>
-          <Show when={s().require_reason}>
-            <span class="inline-flex items-center rounded-full border border-yellow bg-badge-yellow px-2 py-0.5 text-xs font-medium text-yellow" data-testid="reason-badge">{t('Screen.ReasonRequired')}</span>
-          </Show>
           <Show when={!s().can_write}>
             <span class="inline-flex items-center gap-1 rounded-full border border-subtle px-2 py-0.5 text-xs text-200" data-testid="readonly-badge" title={t('Screen.ReadOnlyHint')}><LockIcon />{t('Screen.ReadOnly')}</span>
           </Show>

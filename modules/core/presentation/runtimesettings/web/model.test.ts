@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  durationNanos, editorText, explainProblem, filterSettings, formatValue, groupSettings, matches, parseDraft,
+  durationNanos, editorText, explainProblem, filterSettings, formatValue, groupSettings, groupTabs, matches, parseDraft,
   prettyDuration, readViewState, relativeTime, sameValue, translator, typedValue, writeViewState,
   type Setting, type SettingGroup,
 } from './model'
@@ -159,6 +159,23 @@ describe('filtering and grouping', () => {
     expect(sections[0]!.group.overridden_count).toBe(2)
     expect(sections[2]!.group.label).toBe('Misc')
     expect(groupSettings(groups, [items[2]!], items).map((s) => s.group.key)).toEqual(['osago'])
+  })
+
+  it('builds the group tabs: «all» first, API order, counts under the search and source filter', () => {
+    const tab = (key: string, label: string, count: number) => ({ key, label, count })
+    expect(groupTabs(groups, items, { query: '', source: 'all' }, 'All groups')).toEqual([
+      tab('', 'All groups', 4), tab('billing', 'Billing', 2), tab('osago', 'OSAGO', 1), tab('misc', 'Misc', 1),
+    ])
+    // A group without matches keeps its tab with 0: the tabs do not jump while the user types.
+    expect(groupTabs(groups, items, { query: 'timeout', source: 'all' }, 'All').map((x) => [x.key, x.count])).toEqual([
+      ['', 1], ['billing', 0], ['osago', 1], ['misc', 0],
+    ])
+    expect(groupTabs(groups, items, { query: '', source: 'overridden' }, 'All').map((x) => [x.key, x.count])).toEqual([
+      ['', 1], ['billing', 1], ['osago', 0], ['misc', 0],
+    ])
+    // A group the API lists without a readable setting has no tab.
+    expect(groupTabs([...groups, { key: 'empty', label: 'Empty', order: 5, count: 0, overridden_count: 0 }], items, { query: '', source: 'all' }, 'All')
+      .map((x) => x.key)).toEqual(['', 'billing', 'osago', 'misc'])
   })
 })
 

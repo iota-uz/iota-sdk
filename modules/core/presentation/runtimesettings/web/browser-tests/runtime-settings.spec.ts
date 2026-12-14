@@ -17,9 +17,9 @@ test.beforeEach(async ({ page }) => {
 test('a ?group= deep link opens one group; search, filter and back keep the URL in sync', async ({ page }) => {
   await page.goto('/?group=osago')
   await expect(page.getByTestId('group')).toHaveCount(1)
-  await expect(page.getByTestId('group-filter')).toHaveValue('osago')
+  await expect(page.getByRole('tab', { selected: true })).toHaveAttribute('data-group', 'osago')
 
-  await page.getByTestId('group-filter').selectOption('')
+  await page.getByRole('tab', { name: /All groups/ }).click()
   await expect(page.getByTestId('group')).toHaveCount(3)
   await expect(page).not.toHaveURL(/group=/)
 
@@ -41,10 +41,93 @@ test('a ?group= deep link opens one group; search, filter and back keep the URL 
   await expect(page.getByTestId('group')).toHaveCount(1)
 })
 
+const tab = (page: Page, group: string) => page.locator(`[data-testid="group-tab"][data-group="${group}"]`)
+const tabCounts = (page: Page) => page.getByTestId('group-tab').evaluateAll((els) => els.map((el) => [el.getAttribute('data-group'), el.querySelector('[data-testid="group-tab-count"]')?.textContent]))
+
+for (const width of [1366, 1440, 390]) {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`group tabs ${width} ${theme}: counts, ?group= in the URL, search and «overridden only» together`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(`/?theme=${theme}`)
+      const tabs = page.getByRole('tablist', { name: 'Setting groups' })
+      await expect(tabs.getByRole('tab')).toHaveText([/All groups\s*8/, /Billing\s*3/, /OSAGO\s*3/, /Notifications\s*2/])
+      await expect(tab(page, '')).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByTestId('group-filter')).toHaveCount(0)
+
+      // A tab opens its group and writes ?group=; the panel is the list of that tab.
+      await tab(page, 'notifications').click()
+      await expect(page).toHaveURL(/[?&]group=notifications(&|$)/)
+      await expect(tab(page, 'notifications')).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByTestId('group')).toHaveCount(1)
+      await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', (await tab(page, 'notifications').getAttribute('id'))!)
+      // On a phone the row scrolls sideways to the active tab; the page itself never does.
+      // (ratio < 1: the tab's underline overlaps the row's border, which the scroll container clips.)
+      await expect(tab(page, 'notifications')).toBeInViewport({ ratio: 0.9 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      const overflow = await tabs.evaluate((el) => el.scrollWidth > el.clientWidth)
+      expect(overflow).toBe(width < 768)
+
+      // «Overridden only» and the search narrow the open tab and recount every tab.
+      await page.getByTestId('source-overridden').click()
+      await expect(page).toHaveURL(/overridden=1/)
+      await expect(page).toHaveURL(/group=notifications/)
+      expect(await tabCounts(page)).toEqual([['', '4'], ['billing', '1'], ['osago', '2'], ['notifications', '1']])
+      await expect(page.getByTestId('setting-row')).toHaveCount(1)
+      await page.getByTestId('search').fill('registry')
+      await expect(page).toHaveURL(/q=registry/)
+      await expect(page.getByTestId('no-match')).toBeVisible()
+      expect(await tabCounts(page)).toEqual([['', '2'], ['billing', '0'], ['osago', '2'], ['notifications', '0']])
+
+      // Keyboard: arrows move between tabs and open them, Home goes back to «all».
+      await tab(page, 'notifications').focus()
+      await page.keyboard.press('ArrowLeft')
+      await expect(tab(page, 'osago')).toBeFocused()
+      await expect(page).toHaveURL(/group=osago/)
+      await expect(page.getByTestId('setting-row')).toHaveCount(2)
+      await page.keyboard.press('Home')
+      await expect(tab(page, '')).toBeFocused()
+      await expect(page).not.toHaveURL(/group=/)
+      await expect(page).toHaveURL(/overridden=1/)
+      await expect(page).toHaveURL(/q=registry/)
+
+      // The browser's back button restores the URL's tab after a reload of the deep link.
+      await page.goto(`/?theme=${theme}&group=billing`)
+      await expect(tab(page, 'billing')).toHaveAttribute('aria-selected', 'true')
+      await page.goto(`/?theme=${theme}&group=osago`)
+      await page.goBack()
+      await expect(tab(page, 'billing')).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByTestId('group')).toHaveAttribute('data-group', 'billing')
+    })
+  }
+}
+
+test('a narrower window keeps the active group tab in view', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?group=notifications')
+  const active = tab(page, 'notifications')
+  await expect(active).toHaveAttribute('aria-selected', 'true')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(active).toBeInViewport({ ratio: 0.9 })
+})
+
+test('the list has no «reason required» badge, and a RequireReason setting still asks for one', async ({ page }) => {
+  await page.goto('/?group=billing')
+  const provider = row(page, 'billing.payment_provider')
+  await expect(provider).toBeVisible()
+  await expect(page.getByTestId('reason-badge')).toHaveCount(0)
+  await expect(page.getByText('Reason required')).toHaveCount(0)
+  await provider.getByTestId('value-select').selectOption('uzum')
+  await provider.getByTestId('save').click()
+  await page.getByTestId('change-confirm').click()
+  await expect(page.getByTestId('change-dialog').getByRole('alert')).toContainText('Enter a reason')
+  expect((await calls(page)).filter((c) => c.method !== 'GET')).toEqual([])
+})
+
 test('an unknown group says so and shows everything', async ({ page }) => {
   await page.goto('/?group=does-not-exist')
   await expect(page.getByTestId('unknown-group')).toContainText('does-not-exist')
   await expect(page.getByTestId('group')).toHaveCount(3)
+  await expect(page.getByRole('tab', { selected: true })).toHaveAttribute('data-group', '')
 })
 
 test('typed editors: int64, float64, duration, string, enum and bool', async ({ page }) => {

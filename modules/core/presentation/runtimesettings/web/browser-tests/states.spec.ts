@@ -2,8 +2,9 @@ import { expect, test, type Page } from '@playwright/test'
 import { expectNoA11yViolations } from '../../../../../../web/testing/src/a11y'
 
 /**
- * Every state of the runtime settings screen at 1440 and 390 px, light and dark: no serious or critical
- * axe violation, and a screenshot against the Linux baseline (browser-tests/__screenshots__).
+ * Every state of the runtime settings screen at 1440 and 390 px (the list and a group tab also at 1366),
+ * light and dark: no serious or critical axe violation, and a screenshot against the Linux baseline
+ * (browser-tests/__screenshots__).
  */
 
 // Finite animations (a drawer sliding in) finish; infinite ones (a skeleton's pulse) are frozen by the
@@ -65,9 +66,12 @@ const states: State[] = [
   },
 ]
 
-for (const width of [1440, 390]) {
+// 1366 (a common laptop) adds the list and its group tabs; every state is checked at 1440 and 390.
+const at1366 = new Set(['list', 'group'])
+
+for (const width of [1366, 1440, 390]) {
   for (const theme of ['light', 'dark'] as const) {
-    for (const s of states) {
+    for (const s of states.filter((x) => width !== 1366 || at1366.has(x.name))) {
       test(`${s.name} ${width} ${theme}`, async ({ page }) => {
         await page.clock.setFixedTime(NOW)
         await page.setViewportSize({ width, height: 900 })

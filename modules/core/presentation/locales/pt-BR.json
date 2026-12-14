@@ -2100,8 +2100,8 @@
 				"Label": "Pesquisar configurações"
 			},
 			"Group": {
-				"All": "Todos os grupos ({count})",
-				"Label": "Grupo"
+				"All": "Todos os grupos",
+				"Label": "Grupos de configurações"
 			},
 			"Filter": {
 				"Label": "Mostrar configurações",
@@ -2120,7 +2120,6 @@
 			"DefaultValue": "Padrão: {value}",
 			"ReadOnly": "Somente leitura",
 			"ReadOnlyHint": "Você pode ver esta configuração, mas não alterá-la.",
-			"ReasonRequired": "Motivo obrigatório",
 			"EmptyString": "(vazio)",
 			"Bool": {
 				"On": "Ativado",

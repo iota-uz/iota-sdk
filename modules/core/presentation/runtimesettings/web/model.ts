@@ -330,6 +330,26 @@ export function groupSettings(groups: readonly SettingGroup[], items: readonly S
     })
 }
 
+/** One tab of the group filter: key '' is «all groups». */
+export interface GroupTab { key: string; label: string; count: number }
+
+/**
+ * groupTabs are the tabs of the group filter: «all» first, then every group that holds a setting, in
+ * the API's group order. A tab counts the settings that pass the search and the source filter, so it
+ * shows where the matches are before the user switches to it; a group without matches keeps its tab
+ * with 0. allLabel is the «all» tab's label.
+ */
+export function groupTabs(groups: readonly SettingGroup[], items: readonly Setting[], view: Pick<ViewState, 'query' | 'source'>, allLabel: string): GroupTab[] {
+  const matching = filterSettings(items, { group: '', query: view.query, source: view.source })
+  const counts = new Map<string, number>()
+  for (const s of matching) counts.set(s.group, (counts.get(s.group) ?? 0) + 1)
+  const tabs: GroupTab[] = [{ key: '', label: allLabel, count: matching.length }]
+  for (const sec of groupSettings(groups, items, items)) {
+    tabs.push({ key: sec.group.key, label: sec.group.label, count: counts.get(sec.group.key) ?? 0 })
+  }
+  return tabs
+}
+
 /** readViewState reads ?group=, ?q= and ?overridden=1 (a consumer deep-links with ?group=<group>). */
 export function readViewState(search: string): ViewState {
   const p = new URLSearchParams(search)

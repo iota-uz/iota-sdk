@@ -2095,8 +2095,8 @@
 				"Label": "Sozlamalarni qidirish"
 			},
 			"Group": {
-				"All": "Barcha guruhlar ({count})",
-				"Label": "Guruh"
+				"All": "Barcha guruhlar",
+				"Label": "Sozlamalar guruhlari"
 			},
 			"Filter": {
 				"Label": "Sozlamalarni koʻrsatish",
@@ -2115,7 +2115,6 @@
 			"DefaultValue": "Standart: {value}",
 			"ReadOnly": "Faqat oʻqish",
 			"ReadOnlyHint": "Bu sozlamani koʻrishingiz mumkin, lekin oʻzgartira olmaysiz.",
-			"ReasonRequired": "Sabab talab qilinadi",
 			"EmptyString": "(boʻsh)",
 			"Bool": {
 				"On": "Yoqilgan",

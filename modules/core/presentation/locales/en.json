@@ -2096,8 +2096,8 @@
 				"Label": "Search settings"
 			},
 			"Group": {
-				"All": "All groups ({count})",
-				"Label": "Group"
+				"All": "All groups",
+				"Label": "Setting groups"
 			},
 			"Filter": {
 				"Label": "Show settings",
@@ -2116,7 +2116,6 @@
 			"DefaultValue": "Default: {value}",
 			"ReadOnly": "Read only",
 			"ReadOnlyHint": "You can view this setting but not change it.",
-			"ReasonRequired": "Reason required",
 			"EmptyString": "(empty)",
 			"Bool": {
 				"On": "On",
