@@ -180,7 +180,7 @@ function ReasoningEffortSelector(solidProps2: ReasoningEffortSelectorProps) {
             'focus:outline-none focus:ring-2 focus:ring-primary-500/20',
             'disabled:cursor-not-allowed disabled:opacity-40',
         ].join(' ')} aria-label={label()} title={`${label()}: ${selectedLabel()}`}>
-        <Brain size={14} weight="duotone" className="text-primary-600 dark:text-primary-400"/>
+        <Brain size={14} weight="duotone" className="bichat-composer-icon"/>
         <span class="max-w-[72px] truncate">{selectedLabel()}</span>
         <CaretUpDown size={12} className="text-gray-400 dark:text-gray-500"/>
       </MenuButton>
@@ -607,7 +607,7 @@ export const MessageInput = ((solidProps5Input: MessageInputProps & {
     }));
     const defaultContainerClassName = "shrink-0 px-4 pt-4 pb-6";
     return (<div ref={element => containerRef.current = element} class={solidProps5.containerClassName ?? defaultContainerClassName}>
-        <form ref={element => formRef.current = element} onSubmit={handleFormSubmit} class={solidProps5.formClassName ?? "mx-auto"}>
+        <form ref={element => formRef.current = element} onSubmit={handleFormSubmit} class={`bichat-composer ${solidProps5.formClassName ?? "mx-auto"}`}>
           {/* Error display */}
           {visibleError() && (<div class="mb-3 flex items-start gap-2.5 px-3 py-2.5 bg-red-50 dark:bg-red-950/40 border border-red-200/80 dark:border-red-900/60 rounded-xl text-sm shadow-sm">
               <div class="flex-shrink-0 mt-0.5 flex items-center justify-center w-5 h-5 rounded-full bg-red-100 dark:bg-red-900/40">
@@ -653,9 +653,7 @@ export const MessageInput = ((solidProps5Input: MessageInputProps & {
                 </span>
               </div>)}
 
-            {/* Input container - using inline Tailwind classes */}
-            <div class={`flex items-center gap-2 rounded-2xl p-2 sm:p-3 bg-white dark:bg-gray-800 border shadow-sm transition-all duration-150 ${isFocused() ? 'border-primary-400 dark:border-primary-500 ring-2 ring-primary-500/20 dark:ring-primary-500/25 shadow-[0_0_0_3px_rgba(37,99,235,0.08)]'
-            : 'border-gray-300 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-600 hover:shadow-md'}`}>
+            <div class="bichat-composer-field flex items-center gap-2 rounded-2xl p-2 sm:p-3 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 shadow-sm hover:shadow-md transition-all duration-150">
               {/* Attach button */}
               <button type="button" onClick={() => fileInputRef.current?.click()} disabled={solidProps5.loading || solidProps5.disabled || attachments().length >= solidProps5.maxFiles} class="cursor-pointer flex-shrink-0 self-center p-2 text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed" aria-label={solidState6.t('BiChat.Input.AttachFiles')} title={solidState6.t('BiChat.Input.AttachFiles')}>
                 <Paperclip size={20}/>
@@ -686,7 +684,7 @@ export const MessageInput = ((solidProps5Input: MessageInputProps & {
               {/* Submit/cancel button slot */}
               {solidProps5.isStreaming && solidProps5.onCancelStreaming ? (<button type="button" onClick={solidProps5.onCancelStreaming} disabled={solidProps5.disabled || solidProps5.fetching} class="cursor-pointer flex-shrink-0 self-center p-2 rounded-lg bg-gray-900 hover:bg-gray-800 active:bg-black active:scale-95 text-white shadow-sm transition-all dark:bg-gray-100 dark:hover:bg-gray-200 dark:active:bg-white dark:text-gray-900 disabled:opacity-40 disabled:cursor-not-allowed" aria-label={solidState6.t('BiChat.Common.Cancel')} title={solidState6.t('BiChat.Common.Cancel')}>
                   <Stop size={18} weight="fill"/>
-                </button>) : (<button type="submit" disabled={!canSubmit()} class="cursor-pointer flex-shrink-0 self-center p-2 rounded-lg bg-primary-600 hover:bg-primary-700 active:bg-primary-800 active:scale-95 text-white shadow-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-primary-600" aria-label={solidProps5.loading ? solidState6.t('BiChat.Input.Processing') : solidState6.t('BiChat.Input.SendMessage')}>
+                </button>) : (<button type="submit" disabled={!canSubmit()} class="cursor-pointer flex-shrink-0 self-center p-2 rounded-lg bichat-composer-send active:scale-95 text-white shadow-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed" aria-label={solidProps5.loading ? solidState6.t('BiChat.Input.Processing') : solidState6.t('BiChat.Input.SendMessage')}>
                   {solidProps5.loading ? (<div class="w-[18px] h-[18px] border-2 border-white/60 border-t-transparent rounded-full animate-spin"/>) : (<PaperPlaneRight size={18} weight="fill"/>)}
                 </button>)}
             </div>

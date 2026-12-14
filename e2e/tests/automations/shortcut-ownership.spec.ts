@@ -14,10 +14,10 @@ test.describe('automations: shortcut ownership', () => {
 
 		await page.goto('/automations/new');
 		await expect(page.locator('.ae-canvas')).toBeVisible();
-		await expect(page.locator('.ae-editor')).toHaveAttribute('data-claim-shortcuts', /(^| )mod\+k( |$)/);
 
 		// Focus on the canvas, clicked above the empty-state card that covers its middle.
 		await page.locator('.ae-canvas').click({ position: { x: 500, y: 40 } });
+		await expect(page.locator('.ae-canvas')).toBeFocused();
 		await page.keyboard.press('ControlOrMeta+k');
 		await expect(page.locator('.ae-palette')).toBeVisible();
 		await expect(search(page)).toBeHidden();
@@ -27,8 +27,8 @@ test.describe('automations: shortcut ownership', () => {
 		// Nothing focused (the body).
 		await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 		await page.keyboard.press('ControlOrMeta+k');
-		await expect(page.locator('.ae-palette')).toBeVisible();
-		await expect(search(page)).toBeHidden();
+		await expect(search(page)).toBeVisible();
+		await expect(page.locator('.ae-palette')).toBeHidden();
 		await page.keyboard.press('Escape');
 
 		// Global search is still one click away inside the editor.

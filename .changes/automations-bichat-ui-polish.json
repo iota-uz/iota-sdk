@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Scope the automation palette shortcut to the focused editor, align task inbox widths with the automations list, and polish the empty BiChat screen and its composer accent."
+}

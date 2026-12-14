@@ -403,6 +403,28 @@ bi-chat-root [tabindex]:not([tabindex="-1"]):focus-visible {
   --bichat-focus-ring: 0 0 0 var(--bichat-ring-width) var(--bichat-color-primary-400);
 }
 
+/* The SDK host publishes OKLCH channels. Use the BiChat palette in standalone hosts. */
+.bichat-composer {
+  --bichat-composer-accent: oklch(var(--primary-500, 62.3% 0.214 259.815));
+}
+
+.bichat-composer-field:focus-within {
+  border-color: var(--bichat-composer-accent);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--bichat-composer-accent) 25%, transparent);
+}
+
+.bichat-composer-icon {
+  color: var(--bichat-composer-accent);
+}
+
+.bichat-composer-send {
+  background-color: var(--bichat-composer-accent);
+}
+
+.bichat-composer-send:enabled:hover {
+  background-color: color-mix(in oklab, var(--bichat-composer-accent), black 12%);
+}
+
 /* =============================================================================
    Scrollbar Styles
    ============================================================================= */
