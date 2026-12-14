@@ -629,10 +629,6 @@ function EditorBody(props: EditorProps): JSX.Element {
     if (target === document.body || target === document.documentElement || target === null) return true
     return target instanceof Node && root.contains(target)
   }
-  const claimedShortcuts = () => {
-    if (mobile() || tab() === 'runs') return undefined
-    return 'mod+s mod+z mod+shift+z mod+shift+l mod+enter mod+d mod+a'
-  }
   const layerOpen = () => palette() !== null || menu() !== null || versionsMenu() !== null || settingsOpen() || keymapOpen() || confirmReload()
 
   const onPaletteShortcut = (event: KeyboardEvent) => {
@@ -939,7 +935,6 @@ function EditorBody(props: EditorProps): JSX.Element {
       classList={{ 'ae-editor--mobile': mobile(), 'ae-editor--coarse': coarse() }}
       lang={props.locale}
       on:keydown={onPaletteShortcut}
-      data-claim-shortcuts={claimedShortcuts()}
     >
       {toolbar()}
       {banners()}
