@@ -3,7 +3,9 @@ package session
 
 import (
 	"context"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
 )
 
@@ -15,20 +17,35 @@ const (
 	// UserID and Status are filter columns of the admin sessions list.
 	UserID
 	Status
+	LastActivity
+	TokenDigest
 )
+
+// ActivityCursor continues a list ordered by LastActivity and TokenDigest descending.
+type ActivityCursor struct {
+	At     time.Time
+	Digest string
+}
 
 type SortByField = repo.SortByField[Field]
 type SortBy = repo.SortBy[Field]
 
 type FindParams struct {
-	Limit  int
-	Offset int
-	SortBy SortBy
-	Token  string
-	Search string // Search query for filtering by user name/email
+	Limit          int
+	Offset         int
+	SortBy         SortBy
+	Token          string
+	ExcludeToken   string
+	BeforeActivity *ActivityCursor
+	Search         string // Search query for filtering by user name/email
 	// Filters narrow the list by column (user, status, dates); the count of
 	// CountFound applies the same filters.
 	Filters []repo.FieldFilter[Field]
+}
+
+// ActivityRecorder is implemented by session repositories that track authenticated activity.
+type ActivityRecorder interface {
+	RecordActivity(ctx context.Context, tenantID uuid.UUID, token string, at, before time.Time) error
 }
 
 type Repository interface {

@@ -360,6 +360,7 @@ func ToDomainSession(dbSession *models.Session) session.Session {
 
 	opts := []session.Option{
 		session.WithCreatedAt(dbSession.CreatedAt),
+		session.WithLastActivityAt(dbSession.LastActivityAt),
 		session.WithExpiresAt(dbSession.ExpiresAt),
 	}
 

@@ -195,6 +195,12 @@ func (s *AuthService) Authorize(ctx context.Context, token string) (session.Sess
 		}
 	}
 
+	if sess.IsActive() && !guarded {
+		if err := s.sessionService.RecordActivity(ctx, sess, time.Now()); err != nil {
+			s.logger.WithError(err).Warn("failed to record session activity")
+		}
+	}
+
 	return sess, nil
 }
 
