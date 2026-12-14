@@ -19,6 +19,7 @@ import {
   findItem,
   graphsEqual,
   IGNORE,
+  outcomeLabel,
   itemOutcomes,
   parentOf,
   removeItems,
@@ -584,12 +585,13 @@ function EditorBody(props: EditorProps): JSX.Element {
       if (!many) items.push({ key: 'open', icon: 'open', label: t().menu.open, shortcut: 'Enter', run: () => openPanelFocus(id) })
       if (editable && !many) {
         for (const outcome of itemOutcomes(draft(), props.catalog, id)) {
-          items.push({ key: `connect:${outcome}`, icon: 'connect', separator: items.length > 0 && outcome === itemOutcomes(draft(), props.catalog, id)[0], label: t().menu.connectTo(outcome), run: () => setPalette({ kind: 'connect', from: { node: id, outcome }, anchor: { x: m.x, y: m.y } }) })
+          const label = outcomeLabel(outcome, props.catalog.outcome_labels)
+          items.push({ key: `connect:${outcome}`, icon: 'connect', separator: items.length > 0 && outcome === itemOutcomes(draft(), props.catalog, id)[0], label: t().menu.connectTo(label), run: () => setPalette({ kind: 'connect', from: { node: id, outcome }, anchor: { x: m.x, y: m.y } }) })
           const ignored = edgeOf(draft(), id, outcome)?.to === IGNORE
           items.push({
             key: `ignore:${outcome}`,
             icon: ignored ? 'unignore' : 'ignore',
-            label: ignored ? t().menu.unignore(outcome) : t().menu.ignore(outcome),
+            label: ignored ? t().menu.unignore(label) : t().menu.ignore(label),
             run: () => commitGraph(setIgnore(draft(), { node: id, outcome }, !ignored)),
           })
         }

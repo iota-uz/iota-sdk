@@ -69,6 +69,22 @@
     }
   },
   "Automations": {
+    "NodeTitles": {
+      "end": "Encerrar",
+      "eskiz.send_sms": "Enviar SMS (Eskiz)",
+      "twilio.send_sms": "Enviar SMS (Twilio)",
+      "telegram.send": "Telegram: enviar uma mensagem",
+      "telegram.ask": "Telegram: perguntar com botões",
+      "telegram.read": "Telegram: aguardar uma mensagem"
+    },
+    "OutcomeLabels": {
+      "sent": "Enviado",
+      "failed": "Falhou",
+      "not_sent": "Não enviado",
+      "received": "Recebido",
+      "timeout": "Tempo esgotado",
+      "no_recipients": "Sem destinatários"
+    },
     "Integrations": {
       "Title": "Integrações",
       "Subtitle": "Contas em serviços externos com as quais suas automações trabalham.",

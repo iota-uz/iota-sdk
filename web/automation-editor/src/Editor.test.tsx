@@ -171,3 +171,20 @@ describe('Editor dirty state', () => {
     await waitFor(() => expect(changes.at(-1)).toBe(true))
   })
 })
+
+describe('localized catalog', () => {
+  it('shows translated captions and keeps the outcome code on the handle', () => {
+    const localized = {
+      ...catalog,
+      nodes: catalog.nodes.map((n) => n.type === 'branch' ? { ...n, title: 'Условие' } : n),
+      outcome_labels: { true: 'Выполнено', not_sent: 'Не отправлено' },
+    }
+    const graph = { ...connected, nodes: [...connected.nodes, { id: 'not_sent', type: 'end', params: {} }] }
+    const { container } = setup({ catalog: localized, graph, locale: 'ru' })
+    const card = container.querySelector('[data-id="check"]')!
+    expect(card.querySelector('.ae-card__title')).toHaveTextContent('Условие')
+    expect(card.querySelector('[data-handleid="true"]')).toHaveTextContent('Выполнено')
+    expect(card.querySelector('[data-handleid="false"]')).toHaveTextContent('false')
+    expect(container.querySelector('[data-id="not_sent"]')).toHaveTextContent('Не отправлено')
+  })
+})

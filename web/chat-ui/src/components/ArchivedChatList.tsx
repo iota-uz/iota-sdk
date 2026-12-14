@@ -7,6 +7,7 @@ import LoadingSpinner from './LoadingSpinner';
 import ConfirmModal from './ConfirmModal';
 import { EmptyState } from './EmptyState';
 import { ToastContainer } from './ToastContainer';
+import { sessionTitle } from '../utils/sessionTitle';
 import { useTranslation } from '../hooks/useTranslation';
 import { useToast, type UseToastReturn } from '../hooks/useToast';
 import { groupSessionsByDate } from '../utils/sessionGrouping';
@@ -103,7 +104,7 @@ export default function ArchivedChatList(solidProps1Input: ArchivedChatListProps
             return sessions();
         }
         const q = createMemo(() => searchQuery().toLowerCase());
-        return sessions().filter((s) => s.title?.toLowerCase().includes(q()));
+        return sessions().filter((s) => sessionTitle(s.title, solidState2.t).toLowerCase().includes(q()));
     });
     // Group sessions by date
     const sessionGroups = createMemo(() => {

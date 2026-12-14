@@ -4,7 +4,7 @@
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, type Accessor, type JSX } from 'solid-js'
 import { createStore, reconcile } from 'solid-js/store'
 import { cardGeometry, GRID, HANDLE_SIZE, normalizeRect, OUTCOME_ROW_Y, rectsOverlap, snap, TARGET_HANDLE, type CardGeometry, type Rect } from './geometry'
-import { connect, disconnect, dispatchedType, edgeKey, FIRED, findItem, IGNORE, nodeOutcomes, parentOf, pathOf, removeItems } from './graph'
+import { connect, disconnect, dispatchedType, edgeKey, FIRED, findItem, IGNORE, nodeOutcomes, outcomeLabel, parentOf, pathOf, removeItems } from './graph'
 import { Icon } from './icons'
 import { backEdges, ensureLayout, unmarked } from './layout'
 import { isMac } from './locale'
@@ -265,7 +265,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
     for (const node of graph.nodes) {
       const own = specs.get(node.type)
       const target = dispatchedType(own, node.params)
-      add(node.id, 'node', node.type, nodeOutcomes(node, (target ? specs.get(target) : undefined) ?? own))
+      const spec = (target ? specs.get(target) : undefined) ?? own
+      add(node.id, 'node', node.type, nodeOutcomes(node, spec))
     }
     return map
   })
@@ -285,16 +286,18 @@ export function Canvas(props: CanvasProps): JSX.Element {
 
   // The same outcomes give the same geometry object, so replacing the graph (undo) does not re-create
   // the outcome chips of unchanged cards.
-  const geometryCache = new Map<string, CardGeometry>()
+  const geometryCache = createMemo(() => ({ labels: props.catalog.outcome_labels, entries: new Map<string, CardGeometry>() }))
   const geometryMap = createMemo(() => {
     const map = new Map<string, CardGeometry>()
+    const { labels, entries } = geometryCache()
     for (const [id, item] of itemMap()) {
-      const key = `${item.kind}\u0000${item.outs.map((o) => o.outcome).join('\u0000')}`
-      let geometry = geometryCache.get(key)
+      const codes = item.outs.map((o) => o.outcome)
+      const key = `${item.kind}\u0000${codes.join('\u0000')}`
+      let geometry = entries.get(key)
       if (!geometry) {
-        geometry = cardGeometry(item.outs.map((o) => o.outcome), item.kind === 'node')
-        if (geometryCache.size > 500) geometryCache.clear()
-        geometryCache.set(key, geometry)
+        geometry = cardGeometry(codes, item.kind === 'node', labels)
+        if (entries.size > 500) entries.clear()
+        entries.set(key, geometry)
       }
       map.set(id, geometry)
     }
@@ -1195,7 +1198,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
     }
     // Outcomes without an edge: one note under its handle, or one line for the card when there are several.
     const notes = createMemo(() => (item()?.outs ?? []).filter((o) => !o.to).map((o) =>
-      `${o.outcome === FIRED ? '→' : o.outcome}: ${o.ignore ? t().canvas.ignored : t().canvas.notConnected}`), undefined, { equals: (a, b) => a.join('\u0000') === b.join('\u0000') })
+      `${o.outcome === FIRED ? '→' : outcomeLabel(o.outcome, props.catalog.outcome_labels)}: ${o.ignore ? t().canvas.ignored : t().canvas.notConnected}`), undefined, { equals: (a, b) => a.join('\u0000') === b.join('\u0000') })
     const badgeLabel = () => unavailable() ? t().canvas.unavailable : lost().has(id) ? `${t().canvas.noConnection}: ${item()?.error ?? ''}` : t().canvas.error
     const icon = () => name().icon ?? (item()?.kind === 'trigger' ? 'event' : props.catalog.nodes.find((n) => n.type === item()?.type)?.behavior ?? 'node')
 
@@ -1300,12 +1303,12 @@ export function Canvas(props: CanvasProps): JSX.Element {
                   data-handleid={slot.outcome}
                   data-handlepos="bottom"
                   style={`left:${slot.x}px;width:${slot.width}px;top:${OUTCOME_ROW_Y}px`}
-                  title={t().canvas.outcome(slot.outcome, outLabel(out()))}
+                  title={t().canvas.outcome(slot.label, outLabel(out()))}
                   aria-hidden="true"
                   onMouseDown={(event) => onHandleDown(id, slot.outcome, event)}
                   onTouchStart={(event) => onHandleDown(id, slot.outcome, event)}
                 >
-                  <span class="ae-out__label" classList={{ 'ae-out__label--arrow': slot.outcome === FIRED && item()?.kind === 'trigger' }}>{slot.outcome === FIRED && item()?.kind === 'trigger' ? '→' : slot.outcome}</span>
+                  <span class="ae-out__label" classList={{ 'ae-out__label--arrow': slot.outcome === FIRED && item()?.kind === 'trigger' }}>{slot.outcome === FIRED && item()?.kind === 'trigger' ? '→' : slot.label}</span>
                 </div>
                 <Show when={!out()?.to && notes().length === 1}>
                   <span class="ae-out-note" style={`left:${slot.handle.x}px;top:${slot.handle.y + 10}px`}>

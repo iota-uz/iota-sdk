@@ -69,6 +69,22 @@
     }
   },
   "Automations": {
+    "NodeTitles": {
+      "end": "结束",
+      "eskiz.send_sms": "发送短信（Eskiz）",
+      "twilio.send_sms": "发送短信（Twilio）",
+      "telegram.send": "Telegram：发送消息",
+      "telegram.ask": "Telegram：使用按钮提问",
+      "telegram.read": "Telegram：等待消息"
+    },
+    "OutcomeLabels": {
+      "sent": "已发送",
+      "failed": "失败",
+      "not_sent": "未发送",
+      "received": "已收到",
+      "timeout": "超时",
+      "no_recipients": "无收件人"
+    },
     "Integrations": {
       "Title": "集成",
       "Subtitle": "自动化所使用的外部服务账户。",

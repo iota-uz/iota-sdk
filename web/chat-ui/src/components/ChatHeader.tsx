@@ -10,6 +10,7 @@ import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMou
  * - Translations for "New Chat", "Archived", etc.
  */
 import { Session } from '../types';
+import { sessionTitle } from '../utils/sessionTitle';
 import { useTranslation } from '../hooks/useTranslation';
 import { useBranding } from '../hooks/useBranding';
 import { AvatarStack } from './AvatarStack';
@@ -53,7 +54,7 @@ export function ChatHeader(solidProps1: ChatHeaderProps) {
         </div>
       </header>);
             }
-            const resolvedSessionTitle = createMemo(() => solidProps1.session?.title?.trim() || solidState2.t('BiChat.Chat.NewChat'));
+            const resolvedSessionTitle = createMemo(() => sessionTitle(solidProps1.session?.title, solidState2.t).trim() || solidState2.t('BiChat.Chat.NewChat'));
             const isGroupSession = Boolean(solidProps1.session.isGroup || (solidProps1.session.memberCount && solidProps1.session.memberCount > 1));
             const memberCount = solidProps1.session.memberCount ?? 0;
             // Avatar stack: use provided members or empty array
