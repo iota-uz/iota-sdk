@@ -9,7 +9,7 @@ import { Icon } from './icons'
 import { backEdges, ensureLayout, unmarked } from './layout'
 import { isMac } from './locale'
 import { describeAll, type ItemName } from './names'
-import { createRouter, directPath, routePath, type Point, type RouteLink, type Router } from './route'
+import { createRouter, directPath, DIRECT_ROUTE_JOG, routePath, STUB, type Point, type RouteLink, type Router } from './route'
 import { ARROW_GAP, arrowHead, fitRoute, trimEnd } from './edgefit'
 import { toneOf, type Tone } from './tone'
 import { motionMs } from './motion'
@@ -286,8 +286,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
   // The same outcomes give the same geometry object, so replacing the graph (undo) does not re-create
   // the outcome chips of unchanged cards.
   const geometryCache = new Map<string, CardGeometry>()
-  const geometryMap = createMemo(() => {
+  const geometryMap = createMemo<Map<string, CardGeometry>>((previous) => {
     const map = new Map<string, CardGeometry>()
+    let unchanged = previous?.size === itemMap().size
+    const previousIDs = previous?.keys()
     for (const [id, item] of itemMap()) {
       const key = `${item.kind}\u0000${item.outs.map((o) => o.outcome).join('\u0000')}`
       let geometry = geometryCache.get(key)
@@ -296,9 +298,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
         if (geometryCache.size > 500) geometryCache.clear()
         geometryCache.set(key, geometry)
       }
+      if (unchanged && (previousIDs?.next().value !== id || previous?.get(id) !== geometry)) unchanged = false
       map.set(id, geometry)
     }
-    return map
+    return unchanged && previous ? previous : map
   })
 
   const back = createMemo(() => backEdges(props.graph))
@@ -388,7 +391,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
     })
     return previous && previous.length === next.length && previous.every((id, i) => id === next[i]) ? previous : next
   })
-  const visibleEdges = createMemo<string[]>((previous) => {
+  const routeCandidates = createMemo<string[]>((previous) => {
     const rect = visibleRect()
     routeTick()
     const targets = edgeTargets()
@@ -408,6 +411,38 @@ export function Canvas(props: CanvasProps): JSX.Element {
       return box !== undefined && rectsOverlap(rect, box)
     })
     return previous && previous.length === next.length && previous.every((k, i) => k === next[i]) ? previous : next
+  })
+  const visibleEdges = createMemo<string[]>((previous) => {
+    const rect = visibleRect()
+    if (rect === null) return edgeList()
+    routeTick()
+    const targets = edgeTargets()
+    const geometries = geometryMap()
+    const gliding = tidying()
+    const place = gliding ? committed : positions
+    const next = routeCandidates().filter((key) => {
+      if (gliding && previous?.includes(key)) return true
+      const routeBox = routeBoxes.get(key)
+      if (routeBox && rectsOverlap(rect, routeBox, 16)) return true
+      const dot = key.lastIndexOf('.')
+      const node = key.slice(0, dot)
+      const outcome = key.slice(dot + 1)
+      const target = targets.get(key) ?? ''
+      const from = place[node], to = place[target]
+      const port = geometries.get(node)?.outcomes.find((slot) => slot.outcome === outcome)?.handle
+      const entry = geometries.get(target)?.target
+      if (!from || !to || !port || !entry) return false
+      const ax = from.x + port.x, ay = from.y + port.y
+      const bx = to.x + entry.x, by = to.y + entry.y - ARROW_GAP
+      // The fallback path stays between its handles unless it needs a rightward jog.
+      const jog = by - ay <= STUB * 2
+      const x = Math.min(ax, bx) - 8
+      const y = Math.min(ay, by - (jog ? STUB : 0)) - 8
+      const right = Math.max(ax, bx) + (jog ? DIRECT_ROUTE_JOG : 0) + 8
+      const bottom = Math.max(ay + (jog ? STUB : 0), by) + 8
+      return rectsOverlap(rect, { x, y, width: right - x, height: bottom - y })
+    })
+    return previous && previous.length === next.length && previous.every((key, i) => key === next[i]) ? previous : next
   })
 
   // Routes are found a few at a time after the frame that needs them, so mounting or replacing a big graph
@@ -429,7 +464,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
     // While cards glide their edges take direct paths: routing the layout they land in waits for the landing,
     // so its slices do not take frames from the glide.
     if (tidying()) return
-    const wanted = visibleEdges().filter((key) => routeOwner.get(key) !== current).sort((a, b) => Number(stale.has(b)) - Number(stale.has(a)))
+    const wanted = routeCandidates().filter((key) => routeOwner.get(key) !== current).sort((a, b) => Number(stale.has(b)) - Number(stale.has(a)))
     if (wanted.length === 0) return
     let todo: string[] | null = null
     const run = () => {
