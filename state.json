@@ -627,7 +627,7 @@
     "version": "0.69.0",
     "source": "fa88d41c0142692d8982bce3d1884495b2ca2a1a",
     "sha": "b5d2412963ac01f4cc782e1658c8f0282e7aa093",
-    "phase": "testing",
+    "phase": "failed",
     "run_id": "49418012529"
   },
   "ready": {
