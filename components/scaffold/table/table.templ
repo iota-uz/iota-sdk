@@ -768,7 +768,7 @@ templ tableSection(config *TableConfig, filterAction string) {
 					id={ config.ContentID }
 					class={
 						templ.Classes(
-							"flex-1 max-w-full",
+							"flex-1 min-w-0 max-w-full",
 							templ.KV("h-full min-h-0", config.FullHeight),
 						),
 					}
@@ -776,7 +776,7 @@ templ tableSection(config *TableConfig, filterAction string) {
 					@TableContent(config)
 				</div>
 			} else {
-				<div class="flex-1 max-w-full">
+				<div class="flex-1 min-w-0 max-w-full">
 					@TableContent(config)
 				</div>
 			}

@@ -1385,10 +1385,6 @@
     @apply lens:relative lens:flex lens:items-center;
   }
 
-  .lens-dashboard-scope > .lens-toolbar-overflow::before {
-    content: none;
-  }
-
   .lens-toolbar-overflow:not([data-filled]) {
     @apply lens:hidden;
   }
@@ -1511,10 +1507,21 @@
     gap: 2px 6px;
   }
 
-  .lens-dashboard-scope > * + *::before {
+  .lens-dashboard-scope > :not([hidden], :empty, .lens-toolbar-overflow:not([data-filled])) ~ :not(.lens-dashboard-subtitle, .lens-toolbar-overflow)::before {
     @apply lens:select-none lens:text-faint;
     content: '·';
     margin-inline-end: 6px;
+  }
+
+  .lens-dashboard-subtitle[data-separated] {
+    position: relative;
+  }
+
+  .lens-dashboard-subtitle[data-separated]::before {
+    @apply lens:pointer-events-none lens:select-none lens:text-faint;
+    content: '·';
+    position: absolute;
+    inset-inline-end: calc(100% + 1px);
   }
 
   /* Once the title and the actions can no longer share a line, the actions drop
@@ -3600,11 +3607,8 @@
    * metric — which carries one extra wrapper — came out 33px narrower than the
    * cell beside it.
    *
-   * Now the columns are declared once for the whole dashboard, from its widest
-   * strip (`metricColumnCount`), and every strip on the page is laid on them. A
-   * strip that does not fill its last row spreads the leftover columns across
-   * the cells that are there (`metricSpans`), so the row still reaches the
-   * card's edge and every seam still falls on a column line.
+   * Each strip uses as many columns as it has cards, up to six. A partial
+   * final row spreads across those columns.
    *
    * The dividers are the grid's own 1px gaps showing the card's border colour
    * through, which is why they cannot drift out of line with the cells.
@@ -3703,28 +3707,17 @@
     line-height: 1.2;
   }
 
-  /*
-   * The figure is the reason the cell exists, so it is sized like it.
-   *
-   * The slot used to reserve two lines of type against the chance that some
-   * amount somewhere wrapped — 56px of box around a 25px number, on every card
-   * of every dashboard, which is most of why a KPI strip read as an empty
-   * table rather than a row of numbers. It reserves one line now. A figure that
-   * genuinely wraps drops its own cell's caption a line; that is a rare cell,
-   * and the figures themselves — the thing a reader scans across — still share
-   * a top edge either way.
-   */
   .lens-stat-metric-value {
-    @apply lens:m-0 lens:min-w-0 lens:shrink lens:text-2xl lens:font-semibold lens:tracking-tight lens:text-strong;
+    @apply lens:m-0 lens:min-w-0 lens:shrink lens:whitespace-nowrap lens:text-2xl lens:font-semibold lens:tracking-tight lens:text-strong;
+    font-size: min(var(--lens-type-2xl), 11cqi);
     min-height: calc(var(--lens-type-2xl) * 1.25);
     font-variant-numeric: tabular-nums lining-nums;
   }
 
-  /* One metric to a row is the phone layout, where 28px of figure crowds the
-     label beside it and there is no neighbouring cell to line up with. */
   @container lens-metric-group (max-width: 34rem) {
     .lens-stat-metric-value {
       @apply lens:text-xl;
+      font-size: min(var(--lens-type-xl), 11cqi);
       min-height: calc(var(--lens-type-xl) * 1.25);
     }
   }
@@ -3797,6 +3790,7 @@
   .lens-stat-metric-main {
     @apply lens:flex lens:min-w-0 lens:gap-3;
     align-items: baseline;
+    container-type: inline-size;
   }
 
   .lens-stat-metric-main > .lens-stat-sparkline,
