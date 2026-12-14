@@ -234,7 +234,8 @@
     "SaveFailed": "无法保存",
     "NetworkError": "无法连接到服务器",
     "NetworkErrorHint": "请检查网络连接后重试。",
-    "TogglePassword": "显示密码"
+    "TogglePassword": "显示密码",
+    "OpenHelpArticle": "打开帮助文章"
   },
   "ConfirmDelete": "您确定要删除此项吗？",
   "Countries": {

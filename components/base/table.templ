@@ -3,6 +3,7 @@ package base
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	icons "github.com/iota-uz/icons/phosphor"
 	"github.com/iota-uz/iota-sdk/pkg/twmerge"
@@ -117,7 +118,7 @@ type TableColumn struct {
 	Priority int
 }
 
-// PriorityClass returns the responsive hide utility for a column priority.
+// priorityClass returns the responsive hide utility for a column priority.
 // Sticky columns should pass 0 (exempt).
 func priorityClass(p int) string {
 	switch {
@@ -128,6 +129,148 @@ func priorityClass(p int) string {
 	default:
 		return ""
 	}
+}
+
+func isActionsTableColumn(col *TableColumn) bool {
+	if col == nil {
+		return false
+	}
+	if col.Sticky {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(col.Key), "actions") {
+		return true
+	}
+	label := strings.TrimSpace(col.Label)
+	return strings.EqualFold(label, "actions") || strings.EqualFold(label, "действия")
+}
+
+func columnCanReorder(props TableProps, col *TableColumn) bool {
+	return props.Configurable && col != nil && col.Configurable && !isActionsTableColumn(col)
+}
+
+func tableCanReorder(props TableProps) bool {
+	if !props.Configurable || len(props.Columns) <= 2 {
+		return false
+	}
+	reorderable := 0
+	for _, col := range props.Columns {
+		if columnCanReorder(props, col) {
+			reorderable++
+		}
+	}
+	return reorderable >= 2
+}
+
+templ tableHeadCell(props TableProps, col *TableColumn, reorderable bool) {
+	<th
+		class={
+			"px-4 py-3 font-medium text-left border-r border-subtle last-of-type:border-r-0 border-b-0",
+			templ.KV("cursor-pointer hover:bg-surface-400 transition-colors", col.Sortable),
+			templ.KV("group/th", reorderable),
+			priorityClass(col.Priority),
+			col.Class,
+		}
+		if props.Configurable {
+			data-col={ col.Key }
+			data-col-sticky?={ col.Sticky || isActionsTableColumn(col) }
+			data-col-hidden?={ col.DefaultHidden }
+		}
+		if col.Priority > 0 {
+			data-col-priority={ strconv.Itoa(col.Priority) }
+		}
+		if reorderable {
+			data-sortable
+			x-sort:item
+		}
+	>
+		<div class="flex flex-col gap-1">
+			if col.Sortable {
+				<div
+					class="table-th-content flex items-center gap-2"
+					hx-get={ col.SortURL }
+					hx-target="#sortable-table-container"
+					hx-swap="outerHTML"
+					hx-include="closest form"
+				>
+					if reorderable {
+						<span class="relative inline-flex items-center gap-2 min-w-0">
+							<button
+								x-sort:handle
+								type="button"
+								onclick="event.stopPropagation()"
+								class="table-drag-handle absolute right-full mr-0.5 top-1/2 -translate-y-1/2 inline-flex h-5 w-3.5 items-center justify-center rounded text-200 hover:text-100 cursor-grab active:cursor-grabbing opacity-0 pointer-events-none group-hover/th:opacity-100 group-hover/th:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto transition-opacity duration-150"
+							>
+								@icons.DotsSixVertical(icons.Props{Size: "14"})
+							</button>
+							if col.TruncateWidth > 0 {
+								<span class="truncate" style={ truncateStyle(col.TruncateWidth) }>{ col.Label }</span>
+							} else {
+								<span>{ col.Label }</span>
+							}
+							<span class="sort-indicator shrink-0">
+								if col.SortDir.IsAsc() {
+									@icons.CaretDown(icons.Props{Size: "16"})
+								} else if col.SortDir.IsDesc() {
+									@icons.CaretUp(icons.Props{Size: "16"})
+								} else {
+									@icons.CaretUpDown(icons.Props{Size: "16", Class: "opacity-30"})
+								}
+							</span>
+						</span>
+					} else {
+						if col.TruncateWidth > 0 {
+							<span class="truncate" style={ truncateStyle(col.TruncateWidth) }>{ col.Label }</span>
+						} else {
+							<span>{ col.Label }</span>
+						}
+						<span class="sort-indicator">
+							if col.SortDir.IsAsc() {
+								@icons.CaretDown(icons.Props{Size: "16"})
+							} else if col.SortDir.IsDesc() {
+								@icons.CaretUp(icons.Props{Size: "16"})
+							} else {
+								@icons.CaretUpDown(icons.Props{Size: "16", Class: "opacity-30"})
+							}
+						</span>
+					}
+				</div>
+			} else {
+				<div class="table-th-content flex items-center gap-2">
+					if reorderable {
+						<span class="relative inline-flex items-center gap-2 min-w-0">
+							<button
+								x-sort:handle
+								type="button"
+								onclick="event.stopPropagation()"
+								class="table-drag-handle absolute right-full mr-0.5 top-1/2 -translate-y-1/2 inline-flex h-5 w-3.5 items-center justify-center rounded text-200 hover:text-100 cursor-grab active:cursor-grabbing opacity-0 pointer-events-none group-hover/th:opacity-100 group-hover/th:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto transition-opacity duration-150"
+							>
+								@icons.DotsSixVertical(icons.Props{Size: "14"})
+							</button>
+							if col.TruncateWidth > 0 {
+								<span class="truncate" style={ truncateStyle(col.TruncateWidth) }>{ col.Label }</span>
+							} else {
+								<span>{ col.Label }</span>
+							}
+						</span>
+					} else {
+						if col.TruncateWidth > 0 {
+							<span class="truncate" style={ truncateStyle(col.TruncateWidth) }>{ col.Label }</span>
+						} else {
+							{ col.Label }
+						}
+					}
+				</div>
+			}
+			if col.AddonBottom != nil {
+				if col.AddonBottom.Render != nil {
+					@col.AddonBottom.Render(col)
+				} else if col.AddonBottom.Component != nil {
+					@col.AddonBottom.Component
+				}
+			}
+		</div>
+	</th>
 }
 
 type TableRowProps struct {
@@ -222,21 +365,31 @@ templ Table(props TableProps) {
 
 			/* Container height (filler rows need 100% height through the full chain) */
 			.table-filler-container,
-			.table-filler-container > #sortable-table-container,
-			.table-filler-container > #sortable-table-container > div { height: 100%; }
-			/* scrollAffordance (Branch B) wrapper — stable hook, avoids matching Branch A overlay divs */
-			.table-filler-container .table-scroll-wrap { height: 100%; }
+			.table-filler-container > #sortable-table-container { height: 100%; }
+			.table-filler-container > #sortable-table-container {
+				display: flex;
+				flex-direction: column;
+			}
+			/* table-scroll-wrap covers both ScrollbarUnderHeader and plain wrappers without matching sibling bars/overlays */
+			.table-filler-container .table-scroll-wrap {
+				flex: 1 1 0%;
+				min-height: 0;
+				height: 100%;
+			}
 
 			/* Scrollbar gutter */
 			.table-scrollbar-gutter { scrollbar-gutter: stable; }
 			.table-scrollbar-gutter > table { height: auto; }
 			.table-scrollbar-gutter ~ [class*="z-[11]"] { display: none; }
 
+			.sdk-touch-table-scroll {
+				overflow-x: auto;
+				-webkit-overflow-scrolling: touch;
+				overscroll-behavior-x: contain;
+			}
+
 			@media (hover: none), (pointer: coarse), (any-pointer: coarse) {
 				.sdk-touch-table-scroll {
-					overflow-x: auto !important;
-					-webkit-overflow-scrolling: touch;
-					overscroll-behavior-x: contain;
 					touch-action: pan-x pan-y;
 				}
 
@@ -246,9 +399,10 @@ templ Table(props TableProps) {
 			}
 		</style>
 	}
+	{{ canReorder := tableCanReorder(props) }}
 	if props.ScrollbarUnderHeader {
 		<div
-			class="relative"
+			class="relative table-scroll-wrap"
 			x-data="{
 				syncing: false,
 				proxyW: 0,
@@ -256,6 +410,7 @@ templ Table(props TableProps) {
 				sbGap: 0,
 				stickyR: 0,
 				touch: false,
+				hasOverflow: false,
 				canScrollLeft: false,
 				canScrollRight: false,
 				_ro: null,
@@ -265,12 +420,6 @@ templ Table(props TableProps) {
 					if (!sc) return;
 					this.touch = window.matchMedia('(hover: none), (pointer: coarse), (any-pointer: coarse)').matches
 						|| (navigator.maxTouchPoints || 0) > 0;
-					if (this.touch) {
-						sc.style.overflowX = 'auto';
-						sc.style.webkitOverflowScrolling = 'touch';
-						sc.style.overscrollBehaviorX = 'contain';
-						sc.style.touchAction = 'pan-x pan-y';
-					}
 					this.$nextTick(() => this.measure());
 					this._ro = new ResizeObserver(() => this.measure());
 					this._ro.observe(sc);
@@ -279,13 +428,10 @@ templ Table(props TableProps) {
 						sc.querySelector('tbody') || sc,
 						{ childList: true, subtree: true }
 					);
-					/* Horizontal overflow is hidden in favour of the proxy scrollbar,
-					   so the browser never scrolls sideways on its own. A trackpad
-					   sends deltaX; a mouse wheel with Shift held sends deltaY on
-					   Windows Chrome, so treat that as a sideways scroll too. */
 					sc.addEventListener('wheel', (e) => {
-						const dx = e.deltaX !== 0 ? e.deltaX : (e.shiftKey ? e.deltaY : 0);
-						if (dx !== 0) { sc.scrollLeft += dx; }
+						if (e.shiftKey && e.deltaX === 0 && e.deltaY !== 0) {
+							sc.scrollLeft += e.deltaY;
+						}
 					}, { passive: true });
 				},
 				destroy() {
@@ -295,8 +441,10 @@ templ Table(props TableProps) {
 				updateAffordance() {
 					const sc = this.$refs.sc;
 					if (!sc) return;
-					this.canScrollLeft = sc.scrollLeft > 0;
-					this.canScrollRight = sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 1;
+					const overflow = sc.scrollWidth - sc.clientWidth > 2;
+					this.hasOverflow = overflow;
+					this.canScrollLeft = overflow && sc.scrollLeft > 1;
+					this.canScrollRight = overflow && (sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 2);
 				},
 				measure() {
 					const sc = this.$refs.sc;
@@ -312,13 +460,13 @@ templ Table(props TableProps) {
 					this.stickyR = sr;
 					this.updateAffordance();
 				},
-				onScroll() { this.updateAffordance(); if(!this.syncing){this.syncing=true; this.$refs.proxy.scrollLeft=this.$refs.sc.scrollLeft; this.$nextTick(()=>this.syncing=false)} },
-				onProxy() { if(!this.syncing){this.syncing=true; this.$refs.sc.scrollLeft=this.$refs.proxy.scrollLeft; this.$nextTick(()=>this.syncing=false)} }
+				onScroll() { this.updateAffordance(); if(!this.syncing && this.$refs.proxy){this.syncing=true; this.$refs.proxy.scrollLeft=this.$refs.sc.scrollLeft; this.$nextTick(()=>this.syncing=false)} },
+				onProxy() { if(!this.syncing && this.$refs.proxy){this.syncing=true; this.$refs.sc.scrollLeft=this.$refs.proxy.scrollLeft; this.$nextTick(()=>this.syncing=false)} }
 			}"
 		>
 			<div
 				x-ref="sc"
-				class={ twmerge.Merge(templ.Classes("sdk-touch-table-scroll overflow-y-auto overflow-x-hidden relative", templ.KV("rotate-x-180", props.ScrollbarPosition.Top()), templ.KV("table-scrollbar-gutter", props.ScrollbarGutter), props.WrapperClasses.String()).String()) }
+				class={ twmerge.Merge(templ.Classes("sdk-touch-table-scroll overflow-y-auto overflow-x-auto relative", templ.KV("rotate-x-180", props.ScrollbarPosition.Top()), templ.KV("table-scrollbar-gutter", props.ScrollbarGutter), props.WrapperClasses.String()).String()) }
 				@scroll="onScroll"
 			>
 				<table
@@ -336,10 +484,11 @@ templ Table(props TableProps) {
 					<thead class={ props.THead.Classes } { props.THead.Attrs... }>
 						<tr
 							class="bg-surface-500 text-200"
-							if props.Configurable {
+							if canReorder {
 								x-sort.ghost
 								x-sort:config="{
 									handle: '[x-sort\\:handle]',
+									draggable: '[data-sortable]',
 									filter: '[data-col-sticky]',
 									onMove: (event) => !(event.related && event.related.matches && event.related.matches('[data-col-sticky]')),
 									onEnd: (event) => {
@@ -349,96 +498,7 @@ templ Table(props TableProps) {
 							}
 						>
 							for _, col := range props.Columns {
-								if col.Sortable {
-									<th
-										class={ "px-4 py-3 font-medium text-left border-r border-subtle last-of-type:border-r-0 border-b-0 cursor-pointer hover:bg-surface-400 transition-colors", priorityClass(col.Priority), col.Class }
-										if props.Configurable {
-											data-col={ col.Key }
-											data-col-sticky?={ col.Sticky }
-											data-col-hidden?={ col.DefaultHidden }
-										}
-										if col.Priority > 0 {
-											data-col-priority={ strconv.Itoa(col.Priority) }
-										}
-										if col.Configurable {
-											x-sort:item
-										}
-									>
-										<div class="flex flex-col gap-1">
-											<div
-												class="flex items-center gap-2"
-												hx-get={ col.SortURL }
-												hx-target="#sortable-table-container"
-												hx-swap="outerHTML"
-												hx-include="closest form"
-											>
-												if col.Configurable {
-													<button x-sort:handle type="button" class="-ml-1.5 cursor-grab active:cursor-grabbing">
-														@icons.DotsSixVertical(icons.Props{Size: "20"})
-													</button>
-												}
-												if col.TruncateWidth > 0 {
-													<span class="truncate" style={ truncateStyle(col.TruncateWidth) }>{ col.Label }</span>
-												} else {
-													<span>{ col.Label }</span>
-												}
-												<span class="sort-indicator">
-													if col.SortDir.IsAsc() {
-														@icons.CaretDown(icons.Props{Size: "16"})
-													} else if col.SortDir.IsDesc() {
-														@icons.CaretUp(icons.Props{Size: "16"})
-													} else {
-														@icons.CaretUpDown(icons.Props{Size: "16", Class: "opacity-30"})
-													}
-												</span>
-											</div>
-											if col.AddonBottom != nil {
-												if col.AddonBottom.Render != nil {
-													@col.AddonBottom.Render(col)
-												} else if col.AddonBottom.Component != nil {
-													@col.AddonBottom.Component
-												}
-											}
-										</div>
-									</th>
-								} else {
-									<th
-										class={ "px-4 py-3 font-medium text-left border-r border-subtle last-of-type:border-r-0 border-b-0", priorityClass(col.Priority), col.Class }
-										if props.Configurable {
-											data-col={ col.Key }
-											data-col-sticky?={ col.Sticky }
-											data-col-hidden?={ col.DefaultHidden }
-										}
-										if col.Priority > 0 {
-											data-col-priority={ strconv.Itoa(col.Priority) }
-										}
-										if col.Configurable {
-											x-sort:item
-										}
-									>
-										<div class="flex flex-col gap-1">
-											<div class="flex items-center gap-2">
-												if col.Configurable {
-													<button x-sort:handle type="button" class="-ml-1.5 cursor-grab active:cursor-grabbing">
-														@icons.DotsSixVertical(icons.Props{Size: "20"})
-													</button>
-												}
-												if col.TruncateWidth > 0 {
-													<span class="truncate" style={ truncateStyle(col.TruncateWidth) }>{ col.Label }</span>
-												} else {
-													{ col.Label }
-												}
-											</div>
-											if col.AddonBottom != nil {
-												if col.AddonBottom.Render != nil {
-													@col.AddonBottom.Render(col)
-												} else if col.AddonBottom.Component != nil {
-													@col.AddonBottom.Component
-												}
-											}
-										</div>
-									</th>
-								}
+								@tableHeadCell(props, col, canReorder && columnCanReorder(props, col))
 							}
 						</tr>
 					</thead>
@@ -466,7 +526,8 @@ templ Table(props TableProps) {
 			</div>
 			<div
 				class="absolute left-0 z-[9] overflow-x-scroll overflow-y-hidden proxy-scrollbar bg-surface-600"
-				x-show="!touch"
+				x-cloak
+				x-show="!touch && hasOverflow"
 				x-ref="proxy"
 				:style="'top:'+headH+'px;right:'+(sbGap+stickyR)+'px'"
 				style="height: 12px;"
@@ -477,20 +538,25 @@ templ Table(props TableProps) {
 			<!-- Cover vertical scrollbar track in the header area -->
 			<div
 				class="absolute right-0 top-0 z-[11] bg-surface-500 pointer-events-none"
+				x-cloak
 				x-show="sbGap > 0"
 				:style="'width:'+sbGap+'px;height:'+headH+'px'"
 			></div>
-			<!-- Horizontal scroll affordance gradients (outside scroller / flip subtree) -->
+			<!-- Horizontal scroll affordance shadows (outside scroller / flip subtree) -->
 			<div
-				class="pointer-events-none absolute inset-y-0 left-0 w-8 z-[8] bg-gradient-to-r from-surface-600 to-transparent transition-opacity duration-150"
+				data-scroll-affordance="left"
+				class="pointer-events-none absolute inset-y-0 left-0 w-4 z-[8] bg-gradient-to-r from-black/[0.08] dark:from-black/30 to-transparent transition-opacity duration-150"
+				x-cloak
 				x-show="canScrollLeft"
 				x-transition.opacity
 			></div>
 			<div
-				class="pointer-events-none absolute inset-y-0 w-8 z-[8] bg-gradient-to-l from-surface-600 to-transparent transition-opacity duration-150"
+				data-scroll-affordance="right"
+				class="pointer-events-none absolute inset-y-0 w-4 z-[8] bg-gradient-to-l from-black/[0.08] dark:from-black/30 to-transparent transition-opacity duration-150"
+				x-cloak
 				x-show="canScrollRight"
 				x-transition.opacity
-				:style="'right:'+stickyR+'px'"
+				:style="'right:'+(stickyR+sbGap)+'px'"
 			></div>
 		</div>
 	} else {
@@ -498,7 +564,7 @@ templ Table(props TableProps) {
 			<div
 				x-ref="sc"
 				@scroll="onScroll"
-				class={ twmerge.Merge(templ.Classes("overflow-x-auto relative", templ.KV("rotate-x-180", props.ScrollbarPosition.Top()), templ.KV("table-scrollbar-gutter", props.ScrollbarGutter), props.WrapperClasses.String()).String()) }
+				class={ twmerge.Merge(templ.Classes("sdk-touch-table-scroll overflow-x-auto relative", templ.KV("rotate-x-180", props.ScrollbarPosition.Top()), templ.KV("table-scrollbar-gutter", props.ScrollbarGutter), props.WrapperClasses.String()).String()) }
 			>
 				<table
 					class={
@@ -515,110 +581,21 @@ templ Table(props TableProps) {
 					<thead class={ props.THead.Classes } { props.THead.Attrs... }>
 						<tr
 							class="bg-surface-500 text-200"
-							if props.Configurable {
+							if canReorder {
 								x-sort.ghost
 								x-sort:config="{
-								draggable: '[data-sortable]',
-								onMove: (event) => !(event.related && event.related.matches && event.related.matches('[data-col-sticky]')),
-								onEnd: (event) => {
-									moveColumn(event.oldIndex, event.newIndex, true);
-								},
-							}"
+									handle: '[x-sort\\:handle]',
+									draggable: '[data-sortable]',
+									filter: '[data-col-sticky]',
+									onMove: (event) => !(event.related && event.related.matches && event.related.matches('[data-col-sticky]')),
+									onEnd: (event) => {
+										moveColumn(event.oldIndex, event.newIndex, true);
+									},
+								}"
 							}
 						>
 							for _, col := range props.Columns {
-								if col.Sortable {
-									<th
-										class={ "px-4 py-3 font-medium text-left border-r border-subtle last-of-type:border-r-0 border-b-0 cursor-pointer hover:bg-surface-400 transition-colors", priorityClass(col.Priority), col.Class }
-										if props.Configurable {
-											data-col={ col.Key }
-											data-col-sticky?={ col.Sticky }
-											data-col-hidden?={ col.DefaultHidden }
-										}
-										if col.Priority > 0 {
-											data-col-priority={ strconv.Itoa(col.Priority) }
-										}
-										if col.Configurable {
-											data-sortable
-											x-sort:item
-										}
-									>
-										<div class="flex flex-col gap-1">
-											<div
-												class="flex items-center gap-2"
-												hx-get={ col.SortURL }
-												hx-target="#sortable-table-container"
-												hx-swap="outerHTML"
-												hx-include="closest form"
-											>
-												if col.Configurable {
-													<button x-sort:handle type="button" class="-ml-1.5 cursor-grab active:cursor-grabbing">
-														@icons.DotsSixVertical(icons.Props{Size: "20"})
-													</button>
-												}
-												if col.TruncateWidth > 0 {
-													<span class="truncate" style={ truncateStyle(col.TruncateWidth) }>{ col.Label }</span>
-												} else {
-													<span>{ col.Label }</span>
-												}
-												<span class="sort-indicator">
-													if col.SortDir.IsAsc() {
-														@icons.CaretDown(icons.Props{Size: "16"})
-													} else if col.SortDir.IsDesc() {
-														@icons.CaretUp(icons.Props{Size: "16"})
-													} else {
-														@icons.CaretUpDown(icons.Props{Size: "16", Class: "opacity-30"})
-													}
-												</span>
-											</div>
-											if col.AddonBottom != nil {
-												if col.AddonBottom.Render != nil {
-													@col.AddonBottom.Render(col)
-												} else if col.AddonBottom.Component != nil {
-													@col.AddonBottom.Component
-												}
-											}
-										</div>
-									</th>
-								} else {
-									<th
-										class={ "px-4 py-3 font-medium text-left border-r border-subtle last-of-type:border-r-0 border-b-0", priorityClass(col.Priority), col.Class }
-										if props.Configurable {
-											data-col={ col.Key }
-											data-col-sticky?={ col.Sticky }
-											data-col-hidden?={ col.DefaultHidden }
-										}
-										if col.Priority > 0 {
-											data-col-priority={ strconv.Itoa(col.Priority) }
-										}
-										if col.Configurable {
-											data-sortable
-											x-sort:item
-										}
-									>
-										<div class="flex flex-col gap-1">
-											<div class="flex items-center gap-2">
-												if col.Configurable {
-													<button x-sort:handle type="button" class="-ml-1.5 cursor-grab active:cursor-grabbing">
-														@icons.DotsSixVertical(icons.Props{Size: "20"})
-													</button>
-												}
-												if col.TruncateWidth > 0 {
-													<span class="truncate" style={ truncateStyle(col.TruncateWidth) }>{ col.Label }</span>
-												} else {
-													{ col.Label }
-												}
-											</div>
-											if col.AddonBottom != nil {
-												if col.AddonBottom.Render != nil {
-													@col.AddonBottom.Render(col)
-												} else if col.AddonBottom.Component != nil {
-													@col.AddonBottom.Component
-												}
-											}
-										</div>
-									</th>
-								}
+								@tableHeadCell(props, col, canReorder && columnCanReorder(props, col))
 							}
 						</tr>
 					</thead>
@@ -644,17 +621,21 @@ templ Table(props TableProps) {
 					}
 				</table>
 			</div>
-			<!-- Horizontal scroll affordance gradients (outside scroller / flip subtree) -->
+			<!-- Horizontal scroll affordance shadows (outside scroller / flip subtree) -->
 			<div
-				class="pointer-events-none absolute inset-y-0 left-0 w-8 z-[8] bg-gradient-to-r from-surface-600 to-transparent transition-opacity duration-150"
+				data-scroll-affordance="left"
+				class="pointer-events-none absolute inset-y-0 left-0 w-4 z-[8] bg-gradient-to-r from-black/[0.08] dark:from-black/30 to-transparent transition-opacity duration-150"
+				x-cloak
 				x-show="canScrollLeft"
 				x-transition.opacity
 			></div>
 			<div
-				class="pointer-events-none absolute inset-y-0 w-8 z-[8] bg-gradient-to-l from-surface-600 to-transparent transition-opacity duration-150"
+				data-scroll-affordance="right"
+				class="pointer-events-none absolute inset-y-0 w-4 z-[8] bg-gradient-to-l from-black/[0.08] dark:from-black/30 to-transparent transition-opacity duration-150"
+				x-cloak
 				x-show="canScrollRight"
 				x-transition.opacity
-				:style="'right:'+stickyR+'px'"
+				:style="'right:'+(stickyR+sbGap)+'px'"
 			></div>
 		</div>
 	}

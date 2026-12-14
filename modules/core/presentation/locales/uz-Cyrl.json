@@ -234,7 +234,8 @@
     "SaveFailed": "Сақлаб бўлмади",
     "NetworkError": "Серверга уланиш йўқ",
     "NetworkErrorHint": "Уланишни текшириб, қайта уриниб кўринг.",
-    "TogglePassword": "Паролни кўрсатиш"
+    "TogglePassword": "Паролни кўрсатиш",
+    "OpenHelpArticle": "Ёрдам мақоласини очиш"
   },
   "ConfirmDelete": "Уверинмисиз, бу элементни ўчирмоқчисиз?",
   "Countries": {
