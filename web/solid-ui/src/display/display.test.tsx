@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { createSignal } from 'solid-js'
 import { render } from 'solid-js/web'
 import { Alert } from './Alert'
 import { Badge } from './Badge'
+import { Callout, Notice } from './Callout'
 import { Card, CardHeader } from './Card'
 import { Progress } from './Progress'
 import { Skeleton } from './Skeleton'
 import { Spinner } from './Spinner'
+import { StatusBadge } from './StatusBadge'
 
 let dispose: (() => void) | undefined
 let host: HTMLDivElement
@@ -87,6 +90,76 @@ describe('display primitives', () => {
     dispose = render(() => <Skeleton variant="table" lines={2} />, host)
     expect(host.firstElementChild!.children).toHaveLength(2)
     expect(host.firstElementChild!.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('renders StatusBadge tones with horizontal padding, single-line nowrap, and dark-safe tokens', () => {
+    const tones = ['neutral', 'info', 'success', 'warning', 'danger', 'error', 'purple'] as const
+    mount(() => <>{tones.map((tone, i) => <StatusBadge tone={tone} size={i % 2 ? 'md' : 'sm'} dot={i === 0}>Статус {tone}</StatusBadge>)}</>)
+    const badges = [...host.children] as HTMLElement[]
+    expect(badges).toHaveLength(7)
+    expect(badges[0]!.className).toContain('whitespace-nowrap')
+    expect(badges[0]!.className).toContain('px-2.5')
+    expect(badges[0]!.querySelector('span[aria-hidden="true"]')).not.toBeNull()
+    expect(badges[1]!.className).toContain('px-3')
+    expect(badges[2]!.dataset.statusBadge).toBe('success')
+    expect(badges[2]!.className).toContain('bg-badge-green')
+    expect(badges[5]!.dataset.statusBadge).toBe('danger')
+  })
+
+  it('renders Callout and Notice alias with tones, titles, actions and accessible roles', () => {
+    mount(() => (
+      <>
+        <Callout tone="warning" title="Verification needed" actions={<button type="button">Retry</button>}>
+          Missing policy number
+        </Callout>
+        <Notice tone="error" compact icon={false}>Sync failed</Notice>
+        <Callout tone="info">Informational note</Callout>
+      </>
+    ))
+    const nodes = [...host.children] as HTMLElement[]
+    expect(nodes).toHaveLength(3)
+    expect(nodes[0]!.getAttribute('role')).toBe('status')
+    expect(nodes[0]!.textContent).toContain('Verification needed')
+    expect(nodes[0]!.textContent).toContain('Missing policy number')
+    expect(nodes[0]!.querySelector('button')?.textContent).toBe('Retry')
+    expect(nodes[1]!.getAttribute('role')).toBe('alert')
+    expect(nodes[1]!.dataset.callout).toBe('danger')
+    expect(nodes[1]!.querySelector('svg')).toBeNull()
+    expect(nodes[2]!.getAttribute('role')).toBe('note')
+  })
+
+  it('updates Callout default icon reactively when tone changes', () => {
+    let setTone!: (next: 'success' | 'danger') => void
+    mount(() => {
+      const [tone, update] = createSignal<'success' | 'danger'>('success')
+      setTone = update
+      return <Callout tone={tone()}>Status message</Callout>
+    })
+    expect(host.querySelector('svg polyline')).not.toBeNull()
+    setTone('danger')
+    expect(host.querySelector('svg polyline')).toBeNull()
+    expect(host.querySelector('svg line')).not.toBeNull()
+  })
+
+  it('constructs JSX slot children only once in Callout and StatusBadge', () => {
+    const counts = { icon: 0, title: 0, body: 0, actions: 0, badgeIcon: 0 }
+    const Track = (props: { name: keyof typeof counts }) => {
+      counts[props.name]++
+      return <span>{props.name}</span>
+    }
+    mount(() => (
+      <>
+        <Callout
+          icon={<Track name="icon" />}
+          title={<Track name="title" />}
+          actions={<Track name="actions" />}
+        >
+          <Track name="body" />
+        </Callout>
+        <StatusBadge icon={<Track name="badgeIcon" />}>Active</StatusBadge>
+      </>
+    ))
+    expect(counts).toEqual({ icon: 1, title: 1, body: 1, actions: 1, badgeIcon: 1 })
   })
 })
 

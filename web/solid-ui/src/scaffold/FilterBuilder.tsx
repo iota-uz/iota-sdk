@@ -52,6 +52,7 @@ export function FilterChip(props: FilterChipProps) {
   const [local, native] = splitProps(props, ['index', 'field', 'condition', 'encoded', 'summary', 'operatorLabel', 'editing', 'removeLabel', 'onEdit', 'onRemove', 'editor', 'class', 'removable'])
   // Every chip opens: a flag chip too, so "Overdue: no" can be switched.
   const editable = () => true
+  const hideOperator = () => local.field.type === 'bool' || local.operatorLabel === '' || (local.operatorLabel === undefined && local.condition.operator === 'is')
   let anchor!: HTMLDivElement
   let popover!: HTMLDivElement
   const floating = createFloatingPlacement(() => Boolean(local.editing), () => anchor, () => popover)
@@ -59,10 +60,10 @@ export function FilterChip(props: FilterChipProps) {
     <input type="hidden" name="f" value={local.encoded} data-fb-chip={local.index} />
     <div ref={anchor} class="inline-flex h-8 items-stretch overflow-hidden rounded-lg border border-default bg-surface-100 text-sm">
       <button type="button" class={classes('inline-flex min-w-0 items-center gap-1.5 pl-3 pr-2 duration-150', editable() ? 'cursor-pointer hover:bg-surface-400' : 'cursor-default')} onClick={() => editable() && local.onEdit?.(local.index)}>
-        <span class="font-medium whitespace-nowrap">{local.field.label}</span>
+        <span class="font-medium whitespace-nowrap">{local.field.label}{hideOperator() ? ':' : ''}</span>
         {local.field.type === 'bool'
           ? <span class="text-200 whitespace-nowrap">{local.summary}</span>
-          : <>{local.operatorLabel !== '' && <span class="text-200 whitespace-nowrap">{local.operatorLabel ?? local.condition.operator}</span>}<span class="max-w-56 truncate" title={local.summary}>{local.summary}</span></>}
+          : <>{!hideOperator() && <span class="text-200 whitespace-nowrap">{local.operatorLabel ?? local.condition.operator}</span>}<span class="max-w-56 truncate" title={local.summary}>{local.summary}</span></>}
       </button>
       {local.removable !== false && <button type="button" class="inline-flex items-center border-l border-default px-1.5 text-200 hover:text-100 hover:bg-surface-400 cursor-pointer duration-150" aria-label={local.removeLabel ?? 'Remove filter'} onClick={() => local.onRemove(local.index)}><Icon type="x" size={14} /></button>}
     </div>
@@ -184,7 +185,7 @@ export function FilterBuilder(props: FilterBuilderProps) {
   onCleanup(() => root?.ownerDocument.removeEventListener('pointerdown', outside))
   return <div {...native} ref={root} id={native.id ?? `filter-builder-${instance}`} class={classes('flex flex-wrap items-center gap-2', local.class)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close(true) } if (typeof local.onKeyDown === 'function') local.onKeyDown(event) }}>
     <input type="hidden" name="fb" value="1" />
-    <For each={conditions()}>{(condition, index) => { const definition = () => field(condition.field); return <Show when={definition()}>{(item) => <FilterChip index={index()} field={item()} condition={condition} encoded={(local.codec ?? defaultCodec).encode(condition)} summary={summary(item(), condition)} operatorLabel={condition.preset || item().type === 'bool' ? '' : local.operatorLabel?.(condition.operator)} removable={!item().required} removeLabel={local.removeLabel} editing={editing() === index()} onEdit={(target) => setEditing(editing() === target ? undefined : target)} onRemove={(target) => setConditions(conditions().filter((_, current) => current !== target))} editor={editor(item(), condition, (next) => replace(index(), next))} />}</Show> }}</For>
+    <For each={conditions()}>{(condition, index) => { const definition = () => field(condition.field); return <Show when={definition()}>{(item) => <FilterChip index={index()} field={item()} condition={condition} encoded={(local.codec ?? defaultCodec).encode(condition)} summary={summary(item(), condition)} operatorLabel={condition.preset || item().type === 'bool' || condition.operator === 'is' ? '' : local.operatorLabel?.(condition.operator)} removable={!item().required} removeLabel={local.removeLabel} editing={editing() === index()} onEdit={(target) => setEditing(editing() === target ? undefined : target)} onRemove={(target) => setConditions(conditions().filter((_, current) => current !== target))} editor={editor(item(), condition, (next) => replace(index(), next))} />}</Show> }}</For>
     {/* Nothing left to add (every field is a required chip already): no trigger. */}
     <Show when={local.fields.some((item) => !(item.required && conditions().some((condition) => condition.field === item.key)))}>
     <div class="relative">
