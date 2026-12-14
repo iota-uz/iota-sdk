@@ -15,10 +15,11 @@ import (
 // EditorCatalog is EditorCatalog of @iota-uz/sdk/automation-editor (#1331): the catalog an author sees,
 // with the node types and events the author may use or connect.
 type EditorCatalog struct {
-	Revision      string         `json:"revision"`
-	Events        []CatalogEvent `json:"events"`
-	Nodes         []CatalogNode  `json:"nodes"`
-	ContextSchema map[string]any `json:"context_schema"`
+	OutcomeLabels map[string]string `json:"outcome_labels,omitempty"`
+	Revision      string            `json:"revision"`
+	Events        []CatalogEvent    `json:"events"`
+	Nodes         []CatalogNode     `json:"nodes"`
+	ContextSchema map[string]any    `json:"context_schema"`
 	// Subjects are the entities a run may be about (a manual start picks one, or none).
 	Subjects []string `json:"subjects"`
 }
@@ -221,7 +222,7 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 	}
 	for _, n := range cv.Nodes {
 		node := CatalogNode{
-			Type: n.Type, Title: n.Title, Description: n.Description, Group: groupTitle(ctx, nodeGroup(n)),
+			Type: n.Type, Title: intl.TWithDefault(ctx, "Automations.NodeTitles."+n.Type, n.Title), Description: n.Description, Group: groupTitle(ctx, nodeGroup(n)),
 			Behavior: string(n.Behavior), Params: schemaMap(n.Params), Outcomes: append([]string{}, n.OutcomeRule.Fixed...),
 			OutcomeRule: OutcomeRule{Fixed: append([]string{}, n.OutcomeRule.Fixed...)},
 			Expressions: []ExpressionParam{}, Templates: append([]string{}, n.Templates...), Output: optionalSchema(n.Output),
@@ -242,6 +243,12 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 		if n.OutcomeRule.Optional != nil {
 			node.OutcomeRule.Optional = &OptionalOutcome{Param: n.OutcomeRule.Optional.Param, Outcome: n.OutcomeRule.Optional.Outcome}
 		}
+		for _, code := range node.Outcomes {
+			out.addOutcomeLabel(ctx, code)
+		}
+		if node.OutcomeRule.Optional != nil {
+			out.addOutcomeLabel(ctx, node.OutcomeRule.Optional.Outcome)
+		}
 		for _, x := range n.Expressions {
 			node.Expressions = append(node.Expressions, ExpressionParam{Param: x.Param, Type: exprType(string(x.Type))})
 		}
@@ -257,6 +264,8 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 		}
 		out.Nodes = append(out.Nodes, node)
 	}
+	// Delivery graphs also use not_sent as the ID of the terminal step.
+	out.addOutcomeLabel(ctx, "not_sent")
 	out.ContextSchema = contextSchema(cv.Subjects)
 	out.Subjects = make([]string, 0, len(cv.Subjects))
 	for entity := range cv.Subjects {
@@ -264,6 +273,18 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 	}
 	sort.Strings(out.Subjects)
 	return out
+}
+
+func (c *EditorCatalog) addOutcomeLabel(ctx context.Context, code string) {
+	if _, exists := c.OutcomeLabels[code]; exists {
+		return
+	}
+	if label, ok := intl.T(ctx, "Automations.OutcomeLabels."+code); ok {
+		if c.OutcomeLabels == nil {
+			c.OutcomeLabels = make(map[string]string)
+		}
+		c.OutcomeLabels[code] = label
+	}
 }
 
 func exprType(t string) ExpressionType {

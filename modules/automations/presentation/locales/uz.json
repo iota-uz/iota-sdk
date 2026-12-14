@@ -69,6 +69,22 @@
     }
   },
   "Automations": {
+    "NodeTitles": {
+      "end": "Yakunlash",
+      "eskiz.send_sms": "SMS yuborish (Eskiz)",
+      "twilio.send_sms": "SMS yuborish (Twilio)",
+      "telegram.send": "Telegram: xabar yuborish",
+      "telegram.ask": "Telegram: tugmalar bilan savol berish",
+      "telegram.read": "Telegram: xabarni kutish"
+    },
+    "OutcomeLabels": {
+      "sent": "Yuborildi",
+      "failed": "Xatolik",
+      "not_sent": "Yuborilmadi",
+      "received": "Qabul qilindi",
+      "timeout": "Vaqt tugadi",
+      "no_recipients": "Oluvchilar yo‘q"
+    },
     "Integrations": {
       "Title": "Integratsiyalar",
       "Subtitle": "Avtomatlashtirishlaringiz ishlaydigan tashqi xizmatlardagi akkauntlar.",

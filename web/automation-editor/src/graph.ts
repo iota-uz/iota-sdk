@@ -42,6 +42,10 @@ export function nodeSpec(catalog: EditorCatalog, node: Pick<GraphNode, 'type' | 
   return (target ? catalogNode(catalog, target) : undefined) ?? own
 }
 
+export function outcomeLabel(code: string, labels?: Record<string, string>): string {
+  return labels && Object.prototype.hasOwnProperty.call(labels, code) ? labels[code] ?? code : code
+}
+
 export function catalogEvent(catalog: EditorCatalog, key: string): CatalogEvent | undefined {
   return catalog.events.find((e) => e.key === key)
 }

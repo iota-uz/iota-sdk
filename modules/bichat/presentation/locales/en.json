@@ -275,6 +275,7 @@
       "NewMessages": "New messages"
     },
     "Chat": {
+      "UntitledSession": "Untitled Session",
       "NewChat": "New Chat",
       "GoBack": "Go back",
       "Pinned": "Pinned",

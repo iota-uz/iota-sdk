@@ -5,13 +5,18 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/iota-uz/go-i18n/v2/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/language"
 
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
+	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
+	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/sms"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/telegram"
 	"github.com/iota-uz/iota-sdk/pkg/automation/graph"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/spi"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
 )
 
 func TestEditorCatalogGroupsActionsByModuleAndSendsTheirRules(t *testing.T) {
@@ -147,6 +152,64 @@ func TestEditorCatalogIncludesOnlyAuthorableDisconnectedEntries(t *testing.T) {
 				require.Len(t, issues, 1)
 				assert.Equal(t, catalog.CodeConnectionUnavailable, issues[0].Code)
 			}
+		})
+	}
+}
+
+func TestEditorCatalogLocalizesNodeTitlesAndPreservesOutcomeCodes(t *testing.T) {
+	reg := catalog.NewRegistry(nil)
+	for _, connector := range []connectors.Connector{sms.NewEskiz(), sms.NewTwilio(), telegram.New(telegram.Config{})} {
+		require.NoError(t, reg.RegisterConnector(connector))
+	}
+	view, err := reg.ForTenant(t.Context(), uuid.New(), catalog.AsAuthor(spi.Subject{}))
+	require.NoError(t, err)
+	for _, spec := range graph.BuiltinNodes(nil, nil) {
+		view.Catalog.Nodes[spec.Type] = spec
+	}
+	// A consumer-defined node can use the same delivery codes and can introduce its own.
+	view.Catalog.Nodes["custom.delivery"] = graph.NodeSpec{
+		Type: "custom.delivery", Title: "Custom delivery", Behavior: graph.BehaviorCall,
+		Outcomes: []string{"not_sent", "custom_code"},
+	}
+
+	for _, tc := range []struct {
+		locale                                   string
+		titles                                   []string
+		sent, failed, notSent, received, timeout string
+	}{
+		{"en", []string{"Send SMS (Eskiz)", "Send SMS (Twilio)", "Telegram: send a message", "Telegram: ask with buttons", "Telegram: wait for a message", "End"}, "Sent", "Failed", "Not sent", "Received", "Timed out"},
+		{"ru", []string{"Отправить СМС (Eskiz)", "Отправить СМС (Twilio)", "Telegram: отправить сообщение", "Telegram: задать вопрос с кнопками", "Telegram: ожидать сообщение", "Завершить"}, "Отправлено", "Ошибка", "Не отправлено", "Получено", "Время истекло"},
+		{"uz", []string{"SMS yuborish (Eskiz)", "SMS yuborish (Twilio)", "Telegram: xabar yuborish", "Telegram: tugmalar bilan savol berish", "Telegram: xabarni kutish", "Yakunlash"}, "Yuborildi", "Xatolik", "Yuborilmadi", "Qabul qilindi", "Vaqt tugadi"},
+		{"uz-Cyrl", []string{"СМС юбориш (Eskiz)", "СМС юбориш (Twilio)", "Telegram: хабар юбориш", "Telegram: тугмалар билан савол бериш", "Telegram: хабарни кутиш", "Якунлаш"}, "Юборилди", "Хатолик", "Юборилмади", "Қабул қилинди", "Вақт тугади"},
+	} {
+		t.Run(tc.locale, func(t *testing.T) {
+			bundle := i18n.NewBundle(language.English)
+			_, err := bundle.LoadMessageFile("../locales/" + tc.locale + ".json")
+			require.NoError(t, err)
+			ctx := intl.WithLocalizer(t.Context(), i18n.NewLocalizer(bundle, tc.locale))
+			nodes := map[string]CatalogNode{}
+			out := editorCatalog(ctx, view, nil, reg)
+			for _, n := range out.Nodes {
+				nodes[n.Type] = n
+			}
+			for i, typ := range []string{sms.NodeEskizSend, sms.NodeTwilioSend, telegram.NodeSend, telegram.NodeAsk, telegram.NodeRead, "end"} {
+				assert.Equal(t, tc.titles[i], nodes[typ].Title, typ)
+			}
+			for _, typ := range []string{sms.NodeEskizSend, sms.NodeTwilioSend, telegram.NodeSend} {
+				node := nodes[typ]
+				assert.Equal(t, []string{"sent", "failed"}, node.Outcomes, typ)
+				assert.Equal(t, node.Outcomes, node.OutcomeRule.Fixed, typ)
+			}
+			read := nodes[telegram.NodeRead]
+			require.NotNil(t, read.OutcomeRule.Optional)
+			assert.Equal(t, "timeout", read.OutcomeRule.Optional.Outcome)
+			custom := nodes["custom.delivery"]
+			assert.Equal(t, "Custom delivery", custom.Title)
+			assert.Equal(t, []string{"not_sent", "custom_code"}, custom.Outcomes)
+			assert.Equal(t, map[string]string{
+				"sent": tc.sent, "failed": tc.failed, "not_sent": tc.notSent,
+				"received": tc.received, "timeout": tc.timeout,
+			}, out.OutcomeLabels)
 		})
 	}
 }

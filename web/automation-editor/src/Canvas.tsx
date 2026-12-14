@@ -4,7 +4,7 @@
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, type Accessor, type JSX } from 'solid-js'
 import { createStore, reconcile } from 'solid-js/store'
 import { cardGeometry, GRID, HANDLE_SIZE, normalizeRect, OUTCOME_ROW_Y, rectsOverlap, snap, TARGET_HANDLE, type CardGeometry, type Rect } from './geometry'
-import { connect, disconnect, dispatchedType, edgeKey, FIRED, findItem, IGNORE, nodeOutcomes, parentOf, pathOf, removeItems } from './graph'
+import { connect, disconnect, dispatchedType, edgeKey, FIRED, findItem, IGNORE, nodeOutcomes, outcomeLabel, parentOf, pathOf, removeItems } from './graph'
 import { Icon } from './icons'
 import { backEdges, ensureLayout, unmarked } from './layout'
 import { isMac } from './locale'
@@ -42,6 +42,17 @@ const HOVER_PATH_MS = 150
 type Box = { start: XY; end: XY }
 
 const EMPTY_GEOMETRY = cardGeometry([], true)
+
+const reuseKeys = (previous: string[] | undefined, next: string[]) =>
+  previous?.length === next.length && next.every((key, i) => key === previous[i]) ? previous : next
+
+function edgeHandles(place: AutomationLayout, geometry: Map<string, CardGeometry>, from: string, outcome: string, to: string) {
+  const p = place[from], q = place[to]
+  const source = geometry.get(from)?.outcomes.find((slot) => slot.outcome === outcome)?.handle
+  const target = geometry.get(to)?.target
+  if (!p || !q || !source || !target) return
+  return { port: { x: p.x + source.x, y: p.y + source.y }, entry: { x: q.x + target.x, y: q.y + target.y } }
+}
 
 function sameItem(a: CanvasItem | undefined, b: CanvasItem | undefined): boolean {
   if (a === b) return true
@@ -265,7 +276,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
     for (const node of graph.nodes) {
       const own = specs.get(node.type)
       const target = dispatchedType(own, node.params)
-      add(node.id, 'node', node.type, nodeOutcomes(node, (target ? specs.get(target) : undefined) ?? own))
+      const spec = (target ? specs.get(target) : undefined) ?? own
+      add(node.id, 'node', node.type, nodeOutcomes(node, spec))
     }
     return map
   })
@@ -278,30 +290,26 @@ export function Canvas(props: CanvasProps): JSX.Element {
   })
   const nameOf = (id: string): ItemName => names().get(id) ?? { title: id, subtitle: '', kind: 'node' }
 
-  const ids = createMemo<string[]>((previous) => {
-    const next = [...itemMap().keys()]
-    return previous && previous.length === next.length && previous.every((id, i) => id === next[i]) ? previous : next
-  })
+  const ids = createMemo<string[]>((previous) => reuseKeys(previous, [...itemMap().keys()]))
 
   // The same outcomes give the same geometry object, so replacing the graph (undo) does not re-create
   // the outcome chips of unchanged cards.
-  const geometryCache = new Map<string, CardGeometry>()
-  const geometryMap = createMemo<Map<string, CardGeometry>>((previous) => {
+  const geometryCache = createMemo(() => ({ labels: props.catalog.outcome_labels, entries: new Map<string, CardGeometry>() }))
+  const geometryMap = createMemo(() => {
     const map = new Map<string, CardGeometry>()
-    let unchanged = previous?.size === itemMap().size
-    const previousIDs = previous?.keys()
+    const { labels, entries } = geometryCache()
     for (const [id, item] of itemMap()) {
-      const key = `${item.kind}\u0000${item.outs.map((o) => o.outcome).join('\u0000')}`
-      let geometry = geometryCache.get(key)
+      const codes = item.outs.map((o) => o.outcome)
+      const key = `${item.kind}\u0000${codes.join('\u0000')}`
+      let geometry = entries.get(key)
       if (!geometry) {
-        geometry = cardGeometry(item.outs.map((o) => o.outcome), item.kind === 'node')
-        if (geometryCache.size > 500) geometryCache.clear()
-        geometryCache.set(key, geometry)
+        geometry = cardGeometry(codes, item.kind === 'node', labels)
+        if (entries.size > 500) entries.clear()
+        entries.set(key, geometry)
       }
-      if (unchanged && (previousIDs?.next().value !== id || previous?.get(id) !== geometry)) unchanged = false
       map.set(id, geometry)
     }
-    return unchanged && previous ? previous : map
+    return map
   })
 
   const back = createMemo(() => backEdges(props.graph))
@@ -338,12 +346,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
         for (const [key, to] of edgeTargets()) {
           const node = key.slice(0, key.lastIndexOf('.'))
           const outcome = key.slice(key.lastIndexOf('.') + 1)
-          const p = base[node]
-          const q = base[to]
-          const slot = geometries.get(node)?.outcomes.find((o) => o.outcome === outcome)
-          const handle = geometries.get(to)?.target
-          if (!p || !q || !slot || !handle) continue
-          links.push({ key, from: node, to, port: { x: p.x + slot.handle.x, y: p.y + slot.handle.y }, entry: { x: q.x + handle.x, y: q.y + handle.y } })
+          const points = edgeHandles(base, geometries, node, outcome, to)
+          if (points) links.push({ key, from: node, to, ...points })
         }
         built = createRouter(rects, links)
         return built
@@ -354,12 +358,6 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const key = selectedEdge()
     if (key && !edgeTargets().has(key)) setSelectedEdge(null)
   })
-  const edgeList = createMemo<string[]>((previous) => {
-    const next = [...edgeTargets().keys()]
-    return previous && previous.length === next.length && previous.every((k, i) => k === next[i]) ? previous : next
-  })
-
-
   // Only what is inside the viewport (plus a margin) is in the DOM, as xyflow's "only render visible
   // elements": a 200-step graph costs the cards on screen, not all of them. Selected items stay mounted.
   const VISIBLE_MARGIN = 64
@@ -389,61 +387,51 @@ export function Canvas(props: CanvasProps): JSX.Element {
       const g = geometries.get(id)
       return p && g ? rectsOverlap(rect, { x: p.x, y: p.y, width: g.width, height: g.height + 24 }) : false
     })
-    return previous && previous.length === next.length && previous.every((id, i) => id === next[i]) ? previous : next
+    return reuseKeys(previous, next)
   })
-  const routeCandidates = createMemo<string[]>((previous) => {
+  const edgesInView = createMemo((previous: { nearby: string[]; visible: string[] }) => {
     const rect = visibleRect()
-    routeTick()
     const targets = edgeTargets()
+    routeTick()
     const gliding = tidying()
     const place = gliding ? committed : positions
-    const next = rect === null ? edgeList() : edgeList().filter((source) => {
-      if (gliding && previous?.includes(source)) return true
-      const node = source.slice(0, source.lastIndexOf('.'))
-      const p = place[node]
-      const q = place[targets.get(source) ?? '']
-      if (!p || !q) return false
-      const x = Math.min(p.x, q.x) - 64
-      const y = Math.min(p.y, q.y) - 64
-      if (rectsOverlap(rect, { x, y, width: Math.abs(p.x - q.x) + 640, height: Math.abs(p.y - q.y) + 224 })) return true
-      // A route found earlier may run where its ends do not; routeTick says when one is published.
-      const box = routeBoxes.get(source)
-      return box !== undefined && rectsOverlap(rect, box)
-    })
-    return previous && previous.length === next.length && previous.every((k, i) => k === next[i]) ? previous : next
-  })
-  const visibleEdges = createMemo<string[]>((previous) => {
-    const rect = visibleRect()
-    if (rect === null) return edgeList()
-    routeTick()
-    const targets = edgeTargets()
     const geometries = geometryMap()
-    const gliding = tidying()
-    const place = gliding ? committed : positions
-    const next = routeCandidates().filter((key) => {
-      if (gliding && previous?.includes(key)) return true
-      const routeBox = routeBoxes.get(key)
-      if (routeBox && rectsOverlap(rect, routeBox, 16)) return true
+    const nearby: string[] = [], visible: string[] = []
+    for (const [key, target] of targets) {
+      if (!rect) {
+        nearby.push(key)
+        visible.push(key)
+        continue
+      }
       const dot = key.lastIndexOf('.')
       const node = key.slice(0, dot)
-      const outcome = key.slice(dot + 1)
-      const target = targets.get(key) ?? ''
       const from = place[node], to = place[target]
-      const port = geometries.get(node)?.outcomes.find((slot) => slot.outcome === outcome)?.handle
-      const entry = geometries.get(target)?.target
-      if (!from || !to || !port || !entry) return false
-      const ax = from.x + port.x, ay = from.y + port.y
-      const bx = to.x + entry.x, by = to.y + entry.y - ARROW_GAP
-      // The fallback path stays between its handles unless it needs a rightward jog.
-      const jog = by - ay <= STUB * 2
-      const x = Math.min(ax, bx) - 8
-      const y = Math.min(ay, by - (jog ? STUB : 0)) - 8
-      const right = Math.max(ax, bx) + (jog ? DIRECT_ROUTE_JOG : 0) + 8
-      const bottom = Math.max(ay + (jog ? STUB : 0), by) + 8
-      return rectsOverlap(rect, { x, y, width: right - x, height: bottom - y })
-    })
-    return previous && previous.length === next.length && previous.every((key, i) => key === next[i]) ? previous : next
-  })
+      if (!from || !to) continue
+      const box = routeBoxes.get(key)
+      const keepVisible = (box && rectsOverlap(rect, box, 16)) || (gliding && previous.visible.includes(key))
+      const ends = normalizeRect(from, to)
+      const prefetch = { x: ends.x - 64, y: ends.y - 64, width: ends.width + 640, height: ends.height + 224 }
+      if (!keepVisible && !rectsOverlap(rect, prefetch) && !(gliding && previous.nearby.includes(key))) continue
+      nearby.push(key)
+      if (!keepVisible) {
+        const handles = edgeHandles(place, geometries, node, key.slice(dot + 1), target)
+        if (!handles) continue
+        const { port, entry } = handles
+        entry.y -= ARROW_GAP
+        const bounds = normalizeRect(port, entry)
+        if (entry.y - port.y <= STUB * 2) {
+          bounds.width += DIRECT_ROUTE_JOG
+          bounds.y -= STUB
+          bounds.height += STUB * 2
+        }
+        if (!rectsOverlap(rect, bounds, 8)) continue
+      }
+      visible.push(key)
+    }
+    return { nearby: reuseKeys(previous.nearby, nearby), visible: reuseKeys(previous.visible, visible) }
+  }, { nearby: [], visible: [] })
+  const routeCandidates = createMemo(() => edgesInView().nearby)
+  const visibleEdges = createMemo(() => edgesInView().visible)
 
   // Routes are found a few at a time after the frame that needs them, so mounting or replacing a big graph
   // does not wait for them: an edge shows its previous route (when its ends did not move) or a plain
@@ -1136,15 +1124,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
     // The line and its arrowhead: the head is a filled path of its own at the line's end, pointing along its
     // last stretch (a marker per edge rasterised several times slower, #1352 bench).
     const shape = createMemo<{ d: string; head: string }>(() => {
-      const target = to()
-      const p = positions[node]
-      const q = positions[target]
-      const g = geometryMap().get(node)
-      const slot = g?.outcomes.find((o) => o.outcome === outcome)
-      const handle = geometryMap().get(target)?.target
-      if (!p || !q || !slot || !handle) return { d: '', head: '' }
-      const a = { x: p.x + slot.handle.x, y: p.y + slot.handle.y }
-      const b = { x: q.x + handle.x, y: q.y + handle.y }
+      const handles = edgeHandles(positions, geometryMap(), node, outcome, to())
+      if (!handles) return { d: '', head: '' }
+      const { port: a, entry: b } = handles
       const found = routed[source]
       const fit = found ? fitRoute(found.points, a, b) : null
       const t = fit ? trimEnd(fit) : [{ x: b.x, y: b.y - ARROW_GAP - 1 }, { x: b.x, y: b.y - ARROW_GAP }]
@@ -1230,7 +1212,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
     }
     // Outcomes without an edge: one note under its handle, or one line for the card when there are several.
     const notes = createMemo(() => (item()?.outs ?? []).filter((o) => !o.to).map((o) =>
-      `${o.outcome === FIRED ? '→' : o.outcome}: ${o.ignore ? t().canvas.ignored : t().canvas.notConnected}`), undefined, { equals: (a, b) => a.join('\u0000') === b.join('\u0000') })
+      `${o.outcome === FIRED ? '→' : outcomeLabel(o.outcome, props.catalog.outcome_labels)}: ${o.ignore ? t().canvas.ignored : t().canvas.notConnected}`), undefined, { equals: (a, b) => a.join('\u0000') === b.join('\u0000') })
     const badgeLabel = () => unavailable() ? t().canvas.unavailable : lost().has(id) ? `${t().canvas.noConnection}: ${item()?.error ?? ''}` : t().canvas.error
     const icon = () => name().icon ?? (item()?.kind === 'trigger' ? 'event' : props.catalog.nodes.find((n) => n.type === item()?.type)?.behavior ?? 'node')
 
@@ -1335,12 +1317,12 @@ export function Canvas(props: CanvasProps): JSX.Element {
                   data-handleid={slot.outcome}
                   data-handlepos="bottom"
                   style={`left:${slot.x}px;width:${slot.width}px;top:${OUTCOME_ROW_Y}px`}
-                  title={t().canvas.outcome(slot.outcome, outLabel(out()))}
+                  title={t().canvas.outcome(slot.label, outLabel(out()))}
                   aria-hidden="true"
                   onMouseDown={(event) => onHandleDown(id, slot.outcome, event)}
                   onTouchStart={(event) => onHandleDown(id, slot.outcome, event)}
                 >
-                  <span class="ae-out__label" classList={{ 'ae-out__label--arrow': slot.outcome === FIRED && item()?.kind === 'trigger' }}>{slot.outcome === FIRED && item()?.kind === 'trigger' ? '→' : slot.outcome}</span>
+                  <span class="ae-out__label" classList={{ 'ae-out__label--arrow': slot.outcome === FIRED && item()?.kind === 'trigger' }}>{slot.outcome === FIRED && item()?.kind === 'trigger' ? '→' : slot.label}</span>
                 </div>
                 <Show when={!out()?.to && notes().length === 1}>
                   <span class="ae-out-note" style={`left:${slot.handle.x}px;top:${slot.handle.y + 10}px`}>

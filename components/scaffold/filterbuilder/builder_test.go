@@ -419,3 +419,28 @@ func TestNegatedFlagChipShowsWhatItMeans(t *testing.T) {
 	assert.Contains(t, html, `&#34;value&#34;:&#34;true&#34;`, "the editor presses Yes")
 	assert.Contains(t, html, `&#34;op&#34;:&#34;isnot&#34;`, "the editor keeps the chip's operator")
 }
+
+func TestOpIsChipUsesAttachedColonAndEditorUsesOperatorLabel(t *testing.T) {
+	for _, tc := range []struct{ locale, label string }{
+		{"en", "is"}, {"ru", "является"}, {"uz", "ga teng"}, {"uz-Cyrl", "га тенг"},
+	} {
+		t.Run(tc.locale, func(t *testing.T) {
+			bundle := i18n.NewBundle(language.English)
+			_, err := bundle.LoadMessageFile("../../../modules/core/presentation/locales/" + tc.locale + ".json")
+			require.NoError(t, err)
+			ctx := composables.WithPageCtx(t.Context(), types.NewPageContext(
+				language.Make(tc.locale), &url.URL{Path: "/"}, i18n.NewLocalizer(bundle, tc.locale),
+			))
+			reg := testRegistry()
+			field, ok := reg.Field("status")
+			require.True(t, ok)
+			cond := filterq.Condition{Field: field.Key, Op: filterq.OpIs, Values: []string{"1"}}
+			var chip strings.Builder
+			require.NoError(t, Chip(Props{Registry: reg}, 0, cond).Render(ctx, &chip))
+			assert.Regexp(t, `>Status:</span>\s*<span[^>]*>Active</span>`, chip.String())
+			var panel strings.Builder
+			require.NoError(t, editorPanel(field, &cond, 0).Render(ctx, &panel))
+			assert.Contains(t, panel.String(), `<option value="is" selected>`+tc.label+`</option>`)
+		})
+	}
+}

@@ -30,6 +30,7 @@ export type OutcomeRule =
 
 /** Catalog view of #1322 for one tenant and author (filtered by permissions). */
 export type EditorCatalog = {
+  outcome_labels?: Record<string, string>
   revision: string
   events: CatalogEvent[]
   nodes: CatalogNode[]

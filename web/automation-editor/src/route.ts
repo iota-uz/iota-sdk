@@ -4,8 +4,9 @@
 // above the target; the candidates come from the gaps around the cards, so a route never crosses one
 // while a free channel exists. Edges leaving one card share their channels (a common trunk).
 // Nothing here knows the DOM: it takes rectangles and ports and returns polylines.
-import { cardGeometry, CARD_HEIGHT, type Rect } from './geometry'
-import { edgeKey, findItem, IGNORE, itemOutcomes } from './graph'
+import { CARD_HEIGHT, type CardGeometry, type Rect } from './geometry'
+import { edgeKey, IGNORE } from './graph'
+import { itemGeometry } from './layout'
 import type { AutomationGraph, AutomationLayout, EditorCatalog } from './types'
 
 export type Point = { x: number; y: number }
@@ -439,11 +440,11 @@ export function createRouter(rects: Map<string, Rect>, links: RouteLink[]): Rout
 /** The links of a graph at the given positions, with their ports and handles. */
 export function linksOf(graph: AutomationGraph, catalog: EditorCatalog, layout: AutomationLayout): { rects: Map<string, Rect>; links: RouteLink[] } {
   const rects = new Map<string, Rect>()
-  const geometry = new Map<string, ReturnType<typeof cardGeometry>>()
+  const geometry = new Map<string, CardGeometry>()
   for (const id of [...graph.triggers.map((t) => t.id), ...graph.nodes.map((n) => n.id)]) {
     const p = layout[id]
     if (!p) continue
-    const g = cardGeometry(itemOutcomes(graph, catalog, id), findItem(graph, id)?.kind === 'node')
+    const g = itemGeometry(graph, catalog, id)
     geometry.set(id, g)
     rects.set(id, { x: p.x, y: p.y, width: g.width, height: CARD_HEIGHT })
   }

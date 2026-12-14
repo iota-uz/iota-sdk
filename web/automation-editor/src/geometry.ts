@@ -2,6 +2,7 @@
 // and every handle position is declared from these numbers. Cards do not grow with their content.
 // The flow runs top to bottom: a card is entered at the middle of its top edge and left from the
 // bottom edge, one port under each outcome chip.
+import { outcomeLabel } from './graph'
 import type { XY } from './types'
 
 export const GRID = 16
@@ -32,7 +33,7 @@ export function outcomeWidth(outcome: string): number {
   return Math.max(OUTCOME_MIN_WIDTH, Math.ceil(outcome.length * CHAR_WIDTH + OUTCOME_LABEL_PADDING))
 }
 
-export type OutcomeSlot = { outcome: string; x: number; width: number; handle: XY }
+export type OutcomeSlot = { outcome: string; label: string; x: number; width: number; handle: XY }
 
 export type CardGeometry = {
   width: number
@@ -42,8 +43,9 @@ export type CardGeometry = {
 }
 
 /** Width from outcomes (snapped up to the grid), fixed height, and every handle relative to the card. */
-export function cardGeometry(outcomes: readonly string[], hasTarget: boolean): CardGeometry {
-  const widths = outcomes.map(outcomeWidth)
+export function cardGeometry(outcomes: readonly string[], hasTarget: boolean, outcomeLabels?: Record<string, string>): CardGeometry {
+  const labels = outcomes.map((code) => outcomeLabel(code, outcomeLabels))
+  const widths = labels.map(outcomeWidth)
   const content = widths.reduce((sum, w) => sum + w, 0) + OUTCOME_GAP * Math.max(0, outcomes.length - 1)
   const raw = Math.max(CARD_MIN_WIDTH, content + CARD_PADDING * 2)
   const width = Math.min(CARD_MAX_WIDTH, Math.ceil(raw / GRID) * GRID)
@@ -57,7 +59,7 @@ export function cardGeometry(outcomes: readonly string[], hasTarget: boolean): C
   let x = Math.round((width - used) / 2)
   const slots = outcomes.map((outcome, index) => {
     const w = scaled[index] ?? OUTCOME_MIN_WIDTH
-    const slot: OutcomeSlot = { outcome, x, width: w, handle: { x: x + w / 2, y: CARD_HEIGHT } }
+    const slot: OutcomeSlot = { outcome, label: labels[index]!, x, width: w, handle: { x: x + w / 2, y: CARD_HEIGHT } }
     x += w + OUTCOME_GAP
     return slot
   })

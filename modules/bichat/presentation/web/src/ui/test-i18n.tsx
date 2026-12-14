@@ -12,10 +12,10 @@ const baseContext: ResolvedAppContext = {
   extensions: {},
 }
 
-export function renderWithI18n(ui: () => JSX.Element, translations: Record<string, string> = {}) {
+export function renderWithI18n(ui: () => JSX.Element, translations: Record<string, string> = {}, language = 'en') {
   const translator = createTranslator({
     ...baseContext,
-    locale: { language: 'en', translations },
+    locale: { language, translations },
   })
   return render(() => <I18nProvider value={translator}>{ui()}</I18nProvider>)
 }

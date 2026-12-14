@@ -275,6 +275,7 @@
       "NewMessages": "Novas mensagens"
     },
     "Chat": {
+      "UntitledSession": "Sessão sem título",
       "NewChat": "Nova conversa",
       "GoBack": "Voltar",
       "Pinned": "Fixado",

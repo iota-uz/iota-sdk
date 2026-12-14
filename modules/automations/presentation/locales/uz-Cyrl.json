@@ -69,6 +69,22 @@
     }
   },
   "Automations": {
+    "NodeTitles": {
+      "end": "Якунлаш",
+      "eskiz.send_sms": "СМС юбориш (Eskiz)",
+      "twilio.send_sms": "СМС юбориш (Twilio)",
+      "telegram.send": "Telegram: хабар юбориш",
+      "telegram.ask": "Telegram: тугмалар билан савол бериш",
+      "telegram.read": "Telegram: хабарни кутиш"
+    },
+    "OutcomeLabels": {
+      "sent": "Юборилди",
+      "failed": "Хатолик",
+      "not_sent": "Юборилмади",
+      "received": "Қабул қилинди",
+      "timeout": "Вақт тугади",
+      "no_recipients": "Олувчилар йўқ"
+    },
     "Integrations": {
       "Title": "Интегратсиялар",
       "Subtitle": "Автоматлаштиришларингиз ишлайдиган ташқи хизматлардаги аккаунтлар.",
