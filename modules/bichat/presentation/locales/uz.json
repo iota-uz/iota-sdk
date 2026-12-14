@@ -275,6 +275,7 @@
       "NewMessages": "Yangi xabarlar"
     },
     "Chat": {
+      "UntitledSession": "Nomsiz seans",
       "NewChat": "Yangi chat",
       "GoBack": "Orqaga",
       "Pinned": "Biriktirilgan",

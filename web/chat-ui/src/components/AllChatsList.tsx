@@ -5,6 +5,7 @@ import { UserFilter } from './UserFilter';
 import SessionSkeleton from './SessionSkeleton';
 import { EmptyState } from './EmptyState';
 import { staggerContainerVariants } from '../animations/variants';
+import { sessionTitle } from '../utils/sessionTitle';
 import { useTranslation } from '../hooks/useTranslation';
 import type { ChatDataSource, Session, SessionUser } from '../types';
 interface AllChatsListProps {
@@ -286,7 +287,7 @@ export default function AllChatsList(solidProps1: AllChatsListProps) {
                                       `} aria-current={chat.id === solidProps1.activeSessionId ? 'page' : undefined}>
                                       <div class="flex items-center gap-2 min-w-0">
                                         <p class="text-sm truncate flex-1 min-w-0">
-                                          {chat.title || solidState2.t('BiChat.Common.Untitled')}
+                                          {sessionTitle(chat.title, solidState2.t) || solidState2.t('BiChat.Common.Untitled')}
                                         </p>
                                         <div class="flex items-center gap-1.5 flex-shrink-0">
                                           {chat.isGroup && chat.memberCount && chat.memberCount > 1 && (<span class="text-xs text-gray-400 dark:text-gray-500">
@@ -333,7 +334,7 @@ export default function AllChatsList(solidProps1: AllChatsListProps) {
                             {/* Chat info */}
                             <div class="flex-1 min-w-0">
                               <p class="text-sm font-medium truncate">
-                                {chat.title || solidState2.t('BiChat.Common.Untitled')}
+                                {sessionTitle(chat.title, solidState2.t) || solidState2.t('BiChat.Common.Untitled')}
                               </p>
                               {ownerName && (<p class="text-xs text-gray-500 dark:text-gray-400 truncate">
                                   {ownerName}

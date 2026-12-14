@@ -7,6 +7,7 @@ import { sessionItemVariants } from '../animations/variants';
 import type { Session } from '../types';
 import { useLongPress } from '../hooks/useLongPress';
 import { TouchContextMenu, type ContextMenuItem } from './TouchContextMenu';
+import { sessionTitle } from '../utils/sessionTitle';
 import { useTranslation } from '../hooks/useTranslation';
 import { formatRelativeTime } from '../utils/dateFormatting';
 interface SessionItemProps {
@@ -68,7 +69,7 @@ const SessionItem = (solidProps1Input: SessionItemProps) => {
     // Non-empty placeholders should be displayed as-is.
     const isTitleGenerating = createMemo(() => !solidProps1.session.title?.trim());
     // Generate title from session (use existing title or show generating state)
-    const displayTitle = createMemo(() => isTitleGenerating() ? solidState2.t('BiChat.Common.Generating') : (solidProps1.session.title ?? solidState2.t('BiChat.Common.Untitled')));
+    const displayTitle = createMemo(() => isTitleGenerating() ? solidState2.t('BiChat.Common.Generating') : sessionTitle(solidProps1.session.title, solidState2.t));
     const lastActivity = createMemo(() => formatRelativeTime(solidProps1.session.updatedAt, solidState2.t));
     const accessRole = createMemo(() => solidProps1.session.access?.role ?? 'owner');
     const roleLabel = createMemo(() => accessRole() === 'editor'

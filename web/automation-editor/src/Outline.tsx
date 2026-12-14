@@ -2,7 +2,7 @@
 // outcomes and the run overlay's states and badges (icon and text, never colour alone).
 import { createMemo, For, Show, type JSX } from 'solid-js'
 import { Dynamic } from 'solid-js/web'
-import { catalogNode, findItem, IGNORE, itemOutcomes, reachabilityOrder } from './graph'
+import { catalogNode, findItem, IGNORE, outcomeLabel, itemOutcomes, reachabilityOrder } from './graph'
 import { Icon } from './icons'
 import { describeItem } from './names'
 import { strings } from './strings'
@@ -71,7 +71,7 @@ export function Outline(props: OutlineProps): JSX.Element {
                     <For each={itemOutcomes(props.graph, props.catalog, id)}>
                       {(outcome) => (
                         <li classList={{ 'ae-outline__out--taken': props.overlay?.taken.has(`${id}.${outcome}`) ?? false }}>
-                          {t().outline.goes(outcome, target(id, outcome))}
+                          {t().outline.goes(outcomeLabel(outcome, props.catalog.outcome_labels), target(id, outcome))}
                         </li>
                       )}
                     </For>
