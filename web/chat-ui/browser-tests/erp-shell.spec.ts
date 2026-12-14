@@ -34,6 +34,15 @@ for (const theme of ['light', 'dark'] as const) {
  });
 }
 
+test('the standalone composer uses the configured BiChat palette', async ({ page }) => {
+ await page.goto('/erp.html');
+ await page.addStyleTag({ content: ':root { --bichat-color-primary-500: oklch(0.6 0.2 320); }' });
+ const chat = page.getByTestId('bichat-session');
+ await chat.getByTestId('bichat-message-input').fill('Покажи выручку за месяц');
+ await expect(chat.locator('.bichat-composer-field')).toHaveCSS('border-top-color', 'oklch(0.6 0.2 320)');
+ await expect(chat.locator('button[type=submit]')).toHaveCSS('background-color', 'oklch(0.6 0.2 320)');
+});
+
 test('an existing chat retains its back control', async ({ page }) => {
  await page.goto('/erp.html?session=1');
  const header = page.getByTestId('bichat-session').locator('header');

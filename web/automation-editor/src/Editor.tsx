@@ -635,11 +635,9 @@ function EditorBody(props: EditorProps): JSX.Element {
     const mod = mac ? event.metaKey : event.ctrlKey
     if (!mod || event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey || event.defaultPrevented) return
     if (mobile() || tab() === 'runs' || readOnly()) return
-    const open = layerOpen()
-    if (!open && isEditableTarget(event.target)) return
     event.preventDefault()
     event.stopPropagation()
-    if (!open) setPalette({ kind: 'add' })
+    if (!layerOpen() && !isEditableTarget(event.target)) setPalette({ kind: 'add' })
   }
 
   const onKeyDown = (event: KeyboardEvent) => {

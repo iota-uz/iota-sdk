@@ -405,7 +405,7 @@ bi-chat-root [tabindex]:not([tabindex="-1"]):focus-visible {
 
 /* The SDK host publishes OKLCH channels. Use the BiChat palette in standalone hosts. */
 .bichat-composer {
-  --bichat-composer-accent: oklch(var(--primary-500, 62.3% 0.214 259.815));
+  --bichat-composer-accent: oklch(var(--primary-500, from var(--bichat-color-primary-500) l c h));
 }
 
 .bichat-composer-field:focus-within {

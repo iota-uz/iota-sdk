@@ -31,12 +31,13 @@ describe('Editor keyboard (K6)', () => {
     expect(name).toBeTruthy()
     const input = container.querySelector<HTMLInputElement>('.ae-panel input, .ae-panel textarea')!
     input.focus()
-    fireEvent.keyDown(input, { key: 'k', ctrlKey: true })
-    expect(container.querySelector('.ae-palette')).toBeNull()
     fireEvent.keyDown(input, { key: 'Delete' })
     expect(container.querySelector('.iota-flow__node[data-id="yes"]')).not.toBeNull()
     const globalShortcut = vi.fn()
     window.addEventListener('keydown', globalShortcut, { once: true })
+    expect(fireEvent.keyDown(input, { key: 'k', ctrlKey: true })).toBe(false)
+    expect(globalShortcut).not.toHaveBeenCalled()
+    expect(container.querySelector('.ae-palette')).toBeNull()
     const canvas = container.querySelector<HTMLElement>('.ae-canvas')!
     canvas.focus()
     expect(fireEvent.keyDown(canvas, { key: 'k', ctrlKey: true })).toBe(false)
