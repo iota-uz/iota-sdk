@@ -252,9 +252,12 @@ templ Navbar(pageCtx types.PageContext, navbarLeft templ.Component) {
 }
 
 templ accountMenuLabel(icon templ.Component, label, testID string) {
-	<span class="flex items-center gap-3" if testID != "" {
-		data-testid={ testID }
-	}>
+	<span
+		class="flex items-center gap-3"
+		if testID != "" {
+			data-testid={ testID }
+		}
+	>
 		<span class="grid size-5 shrink-0 place-items-center text-200" aria-hidden="true">
 			@icon
 		</span>
