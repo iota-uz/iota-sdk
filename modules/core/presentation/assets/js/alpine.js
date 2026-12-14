@@ -1491,7 +1491,7 @@ let sidebarCollapsedMenus = () => ({
   open(navKey, anchorEl, groupId, depth, isCollapsed) {
     if (!isCollapsed || !navKey || !groupId || Number.isNaN(depth)) return;
 
-    const menus = this.menusByNav[navKey] || [];
+    const menus = this.menusByNav?.[navKey] || [];
     const current = menus[depth];
     if (current && current.id === groupId) {
       this.setMenus(navKey, menus.slice(0, depth));
@@ -1511,7 +1511,7 @@ let sidebarCollapsedMenus = () => ({
   },
 
   close(navKey) {
-    if (!navKey || !this.menusByNav[navKey]) return;
+    if (!navKey || !this.menusByNav?.[navKey]) return;
 
     const next = { ...this.menusByNav };
     delete next[navKey];
@@ -1549,7 +1549,7 @@ let sidebarCollapsedMenus = () => ({
     // x-bind dataset attributes are not applied yet and navKey is still empty.
     // Without this, the early return below skips the reactive read and x-show
     // never re-evaluates after the store updates (collapsed flyouts never open).
-    const menusForNav = this.menusByNav[navKey];
+    const menusForNav = this.menusByNav?.[navKey];
     if (!navKey || !groupId || Number.isNaN(depth)) return null;
 
     const menu = menusForNav?.[depth];
@@ -1648,7 +1648,7 @@ let sidebarNavigation = () => ({
   isCollapsedMenuOpen(groupId, depth) {
     if (!this.isCollapsed) return false;
 
-    const menu = this.$store.sidebarCollapsedMenus.menusByNav[this.navInstanceID]?.[depth];
+    const menu = this.$store.sidebarCollapsedMenus.menusByNav?.[this.navInstanceID]?.[depth];
     return menu?.id === groupId;
   },
 
@@ -1661,7 +1661,7 @@ let sidebarNavigation = () => ({
   },
 
   handleCollapsedMenuOutsideClick(event) {
-    if (!this.isCollapsed || Object.keys(this.$store.sidebarCollapsedMenus.menusByNav).length === 0) return;
+    if (!this.isCollapsed || !this.$store.sidebarCollapsedMenus?.menusByNav?.[this.navInstanceID]?.length) return;
 
     const target = event.target;
     if (

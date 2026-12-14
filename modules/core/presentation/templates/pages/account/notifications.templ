@@ -174,6 +174,7 @@ func channelOf(props *NotificationsProps, channel string) NotificationChannel {
 // when the server refuses.
 templ notificationChannelRow(c NotificationChannel) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	{{ needsLink := c.Linked && !c.HasAddress }}
 	<li
 		class="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-subtle py-3 last:border-b-0"
 		x-data={ switchState(NotificationsPath + "/channels/" + c.Channel) }
@@ -181,18 +182,19 @@ templ notificationChannelRow(c NotificationChannel) {
 	>
 		<div class="min-w-0">
 			<span class="block text-sm font-medium text-100">{ c.Label }</span>
-			if c.Linked && !c.HasAddress {
+			if needsLink {
 				<span class="mt-0.5 block text-xs text-200">{ pageCtx.T("Account.Notifications.NeedsLink", map[string]any{"Channel": c.Label}) }</span>
 			}
 		</div>
 		@input.Switch(&input.SwitchProps{
 			ID:           "notification-channel-" + c.Channel,
-			Checked:      c.Enabled,
-			LabelClasses: templ.Classes("min-h-11"),
+			Checked:      c.Enabled && !needsLink,
+			LabelClasses: templ.Classes("min-h-11", templ.KV("cursor-not-allowed", needsLink)),
 			Attrs: templ.Attributes{
 				"role":        "switch",
 				"aria-label":  c.Label,
 				"data-testid": "channel-switch-" + c.Channel,
+				"disabled":    needsLink,
 				"@change":     "save($el)",
 			},
 		})
