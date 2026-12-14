@@ -2335,6 +2335,27 @@ let tableConfig = (id) => ({
     row.appendChild(fragment);
   },
 
+  syncInlineSettingsClearance() {
+    if (!this.table || !this.rootEl || !this.rootEl.querySelector("[data-header-table-settings]")) return;
+    let tHead = this.table.querySelector("thead");
+    if (!tHead) return;
+    let headerRows = tHead.querySelectorAll("tr");
+    headerRows.forEach(row => {
+      let headers = Array.from(row.querySelectorAll("th"));
+      let lastVisible = null;
+      headers.forEach(th => {
+        th.classList.remove("pr-11");
+        let isHidden = th.style.display === "none" || th.classList.contains("hidden") || window.getComputedStyle(th).display === "none";
+        if (!isHidden) {
+          lastVisible = th;
+        }
+      });
+      if (lastVisible) {
+        lastVisible.classList.add("pr-11");
+      }
+    });
+  },
+
   applyConfiguration() {
     if (!this.table) return;
 
@@ -2355,6 +2376,8 @@ let tableConfig = (id) => ({
       let footerRows = tFoot.querySelectorAll("tr");
       footerRows.forEach(row => this.reorderRow(row));
     }
+
+    this.syncInlineSettingsClearance();
   },
 
   syncConfiguration(domColumns) {
@@ -2494,10 +2517,19 @@ let tableConfig = (id) => ({
     for (let body of tBodies) {
       this.observer.observe(body, { childList: true });
     }
+
+    if (this.rootEl && this.rootEl.querySelector("[data-header-table-settings]")) {
+      this._onClearanceResize = () => this.syncInlineSettingsClearance();
+      window.addEventListener("resize", this._onClearanceResize);
+    }
   },
 
   destroy() {
     if (this.observer) this.observer.disconnect();
+    if (this._onClearanceResize) {
+      window.removeEventListener("resize", this._onClearanceResize);
+      this._onClearanceResize = null;
+    }
   },
 })
 

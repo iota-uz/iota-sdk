@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -349,5 +350,34 @@ func TestLonelySettingsGearAvoidsEmptyToolbarStrip(t *testing.T) {
 		require.Positive(t, filterBarIdx)
 		assert.Contains(t, out[filterBarIdx:], "md:hidden")
 		assert.Contains(t, out[filterBarIdx:], "$dispatch(&#39;open-table-settings&#39;)")
+	})
+
+	t.Run("assigns inline settings clearance to the last visible column when final column is default-hidden", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims", WithoutSearch())
+		cfg.Configurable = true
+		cfg.AddCols(
+			Column("a", "A"),
+			Column("b", "B"),
+			Column("c", "C", WithDefaultHidden()),
+		)
+
+		cols := toBaseTableColumns(cfg, composables.UsePageCtx(ctx))
+		require.Len(t, cols, 3)
+		assert.NotContains(t, cols[0].Class, "pr-11")
+		assert.Contains(t, cols[1].Class, "pr-11")
+		assert.NotContains(t, cols[2].Class, "pr-11")
+	})
+
+	t.Run("assigns inline settings clearance to editable actions column when appended last", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims", WithoutSearch())
+		cfg.Configurable = true
+		cfg.Editable.Enabled = true
+		cfg.Editable.Key = "rows"
+		cfg.AddCols(Column("a", "A"), Column("b", "B"))
+
+		cols := toBaseTableColumns(cfg, composables.UsePageCtx(ctx))
+		require.Len(t, cols, 3)
+		assert.NotContains(t, cols[1].Class, "pr-11")
+		assert.Contains(t, cols[2].Class, "pr-11")
 	})
 }
