@@ -26,10 +26,12 @@ func reports(b *composition.Builder) error {
 	return nil
 }
 
+type claimsMounted string
+
 //go:noinline
 func claims(b *composition.Builder) error {
 	screen := solid.Import[struct{}]("./Claims.tsx", solid.WithFeature(FeatureClaims))
-	composition.ProvideFunc(b, func() bool { return screen.FeatureID() + ":PROFILE_CLAIMS_GO_PAYLOAD" != "" })
+	composition.ProvideFunc(b, func() claimsMounted { return claimsMounted(screen.FeatureID() + ":PROFILE_CLAIMS_GO_PAYLOAD") })
 	return nil
 }
 GO
@@ -69,7 +71,7 @@ func TestComposition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = composition.Resolve[bool](container); err != nil {
+	if _, err = composition.Resolve[claimsMounted](container); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = composition.Resolve[string](container); composition.IsNotProvided(err) != !IncludeReports {
@@ -107,11 +109,15 @@ for reports in false true; do
   "$root/web/client-host/node_modules/.bin/vite" build
 
   grep -Fq 'example.com/sealed-profile.claims' symbols.txt
+  grep -aFq 'PROFILE_CLAIMS_GO_PAYLOAD' fixture.test
   grep -qr 'PROFILE_CLAIMS_JS_PAYLOAD' dist/
   if [ "$reports" = true ]; then
     grep -Fq 'example.com/sealed-profile.reports' symbols.txt
+    grep -aFq 'PROFILE_REPORTS_GO_PAYLOAD' fixture.test
     grep -qr 'PROFILE_REPORTS_JS_PAYLOAD' dist/
-  elif grep -Fq 'example.com/sealed-profile.reports' symbols.txt || grep -qr 'PROFILE_REPORTS_JS_PAYLOAD' dist/; then
+  elif grep -Fq 'example.com/sealed-profile.reports' symbols.txt ||
+       grep -aFq 'PROFILE_REPORTS_GO_PAYLOAD' fixture.test ||
+       grep -qr 'PROFILE_REPORTS_JS_PAYLOAD' dist/; then
     echo "Disabled reports feature leaked into build artifacts" >&2
     exit 1
   fi

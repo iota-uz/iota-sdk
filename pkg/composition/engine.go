@@ -121,6 +121,7 @@ func (e *Engine) Compile(ctx BuildContext, capabilities ...Capability) (*Contain
 			if err := core.CoreProviders(providers); err != nil {
 				return nil, fmt.Errorf("build core providers for %q: %w", component.descriptor.Name, err)
 			}
+			builder.context = providers.context
 			builder.providers = providers.providers
 			builder.providerRemovals = providers.providerRemovals
 		}

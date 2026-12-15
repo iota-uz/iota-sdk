@@ -119,6 +119,31 @@ go run github.com/iota-uz/iota-sdk/cmd/iota-license sign -private vendor.key -ma
 Валидность проверяется при запуске и при Compile. Для обновления лицензии
 перезапустите процесс.
 
+Пример опции для лицензируемой редакции. `vendor.pub` входит в исходники
+сборки, а `license.json` монтируется при развёртывании.
+
+```go
+//go:embed vendor.pub
+var vendorPublicKey string
+
+const vendorKeyID = "vendor-2026"
+
+func licenseOption(path string, deploymentTenant uuid.UUID) (bootstrap.Option, error) {
+    key, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(vendorPublicKey))
+    if err != nil {
+        return nil, err
+    }
+    signed, err := os.ReadFile(path)
+    if err != nil {
+        return nil, err
+    }
+    return bootstrap.WithSignedLicense(signed, vendorKeyID, ed25519.PublicKey(key), deploymentTenant), nil
+}
+```
+
+Файл с ключом встраивается через `import _ "embed"`. Передавайте полученную
+опцию при каждом запуске лицензируемой редакции.
+
 Лицензия применяется к одному tenant на экземпляр приложения. Granite или
 IOTA ERP передаёт ожидаемый UUID из доверенной конфигурации развёртывания и
 использует этот же tenant в HTTP, фоновых заданиях и доступе к данным. UUID
