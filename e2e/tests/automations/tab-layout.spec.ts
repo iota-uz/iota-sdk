@@ -53,3 +53,21 @@ test.describe('automations: Edit and Runs share one layout', () => {
 		});
 	}
 });
+
+test('the automations list and task inbox share a content width at 1366px', async ({ page }) => {
+	await page.setViewportSize({ width: 1366, height: 768 });
+	await login(page, ADMIN, PASSWORD);
+
+	const contentEdges = (testId: string) => page.getByTestId(testId).evaluate((element) => {
+		const { left, right } = element.getBoundingClientRect();
+		const { paddingLeft, paddingRight } = getComputedStyle(element);
+		return [left + parseFloat(paddingLeft), right - parseFloat(paddingRight)];
+	});
+
+	await page.goto('/automations');
+	const list = await contentEdges('automations-list');
+	await page.goto('/automations/tasks');
+	expect(await contentEdges('automations-tasks-list-screen')).toEqual(list);
+	await page.goto('/automations/tasks/00000000-0000-0000-0000-000000000001');
+	expect(await contentEdges('automations-task-missing')).toEqual(list);
+});

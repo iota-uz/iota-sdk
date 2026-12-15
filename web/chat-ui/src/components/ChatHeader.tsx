@@ -45,7 +45,6 @@ export function ChatHeader(solidProps1: ChatHeaderProps) {
                 return (<header class="bichat-header border-b border-gray-200 dark:border-gray-700 px-4 py-3" style={{ "padding-inline-start": "var(--bichat-header-start-padding, 1rem)", "min-height": "var(--bichat-header-min-height, auto)" }}>
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-3 min-w-0">
-            {BackButton}
             {Logo}
             <h1 class="text-lg font-semibold text-[var(--bichat-text)] truncate">
               {solidState2.t('BiChat.Chat.NewChat')}

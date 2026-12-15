@@ -52,7 +52,7 @@ templ ListPage(p *ListProps) {
 }
 
 templ ListScreen(p *ListProps) {
-	<div id={ screenID } class="iota-focus-scope mx-auto w-full max-w-3xl px-4 py-4 md:px-8 md:py-8" data-testid="automations-tasks-list-screen" { connection(true)... }>
+	<div id={ screenID } class="iota-focus-scope w-full min-w-0 p-4 md:p-6" data-testid="automations-tasks-list-screen" { connection(true)... }>
 		@connectionBanner()
 		<header class="mb-4">
 			<h1 class="text-2xl font-semibold text-100">{ tr(ctx, "Title") }</h1>
@@ -268,7 +268,7 @@ templ TaskPage(p *TaskProps) {
 }
 
 templ TaskScreen(p *TaskProps) {
-	<div id={ screenID } class="iota-focus-scope mx-auto w-full max-w-3xl px-4 pb-24 pt-4 md:px-8 md:pt-8" data-testid="automations-task-screen" data-task-id={ p.Task.ID.String() } { connection(false)... }>
+	<div id={ screenID } class="iota-focus-scope w-full min-w-0 p-4 pb-24 md:p-6 md:pb-24" data-testid="automations-task-screen" data-task-id={ p.Task.ID.String() } { connection(false)... }>
 		<a href={ templ.SafeURL(p.backURL()) } class="-ml-2 mb-2 inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-sm text-200 hover:text-100">
 			@icons.ArrowLeft(icons.Props{Size: "16"})
 			{ tr(ctx, "Back") }
@@ -772,7 +772,7 @@ templ MissingPage(p *MissingProps) {
 
 // MissingScreen is a task the user cannot open (D3), or one that could not be read.
 templ MissingScreen(p *MissingProps) {
-	<div id={ screenID } class="mx-auto w-full max-w-3xl px-4 py-10 md:px-8" data-testid="automations-task-missing">
+	<div id={ screenID } class="w-full min-w-0 p-4 md:p-6" data-testid="automations-task-missing">
 		<div class="rounded-lg border border-subtle px-5 py-10 text-center">
 			if p.Failed {
 				<p role="alert" class="font-medium text-100">{ tr(ctx, "Errors.TaskFailed") }</p>
