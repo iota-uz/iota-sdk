@@ -262,7 +262,7 @@ func ListScreen(p *ListProps) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\" class=\"iota-focus-scope mx-auto w-full max-w-3xl px-4 py-4 md:px-8 md:py-8\" data-testid=\"automations-tasks-list-screen\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\" class=\"iota-focus-scope w-full min-w-0 p-4 md:p-6\" data-testid=\"automations-tasks-list-screen\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1490,14 +1490,14 @@ func TaskScreen(p *TaskProps) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 110, "\" class=\"iota-focus-scope mx-auto w-full max-w-3xl px-4 pb-24 pt-4 md:px-8 md:pt-8\" data-testid=\"automations-task-screen\" data-task-id=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 110, "\" class=\"iota-focus-scope w-full min-w-0 p-4 pb-24 md:p-6 md:pb-24\" data-testid=\"automations-task-screen\" data-task-id=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var84 string
 		templ_7745c5c3_Var84, templ_7745c5c3_Err = templ.JoinStringErrs(p.Task.ID.String())
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `modules/automations/presentation/inbox/inbox.templ`, Line: 271, Col: 175}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `modules/automations/presentation/inbox/inbox.templ`, Line: 271, Col: 159}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var84))
 		if templ_7745c5c3_Err != nil {
@@ -3909,7 +3909,7 @@ func MissingScreen(p *MissingProps) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 329, "\" class=\"mx-auto w-full max-w-3xl px-4 py-10 md:px-8\" data-testid=\"automations-task-missing\"><div class=\"rounded-lg border border-subtle px-5 py-10 text-center\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 329, "\" class=\"w-full min-w-0 p-4 md:p-6\" data-testid=\"automations-task-missing\"><div class=\"rounded-lg border border-subtle px-5 py-10 text-center\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

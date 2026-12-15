@@ -302,7 +302,7 @@ function ChatSessionCore(solidProps1Input: Omit<ChatSessionProps, 'sessionId'>) 
             class="relative flex min-h-0 flex-1 overflow-clip">
         <div class="flex min-h-0 min-w-0 flex-1 flex-col">
           {showWelcome() ? (<div class="flex flex-1 flex-col overflow-auto">
-              <div class="flex flex-1 items-end justify-center px-4 pb-3 pt-6 md:items-center md:py-8" data-testid="bichat-welcome">
+              <div class="flex flex-1 items-end justify-center px-4 pb-3 pt-6 md:items-start md:py-8" data-testid="bichat-welcome">
                 <div class="w-full max-w-5xl">
                   {solidProps1.welcomeSlot || (<WelcomeContent onPromptSelect={handlePromptSelect} disabled={solidState4.loading || composerDisabled()}/>)}
                   {solidState4.streamError && (<div class="px-6 pt-4">

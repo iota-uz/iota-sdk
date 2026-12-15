@@ -13,11 +13,41 @@ test('mobile welcome screen keeps the composer at the bottom', async ({ page }) 
  await expect(page.getByRole('button', { name: 'Открыть боковую панель' })).toHaveCount(1);
 });
 
-test('desktop welcome screen stays centered', async ({ page }) => {
- await page.setViewportSize({ width: 1280, height: 900 });
+for (const theme of ['light', 'dark'] as const) {
+ test(`desktop new chat is compact and uses the host accent in ${theme} mode`, async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(`/erp.html?theme=${theme}`);
+  await page.addStyleTag({ content: ':root { --primary-500: 0.52 0.1358 256.87; }' });
+  const chat = page.getByTestId('bichat-session');
+  const header = chat.locator('header');
+  await expect(header.getByRole('heading', { name: 'Новый чат' })).toBeVisible();
+  await expect(header.getByRole('button', { name: 'Назад' })).toHaveCount(0);
+
+  const welcome = page.getByTestId('bichat-welcome');
+  const content = welcome.locator(':scope > div');
+  expect((await content.boundingBox())!.y - (await welcome.boundingBox())!.y).toBeLessThan(48);
+
+  const composer = page.getByTestId('bichat-message-input');
+  await composer.fill('Покажи выручку за месяц');
+  await expect(chat.locator('.bichat-composer-field')).toHaveCSS('border-top-color', 'oklch(0.52 0.1358 256.87)');
+  await expect(chat.locator('button[type=submit]')).toHaveCSS('background-color', 'oklch(0.52 0.1358 256.87)');
+ });
+}
+
+test('the standalone composer uses the configured BiChat palette', async ({ page }) => {
  await page.goto('/erp.html');
- const box = (await page.getByRole('textbox').first().boundingBox())!;
- expect(box.y + box.height).toBeLessThan(900 - 140);
+ await page.addStyleTag({ content: ':root { --bichat-color-primary-500: oklch(0.6 0.2 320); }' });
+ const chat = page.getByTestId('bichat-session');
+ await chat.getByTestId('bichat-message-input').fill('Покажи выручку за месяц');
+ await expect(chat.locator('.bichat-composer-field')).toHaveCSS('border-top-color', 'oklch(0.6 0.2 320)');
+ await expect(chat.locator('button[type=submit]')).toHaveCSS('background-color', 'oklch(0.6 0.2 320)');
+});
+
+test('an existing chat retains its back control', async ({ page }) => {
+ await page.goto('/erp.html?session=1');
+ const header = page.getByTestId('bichat-session').locator('header');
+ await expect(header.getByRole('heading', { name: 'Выручка по филиалам' })).toBeVisible();
+ await expect(header.getByRole('button', { name: 'Назад' })).toBeVisible();
 });
 
 for (const viewport of [mobile, { width: 1280, height: 900 }]) {

@@ -214,25 +214,25 @@ export function Canvas(props: CanvasProps): JSX.Element {
       return
     }
     // Cards that do not move (and new ones) take their place at once.
-    setPositions(reconcile(Object.fromEntries(Object.entries(to).map(([id, p]) => [id, moving.includes(id) ? { ...from[id]! } : { ...p }]))))
-    setTidying(true)
+    batch(() => {
+      setTidying(true)
+      setPositions(reconcile(Object.fromEntries(Object.entries(to).map(([id, p]) => [id, moving.includes(id) ? { ...from[id]! } : { ...p }]))))
+    })
     const start = performance.now()
     // The frame's own clock, not the rAF timestamp: some hosts start that one elsewhere.
     const frame = () => {
       const k = Math.min(1, (performance.now() - start) / ms)
-      const e = easeStandard(k)
+      const landed = k === 1
+      const e = landed ? 1 : easeStandard(k)
       batch(() => {
         for (const id of moving) {
           const a = from[id]!
           const b = to[id]!
-          setPositions(id, { x: Math.round(a.x + (b.x - a.x) * e), y: Math.round(a.y + (b.y - a.y) * e) })
+          setPositions(id, landed ? { ...b } : { x: Math.round(a.x + (b.x - a.x) * e), y: Math.round(a.y + (b.y - a.y) * e) })
         }
+        if (landed) setTidying(false)
       })
-      if (k < 1) tweenFrame = requestAnimationFrame(frame)
-      else {
-        setTidying(false)
-        setPositions(reconcile(structuredClone(to)))
-      }
+      if (!landed) tweenFrame = requestAnimationFrame(frame)
     }
     tweenFrame = requestAnimationFrame(frame)
   }

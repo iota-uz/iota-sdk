@@ -631,12 +631,16 @@ function EditorBody(props: EditorProps): JSX.Element {
     if (target === document.body || target === document.documentElement || target === null) return true
     return target instanceof Node && root.contains(target)
   }
-  const claimedShortcuts = () => {
-    if (mobile() || tab() === 'runs') return undefined
-    const keys = ['mod+s', 'mod+z', 'mod+shift+z', 'mod+shift+l', 'mod+enter', 'mod+d', 'mod+a']
-    return (readOnly() ? keys : ['mod+k', ...keys]).join(' ')
-  }
   const layerOpen = () => palette() !== null || menu() !== null || versionsMenu() !== null || settingsOpen() || keymapOpen() || confirmReload()
+
+  const onPaletteShortcut = (event: KeyboardEvent) => {
+    const mod = mac ? event.metaKey : event.ctrlKey
+    if (!mod || event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey || event.defaultPrevented) return
+    if (mobile() || tab() === 'runs' || readOnly()) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!layerOpen() && !isEditableTarget(event.target)) setPalette({ kind: 'add' })
+  }
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (!inEditor(event.target) || mobile() || tab() === 'runs') return
@@ -647,14 +651,6 @@ function EditorBody(props: EditorProps): JSX.Element {
     if (mod && key === 's') {
       event.preventDefault()
       void save()
-      return
-    }
-    // ⌘K adds a step; read only, it stays the page's (global search). In a field it does nothing (K6), and
-    // over an open layer it opens nothing more: the editor's claim keeps the page's search from opening too.
-    if (mod && key === 'k' && !event.shiftKey && !event.altKey) {
-      if (readOnly()) return
-      event.preventDefault()
-      if (!layerOpen() && !isEditableTarget(event.target)) setPalette({ kind: 'add' })
       return
     }
     if (isEditableTarget(event.target) || layerOpen()) return
@@ -938,9 +934,7 @@ function EditorBody(props: EditorProps): JSX.Element {
       class="ae-editor"
       classList={{ 'ae-editor--mobile': mobile(), 'ae-editor--coarse': coarse() }}
       lang={props.locale}
-      // The shortcuts the editor owns while it edits (see solid-ui isShortcutClaimed): page-wide listeners
-      // such as the shell's global search leave them alone. Read only or on the Runs tab ⌘K stays the page's.
-      data-claim-shortcuts={claimedShortcuts()}
+      on:keydown={onPaletteShortcut}
     >
       {toolbar()}
       {banners()}
