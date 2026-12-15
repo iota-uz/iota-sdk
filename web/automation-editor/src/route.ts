@@ -42,7 +42,6 @@ export type Router = {
 
 /** Distance of the first and last channel from a card. Channels step by LANE from there. */
 export const STUB = 12
-export const DIRECT_ROUTE_JOG = 48
 export const LANE = 12
 const LANES = 5
 /** The shortest stub (from the port down to the first channel, from the last one into the target): room for two full corners. */
@@ -143,7 +142,7 @@ export function directRoute(port: Point, entry: Point): Route {
     const y = Math.round((port.y + entry.y) / 2)
     return { points: simplify([port, { x: port.x, y }, { x: entry.x, y }, entry]), blocked: false }
   }
-  const x = Math.max(port.x, entry.x) + DIRECT_ROUTE_JOG
+  const x = Math.max(port.x, entry.x) + 48
   const top = entry.y - STUB
   return { points: simplify([port, { x: port.x, y: port.y + STUB }, { x, y: port.y + STUB }, { x, y: top }, { x: entry.x, y: top }, entry]), blocked: false }
 }
