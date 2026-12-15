@@ -1,10 +1,12 @@
 package controllers_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/iota-uz/iota-sdk/modules"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
@@ -12,6 +14,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/application"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	"github.com/stretchr/testify/require"
@@ -116,6 +119,9 @@ func TestAccountController_GetSessions(t *testing.T) {
 			WithComponents(modules.Components()...).
 			AsUser().
 			Build()
+		suite.WithMiddleware(func(ctx context.Context, _ *http.Request) context.Context {
+			return composables.WithLocation(ctx, time.UTC)
+		})
 
 		// Persist test user to database (required for FK constraints)
 		persistTestUser(t, suite.Env())
@@ -170,6 +176,12 @@ func TestAccountController_GetSessions(t *testing.T) {
 
 		response.Status(http.StatusOK)
 		response.Contains(fmt.Sprintf(`hx-delete="/account/sessions/%s"`, hashToken("other-token-1")))
+
+		for _, day := range []string{"0001-01-01", "0001-01-02"} {
+			filtered := suite.GET("/account/sessions?f=created_at:before:"+day).
+				Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK).HTML()
+			require.Empty(t, filtered.Elements("//li[@data-testid='account-session-row']"), "before %s", day)
+		}
 	})
 
 	t.Run("Correctly_Identifies_Current_Session_With_IsCurrent_Flag", func(t *testing.T) {

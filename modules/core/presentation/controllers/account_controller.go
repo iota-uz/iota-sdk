@@ -422,38 +422,44 @@ func otherAccountSessionFilters(conditions filterq.FilterSet, now time.Time) ([]
 		if !ok {
 			return nil, false
 		}
-		if !from.IsZero() {
-			filters = append(filters, repo.FieldFilter[session.Field]{Column: column, Filter: repo.Gte(from)})
+		if from != nil {
+			filters = append(filters, repo.FieldFilter[session.Field]{Column: column, Filter: repo.Gte(*from)})
 		}
-		if !to.IsZero() {
-			filters = append(filters, repo.FieldFilter[session.Field]{Column: column, Filter: repo.Lt(to)})
+		if to != nil {
+			filters = append(filters, repo.FieldFilter[session.Field]{Column: column, Filter: repo.Lt(*to)})
 		}
 	}
 	return filters, true
 }
 
-func accountSessionDateBounds(condition filterq.Condition, now time.Time) (time.Time, time.Time, bool) {
+func accountSessionDateBounds(condition filterq.Condition, now time.Time) (*time.Time, *time.Time, bool) {
 	if condition.Op == filterq.OpBetween {
 		first, last, valid := condition.DateRange(now)
-		return first, last.AddDate(0, 0, 1), valid
+		if !valid {
+			return nil, nil, false
+		}
+		end := last.AddDate(0, 0, 1)
+		return &first, &end, true
 	}
 	if len(condition.Values) != 1 {
-		return time.Time{}, time.Time{}, false
+		return nil, nil, false
 	}
 	day, err := time.ParseInLocation(filterq.DateLayout, condition.Values[0], now.Location())
 	if err != nil {
-		return time.Time{}, time.Time{}, false
+		return nil, nil, false
 	}
 	switch condition.Op {
 	case filterq.OpBefore:
-		return time.Time{}, day, true
+		return nil, &day, true
 	case filterq.OpOn:
-		return day, day.AddDate(0, 0, 1), true
+		end := day.AddDate(0, 0, 1)
+		return &day, &end, true
 	case filterq.OpAfter:
-		return day.AddDate(0, 0, 1), time.Time{}, true
+		start := day.AddDate(0, 0, 1)
+		return &start, nil, true
 	case filterq.OpBetween, filterq.OpIs, filterq.OpIsNot, filterq.OpEq, filterq.OpGt, filterq.OpLt, filterq.OpEmpty:
 	}
-	return time.Time{}, time.Time{}, false
+	return nil, nil, false
 }
 
 // Filter chip field keys of the account sessions list.
