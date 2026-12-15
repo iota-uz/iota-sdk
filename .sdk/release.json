@@ -1,0 +1,26 @@
+{
+  "changes": [
+    {
+      "bump": "patch",
+      "summary": "Scope the automation palette shortcut to the focused editor, align task inbox widths with the automations list, and polish the empty BiChat screen and its composer accent."
+    },
+    {
+      "bump": "minor",
+      "summary": "Localize Lens currency symbols to the document locale and allow hosts to override the default currency labels."
+    },
+    {
+      "bump": "patch",
+      "summary": "Localize automation messaging steps and outcome labels and the BiChat untitled session label, and display equality filter chips as Field: Value."
+    },
+    {
+      "bump": "patch",
+      "summary": "Show unlinked notification channels as off and disabled, and guard collapsed sidebar menus against missing state."
+    },
+    {
+      "bump": "minor",
+      "summary": "Hide table column drag handles until header hover (excluding Actions and \u003c=2-column tables, aligned beside right-aligned numeric headers), replace the mobile sort pill wall with a compact single-button dropdown and fix mobile card height/filler gaps on 390x844, replace overflow-x-hidden on sdk-touch-table-scroll with overflow-x-auto and subtle edge scroll shadows, remove empty toolbar strips when only the settings gear is rendered, fix Combobox/SearchSelect focus/close regressions, add canonical StatusBadge and Callout/Notice solid-ui exports, add visible inline hint support to form fields, localize the default Open help article label across supported locales, and format default filter chips as Field: Value."
+    }
+  ],
+  "source": "29954c52d1353101a3fa4ef5de6537656d22cea9",
+  "version": "0.69.0"
+}
