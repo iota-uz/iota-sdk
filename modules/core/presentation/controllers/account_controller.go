@@ -318,10 +318,13 @@ func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	cursor, err := parseAccountSessionCursor(r.URL.Query().Get("before"))
-	if err != nil {
-		http.Error(w, "Invalid session cursor", http.StatusBadRequest)
-		return
+	var cursor *session.ActivityCursor
+	if before := r.URL.Query().Get("before"); before != "" {
+		cursor, err = parseAccountSessionCursor(before)
+		if err != nil {
+			http.Error(w, "Invalid session cursor", http.StatusBadRequest)
+			return
+		}
 	}
 	registry := accountSessionFilterRegistry(r)
 	conditions := registry.Decode(r.URL.Query())
@@ -389,9 +392,6 @@ func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) 
 }
 
 func parseAccountSessionCursor(value string) (*session.ActivityCursor, error) {
-	if value == "" {
-		return nil, nil
-	}
 	timestamp, digest, _ := strings.Cut(value, "~")
 	at, timeErr := time.Parse(time.RFC3339Nano, timestamp)
 	raw, digestErr := hex.DecodeString(digest)
@@ -432,17 +432,17 @@ func otherAccountSessionFilters(conditions filterq.FilterSet, now time.Time) ([]
 	return filters, true
 }
 
-func accountSessionDateBounds(condition filterq.Condition, now time.Time) (from, to time.Time, ok bool) {
+func accountSessionDateBounds(condition filterq.Condition, now time.Time) (time.Time, time.Time, bool) {
 	if condition.Op == filterq.OpBetween {
 		first, last, valid := condition.DateRange(now)
 		return first, last.AddDate(0, 0, 1), valid
 	}
 	if len(condition.Values) != 1 {
-		return
+		return time.Time{}, time.Time{}, false
 	}
 	day, err := time.ParseInLocation(filterq.DateLayout, condition.Values[0], now.Location())
 	if err != nil {
-		return
+		return time.Time{}, time.Time{}, false
 	}
 	switch condition.Op {
 	case filterq.OpBefore:
@@ -451,9 +451,9 @@ func accountSessionDateBounds(condition filterq.Condition, now time.Time) (from,
 		return day, day.AddDate(0, 0, 1), true
 	case filterq.OpAfter:
 		return day.AddDate(0, 0, 1), time.Time{}, true
-	default:
-		return
+	case filterq.OpBetween, filterq.OpIs, filterq.OpIsNot, filterq.OpEq, filterq.OpGt, filterq.OpLt, filterq.OpEmpty:
 	}
+	return time.Time{}, time.Time{}, false
 }
 
 // Filter chip field keys of the account sessions list.

@@ -99,15 +99,16 @@ type Session interface {
 // New creates a new Session with required fields
 func New(token string, userID uint, tenantID uuid.UUID, ip, userAgent string, opts ...Option) Session {
 	s := &session{
-		token:     token,
-		userID:    userID,
-		tenantID:  tenantID,
-		ip:        ip,
-		userAgent: userAgent,
-		expiresAt: time.Now().Add(defaultSessionDuration),
-		createdAt: time.Now(),
-		audience:  "",
-		status:    StatusActive,
+		token:          token,
+		userID:         userID,
+		tenantID:       tenantID,
+		ip:             ip,
+		userAgent:      userAgent,
+		expiresAt:      time.Now().Add(defaultSessionDuration),
+		createdAt:      time.Now(),
+		lastActivityAt: time.Time{},
+		audience:       "",
+		status:         StatusActive,
 	}
 	for _, opt := range opts {
 		opt(s)

@@ -38,13 +38,19 @@ func main() {
 	board := kanban.Content(kanban.NewConfig(kanban.NewBoard("cases", "Cases", columns...), "/column", "/card"))
 	cfg := table.NewTableConfig("Case board", "/", table.WithoutSearch(), table.WithConfigurable(false), table.WithContentID("case-board"), table.WithFilterBar(board, nil))
 	cfg.SideFilter = templ.Raw(`<aside class="rounded-lg border border-subtle bg-surface-600 p-4">Case filters</aside>`)
-	fmt.Print(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/sdk.css"><style>#sortable-table-container { display: none }</style></head><body class="bg-surface-500 text-100"><main class="p-4"><h1 class="mb-4 text-xl font-semibold">Case board</h1>`)
+	writeHTML(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/sdk.css"><style>#sortable-table-container { display: none }</style></head><body class="bg-surface-500 text-100"><main class="p-4"><h1 class="mb-4 text-xl font-semibold">Case board</h1>`)
 	if err := table.TableSection(cfg).Render(ctx, os.Stdout); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Print(`<dialog id="focus-drawer" class="ml-auto mr-0 h-full max-h-full w-80 max-w-full bg-surface-600 text-100" style="top:0"><div class="w-full">`)
+	writeHTML(`<dialog id="focus-drawer" class="ml-auto mr-0 h-full max-h-full w-80 max-w-full bg-surface-600 text-100" style="top:0"><div class="w-full">`)
 	if err := dialog.DrawerHeader("Case details").Render(ctx, os.Stdout); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Print(`<p class="p-4">Review the case details.</p></div></dialog><button class="mt-4" onclick="document.querySelector('#focus-drawer').showModal()">Open case details</button></main></body></html>`)
+	writeHTML(`<p class="p-4">Review the case details.</p></div></dialog><button class="mt-4" onclick="document.querySelector('#focus-drawer').showModal()">Open case details</button></main></body></html>`)
+}
+
+func writeHTML(html string) {
+	if _, err := os.Stdout.WriteString(html); err != nil {
+		log.Fatal(err)
+	}
 }
