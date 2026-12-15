@@ -41,6 +41,8 @@ type BuildContext struct {
 	registry           *config.Registry
 	capabilities       health.CapabilityRegistry // lazy-init via CapabilityRegistry()
 	ActiveCapabilities map[Capability]struct{}
+	entitlements       EntitlementPolicy
+	features           map[FeatureKey]struct{}
 }
 
 // BuildContextOption is a functional option for NewBuildContext.

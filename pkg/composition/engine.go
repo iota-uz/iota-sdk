@@ -16,6 +16,7 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/iota-uz/applets"
 	"github.com/iota-uz/iota-sdk/pkg/application"
+	"github.com/iota-uz/iota-sdk/pkg/health"
 	"github.com/iota-uz/iota-sdk/pkg/helpdocs"
 	"github.com/iota-uz/iota-sdk/pkg/runtimesettings"
 	"github.com/iota-uz/iota-sdk/pkg/spotlight"
@@ -75,6 +76,9 @@ func (e *Engine) Register(components ...Component) error {
 			continue
 		}
 		descriptor := normalizeDescriptor(component)
+		if descriptor.Feature != "" && !descriptor.Feature.Valid() {
+			return fmt.Errorf("composition: component %q has invalid feature key %q", descriptor.Name, descriptor.Feature)
+		}
 		if _, ok := seen[descriptor.Name]; ok {
 			return fmt.Errorf("composition: duplicate component %q", descriptor.Name)
 		}
@@ -88,27 +92,50 @@ func (e *Engine) Register(components ...Component) error {
 }
 
 func (e *Engine) Compile(ctx BuildContext, capabilities ...Capability) (*Container, error) {
-	ordered, err := e.orderComponents()
+	if err := ctx.entitlements.Validate(); err != nil {
+		return nil, err
+	}
+	activeCapabilities := normalizeCapabilities(capabilities)
+	ctx = ctx.withCapabilities(activeCapabilities)
+	ctx.CapabilityRegistry()
+	ctx.features = make(map[FeatureKey]struct{})
+	surfaceAllowed := make(map[string]bool, len(e.components))
+	for _, component := range e.components {
+		key := component.descriptor.Feature
+		allowed := key == "" || ctx.entitlements.status(key) == health.StatusHealthy
+		if key != "" {
+			ctx.features[key] = struct{}{}
+		}
+		surfaceAllowed[component.descriptor.Name] = allowed
+	}
+	ordered, err := e.orderComponents(surfaceAllowed, activeCapabilities)
 	if err != nil {
 		return nil, err
 	}
 
-	activeCapabilities := normalizeCapabilities(capabilities)
-	ctx = ctx.withCapabilities(activeCapabilities)
-
 	builders := make([]*Builder, 0, len(ordered))
 	for _, component := range ordered {
 		builder := newBuilder(ctx, component.descriptor)
-		if err := component.component.Build(builder); err != nil {
-			return nil, fmt.Errorf("build component %q: %w", component.descriptor.Name, err)
+		if core, ok := component.component.(CoreProviders); ok {
+			providers := newBuilder(ctx, component.descriptor)
+			if err := core.CoreProviders(providers); err != nil {
+				return nil, fmt.Errorf("build core providers for %q: %w", component.descriptor.Name, err)
+			}
+			builder.providers = providers.providers
+			builder.providerRemovals = providers.providerRemovals
 		}
-		if fss := component.component.LocaleFS(); len(fss) > 0 {
-			captured := append([]*embed.FS(nil), fss...)
-			builder.localeFactories = append(builder.localeFactories, namedFactory[[]*embed.FS]{
-				component: builder.descriptor.Name,
-				label:     "auto-locales",
-				factory:   func(*Container) ([]*embed.FS, error) { return captured, nil },
-			})
+		if surfaceAllowed[component.descriptor.Name] {
+			if err := component.component.Build(builder); err != nil {
+				return nil, fmt.Errorf("build component %q: %w", component.descriptor.Name, err)
+			}
+			if fss := component.component.LocaleFS(); len(fss) > 0 {
+				captured := append([]*embed.FS(nil), fss...)
+				builder.localeFactories = append(builder.localeFactories, namedFactory[[]*embed.FS]{
+					component: builder.descriptor.Name,
+					label:     "auto-locales",
+					factory:   func(*Container) ([]*embed.FS, error) { return captured, nil },
+				})
+			}
 		}
 		builders = append(builders, builder)
 	}
@@ -147,6 +174,7 @@ func (e *Engine) Compile(ctx BuildContext, capabilities ...Capability) (*Contain
 			}
 		}
 	}
+	ctx.publishEntitlements()
 	return container, nil
 }
 
@@ -220,10 +248,13 @@ type namedStop struct {
 	stop StopFn
 }
 
-func (e *Engine) orderComponents() ([]registeredComponent, error) {
+func (e *Engine) orderComponents(surfaceAllowed map[string]bool, active []Capability) ([]registeredComponent, error) {
 	components := make(map[string]registeredComponent, len(e.components))
 	for _, component := range e.components {
-		components[component.descriptor.Name] = component
+		_, hasCore := component.component.(CoreProviders)
+		if surfaceAllowed[component.descriptor.Name] || hasCore {
+			components[component.descriptor.Name] = component
+		}
 	}
 
 	state := make(map[string]providerState, len(e.components))
@@ -255,6 +286,17 @@ func (e *Engine) orderComponents() ([]registeredComponent, error) {
 				return err
 			}
 		}
+		if surfaceAllowed[name] && componentActive(component.descriptor, active) {
+			for _, dependency := range component.descriptor.RequiresSurfaces {
+				target, ok := components[dependency]
+				if !ok || !surfaceAllowed[dependency] || !componentActive(target.descriptor, active) {
+					return fmt.Errorf("composition: component %q requires unavailable surface %q", name, dependency)
+				}
+				if err := visit(dependency); err != nil {
+					return err
+				}
+			}
+		}
 		stack = stack[:len(stack)-1]
 		state[name] = providerResolved
 		ordered = append(ordered, component)
@@ -262,6 +304,9 @@ func (e *Engine) orderComponents() ([]registeredComponent, error) {
 	}
 
 	for _, component := range e.components {
+		if _, ok := components[component.descriptor.Name]; !ok {
+			continue
+		}
 		if err := visit(component.descriptor.Name); err != nil {
 			return nil, err
 		}
@@ -1179,6 +1224,7 @@ func normalizeDescriptor(component Component) Descriptor {
 	}
 	descriptor.Capabilities = normalizeCapabilities(descriptor.Capabilities)
 	descriptor.Requires = normalizeStrings(descriptor.Requires)
+	descriptor.RequiresSurfaces = normalizeStrings(descriptor.RequiresSurfaces)
 	return descriptor
 }
 

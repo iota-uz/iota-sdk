@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/iota-uz/iota-sdk/pkg/clienthost"
+	"github.com/iota-uz/iota-sdk/pkg/entitlements"
 )
 
 type MethodKind string
@@ -67,6 +68,23 @@ type Option func(*descriptor)
 
 type descriptor struct {
 	methods []Method
+	feature entitlements.FeatureKey
+}
+
+// WithFeature associates a screen with a build-profile feature. Pass it
+// directly to Import with a string literal or a typed Go constant so
+// iota-solid can resolve it. Register the server route under the same feature
+// key in composition. Imports without a feature are shared screens.
+func WithFeature(key entitlements.FeatureKey) Option {
+	return func(descriptor *descriptor) {
+		if !key.Valid() {
+			panic(fmt.Sprintf("solid.WithFeature: invalid feature key %q", key))
+		}
+		if descriptor.feature != "" {
+			panic("solid.Import: WithFeature can be specified only once")
+		}
+		descriptor.feature = key
+	}
 }
 
 func WithRPC(methods ...Method) Option {
@@ -79,6 +97,7 @@ type Component[Props any] struct {
 	featureID  string
 	sourcePath string
 	methods    []Method
+	feature    entitlements.FeatureKey
 }
 
 // Import declares a TSX module relative to the calling Go source file. Call it
@@ -111,6 +130,7 @@ func Import[Props any](source string, options ...Option) Component[Props] {
 		featureID:  FeatureID(packagePath, source),
 		sourcePath: source,
 		methods:    descriptor.methods,
+		feature:    descriptor.feature,
 	}
 }
 
@@ -154,6 +174,9 @@ func validateMethods(methods []Method) error {
 
 func (component Component[Props]) FeatureID() string  { return component.featureID }
 func (component Component[Props]) SourcePath() string { return component.sourcePath }
+func (component Component[Props]) FeatureKey() entitlements.FeatureKey {
+	return component.feature
+}
 func (component Component[Props]) Methods() []Method {
 	return append([]Method(nil), component.methods...)
 }

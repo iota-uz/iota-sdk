@@ -9,6 +9,8 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
+	"github.com/iota-uz/iota-sdk/pkg/health"
+	"github.com/stretchr/testify/require"
 )
 
 func TestMetricsPartialGitCommitLink(t *testing.T) {
@@ -143,5 +145,29 @@ func TestMetricsPartialRuntimeSettingOverrides(t *testing.T) {
 	}
 	if !strings.Contains(row.Text(), "Alice Admin") {
 		t.Fatalf("expected row to include updated_by_name, got %q", row.Text())
+	}
+}
+
+func TestMetricsPartialEntitlements(t *testing.T) {
+	t.Parallel()
+
+	vm := &viewmodels.SystemInfoViewModel{
+		Metrics: &viewmodels.SystemInfoMetrics{},
+		Capabilities: []health.Capability{
+			{Key: "entitlement.profile", Name: "Build profile", Source: "starter", Enabled: true, Status: health.StatusHealthy},
+			{Key: "entitlement.feature.claims", Name: "claims", Status: health.StatusDisabledByBuild},
+			{Key: "entitlement.feature.edo", Name: "edo", Status: health.StatusDisabledByLicense},
+		},
+	}
+	var body strings.Builder
+	require.NoError(t, MetricsPartial(vm).Render(t.Context(), &body))
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(body.String()))
+	require.NoError(t, err)
+	require.Equal(t, "starter", doc.Find(`[data-capability="entitlement.profile"] [data-capability-source]`).Text())
+	for _, capability := range vm.Capabilities[1:] {
+		card := doc.Find(`[data-capability="` + capability.Key + `"]`)
+		require.Contains(t, card.Text(), string(capability.Status))
+		require.NotContains(t, card.Text(), "unknown")
+		require.Zero(t, card.Find("button, input, select").Length())
 	}
 }

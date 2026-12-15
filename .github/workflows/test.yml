@@ -140,6 +140,13 @@ jobs:
               - 'pnpm-lock.yaml'
               - '.github/workflows/test.yml'
             client_host:
+              - 'pkg/entitlements/**'
+              - 'pkg/composition/**'
+              - 'pkg/clienthost/**'
+              - 'cmd/iota-profile/**'
+              - 'cmd/iota-solid/**'
+              - 'internal/solidgen/**'
+              - 'scripts/check-feature-profile.sh'
               - 'web/automation-editor/**'
               - 'web/chat-ui/**'
               - 'web/client-host/**'
@@ -290,6 +297,11 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+
       - name: Setup pnpm
         uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3
         with:
@@ -308,6 +320,9 @@ jobs:
       - name: Build SDK package
         working-directory: web/sdk
         run: pnpm build
+
+      - name: Verify sealed Go and Vite feature artifacts
+        run: scripts/check-feature-profile.sh
 
       - name: Check SDK package
         working-directory: web/sdk
