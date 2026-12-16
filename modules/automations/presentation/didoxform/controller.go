@@ -2,6 +2,7 @@ package didoxform
 
 import (
 	"bytes"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
@@ -174,17 +175,26 @@ func (c *Controller) document(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actions := []string{}
+	reconcile := ""
 	for _, action := range []string{"send", "accept", "reject"} {
-		if allowed(t.task, action) && didox.ActionAvailable(action, doc.Ref) {
+		if !allowed(t.task, action) {
+			continue
+		}
+		if didox.ActionAvailable(action, doc.Ref) {
 			actions = append(actions, action)
+		}
+		if didox.ActionCompleted(action, doc.Ref) {
+			reconcile = action
 		}
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Document didox.DocumentRef `json:"document"`
-		Amount   string            `json:"amount"`
-		TIN      string            `json:"tin"`
-		Actions  []string          `json:"actions"`
-	}{doc.Ref, doc.Amount, tin, actions})
+		Document  didox.DocumentRef `json:"document"`
+		Amount    string            `json:"amount"`
+		TIN       string            `json:"tin"`
+		Actions   []string          `json:"actions"`
+		Revision  string            `json:"revision"`
+		Reconcile string            `json:"reconcile,omitempty"`
+	}{doc.Ref, doc.Amount, tin, actions, doc.Revision(), reconcile})
 }
 
 func (c *Controller) print(w http.ResponseWriter, r *http.Request) {
@@ -197,10 +207,24 @@ func (c *Controller) print(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, r, err)
 		return
 	}
+	reviewedRevision := r.URL.Query().Get("revision")
+	if reviewedRevision == "" || doc.Revision() != reviewedRevision {
+		http.Error(w, tr(r.Context(), "ReviewAgain", "Обновите данные документа перед просмотром."), http.StatusConflict)
+		return
+	}
 	format := mux.Vars(r)["format"]
 	b, err := c.Form.Connector.Print(r.Context(), t.session, t.documentID, doc.Locale, format)
 	if err != nil {
 		writeFailure(w, r, err)
+		return
+	}
+	latest, err := c.Form.Connector.GetDocument(r.Context(), t.session, t.documentID)
+	if err != nil {
+		writeFailure(w, r, err)
+		return
+	}
+	if latest.Revision() != reviewedRevision {
+		http.Error(w, tr(r.Context(), "ReviewAgain", "Обновите данные документа перед просмотром."), http.StatusConflict)
 		return
 	}
 	noStore(w)
@@ -220,7 +244,7 @@ func readSubmission(w http.ResponseWriter, r *http.Request) (json.RawMessage, er
 	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/json" {
 		return nil, tasks.ErrInvalidDecision
 	}
-	return io.ReadAll(http.MaxBytesReader(w, r.Body, didox.MaxSignedForm+8192))
+	return io.ReadAll(http.MaxBytesReader(w, r.Body, maxSubmissionBytes))
 }
 
 func (c *Controller) prepare(w http.ResponseWriter, r *http.Request) {
@@ -241,12 +265,12 @@ func (c *Controller) prepare(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, r, tasks.ErrInvalidDecision)
 		return
 	}
-	data, err := c.Form.Connector.SigningData(r.Context(), t.session, t.documentID, in.Action, in.Comment)
+	data, err := c.Form.Connector.SigningData(r.Context(), t.session, t.documentID, in.Action, in.Comment, in.Revision, in.Reconcile)
 	if err != nil {
 		writeFailure(w, r, err)
 		return
 	}
-	contextProof := proof{Task: t.task.ID, Actor: t.actor, Session: t.session, Document: t.documentID, Action: in.Action, Comment: in.Comment,
+	contextProof := proof{Task: t.task.ID, Actor: t.actor, Session: t.session, Document: t.documentID, Action: in.Action, CommentDigest: sha256.Sum256([]byte(in.Comment)), Reconcile: in.Reconcile,
 		Digest: data.Digest, Revision: data.Revision, Expires: time.Now().Add(10 * time.Minute)}
 	b, err := json.Marshal(contextProof)
 	if err != nil || c.Form.Sealer == nil {
@@ -283,7 +307,14 @@ func (c *Controller) decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := tasks.WithOrigin(r.Context(), engine.OriginHuman)
-	if err := c.Inbox.Decide(ctx, t.task.ID, tasks.DecideInput{Outcome: didox.Outcome(in.Action), Comment: in.Comment, Form: raw}); err != nil {
+	comment := ""
+	for _, option := range t.task.Outcomes {
+		if option.Value == didox.Outcome(in.Action) && option.CommentRequired {
+			comment = tr(ctx, "ProviderDecision", "Причина проверяется в Didox.")
+			break
+		}
+	}
+	if err := c.Inbox.Decide(ctx, t.task.ID, tasks.DecideInput{Outcome: didox.Outcome(in.Action), Comment: comment, Form: raw}); err != nil {
 		writeFailure(w, r, err)
 		return
 	}

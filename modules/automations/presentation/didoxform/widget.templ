@@ -69,7 +69,7 @@ templ widget(p widgetProps) {
 							</div>
 						</dl>
 						<div class="flex flex-wrap items-center gap-2">
-							<a href={ templ.SafeURL(p.ReadURL + "/print/pdf") } class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "PDF", "Скачать PDF") }</a>
+							<a data-pdf class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "PDF", "Скачать PDF") }</a>
 							<button type="button" data-view aria-expanded="false" aria-controls="didox-print" class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "View", "Печатная форма") }</button>
 						</div>
 						<iframe hidden id="didox-print" sandbox="" referrerpolicy="no-referrer" title={ tr(ctx, "View", "Печатная форма") } class="h-80 w-full rounded-lg border border-200 bg-white"></iframe>
@@ -118,6 +118,7 @@ templ widget(p widgetProps) {
 					</div>
 				</div>
 				<div class="flex flex-wrap gap-2">
+					<button type="button" data-reconcile hidden class="btn btn-primary btn-normal min-h-11">{ tr(ctx, "Reconcile", "Записать статус Didox") }</button>
 					<button type="button" data-retry hidden class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "CheckAgain", "Проверить снова") }</button>
 					<button type="button" data-retry-decision hidden class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "RetryDecision", "Повторить отправку") }</button>
 					<button type="button" data-copy hidden class="btn btn-secondary btn-normal min-h-11">{ tr(ctx, "Copy", "Скопировать ссылку на задачу") }</button>

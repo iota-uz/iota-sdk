@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -50,6 +51,13 @@ func ActionAvailable(action string, doc DocumentRef) bool {
 	return ready
 }
 
+func ActionCompleted(action string, doc DocumentRef) bool {
+	_, completed := actionStatus(action, doc)
+	return completed
+}
+
+const DocumentChangedMessage = "The Didox document has changed"
+
 func (c *Connector) CompanyTIN(ctx context.Context, s Session, personal bool) (string, error) {
 	if c.config.Connections == nil {
 		return "", reauth()
@@ -75,19 +83,40 @@ func documentOwner(action string) int {
 	return 0
 }
 
-func (c *Connector) SigningData(ctx context.Context, s Session, id, action, comment string) (SigningData, error) {
+func (c *Connector) SigningData(ctx context.Context, s Session, id, action, comment, reviewedRevision string, reconcile bool) (SigningData, error) {
 	doc, err := c.requestDocument(ctx, s, id, documentOwner(action))
 	if err != nil {
 		return SigningData{}, err
 	}
-	ready, completed := actionStatus(action, doc.Ref)
-	if completed {
-		return SigningData{Completed: true}, nil
+	if doc.Revision() != reviewedRevision {
+		return SigningData{}, callError(catalog.CallInvalidRequest, DocumentChangedMessage)
 	}
-	if !ready || (action == "reject" && strings.TrimSpace(comment) == "") {
+	ready, completed := actionStatus(action, doc.Ref)
+	if completed && reconcile {
+		return SigningData{Completed: true, Revision: reviewedRevision}, nil
+	}
+	if reconcile || !ready || (action == "reject" && strings.TrimSpace(comment) == "") {
 		return SigningData{}, callError(catalog.CallInvalidRequest, "The document no longer allows this action")
 	}
-	return c.signingData(ctx, s, doc, action, comment)
+	data, err := c.signingData(ctx, s, doc, action, comment)
+	if err != nil {
+		return SigningData{}, err
+	}
+	if err := c.checkRevision(ctx, s, id, action, reviewedRevision); err != nil {
+		return SigningData{}, err
+	}
+	return data, nil
+}
+
+func (c *Connector) checkRevision(ctx context.Context, s Session, id, action, expected string) error {
+	doc, err := c.requestDocument(ctx, s, id, documentOwner(action))
+	if err != nil {
+		return err
+	}
+	if doc.Revision() != expected {
+		return callError(catalog.CallInvalidRequest, DocumentChangedMessage)
+	}
+	return nil
 }
 
 func (c *Connector) signingData(ctx context.Context, s Session, doc Document, action, comment string) (SigningData, error) {
@@ -122,7 +151,7 @@ func (c *Connector) signingData(ctx context.Context, s Session, doc Document, ac
 	if err != nil || len(content) == 0 {
 		return SigningData{}, callError(catalog.CallUnavailable, "Didox did not provide document data to sign")
 	}
-	return SigningData{Base64: base64.StdEncoding.EncodeToString(content), Digest: signDigest(content), Revision: revision(doc)}, nil
+	return SigningData{Base64: base64.StdEncoding.EncodeToString(content), Digest: signDigest(content), Revision: doc.Revision()}, nil
 }
 
 func signContent(raw json.RawMessage) ([]byte, error) {
@@ -137,10 +166,11 @@ func signContent(raw json.RawMessage) ([]byte, error) {
 	return compact.Bytes(), nil
 }
 
-func revision(doc Document) string {
+func (doc Document) Revision() string {
 	var compact bytes.Buffer
 	_ = json.Compact(&compact, doc.original)
-	return signDigest([]byte(doc.Ref.UpdatedAt.Format(time.RFC3339Nano) + ":" + compact.String()))
+	return signDigest([]byte(fmt.Sprintf("%d:%s:%q:%q:%q:%q:%s", doc.Ref.StatusCode, doc.Ref.UpdatedAt.Format(time.RFC3339Nano),
+		doc.Ref.Number, doc.Ref.PartnerName, doc.Ref.PartnerTIN, doc.Amount, compact.String())))
 }
 
 func signDigest(content []byte) string {
@@ -152,7 +182,7 @@ type browserSignature struct {
 	hex, cn, tin string
 }
 
-func readBrowserSignature(pkcs, digest, requiredTIN string, now time.Time, checkValidity bool) (browserSignature, error) {
+func readBrowserSignature(pkcs, digest, requiredTIN string, now time.Time) (browserSignature, error) {
 	invalid := callError(catalog.CallInvalidRequest, "Choose a valid E-IMZO key for this company and sign again")
 	if len(pkcs) == 0 || len(pkcs) > MaxSignedForm {
 		return browserSignature{}, invalid
@@ -166,7 +196,7 @@ func readBrowserSignature(pkcs, digest, requiredTIN string, now time.Time, check
 		return browserSignature{}, invalid
 	}
 	cert := parsed.GetOnlySigner()
-	if cert == nil || (checkValidity && (now.Before(cert.NotBefore) || !now.Before(cert.NotAfter))) {
+	if cert == nil || now.Before(cert.NotBefore) || !now.Before(cert.NotAfter) {
 		return browserSignature{}, invalid
 	}
 	for _, att := range cert.Subject.Names {
@@ -207,6 +237,7 @@ func (c *Connector) timestamp(ctx context.Context, s Session, pkcs, hex, locale 
 
 type SignatureInput struct {
 	Action, Comment, PKCS7, Digest, Revision string
+	Reconcile                                bool
 }
 
 func (c *Connector) SubmitSignature(ctx context.Context, s Session, id string, in SignatureInput) (SignFields, error) {
@@ -223,7 +254,7 @@ func (c *Connector) SubmitSignature(ctx context.Context, s Session, id string, i
 }
 
 func (c *Connector) submitSignature(ctx context.Context, s Session, id string, in SignatureInput) (SignFields, error) {
-	if Outcome(in.Action) == "" || (in.Action == "reject" && strings.TrimSpace(in.Comment) == "") {
+	if Outcome(in.Action) == "" || (in.Action == "reject" && !in.Reconcile && strings.TrimSpace(in.Comment) == "") {
 		return SignFields{}, callError(catalog.CallInvalidRequest, "Choose an action and enter a reason for rejection")
 	}
 	doc, err := c.requestDocument(ctx, s, id, documentOwner(in.Action))
@@ -231,29 +262,26 @@ func (c *Connector) submitSignature(ctx context.Context, s Session, id string, i
 		return SignFields{}, err
 	}
 	ready, completed := actionStatus(in.Action, doc.Ref)
-	out := SignFields{Action: in.Action, Document: doc.Ref, Comment: in.Comment}
-	if completed && in.PKCS7 == "" {
-		out.SignerCN, out.SignerTIN = c.recordedSigner(ctx, s, doc)
-		return out, nil
+	if completed {
+		if in.Reconcile && doc.Revision() != in.Revision {
+			return SignFields{}, callError(catalog.CallInvalidRequest, DocumentChangedMessage)
+		}
+		return SignFields{Action: in.Action, Document: doc.Ref, Reconciled: true}, nil
 	}
-	if !ready && !completed {
+	if !ready || in.Reconcile {
 		return SignFields{}, callError(catalog.CallInvalidRequest, "The document status has changed. Reopen the task")
 	}
 	tin, err := c.CompanyTIN(ctx, s, false)
 	if err != nil {
 		return SignFields{}, err
 	}
-	signer, err := readBrowserSignature(in.PKCS7, in.Digest, tin, c.config.Now(), !completed)
+	signer, err := readBrowserSignature(in.PKCS7, in.Digest, tin, c.config.Now())
 	if err != nil {
 		return SignFields{}, err
 	}
-	out.SignerCN, out.SignerTIN = signer.cn, signer.tin
-	if completed {
-		out.SignerCN, out.SignerTIN = c.recordedSigner(ctx, s, doc)
-		return out, nil
-	}
-	if revision(doc) != in.Revision {
-		return SignFields{}, callError(catalog.CallInvalidRequest, "The Didox document has changed")
+	out := SignFields{Action: in.Action, Document: doc.Ref, Comment: in.Comment, SignerCN: signer.cn, SignerTIN: signer.tin}
+	if doc.Revision() != in.Revision {
+		return SignFields{}, callError(catalog.CallInvalidRequest, DocumentChangedMessage)
 	}
 	if in.Action == "accept" && len(doc.toSign) == 0 {
 		return SignFields{}, callError(catalog.CallUnavailable, "Didox did not return the partner’s signature")
@@ -267,6 +295,9 @@ func (c *Connector) submitSignature(ctx context.Context, s Session, id string, i
 		if err != nil {
 			return SignFields{}, err
 		}
+	}
+	if err := c.checkRevision(ctx, s, id, in.Action, in.Revision); err != nil {
+		return SignFields{}, err
 	}
 	endpoint := "/sign"
 	body := map[string]string{"signature": stamped}
@@ -296,6 +327,9 @@ func (c *Connector) submitSignature(ctx context.Context, s Session, id string, i
 	if readErr == nil {
 		_, done := actionStatus(in.Action, latest.Ref)
 		if done {
+			if !confirmed {
+				return SignFields{Action: in.Action, Document: latest.Ref, Reconciled: true}, nil
+			}
 			out.Document = latest.Ref
 			out.SignerCN = c.mask(out.SignerCN, creds["password"], creds[userKey], creds[expiresAt])
 			out.Comment = c.mask(out.Comment, creds["password"], creds[userKey], creds[expiresAt])
@@ -323,19 +357,6 @@ func targetStatus(action string) (Status, int) {
 	default:
 		return StatusRejected, 4
 	}
-}
-
-func (c *Connector) recordedSigner(ctx context.Context, s Session, document Document) (string, string) {
-	tin, err := c.CompanyTIN(ctx, s, false)
-	if err != nil {
-		return "", ""
-	}
-	for _, signer := range document.signers {
-		if signer.TIN == tin || signer.PINFL == tin {
-			return signer.Name, tin
-		}
-	}
-	return "", ""
 }
 
 func (c *Connector) join(ctx context.Context, s Session, previous json.RawMessage, current string) (string, error) {
@@ -368,7 +389,7 @@ func (c *Connector) AuthorizeSignature(ctx context.Context, s Session, pkcs stri
 		if err != nil || p.Auth != signatureAuth {
 			return nil, connectors.ErrInvalid
 		}
-		certificate, err := readBrowserSignature(pkcs, signDigest([]byte(p.TIN)), p.TIN, c.config.Now(), true)
+		certificate, err := readBrowserSignature(pkcs, signDigest([]byte(p.TIN)), p.TIN, c.config.Now())
 		if err != nil {
 			return nil, connectors.ErrInvalid
 		}
@@ -383,12 +404,12 @@ func (c *Connector) AuthorizeSignature(ctx context.Context, s Session, pkcs stri
 				refused = err
 				delete(creds, userKey)
 				delete(creds, expiresAt)
-				return &connectors.CredentialChange{Credentials: creds, Status: failure.status, StatusReason: failure.reason}, nil
+				return &connectors.CredentialChange{Credentials: creds, Status: failure.status, StatusReason: failure.reason, SecretFields: didoxSecret}, nil
 			}
 			return nil, err
 		}
 		c.setLogin(creds, result)
-		return &connectors.CredentialChange{Credentials: creds}, nil
+		return &connectors.CredentialChange{Credentials: creds, SecretFields: didoxSecret}, nil
 	})
 	if err != nil {
 		return nil, err

@@ -254,7 +254,7 @@ func (c *Connector) token(ctx context.Context, tenant, id uuid.UUID, refused str
 			delete(creds, userKey)
 			delete(creds, expiresAt)
 			creds["login_blocked"] = failed.reason
-			return &connectors.CredentialChange{Credentials: creds, Status: failed.status, StatusReason: failed.reason}, nil
+			return &connectors.CredentialChange{Credentials: creds, Status: failed.status, StatusReason: failed.reason, SecretFields: didoxSecret}, nil
 		case loginErr != nil:
 			return nil, loginErr
 		default:
@@ -357,6 +357,30 @@ func (c *Connector) PrepareCredentialChange(current, next connectors.Credentials
 }
 
 func (c *Connector) CheckSavedCredentials(ctx context.Context, tenant, id uuid.UUID) (connectors.Identity, error) {
+	if c.config.Connections == nil {
+		return connectors.Identity{}, connectors.ErrNotConfigured
+	}
+	conn, saved, err := c.config.Connections.Get(ctx, tenant, id)
+	if err != nil {
+		return connectors.Identity{}, err
+	}
+	if conn.Kind == Kind && conn.Status == connectors.StatusDisabled {
+		p, err := parseCredentials(saved)
+		if err != nil {
+			return connectors.Identity{}, err
+		}
+		expires, _ := time.Parse(time.RFC3339, saved[expiresAt])
+		if saved[userKey] == "" || saved["login_blocked"] != "" || !c.config.Now().Before(expires) {
+			return connectors.Identity{}, connectors.ErrNeedsReauth
+		}
+		if err := c.verify(ctx, id, p, saved[userKey]); err != nil {
+			if refused(err) {
+				return connectors.Identity{}, connectors.ErrNeedsReauth
+			}
+			return connectors.Identity{}, err
+		}
+		return c.identity(p, saved["company_name"], p.Password, saved[userKey]), nil
+	}
 	res, creds, err := c.authorized(ctx, tenant, id, request{
 		method: http.MethodGet, path: "/v2/documents/statistics/all", query: map[string][]string{"owner": {"1"}}, retry: true,
 	})

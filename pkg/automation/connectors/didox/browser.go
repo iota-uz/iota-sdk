@@ -44,12 +44,20 @@ func (c *Connector) BrowserSettings() BrowserSettings {
 		return BrowserSettings{}
 	}
 	hostname := strings.ToLower(u.Hostname())
+	host := hostname
+	port := u.Port()
+	switch {
+	case port != "" && !(port == "443" && u.Scheme == "https" || port == "80" && u.Scheme == "http"):
+		host = net.JoinHostPort(hostname, port)
+	case strings.Contains(hostname, ":"):
+		host = "[" + hostname + "]"
+	}
 	apiKey := c.config.Platform.EimzoAPIKeys[hostname]
 	if apiKey == "" {
 		apiKey = c.config.Platform.EimzoAPIKey
 	}
 	return BrowserSettings{
-		Origin: u.Scheme + "://" + u.Host, Host: u.Host, APIKey: apiKey, Development: c.config.Development,
+		Origin: u.Scheme + "://" + host, Host: host, APIKey: apiKey, Development: c.config.Development,
 	}
 }
 

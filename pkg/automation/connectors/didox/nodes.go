@@ -189,7 +189,7 @@ func (signNode) HumanTaskInput(input map[string]any) (map[string]any, error) {
 		label := map[string]string{"send": "Отправить", "accept": "Принять", "reject": "Отклонить"}[a]
 		button := map[string]any{"outcome": outcome, "label": label}
 		if a == "reject" {
-			button["style"], button["require_comment"] = "danger", true
+			button["style"] = "danger"
 		}
 		buttons = append(buttons, button)
 	}

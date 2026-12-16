@@ -76,11 +76,12 @@
     const actionsBar = $('[data-actions]');
     const retry = $('[data-retry]');
     const resend = $('[data-retry-decision]');
+    const recover = $('[data-reconcile]');
     const copy = $('[data-copy]');
     const buttons = Array.from(root.querySelectorAll('[data-action]'));
     const controls = $('[data-controls]');
     let keys = [], actions = [], version, busy = false, complete = false;
-    let lastDecision;
+    let lastDecision, reviewedRevision, reconcileAction;
     const login = !settings.read;
 
     function say(key) { status.textContent = labels[key] || ''; }
@@ -101,7 +102,7 @@
       busy = value;
       // Keep the live status outside the busy region so changes are announced while a request runs.
       controls.setAttribute('aria-busy', String(value));
-      for (const control of [native, enhanced, $('[data-key-enhanced] input'), comment, retry, resend, copy, $('[data-cancel]'), $('[data-view]')]) {
+      for (const control of [native, enhanced, $('[data-key-enhanced] input'), comment, retry, resend, recover, copy, $('[data-cancel]'), $('[data-view]')]) {
         if (control) control.disabled = value;
       }
       updateButtons();
@@ -140,9 +141,23 @@
       $('[data-document]').hidden = false;
       $('[data-action="send"]').textContent = labels.Send + ' ' + (labels['Object' + doc.doctype] || labels.Untitled) + number;
       $('[data-action="accept"]').textContent = labels.Sign + ' ' + (labels['Object' + doc.doctype] || labels.Untitled) + number;
+      if (reviewedRevision !== data.revision) {
+        reviewedRevision = data.revision;
+        $('[data-pdf]').href = printURL('pdf');
+        const frame = $('#didox-print');
+        frame.hidden = true;
+        frame.removeAttribute('src');
+        $('[data-view]').setAttribute('aria-expanded', 'false');
+      }
       actions = data.actions;
+      reconcileAction = data.reconcile;
+      recover.hidden = !reconcileAction;
       $('[data-comment-field]').hidden = !actions.includes('reject');
       return data.tin;
+    }
+
+    function printURL(format) {
+      return settings.read + '/print/' + format + '?' + new URLSearchParams({ revision: reviewedRevision });
     }
 
     function updateDetails() {
@@ -164,7 +179,7 @@
       try {
         const tin = await loadDocument();
         if (actions.length === 0) {
-          say('NoActions');
+          say(reconcileAction ? 'ReconcileHint' : 'NoActions');
           return;
         }
         say('Checking');
@@ -249,15 +264,17 @@
       event.returnValue = '';
     }
 
-    async function submit(action) {
-      if (busy || complete || select.value === '') return;
-      if (action === 'accept' && !supportsIncoming(version)) {
+    async function submit(action, reconcile = false) {
+      if (busy || complete || (!reconcile && !lastDecision && select.value === '')) return;
+      if (!reconcile && action === 'accept' && !supportsIncoming(version)) {
         fail(labels.Version, true);
         retry.hidden = false;
         return;
       }
-      const input = { action, comment: action === 'reject' ? comment.value.trim() : '', confirmed: action === 'reject' };
-      if (action === 'reject' && !input.comment) {
+      const input = { action, comment: !reconcile && action === 'reject' ? comment.value.trim() : '', confirmed: !reconcile && action === 'reject' };
+      if (reconcile) input.reconcile = true;
+      if (!reconcile && !lastDecision && !actions.includes(action)) return;
+      if (action === 'reject' && !reconcile && !input.comment) {
         closeConfirmation();
         confirmReject();
         return;
@@ -265,7 +282,7 @@
       hideError();
       setBusy(true);
       window.addEventListener('beforeunload', beforeUnload);
-      const button = action === 'reject' ? $('[data-confirm-reject]') : $(`[data-action="${action}"]`);
+      const button = reconcile ? recover : action === 'reject' ? $('[data-confirm-reject]') : $(`[data-action="${action}"]`);
       const label = button.textContent;
       const move = (name) => {
         say(name);
@@ -276,10 +293,10 @@
       };
       let slow;
       try {
-        let attempt = lastDecision?.action === action && lastDecision?.comment === input.comment ? lastDecision : undefined;
+        let attempt = lastDecision?.action === action && lastDecision?.comment === input.comment && Boolean(lastDecision.reconcile) === reconcile ? lastDecision : undefined;
         if (!attempt) {
-          move('Signing');
-          const prep = login ? { base64: settings.content } : await json(settings.prepare, input);
+          move(reconcile ? 'Loading' : 'Signing');
+          const prep = login ? { base64: settings.content } : await json(settings.prepare, { ...input, revision: reviewedRevision });
           let signature = '';
           if (!prep.completed) {
             const key = keys[Number(select.value)].record;
@@ -303,7 +320,7 @@
         lastDecision = undefined;
         complete = true;
         controls.hidden = true;
-        retry.hidden = true;
+        retry.hidden = recover.hidden = true;
         say(login ? 'Connected' : 'Done');
         if (result.next) {
           window.removeEventListener('beforeunload', beforeUnload);
@@ -321,8 +338,8 @@
             await loadDocument();
             if (actions.length === 0) {
               controls.hidden = true;
-              say('NoActions');
-              return;
+              say(reconcileAction ? 'ReconcileHint' : 'NoActions');
+              if (!reconcileAction && !lastDecision) return;
             }
           } catch { /* Preserve the reason of the original refusal. */ }
         }
@@ -339,7 +356,8 @@
 
     native.addEventListener('change', updateDetails);
     enhanced.addEventListener('change', updateDetails);
-    resend.addEventListener('click', () => lastDecision && submit(lastDecision.action));
+    resend.addEventListener('click', () => lastDecision && submit(lastDecision.action, Boolean(lastDecision.reconcile)));
+    recover.addEventListener('click', () => reconcileAction && submit(reconcileAction, true));
     retry.addEventListener('click', check);
     copy.addEventListener('click', async () => {
       try {
@@ -350,7 +368,7 @@
     $('[data-view]')?.addEventListener('click', event => {
       const frame = $('#didox-print');
       frame.hidden = !frame.hidden;
-      if (!frame.hidden && !frame.getAttribute('src')) frame.src = settings.read + '/print/html';
+      if (!frame.hidden && !frame.getAttribute('src')) frame.src = printURL('html');
       event.currentTarget.setAttribute('aria-expanded', String(!frame.hidden));
     });
     $('[data-done]').addEventListener('click', () => location.assign(settings.back));

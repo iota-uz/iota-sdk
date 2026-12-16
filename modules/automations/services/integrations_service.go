@@ -776,7 +776,7 @@ func (s *IntegrationsService) update(ctx context.Context, a Actor, in UpdateInpu
 				case mayCheck:
 					next.Status, next.StatusReason = connectors.StatusConnected, ""
 					verifySaved = checker
-				case next.Status != connectors.StatusError:
+				case browserAuthorizationRequired(conn, creds) || next.Status != connectors.StatusError:
 					next.Status, next.StatusReason = connectors.StatusNeedsReauth, string(ReasonReauth)
 				}
 			}
@@ -885,7 +885,16 @@ func (s *IntegrationsService) Test(ctx context.Context, a Actor, id uuid.UUID) (
 	return TestResult{OK: true, Identity: identity.Display}, nil
 }
 
+func browserAuthorizationRequired(conn connectors.Connector, creds connectors.Credentials) bool {
+	authorizer, ok := conn.(connectors.ConnectionAuthorizer)
+	return ok && authorizer.NeedsAuthorization(creds)
+}
+
 func (s *IntegrationsService) checkManaged(ctx context.Context, tenant, id uuid.UUID, checker connectors.SavedCredentialChecker) (TestResult, error) {
+	_, before, err := s.store.Get(ctx, tenant, id)
+	if err != nil {
+		return TestResult{}, err
+	}
 	identity, err := checker.CheckSavedCredentials(ctx, tenant, id)
 	s.touch(ctx, tenant, id)
 	if errors.Is(err, connectors.ErrNeedsReauth) {
@@ -902,6 +911,15 @@ func (s *IntegrationsService) checkManaged(ctx context.Context, tenant, id uuid.
 	if err != nil {
 		return TestResult{Reason: classify(err.Error())}, nil
 	}
+	cur, creds, err := s.store.Get(ctx, tenant, id)
+	if err != nil {
+		return TestResult{}, err
+	}
+	conn, ok := s.dir.Get(cur.Kind)
+	if !ok {
+		return TestResult{}, connectors.ErrNotConfigured
+	}
+	identity = validIdentity(identity, secretsOf(conn.Descriptor()), before, creds)
 	return TestResult{OK: true, Identity: identity.Display}, nil
 }
 

@@ -116,14 +116,7 @@ func parseDidoxTime(value string) time.Time {
 	return time.Time{}
 }
 
-type documentSigner struct {
-	TIN   string `json:"taxId"`
-	PINFL string `json:"pinfl"`
-	Name  string `json:"fullName"`
-}
-
 type Document struct {
-	signers  []documentSigner
 	Ref      DocumentRef
 	Data     json.RawMessage
 	Amount   string
@@ -179,17 +172,7 @@ func (c *Connector) requestDocument(ctx context.Context, s Session, id string, o
 	}
 	secrets := []string{creds["password"], creds[userKey], creds[expiresAt]}
 	p, _ := parseCredentials(creds)
-	signatures := envelope.Data.Document.Signature
-	var encoded string
-	if json.Unmarshal(signatures, &encoded) == nil && encoded != "" {
-		signatures = json.RawMessage(encoded)
-	}
-	var signers []documentSigner
-	_ = json.Unmarshal(signatures, &signers)
-	for i := range signers {
-		signers[i].Name = c.mask(signers[i].Name, secrets...)
-	}
-	return Document{signers: signers, Ref: c.safeRef(ref, secrets...), Data: c.safeJSON(data, secrets...), Amount: c.mask(amount, secrets...), Locale: p.Locale,
+	return Document{Ref: c.safeRef(ref, secrets...), Data: c.safeJSON(data, secrets...), Amount: c.mask(amount, secrets...), Locale: p.Locale,
 		toSign: envelope.Data.ToSign, original: data}, nil
 }
 
@@ -368,8 +351,12 @@ func draftBody(kind string, payload json.RawMessage) (any, error) {
 		return nil, callError(catalog.CallInvalidRequest, "Specify the document name and partner TIN or PINFL")
 	}
 	var data map[string]any
-	if raw := props["data"]; len(raw) != 0 && json.Unmarshal(raw, &data) != nil {
-		return nil, callError(catalog.CallInvalidRequest, "Provide an object in the PDF document data field")
+	if raw := props["data"]; len(raw) != 0 {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		if decoder.Decode(&data) != nil {
+			return nil, callError(catalog.CallInvalidRequest, "Provide an object in the PDF document data field")
+		}
 	}
 	if data == nil {
 		data = make(map[string]any)

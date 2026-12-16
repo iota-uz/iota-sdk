@@ -98,7 +98,7 @@ func (c *Connector) Poll(ctx context.Context, conn connectors.Connection, creds 
 	next := cursor{Day: day.Format(time.DateOnly), Company: p.company(), Documents: make(map[string]observation)}
 	keepFrom := parseDidoxTime(day.AddDate(0, 0, -1).Format(time.DateOnly)).Unix()
 	for id, seen := range prev.Documents {
-		if !initial && seen.Updated >= keepFrom {
+		if !initial && (seen.Updated >= keepFrom || pendingObservation(seen.Code)) {
 			next.Documents[id] = seen
 		}
 	}
@@ -117,8 +117,10 @@ func (c *Connector) Poll(ctx context.Context, conn connectors.Connection, creds 
 			if known && seen.Updated > unix && !initial {
 				continue
 			}
-			if unix >= keepFrom {
+			if unix >= keepFrom || pendingObservation(doc.StatusCode) {
 				next.Documents[doc.ID] = observation{Code: doc.StatusCode, Updated: unix}
+			} else {
+				delete(next.Documents, doc.ID)
 			}
 			if initial {
 				continue
@@ -137,7 +139,14 @@ func (c *Connector) Poll(ctx context.Context, conn connectors.Connection, creds 
 		}
 	}
 	state, err := json.Marshal(next)
+	if len(state) > connectors.MaxInboundBytes {
+		return nil, raw, callError(catalog.CallUnavailable, "Didox polling cursor exceeded its storage limit")
+	}
 	return events, state, err
+}
+
+func pendingObservation(code int) bool {
+	return code == 0 || code == 1 || code == 2
 }
 
 func DocumentSubject(connection, id string) engine.SubjectRef {

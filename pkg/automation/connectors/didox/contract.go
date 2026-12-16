@@ -117,10 +117,11 @@ type SignParams struct {
 }
 
 type SignFields struct {
-	Action    string          `json:"action"`
-	Document  DocumentRef     `json:"document"`
-	SignerCN  string          `json:"signer_cn"`
-	SignerTIN string          `json:"signer_tin"`
-	Comment   string          `json:"comment,omitempty"`
-	Warnings  json.RawMessage `json:"warnings,omitempty"`
+	Action     string          `json:"action"`
+	Document   DocumentRef     `json:"document"`
+	Reconciled bool            `json:"reconciled,omitempty"`
+	SignerCN   string          `json:"signer_cn"`
+	SignerTIN  string          `json:"signer_tin"`
+	Comment    string          `json:"comment,omitempty"`
+	Warnings   json.RawMessage `json:"warnings,omitempty"`
 }

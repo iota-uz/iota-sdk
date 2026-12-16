@@ -1,15 +1,17 @@
 package didox
 
-// boundedBER caps the nesting depth before the CMS library normalizes constructed BER values.
+// boundedBER limits the size and depth of the element tree handed to the CMS normalizer.
 func boundedBER(data []byte) bool {
-	next, ok := berElement(data, 0)
+	budget := 4096
+	next, ok := berElement(data, 0, &budget)
 	return ok && next == len(data)
 }
 
-func berElement(data []byte, depth int) (int, bool) {
-	if depth >= 48 || len(data) < 2 || data[0] == 0 {
+func berElement(data []byte, depth int, budget *int) (int, bool) {
+	if *budget == 0 || depth >= 48 || len(data) < 2 || data[0] == 0 {
 		return 0, false
 	}
+	*budget -= 1
 	constructed := data[0]&0x20 != 0
 	at := 1
 	if data[0]&0x1f == 0x1f {
@@ -35,7 +37,7 @@ func berElement(data []byte, depth int) (int, bool) {
 			if data[at] == 0 && data[at+1] == 0 {
 				return at + 2, true
 			}
-			n, ok := berElement(data[at:], depth+1)
+			n, ok := berElement(data[at:], depth+1, budget)
 			if !ok {
 				return 0, false
 			}
@@ -58,7 +60,7 @@ func berElement(data []byte, depth int) (int, bool) {
 	}
 	end := at + length
 	for constructed && at < end {
-		n, ok := berElement(data[at:end], depth+1)
+		n, ok := berElement(data[at:end], depth+1, budget)
 		if !ok {
 			return 0, false
 		}

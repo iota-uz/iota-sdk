@@ -364,3 +364,71 @@ func TestDraftNodesAndPDFUseDidoxWireFormat(t *testing.T) {
 	assert.Equal(t, session.TenantID, uploads.tenant)
 	assert.Equal(t, pdf, uploads.body)
 }
+
+func TestPollRetainsAwaitingPartnerAcrossDays(t *testing.T) {
+	var signed atomic.Bool
+	when := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
+	c, store, s, clock := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		if signed.Load() && r.URL.Query().Get("owner") == "1" {
+			_, _ = fmt.Fprintf(w, `{"data":[{"doc_id":"pending","doctype":"005","doc_status":3,"owner":1,"updated_unix":%d}]}`, when.Unix())
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[]}`)
+	})
+	*clock = when
+	store.creds[userKey] = "cached"
+	store.creds[expiresAt] = when.Add(time.Hour).Format(time.RFC3339)
+	conn, creds, err := store.Get(t.Context(), s.TenantID, s.ConnectionID)
+	require.NoError(t, err)
+	old, err := json.Marshal(cursor{Day: "2026-12-10", Company: creds["tin"], Documents: map[string]observation{
+		"pending": {Code: 1, Updated: when.AddDate(0, 0, -4).Unix()},
+	}})
+	require.NoError(t, err)
+	events, next, err := c.Poll(t.Context(), conn, creds, old)
+	require.NoError(t, err)
+	require.Empty(t, events)
+	signed.Store(true)
+	events, next, err = c.Poll(t.Context(), conn, creds, next)
+	require.NoError(t, err)
+	require.Len(t, events, 1)
+	assert.Equal(t, EventSigned, events[0].Event)
+	events, _, err = c.Poll(t.Context(), conn, creds, next)
+	require.NoError(t, err)
+	assert.Empty(t, events)
+}
+
+func TestPDFDraftPreservesLargeJSONNumbers(t *testing.T) {
+	data, err := draftBody("000", json.RawMessage(`{"pdf_base64":"JVBERi0xLjQK","name":"Act","partner_tin":"111111111","data":{"nested":{"code":9007199254740993}}}`))
+	require.NoError(t, err)
+	raw, err := json.Marshal(data)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"code":9007199254740993`)
+}
+
+func TestBERBudgetCountsConstructedChildren(t *testing.T) {
+	sequence := []byte{0x30, 0x06, 0x02, 0x01, 1, 0x02, 0x01, 2}
+	budget := 3
+	size, ok := berElement(sequence, 0, &budget)
+	assert.True(t, ok)
+	assert.Len(t, sequence, size)
+	assert.Zero(t, budget)
+	budget = 2
+	_, ok = berElement(sequence, 0, &budget)
+	assert.False(t, ok)
+}
+
+func TestCheckDisabledConnectionVerifiesCachedToken(t *testing.T) {
+	c, store, s, clock := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/v2/documents/statistics/all", r.URL.Path)
+		assert.Equal(t, "cached", r.Header.Get("User-Key"))
+		_, _ = io.WriteString(w, `{"data":[]}`)
+	})
+	store.conn.Status = connectors.StatusDisabled
+	store.creds[userKey] = "cached"
+	store.creds[expiresAt] = clock.Add(time.Hour).Format(time.RFC3339)
+	_, err := c.CheckSavedCredentials(t.Context(), s.TenantID, s.ConnectionID)
+	require.NoError(t, err)
+	assert.Equal(t, connectors.StatusDisabled, store.conn.Status)
+	_, err = c.GetDocument(t.Context(), s, documentID)
+	require.Error(t, err)
+}

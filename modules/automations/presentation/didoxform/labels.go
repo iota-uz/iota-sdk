@@ -6,7 +6,8 @@ import (
 )
 
 var browserLabels = map[string]string{
-	"Loading": "Загружаем документ и проверяем E-IMZO…", "Checking": "Проверяем E-IMZO…",
+	"ReconcileHint": "Didox уже обработал документ. Запишите его статус в задаче.",
+	"Loading":       "Загружаем документ и проверяем E-IMZO…", "Checking": "Проверяем E-IMZO…",
 	"Missing": "E-IMZO не найден.", "Mobile": "Подпишите на компьютере с E-IMZO.",
 	"NoKeys": "Подходящих ключей нет. Добавьте ключ компании в E-IMZO и проверьте снова.",
 	"Choose": "Выберите действующий ключ E-IMZO.", "Select": "Выбрать ключ", "Expired": "Срок действия истёк",

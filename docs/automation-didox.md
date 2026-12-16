@@ -62,6 +62,18 @@ confirmation. Tab moves between the document links, key picker, comment, and
 actions. Enter or Space activates a button. Escape closes the rejection
 confirmation and returns focus to the rejection button.
 
+The displayed details and print previews carry the revision reviewed before
+E-IMZO opens. If the document changes, review the refreshed details before
+signing. For an open task whose action is already reflected in Didox, use
+**Record Didox status**. The workflow records the same outcome with
+`fields.reconciled: true`. This records the observed provider state and leaves
+out any unverified signer or rejection reason. Check `reconciled` before using
+a decision as evidence of a signature.
+
+A workflow deadline still applies to the local vote. Didox and the workflow
+store commit independently. If Didox finishes after the task has closed, compare
+the document's status in Didox with the workflow outcome before acting on it.
+
 The first poll records the current document states. Later polls publish
 `didox.document_received`, `didox.document_signed`,
 `didox.document_rejected`, and `didox.document_cancelled`.
@@ -79,7 +91,11 @@ and a test certificate accepted by Didox. Open an assigned incoming-document
 task, choose a key and accept it. Check that Didox reports the document as
 signed and the automation records `accepted`. An unassigned user's attempt
 must fail before it reaches Didox. Confirm the sandbox password refusal
-response before running the same plan in production.
+response before running the same plan in production. The connector binds CMS
+content and certificate identity to the prepared action and relies on Didox
+for signature and certificate-chain trust. Confirm the provider's validation
+guarantees for authorization, document signing and rejection with the sandbox
+owner before enabling the connector in production.
 
 - [Didox authentication](https://api-docs.didox.uz/ru/home)
 - [Didox document endpoints](https://api-docs.didox.uz/ru/integrators-documents)

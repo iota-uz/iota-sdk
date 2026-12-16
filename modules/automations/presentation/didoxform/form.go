@@ -3,6 +3,7 @@ package didoxform
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -89,20 +90,24 @@ type submitted struct {
 	PKCS7     string `json:"pkcs7"`
 	Proof     string `json:"proof"`
 	Confirmed bool   `json:"confirmed"`
+	Revision  string `json:"revision,omitempty"`
+	Reconcile bool   `json:"reconcile,omitempty"`
 }
+
+const maxSubmissionBytes = didox.MaxSignedForm + 8192 + tasks.MaxCommentLength*6 + 512
 
 func decodeSubmit(raw json.RawMessage) (submitted, error) {
 	var in submitted
-	if len(raw) > didox.MaxSignedForm+8192 {
+	if len(raw) > maxSubmissionBytes {
 		return in, tasks.ErrInvalidDecision
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || utf8.RuneCountInString(in.Comment) > tasks.MaxCommentLength || didox.Outcome(in.Action) == "" {
+	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || len(in.PKCS7) > didox.MaxSignedForm || utf8.RuneCountInString(in.Comment) > tasks.MaxCommentLength || didox.Outcome(in.Action) == "" {
 		return submitted{}, tasks.ErrInvalidDecision
 	}
 	in.Comment = strings.TrimSpace(in.Comment)
-	if in.Action == "reject" && (!in.Confirmed || in.Comment == "") {
+	if (in.Reconcile && in.Comment != "") || (!in.Reconcile && in.Action == "reject" && (!in.Confirmed || in.Comment == "")) {
 		return submitted{}, tasks.ErrInvalidDecision
 	}
 	return in, nil
@@ -117,15 +122,16 @@ func (f *Form) Intent(_ context.Context, v tasks.TaskView, raw json.RawMessage) 
 }
 
 type proof struct {
-	Task     uuid.UUID     `json:"Task"`
-	Actor    uint          `json:"Actor"`
-	Session  didox.Session `json:"Session"`
-	Document string        `json:"Document"`
-	Action   string        `json:"Action"`
-	Comment  string        `json:"Comment"`
-	Digest   string        `json:"Digest"`
-	Revision string        `json:"Revision"`
-	Expires  time.Time     `json:"Expires"`
+	Task          uuid.UUID         `json:"Task"`
+	Actor         uint              `json:"Actor"`
+	Session       didox.Session     `json:"Session"`
+	Document      string            `json:"Document"`
+	Action        string            `json:"Action"`
+	CommentDigest [sha256.Size]byte `json:"CommentDigest"`
+	Reconcile     bool              `json:"Reconcile,omitempty"`
+	Digest        string            `json:"Digest"`
+	Revision      string            `json:"Revision"`
+	Expires       time.Time         `json:"Expires"`
 }
 
 const proofPurpose = "didox-task-signature"
@@ -147,14 +153,14 @@ func (f *Form) Decide(ctx context.Context, v tasks.TaskView, actor user.User, ra
 	rawProof, err := f.Sealer.Unseal(proofPurpose, in.Proof)
 	var p proof
 	if err != nil || json.Unmarshal(rawProof, &p) != nil || p.Task != v.ID || p.Actor != actor.ID() ||
-		p.Session != session || p.Document != id || p.Action != in.Action || p.Comment != in.Comment || time.Now().After(p.Expires) {
+		p.Session != session || p.Document != id || p.Action != in.Action || p.CommentDigest != sha256.Sum256([]byte(in.Comment)) || p.Reconcile != in.Reconcile || time.Now().After(p.Expires) {
 		return tasks.FormDecision{}, &tasks.FormError{Message: tr(ctx, "ExpiredProof", "Подготовьте подпись заново.")}
 	}
 	if (p.Digest == "") != (in.PKCS7 == "") {
 		return tasks.FormDecision{}, tasks.ErrInvalidDecision
 	}
 	fields, err := f.Connector.SubmitSignature(ctx, session, id, didox.SignatureInput{
-		Action: in.Action, Comment: in.Comment, PKCS7: in.PKCS7, Digest: p.Digest, Revision: p.Revision,
+		Action: in.Action, Comment: in.Comment, PKCS7: in.PKCS7, Digest: p.Digest, Revision: p.Revision, Reconcile: p.Reconcile,
 	})
 	if err != nil {
 		return tasks.FormDecision{}, &tasks.FormError{Message: displayError(ctx, err), Err: err}
@@ -201,6 +207,9 @@ func displayError(ctx context.Context, err error) string {
 			}
 			return tr(ctx, "Unavailable", "Didox сейчас недоступен. Повторите позже.")
 		case catalog.CallInvalidRequest:
+			if failure.Message == didox.DocumentChangedMessage {
+				return tr(ctx, "ReviewAgain", "Документ изменился. Проверьте обновлённые данные и подтвердите действие снова.")
+			}
 			return tr(ctx, "InvalidSignature", "Перепроверьте статус документа и выберите действующий ключ нужной компании.")
 		}
 	}

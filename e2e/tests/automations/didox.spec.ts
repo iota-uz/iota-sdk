@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { devices, type Page } from '@playwright/test';
 import { expect, test as base } from '../../fixtures/test';
+import { isolationMode } from '../../fixtures/isolation';
 import { login } from '../../fixtures/auth';
 import { withDatabase } from '../../fixtures/database';
 import { expectNoA11yViolations } from '../../../web/testing/src/a11y';
@@ -23,11 +24,14 @@ let state: number;
 let signCalls: number;
 let timestampCalls: number;
 let rejectCalls: number;
+let amount: number;
+const rejectionReason = 'Ж'.repeat(4000);
 let unavailable = false;
 let loseResponse = true;
 
 async function startFake() {
 	state = 2;
+	amount = 224000;
 	signCalls = timestampCalls = rejectCalls = 0;
 	keyDir = mkdtempSync(join(tmpdir(), 'didox-test-cert-'));
 	execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj',
@@ -54,8 +58,8 @@ async function startFake() {
 			case '/v2/documents': return json({ data: [], total: 0, next_page_url: null });
 			case '/v1/documents/' + DOCUMENT: return json({ data: {
 				document: { doc_id: DOCUMENT, doctype: '005', doc_status: state, owner: 0,
-					name: '12', partnerTin: '310529901', partnerCompany: 'Example Supplier', total_delivery_sum_with_vat: 224000,
-					updated_unix: 1796083200 + state },
+					name: '12', partnerTin: '310529901', partnerCompany: 'Example Supplier', total_delivery_sum_with_vat: amount,
+					updated_unix: 1796083200 + state + amount },
 				json: JSON.parse(CONTENT.toString()),
 				toSign: 'partner-signature',
 			} });
@@ -81,7 +85,7 @@ async function startFake() {
 				return json({ data: true });
 			case '/v1/documents/' + DOCUMENT + '/reject':
 				rejectCalls++;
-				if (JSON.parse(body).comment !== 'Incorrect amount') return json({}, 422);
+				if (JSON.parse(body).comment !== rejectionReason) return json({}, 422);
 				state = 4;
 				return json({ data: true });
 			default: return json({}, 404);
@@ -107,6 +111,8 @@ const test = base.extend({
 		}
 	}, { scope: 'worker' }],
 });
+
+test.skip(isolationMode() === 'shared', 'Didox fixtures require an isolated worker server');
 
 test.setTimeout(180_000);
 
@@ -278,6 +284,12 @@ test('E-IMZO checks keys and records each Didox decision once', async ({ page, b
 		await s.page.screenshot({path:process.env.DIDOX_AFTER_SCREENSHOT,animations:'disabled',fullPage:true});
 	}
 
+	amount = 225000;
+	await widget.locator('[data-action="accept"]').click();
+	await expect(widget.locator('[data-didox-error]')).toContainText('The document changed');
+	await expect(widget.locator('[data-amount]')).toHaveText('225000');
+	expect(keysLoaded).toBe(0);
+
 	desktop = 'bad-password';
 	pausedCommand = 'load_key';
 	await widget.locator('[data-action="accept"]').click();
@@ -331,7 +343,7 @@ test('E-IMZO checks keys and records each Didox decision once', async ({ page, b
 	await s.page.goto('/automations/tasks/' + rejected);
 	await widget.locator('[data-action="reject"]').click();
 	await expect(widget.locator('textarea')).toBeFocused();
-	await widget.locator('textarea').fill('Incorrect amount');
+	await widget.locator('textarea').fill(rejectionReason);
 	await widget.locator('[data-action="reject"]').click();
 	await expect(widget.locator('[data-confirm]')).toBeVisible();
 	await capture('Rejection confirmation');
@@ -343,6 +355,27 @@ test('E-IMZO checks keys and records each Didox decision once', async ({ page, b
 	expect(rejectCalls).toBe(1);
 	expect(await decisions(rejected)).toBe(1);
 	await expect.poll(() => stepOutcome(rejected)).toBe("rejected");
+	const reconciled = await makeTask(page, signer.id, connection);
+	desktop = 'missing';
+	await s.page.goto('/automations/tasks/' + reconciled);
+	const recovery = widget.locator('[data-reconcile]');
+	await expect(recovery).toBeVisible();
+	await expect(widget.locator('textarea')).toBeHidden();
+	await capture('Recover a completed Didox rejection');
+	if (process.env.DIDOX_REVIEW_SCREENSHOT) {
+		await s.page.evaluate(() => document.fonts.ready);
+		await s.page.screenshot({path:process.env.DIDOX_REVIEW_SCREENSHOT,animations:'disabled',fullPage:true});
+	}
+	await recovery.click();
+	await expect(widget.locator('[data-done]')).toBeVisible();
+	await expect.poll(() => stepOutcome(reconciled)).toBe("rejected");
+	expect(rejectCalls).toBe(1);
+	expect(await decisions(reconciled)).toBe(1);
+	const {rows:[row]} = await withDatabase(db => db.query(
+		'SELECT decision FROM extruntime.human_task_decisions WHERE task_id = $1', [reconciled],
+	));
+	expect(row.decision.fields).toMatchObject({ reconciled: true, signer_cn: '', signer_tin: '' });
+	expect(row.decision.fields).not.toHaveProperty('comment');
 	await s.context.close();
 });
 
