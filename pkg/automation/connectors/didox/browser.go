@@ -60,9 +60,11 @@ func (s BrowserSettings) Configured() bool {
 const authorizationStatePurpose = "didox-connection-authorization"
 
 type authorizationState struct {
-	Tenant, Connection, Nonce uuid.UUID
-	Version                   int
-	Expires                   time.Time
+	Tenant     uuid.UUID `json:"Tenant"`
+	Connection uuid.UUID `json:"Connection"`
+	Nonce      uuid.UUID `json:"Nonce"`
+	Version    int       `json:"Version"`
+	Expires    time.Time `json:"Expires"`
 }
 
 func (*Connector) SignsIn(creds connectors.Credentials) bool { return creds["auth"] == signatureAuth }
@@ -138,7 +140,7 @@ func (c *Connector) FreshCredentials(ctx context.Context, tenant, id uuid.UUID, 
 		return creds, nil
 	}
 	creds, err := c.token(ctx, tenant, id, "", false)
-	var loginErr *loginFailure
+	var loginErr *loginError
 	if errors.As(err, &loginErr) {
 		return nil, connectors.ErrNeedsReauth
 	}

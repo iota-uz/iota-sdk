@@ -56,28 +56,28 @@ func (c *component) contributeDidox(b *composition.Builder, origin string) {
 			return label, "", nil
 		}), nil
 	})
-	formOf := func(container *composition.Container) (*didoxform.Form, error) {
+	formOf := func(container *composition.Container) (didoxform.Form, error) {
 		dir, err := composition.Resolve[connectors.Directory](container)
 		if err != nil {
-			return nil, err
+			return didoxform.Form{}, err
 		}
 		conn, _ := dir.Get(didox.Kind)
 		linked, ok := conn.(*didox.Connector)
 		if !ok {
-			return nil, nil
+			return didoxform.Form{}, nil
 		}
-		return &didoxform.Form{Connector: linked, Sealer: didoxState{container}, Path: c.didoxPath(), TasksPath: c.tasksPath()}, nil
+		return didoxform.Form{Connector: linked, Sealer: didoxState{container}, Path: c.didoxPath(), TasksPath: c.tasksPath()}, nil
 	}
 	tasks.ContributeTaskForms(b, func(container *composition.Container) ([]tasks.TaskForm, error) {
 		f, err := formOf(container)
-		if err != nil || f == nil {
+		if err != nil || f.Connector == nil {
 			return nil, err
 		}
-		return []tasks.TaskForm{f}, nil
+		return []tasks.TaskForm{&f}, nil
 	})
 	composition.ContributeControllers(b, func(container *composition.Container) ([]application.Controller, error) {
 		f, err := formOf(container)
-		if err != nil || f == nil {
+		if err != nil || f.Connector == nil {
 			return nil, err
 		}
 		svc, err := composition.Resolve[*services.IntegrationsService](container)
@@ -88,7 +88,7 @@ func (c *component) contributeDidox(b *composition.Builder, origin string) {
 		if err != nil {
 			return nil, err
 		}
-		ctrl := &didoxform.Controller{Form: f, Integrations: svc, IntegrationsPath: integrations.DefaultPath, IntegrationsOrigin: origin}
+		ctrl := &didoxform.Controller{Form: &f, Integrations: svc, IntegrationsPath: integrations.DefaultPath, IntegrationsOrigin: origin}
 		if inbox != nil {
 			ctrl.Inbox = inbox
 		}

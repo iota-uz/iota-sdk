@@ -117,11 +117,15 @@ func (f *Form) Intent(_ context.Context, v tasks.TaskView, raw json.RawMessage) 
 }
 
 type proof struct {
-	Task                                        uuid.UUID
-	Actor                                       uint
-	Session                                     didox.Session
-	Document, Action, Comment, Digest, Revision string
-	Expires                                     time.Time
+	Task     uuid.UUID     `json:"Task"`
+	Actor    uint          `json:"Actor"`
+	Session  didox.Session `json:"Session"`
+	Document string        `json:"Document"`
+	Action   string        `json:"Action"`
+	Comment  string        `json:"Comment"`
+	Digest   string        `json:"Digest"`
+	Revision string        `json:"Revision"`
+	Expires  time.Time     `json:"Expires"`
 }
 
 const proofPurpose = "didox-task-signature"

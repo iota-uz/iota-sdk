@@ -11,10 +11,11 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/workflow"
 )
 
+const Kind catalog.ConnectorKind = "didox"
+
 const (
-	Kind          catalog.ConnectorKind = "didox"
-	SubjectEntity                       = "didox.document"
-	SignKind                            = "didox.sign"
+	SubjectEntity = "didox.document"
+	SignKind      = "didox.sign"
 )
 
 type PlatformConfig struct {

@@ -86,13 +86,13 @@ type loginReply struct {
 	} `json:"related_companies"`
 }
 
-type loginFailure struct {
+type loginError struct {
 	*catalog.CallError
 	status connectors.ConnectionStatus
 	reason string
 }
 
-func (f *loginFailure) Unwrap() error { return f.CallError }
+func (f *loginError) Unwrap() error { return f.CallError }
 
 func (c *Connector) login(ctx context.Context, id uuid.UUID, p Credentials, signature string) (loginReply, error) {
 	mode := passwordAuth
@@ -135,10 +135,10 @@ func (c *Connector) loginRequest(ctx context.Context, id uuid.UUID, key, locale,
 		}
 		return loginReply{}, err
 	}
-	switch {
-	case res.status == 423 || res.status == 429:
-		return loginReply{}, &loginFailure{callError(catalog.CallUnauthorized, "The Didox account is locked. Contact Didox support"), connectors.StatusError, "account_locked"}
-	case res.status == 400 || res.status == 401 || res.status == 403 || res.status == 422:
+	switch res.status {
+	case http.StatusLocked, http.StatusTooManyRequests:
+		return loginReply{}, &loginError{callError(catalog.CallUnauthorized, "The Didox account is locked. Contact Didox support"), connectors.StatusError, "account_locked"}
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusUnprocessableEntity:
 		return loginReply{}, reauth()
 	}
 	if err := res.err(); err != nil {
@@ -151,8 +151,8 @@ func (c *Connector) loginRequest(ctx context.Context, id uuid.UUID, key, locale,
 	return result, nil
 }
 
-func reauth() *loginFailure {
-	return &loginFailure{callError(catalog.CallUnauthorized, "Reconnect the Didox company in Integrations"), connectors.StatusNeedsReauth, "didox_reauth"}
+func reauth() *loginError {
+	return &loginError{callError(catalog.CallUnauthorized, "Reconnect the Didox company in Integrations"), connectors.StatusNeedsReauth, "didox_reauth"}
 }
 
 func (c *Connector) verify(ctx context.Context, id uuid.UUID, p Credentials, token string) error {
@@ -222,16 +222,13 @@ func (c *Connector) token(ctx context.Context, tenant, id uuid.UUID, refused str
 	_, creds, err := c.config.Connections.UpdateCredentials(locked, tenant, id, func(conn connectors.Connection, creds connectors.Credentials) (*connectors.CredentialChange, error) {
 		if conn.Kind != Kind || conn.Status != connectors.StatusConnected {
 			if conn.StatusReason == "account_locked" {
-				loginErr = &loginFailure{callError(catalog.CallUnauthorized, "The Didox account is locked. Contact Didox support"), connectors.StatusError, "account_locked"}
-				return nil, nil
+				return nil, &loginError{callError(catalog.CallUnauthorized, "The Didox account is locked. Contact Didox support"), connectors.StatusError, "account_locked"}
 			}
-			loginErr = reauth()
-			return nil, nil
+			return nil, reauth()
 		}
 		p, err := parseCredentials(creds)
 		if err != nil {
-			loginErr = err
-			return nil, nil
+			return nil, err
 		}
 		exp, _ := time.Parse(time.RFC3339, creds[expiresAt])
 		lead := refreshAhead
@@ -239,11 +236,11 @@ func (c *Connector) token(ctx context.Context, tenant, id uuid.UUID, refused str
 			lead = 0
 		}
 		if creds[userKey] != "" && creds[userKey] != refused && (markOnly || c.config.Now().Add(lead).Before(exp)) {
-			return nil, nil
+			return nil, nil //nolint:nilnil // UpdateCredentials uses nil to leave the cached credentials in place.
 		}
 		var result loginReply
 		if creds["login_blocked"] == "account_locked" {
-			loginErr = &loginFailure{callError(catalog.CallUnauthorized, "The Didox account is locked. Contact Didox support"), connectors.StatusError, "account_locked"}
+			loginErr = &loginError{callError(catalog.CallUnauthorized, "The Didox account is locked. Contact Didox support"), connectors.StatusError, "account_locked"}
 		} else if creds["login_blocked"] != "" || markOnly || p.Auth == signatureAuth {
 			loginErr = reauth()
 		} else if ctx.Err() == nil {
@@ -251,7 +248,7 @@ func (c *Connector) token(ctx context.Context, tenant, id uuid.UUID, refused str
 		} else {
 			loginErr = ctx.Err()
 		}
-		var failed *loginFailure
+		var failed *loginError
 		switch {
 		case errors.As(loginErr, &failed):
 			delete(creds, userKey)
@@ -259,7 +256,7 @@ func (c *Connector) token(ctx context.Context, tenant, id uuid.UUID, refused str
 			creds["login_blocked"] = failed.reason
 			return &connectors.CredentialChange{Credentials: creds, Status: failed.status, StatusReason: failed.reason}, nil
 		case loginErr != nil:
-			return nil, nil
+			return nil, loginErr
 		default:
 			c.setLogin(creds, result)
 			identity := c.identity(p, result.Name, p.Password, result.Token)
@@ -311,7 +308,7 @@ func (c *Connector) withToken(ctx context.Context, tenant, id uuid.UUID, expecte
 			return nil, err
 		}
 		res, requestErr = c.raw(ctx, id, current[userKey], p.Locale, in)
-		return nil, nil
+		return nil, nil //nolint:nilnil // The provider request uses the row lock without changing credentials.
 	})
 	if requestErr != nil {
 		return res, used, requestErr

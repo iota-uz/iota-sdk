@@ -31,7 +31,7 @@ type SigningData struct {
 	Completed bool   `json:"completed,omitempty"`
 }
 
-func actionStatus(action string, doc DocumentRef) (ready, completed bool) {
+func actionStatus(action string, doc DocumentRef) (bool, bool) {
 	switch action {
 	case "send":
 		return doc.Direction == "outgoing" && doc.Status == StatusDraft,
@@ -378,7 +378,7 @@ func (c *Connector) AuthorizeSignature(ctx context.Context, s Session, pkcs stri
 		}
 		result, err := c.login(ctx, s.ConnectionID, p, signature)
 		if err != nil {
-			var failure *loginFailure
+			var failure *loginError
 			if errors.As(err, &failure) && conn.Status != connectors.StatusDisabled {
 				refused = err
 				delete(creds, userKey)

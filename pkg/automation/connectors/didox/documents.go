@@ -133,10 +133,11 @@ type Document struct {
 }
 
 type Session struct {
-	TenantID, ConnectionID uuid.UUID
+	TenantID     uuid.UUID `json:"TenantID"`
+	ConnectionID uuid.UUID `json:"ConnectionID"`
 }
 
-var errOwnerRequired = errors.New("Didox did not return the document direction")
+var errOwnerRequired = errors.New("missing document direction from Didox")
 
 func (c *Connector) requestDocument(ctx context.Context, s Session, id string, owner int) (Document, error) {
 	if !ValidDocumentID(id) {
@@ -314,7 +315,10 @@ func (c *Connector) safeJSON(raw json.RawMessage, secrets ...string) json.RawMes
 	if decoder.Decode(&value) != nil {
 		return nil
 	}
-	safe, _ := json.Marshal(c.safeValue(value, c.masker(secrets...)))
+	safe, err := json.Marshal(c.safeValue(value, c.masker(secrets...)))
+	if err != nil {
+		return nil
+	}
 	return safe
 }
 

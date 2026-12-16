@@ -131,9 +131,14 @@ func (c *Controller) taskFor(w http.ResponseWriter, r *http.Request, canDecide b
 
 func writeJSON(w http.ResponseWriter, status int, result any) {
 	noStore(w)
+	data, err := json.Marshal(result)
+	if err != nil {
+		http.Error(w, "Could not encode the Didox response", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(result)
+	_, _ = w.Write(data)
 }
 
 func writeFailure(w http.ResponseWriter, r *http.Request, err error) {
@@ -324,7 +329,10 @@ func (c *Controller) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, err := readSubmission(w, r)
-	var in struct{ State, PKCS7 string }
+	var in struct {
+		State string `json:"state"`
+		PKCS7 string `json:"pkcs7"`
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err != nil || dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || len(in.PKCS7) > didox.MaxSignedForm {

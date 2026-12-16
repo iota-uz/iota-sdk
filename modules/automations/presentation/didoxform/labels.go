@@ -31,6 +31,9 @@ func widgetLabels(ctx context.Context) string {
 	for name, ru := range browserLabels {
 		labels[name] = tr(ctx, name, ru)
 	}
-	data, _ := json.Marshal(labels)
+	data, err := json.Marshal(labels)
+	if err != nil {
+		return "{}"
+	}
 	return string(data)
 }

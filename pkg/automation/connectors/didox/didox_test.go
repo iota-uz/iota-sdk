@@ -3,7 +3,6 @@ package didox
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -118,7 +117,7 @@ func TestPollRefusalStopsPasswordAttempts(t *testing.T) {
 			assert.Equal(t, tc.reason, changed.StatusReason)
 			assert.Equal(t, int32(1), calls.Load())
 			_, err = c.CheckSavedCredentials(ctx, s.TenantID, s.ConnectionID)
-			assert.ErrorIs(t, err, connectors.ErrNeedsReauth)
+			require.ErrorIs(t, err, connectors.ErrNeedsReauth)
 			assert.Equal(t, int32(1), calls.Load())
 		})
 	}
@@ -133,15 +132,15 @@ func TestCachedCompanyTokenIsRefreshedOnceAfter401(t *testing.T) {
 			_, _ = io.WriteString(w, `{"token":"personal-token","name":"Test Person"}`)
 		case "/v1/auth/company/111111111/login/ru":
 			company.Add(1)
-			assert.Equal(t, "personal-token", r.Header.Get("user-key"))
+			assert.Equal(t, "personal-token", r.Header.Get("User-Key"))
 			_, _ = io.WriteString(w, `{"token":"company-token","name":"Test Company"}`)
 		case "/v1/documents/" + documentID:
 			documents.Add(1)
-			if r.Header.Get("user-key") == "expired-early" {
+			if r.Header.Get("User-Key") == "expired-early" {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			assert.Equal(t, "company-token", r.Header.Get("user-key"))
+			assert.Equal(t, "company-token", r.Header.Get("User-Key"))
 			_, _ = fmt.Fprintf(w, `{"data":{"document":{"doc_id":%q,"doctype":"005","doc_status":2,"owner":0},"json":{"test":true,"password":"test-password","echo":"company-token and partner-secret"}}}`, documentID)
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -261,7 +260,7 @@ func TestCreateDraftLostResponseIsNeverReplayed(t *testing.T) {
 	_, err := node.Execute(t.Context(), catalog.CallInput{TenantID: s.TenantID, Connection: &cn,
 		Params: map[string]any{"doctype": "005", "payload": map[string]any{"ActDoc": map[string]any{"ActNo": "12"}}}})
 	var callErr *catalog.CallError
-	require.True(t, errors.As(err, &callErr))
+	require.ErrorAs(t, err, &callErr)
 	assert.Equal(t, catalog.CallOutcomeUnknown, callErr.Code)
 	assert.Equal(t, int32(1), calls.Load())
 }
@@ -306,12 +305,15 @@ func TestDraftNodesAndPDFUseDidoxWireFormat(t *testing.T) {
 	var updates atomic.Int32
 	pdf := []byte("%PDF-1.4\n")
 	c, store, session, now := setup(t, func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "cached", r.Header.Get("user-key"))
+		assert.Equal(t, "cached", r.Header.Get("User-Key"))
 		switch r.URL.Path {
 		case "/v1/documents/000/create/ru", "/v1/documents/" + documentID + "/update/000/ru":
-			require.Equal(t, http.MethodPost, r.Method)
+			assert.Equal(t, http.MethodPost, r.Method)
 			raw, err := io.ReadAll(r.Body)
-			require.NoError(t, err)
+			if !assert.NoError(t, err) {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			assert.JSONEq(t, `{"data":{"BuyerTin":"111111111","Document":{"DocumentName":"Transfer","DocumentNo":"25"}},"document":"data:application/pdf;base64,JVBERi0xLjQK"}`, string(raw))
 			if strings.Contains(r.URL.Path, "/update/") {
 				updates.Add(1)
@@ -358,7 +360,7 @@ func TestDraftNodesAndPDFUseDidoxWireFormat(t *testing.T) {
 	output, err := call(3, map[string]any{"document_id": documentID, "locale": "uz"})
 	require.NoError(t, err)
 	assert.Equal(t, uploads.id.String(), output.Output["upload_id"])
-	assert.Equal(t, float64(len(pdf)), output.Output["size"])
+	assert.InDelta(t, len(pdf), output.Output["size"], 0)
 	assert.Equal(t, session.TenantID, uploads.tenant)
 	assert.Equal(t, pdf, uploads.body)
 }

@@ -171,7 +171,7 @@ func (c *Connector) exchange(ctx context.Context, id uuid.UUID, key, locale stri
 	req.Header.Set("Partner-Authorization", c.config.Platform.PartnerToken)
 	req.Header.Set("Accept-Language", locale)
 	if key != "" {
-		req.Header.Set("user-key", key)
+		req.Header.Set("User-Key", key)
 	}
 	if in.body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -183,7 +183,7 @@ func (c *Connector) exchange(ctx context.Context, id uuid.UUID, key, locale stri
 		}
 		return response{}, &catalog.CallError{Code: catalog.CallUnavailable, Message: "Could not reach Didox", Retryable: true}
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
 	if err != nil || len(b) > maxResponse {
 		if in.mutation && res.StatusCode/100 == 2 {
