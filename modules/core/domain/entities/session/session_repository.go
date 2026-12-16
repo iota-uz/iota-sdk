@@ -40,13 +40,17 @@ type Repository interface {
 	GetAll(ctx context.Context) ([]Session, error)
 	GetPaginated(ctx context.Context, params *FindParams) ([]Session, error)
 	GetByToken(ctx context.Context, token string) (Session, error)
+	// GetByReference resolves a revocation identifier and requires tenant scope.
+	GetByReference(ctx context.Context, reference string) (Session, error)
 	GetByTokenAnyTenant(ctx context.Context, token string) (Session, error)
 	GetByTokenAndAudience(ctx context.Context, token string, audience SessionAudience) (Session, error)
 	GetByUserID(ctx context.Context, userID uint) ([]Session, error)
 	Create(ctx context.Context, user Session) error
 	Update(ctx context.Context, user Session) error
+	UpdateByReference(ctx context.Context, reference string, data Session) error
 	UpdateStatus(ctx context.Context, id uint, status SessionStatus) error
 	Delete(ctx context.Context, token string) error
+	DeleteByReference(ctx context.Context, reference string) error
 	DeleteByUserID(ctx context.Context, userID uint) ([]Session, error)
 	DeleteAllExceptToken(ctx context.Context, userID uint, exceptToken string) (int, error)
 }
