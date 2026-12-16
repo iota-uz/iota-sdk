@@ -661,6 +661,9 @@
     "Warehouse": "Омбор",
     "Website": "Veb-sayt"
   },
+  "SystemInfo": {
+    "DiskQuotaUnavailable": "Диск квотаси мавжуд эмас"
+  },
   "NavigationLinks": {
     "QuickLinks": "Тезкор ҳаволалар",
     "Dashboard": "Бошқарув панели",
