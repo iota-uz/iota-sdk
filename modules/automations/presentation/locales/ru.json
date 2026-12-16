@@ -69,6 +69,22 @@
     }
   },
   "Automations": {
+    "NodeTitles": {
+      "end": "Завершить",
+      "eskiz.send_sms": "Отправить СМС (Eskiz)",
+      "twilio.send_sms": "Отправить СМС (Twilio)",
+      "telegram.send": "Telegram: отправить сообщение",
+      "telegram.ask": "Telegram: задать вопрос с кнопками",
+      "telegram.read": "Telegram: ожидать сообщение"
+    },
+    "OutcomeLabels": {
+      "sent": "Отправлено",
+      "failed": "Ошибка",
+      "not_sent": "Не отправлено",
+      "received": "Получено",
+      "timeout": "Время истекло",
+      "no_recipients": "Нет получателей"
+    },
     "Integrations": {
       "Title": "Интеграции",
       "Subtitle": "Аккаунты во внешних сервисах, с которыми работают ваши автоматизации.",

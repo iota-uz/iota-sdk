@@ -57,6 +57,10 @@ type Formula struct {
 // BuildFormula converts an authored spec to its wire form. Invalid markup never
 // fails the document: the error is logged and the wire formula is flagged.
 func BuildFormula(owner string, spec *formula.Spec) *Formula {
+	return buildFormula(owner, spec, func(code string) string { return defaultCurrencySymbol(code, "") })
+}
+
+func buildFormula(owner string, spec *formula.Spec, resolveSymbol func(string) string) *Formula {
 	if spec == nil || strings.TrimSpace(spec.Latex) == "" {
 		return nil
 	}
@@ -71,7 +75,7 @@ func BuildFormula(owner string, spec *formula.Spec) *Formula {
 			variable.Ref = &FormulaRef{Kind: FormulaRefKind(v.Ref.Kind), Name: v.Ref.Name, Availability: v.Ref.Availability}
 		}
 		if v.Format != nil {
-			if converted, ok := convertFormat(*v.Format); ok {
+			if converted, ok := convertFormat(*v.Format, resolveSymbol); ok {
 				variable.Format = &converted
 			}
 		}

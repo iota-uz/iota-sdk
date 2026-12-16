@@ -613,7 +613,7 @@ func TestSessionController_RevokeUserSession(t *testing.T) {
 		}
 
 		// Revoke the session
-		suite.DELETE(fmt.Sprintf("/sessions/%s", testToken)).
+		suite.DELETE(fmt.Sprintf("/sessions/%s", session.TokenReference(testToken))).
 			Assert(t).
 			ExpectStatus(http.StatusOK)
 
@@ -637,7 +637,7 @@ func TestSessionController_RevokeUserSession(t *testing.T) {
 
 		nonExistentToken := "non-existent-session-token"
 
-		suite.DELETE(fmt.Sprintf("/sessions/%s", nonExistentToken)).
+		suite.DELETE(fmt.Sprintf("/sessions/%s", session.TokenReference(nonExistentToken))).
 			Assert(t).
 			ExpectStatus(http.StatusNotFound) // Session not found
 	})
@@ -847,7 +847,7 @@ func TestSessionController_Permissions(t *testing.T) {
 		}
 
 		// Can revoke session
-		suite.DELETE(fmt.Sprintf("/sessions/%s", testToken)).
+		suite.DELETE(fmt.Sprintf("/sessions/%s", session.TokenReference(testToken))).
 			Assert(t).
 			ExpectStatus(http.StatusOK)
 	})

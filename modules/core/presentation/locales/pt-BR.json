@@ -661,6 +661,9 @@
     "Warehouse": "Armazém",
     "Website": "Site"
   },
+  "SystemInfo": {
+    "DiskQuotaUnavailable": "Cota de disco indisponível"
+  },
   "NavigationLinks": {
     "QuickLinks": "Links rápidos",
     "Dashboard": "Painel",

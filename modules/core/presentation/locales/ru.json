@@ -661,6 +661,9 @@
     "Warehouse": "Склад",
     "Website": "Веб-сайт"
   },
+  "SystemInfo": {
+    "DiskQuotaUnavailable": "Квота диска недоступна"
+  },
   "NavigationLinks": {
     "QuickLinks": "Быстрые ссылки",
     "Dashboard": "Панель управления",

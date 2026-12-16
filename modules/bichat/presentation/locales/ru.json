@@ -275,6 +275,7 @@
       "NewMessages": "Новые сообщения"
     },
     "Chat": {
+      "UntitledSession": "Сессия без названия",
       "NewChat": "Новый чат",
       "GoBack": "Назад",
       "Pinned": "Закреплено",

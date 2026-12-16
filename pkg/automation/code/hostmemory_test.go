@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	kafig "github.com/iota-uz/kafig/kafig-go"
 )
 
 // heapPeak samples the live Go heap (as of each collection) while fn runs and returns its peak growth.
@@ -165,14 +167,17 @@ func TestQueueTimeoutIsErrBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = eng.Close(context.Background()) }()
-	slow := mustCompile(t, LangJS, `export default async () => { const end = Date.now() + 400; while (Date.now() < end) {} return { outcome: "done" } }`)
-	go func() { _, _ = eng.Run(context.Background(), slow, RunInput{Outcomes: []string{"done"}}) }()
-	time.Sleep(100 * time.Millisecond)
-	start := time.Now()
-	_, err = eng.Run(context.Background(), slow, RunInput{Outcomes: []string{"done"}})
-	if !errors.Is(err, ErrBusy) || time.Since(start) > 200*time.Millisecond {
-		t.Fatalf("got %v after %s", err, time.Since(start))
+	t.Cleanup(func() { _ = eng.Close(context.Background()) })
+	running, resume := runUntilLog(t, eng, `return { outcome: "done" }`)
+
+	c := mustCompile(t, LangJS, `export default async () => ({ outcome: "done" })`)
+	_, err = eng.Run(context.Background(), c, RunInput{Outcomes: []string{"done"}})
+	if !errors.Is(err, ErrBusy) {
+		t.Fatalf("queued run returned %v, want ErrBusy", err)
+	}
+	resume()
+	if err := <-running; err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -181,15 +186,59 @@ func TestCloseDuringARunIsAHostError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := mustCompile(t, LangJS, `export default async () => { for (;;) {} }`)
-	go func() {
-		time.Sleep(100 * time.Millisecond)
-		_ = eng.Close(context.Background())
-	}()
-	res, err := eng.Run(context.Background(), c, RunInput{Outcomes: []string{"done"}, Limits: Limits{Timeout: 5 * time.Second}})
-	if err == nil {
-		t.Fatalf("no host error, result %+v", res.Err)
+	t.Cleanup(func() { _ = eng.Close(context.Background()) })
+	running, resume := runUntilLog(t, eng, `for (;;) {}`)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := eng.Close(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Close while the instance is in a host call returned %v, want context.Canceled", err)
 	}
+	resume()
+	ctx, cancel = context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := eng.Close(ctx); err != nil {
+		t.Fatalf("waiting for shutdown: %v", err)
+	}
+	if err := <-running; !errors.Is(err, errClosed) {
+		t.Fatalf("interrupted run returned %v, want errClosed", err)
+	}
+}
+
+type blockingLogSink struct {
+	started chan struct{}
+	resume  chan struct{}
+}
+
+func (s blockingLogSink) Log(_, _ string) {
+	close(s.started)
+	<-s.resume
+}
+
+func runUntilLog(t *testing.T, eng Engine, body string) (<-chan error, func()) {
+	t.Helper()
+	sink := blockingLogSink{started: make(chan struct{}), resume: make(chan struct{})}
+	resume := sync.OnceFunc(func() { close(sink.resume) })
+	t.Cleanup(resume)
+	script := mustCompile(t, LangJS, `export default async (_, env) => { env.log("started"); `+body+` }`)
+	result := make(chan error, 1)
+	go func() {
+		res, err := eng.Run(context.Background(), script, RunInput{
+			Outcomes: []string{"done"}, Logger: sink, Limits: Limits{Timeout: 15 * time.Second},
+		})
+		if err == nil && res.Err != nil {
+			err = res.Err
+		}
+		result <- err
+	}()
+	select {
+	case <-sink.started:
+	case err := <-result:
+		t.Fatalf("run finished before logging: %v", err)
+	case <-time.After(15 * time.Second):
+		t.Fatal("run never reached the log call")
+	}
+	return result, resume
 }
 
 // Header-heavy requests are bounded by their exact staged bytes, whatever the code did to the built-ins
@@ -242,38 +291,66 @@ func TestHostMemoryHeaderHeavyFetches(t *testing.T) {
 
 // A compile left unfinished by the run that started it keeps that run's slot until it ends.
 func TestUnfinishedCompileKeepsItsSlot(t *testing.T) {
-	eng, err := NewEngine(context.Background(), WithMaxConcurrent(1), WithQueueTimeout(5*time.Millisecond))
+	raw, err := NewEngine(context.Background(), WithMaxConcurrent(1), WithQueueTimeout(50*time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = eng.Close(context.Background()) }()
-	trivial := mustCompile(t, LangJS, `export default async () => ({ outcome: "done" })`)
-	in := RunInput{Outcomes: []string{"done"}}
-	if _, err := eng.Run(context.Background(), trivial, in); err != nil { // its bytecode is cached now
-		t.Fatal(err)
+	eng := raw.(*engine)
+	t.Cleanup(func() { _ = eng.Close(context.Background()) })
+	resume := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(resume) })
+	t.Cleanup(unblock)
+	started := make(chan context.Context, 1)
+	eng.rt = blockingCompiler{sandboxRuntime: eng.rt, started: started, resume: resume}
+
+	script := mustCompile(t, LangJS, `export default async () => ({ outcome: "done" })`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := eng.Run(ctx, script, RunInput{Outcomes: []string{"done"}})
+		result <- err
+	}()
+	var compileCtx context.Context
+	select {
+	case compileCtx = <-started:
+	case err := <-result:
+		t.Fatalf("run finished before compile started: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("compile did not start")
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "// %d\n", time.Now().UnixNano())
-	for i := 0; b.Len() < MaxSourceChars-200; i++ {
-		fmt.Fprintf(&b, "globalThis.v%d = [%d, { k: %d > 1 }];\n", i, i, i)
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("run returned %v, want context.Canceled", err)
 	}
-	b.WriteString(`export default async () => ({ outcome: "done" })`)
-	big := mustCompile(t, LangJS, b.String())
-	res, err := eng.Run(context.Background(), big, RunInput{Outcomes: []string{"done"}, Limits: Limits{Timeout: time.Millisecond}})
-	if err != nil || res.Err == nil {
-		t.Fatalf("big run: %v %+v", err, res)
-	}
-	if _, err := eng.Run(context.Background(), trivial, in); !errors.Is(err, ErrBusy) {
+	if _, err := eng.Run(context.Background(), script, RunInput{}); !errors.Is(err, ErrBusy) {
 		t.Fatalf("a run took the slot of an unfinished compile: %v", err)
 	}
-	deadline := time.Now().Add(compileTimeout)
-	for {
-		if _, err := eng.Run(context.Background(), trivial, in); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the slot never came back")
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := eng.Close(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Close with a blocked compile returned %v, want context.Canceled", err)
 	}
+	select {
+	case <-compileCtx.Done():
+		if !errors.Is(compileCtx.Err(), context.Canceled) {
+			t.Fatalf("compile ended with %v, want context.Canceled", compileCtx.Err())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not cancel the compile")
+	}
+	unblock()
+	if err := eng.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type blockingCompiler struct {
+	sandboxRuntime
+	started chan<- context.Context
+	resume  <-chan struct{}
+}
+
+func (c blockingCompiler) Compile(ctx context.Context, _ string, _ ...kafig.EvalOption) ([]byte, error) {
+	c.started <- ctx
+	<-c.resume
+	return nil, ctx.Err()
 }

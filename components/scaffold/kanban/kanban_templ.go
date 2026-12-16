@@ -355,7 +355,7 @@ func Content[C Card](cfg *Config[C]) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "\" x-model=\"card.newIndex\"></div><div class=\"flex bg-gray-200 rounded-lg h-full overflow-hidden\"><div class=\"w-full overflow-x-auto overscroll-x-contain [touch-action:pan-x_pinch-zoom] [-webkit-overflow-scrolling:touch]\"><ol class=\"flex w-max min-w-full divide-x divide-subtle\" x-sort.ghost x-sort:config=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "\" x-model=\"card.newIndex\"></div><div class=\"flex min-w-0 bg-surface-400 rounded-lg h-full overflow-hidden\"><div class=\"w-full min-w-0 overflow-x-auto overscroll-x-contain [touch-action:pan-x_pinch-zoom] [-webkit-overflow-scrolling:touch]\"><ol class=\"flex divide-x divide-subtle\" x-sort.ghost x-sort:config=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -386,7 +386,7 @@ func Content[C Card](cfg *Config[C]) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "\" x-sort:item class=\"flex w-72 shrink-0 flex-col gap-2 p-3\"><header class=\"font-medium\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "\" x-sort:item class=\"flex min-w-0 basis-72 shrink-0 flex-col gap-2 p-3\"><header class=\"font-medium\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

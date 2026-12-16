@@ -52,9 +52,13 @@ const DUMMY_WIDTH = 16
 const DUMMY_GAP = 24
 const MAX_ROW_GAP = 160
 
-export function itemSize(graph: AutomationGraph, catalog: EditorCatalog, id: string): { width: number; height: number } {
+export function itemGeometry(graph: AutomationGraph, catalog: EditorCatalog, id: string): CardGeometry {
   const ref = findItem(graph, id)
-  const geometry = cardGeometry(itemOutcomes(graph, catalog, id), ref?.kind === 'node')
+  return cardGeometry(itemOutcomes(graph, catalog, id), ref?.kind === 'node', catalog.outcome_labels)
+}
+
+export function itemSize(graph: AutomationGraph, catalog: EditorCatalog, id: string): { width: number; height: number } {
+  const geometry = itemGeometry(graph, catalog, id)
   return { width: geometry.width, height: geometry.height }
 }
 
@@ -66,9 +70,7 @@ export function itemRect(graph: AutomationGraph, catalog: EditorCatalog, layout:
 
 /** Where the edge of an outcome leaves a card, relative to the card; null when it has no such outcome. */
 export function portOffset(graph: AutomationGraph, catalog: EditorCatalog, id: string, outcome: string): XY | null {
-  const ref = findItem(graph, id)
-  if (!ref) return null
-  const geometry = cardGeometry(itemOutcomes(graph, catalog, id), ref.kind === 'node')
+  const geometry = itemGeometry(graph, catalog, id)
   return geometry.outcomes.find((slot) => slot.outcome === outcome)?.handle ?? null
 }
 
@@ -181,8 +183,8 @@ function analyse(graph: AutomationGraph, catalog: EditorCatalog): Flow {
   const idSet = new Set(ids)
   const back = backEdges(graph)
   const geometry = new Map<string, CardGeometry>()
-  for (const trigger of graph.triggers) geometry.set(trigger.id, cardGeometry(itemOutcomes(graph, catalog, trigger.id), false))
-  for (const node of graph.nodes) geometry.set(node.id, cardGeometry(itemOutcomes(graph, catalog, node.id), true))
+  for (const trigger of graph.triggers) geometry.set(trigger.id, itemGeometry(graph, catalog, trigger.id))
+  for (const node of graph.nodes) geometry.set(node.id, itemGeometry(graph, catalog, node.id))
   const out = new Map<string, Link[]>(ids.map((id) => [id, []]))
   const inn = new Map<string, Link[]>(ids.map((id) => [id, []]))
   for (const edge of graph.edges) {
