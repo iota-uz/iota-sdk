@@ -47,12 +47,14 @@ const (
 type Reason string
 
 const (
-	ReasonAuth      Reason = "auth"
-	ReasonNetwork   Reason = "network"
-	ReasonRateLimit Reason = "rate_limit"
-	ReasonConfig    Reason = "config"
-	ReasonReauth    Reason = "reauth"
-	ReasonUnknown   Reason = "unknown"
+	ReasonAuth          Reason = "auth"
+	ReasonNetwork       Reason = "network"
+	ReasonRateLimit     Reason = "rate_limit"
+	ReasonConfig        Reason = "config"
+	ReasonReauth        Reason = "reauth"
+	ReasonUnknown       Reason = "unknown"
+	ReasonDidoxReauth   Reason = "didox_reauth"
+	ReasonAccountLocked Reason = "account_locked"
 )
 
 // ErrorCode is the refusal of an action that the screen explains.

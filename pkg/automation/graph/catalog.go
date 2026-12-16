@@ -273,6 +273,8 @@ func CheckDryRun(n NodeSpec) error {
 type ParamRef struct {
 	Param string `json:"param"`
 	Field string `json:"field,omitempty"`
+	// Map translates a configured value to its outcome. Unmapped values have no outcome.
+	Map map[string]string `json:"map,omitempty"`
 }
 
 // ExprParam is a CEL expression inside params and the type it must have.
