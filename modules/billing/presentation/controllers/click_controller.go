@@ -2,7 +2,9 @@
 package controllers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/gorilla/mux"
@@ -72,16 +74,31 @@ func (c *ClickController) Prepare(
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
-	if len(entities) != 1 {
-		logger.WithFields(logrus.Fields{
-			"merchant_trans_id": dto.MerchantTransId,
-			"count":             len(entities),
-		}).Error("Unexpected number of transactions found")
+	if len(entities) == 0 {
+		logger.WithField("merchant_trans_id", dto.MerchantTransId).Error("Transaction not found")
 		http.Error(w, "Transaction not found or ambiguous", http.StatusBadRequest)
 		return
 	}
 
-	entity := entities[0]
+	// The signature is checked with the key of the merchant account each candidate is bound to; only the
+	// transaction whose account signed the request is processed.
+	entity, status := c.authenticate(r.Context(), entities, dto.ServiceId, func(entity billing.Transaction, account billing.ClickCredentials) bool {
+		clickDetails, ok := entity.Details().(details.ClickDetails)
+		return ok && clickauth.ValidatePrepareSignString(
+			dto.SignString,
+			dto.ClickTransId,
+			account.ServiceID,
+			account.SecretKey,
+			clickDetails.MerchantTransID(),
+			entity.Amount().Quantity(),
+			dto.Action,
+			dto.SignTime,
+		)
+	}, logger)
+	if entity == nil {
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
 
 	if entity.Gateway() != billing.Click {
 		logger.WithFields(logrus.Fields{
@@ -96,21 +113,6 @@ func (c *ClickController) Prepare(
 	if !ok {
 		logger.Error("Details is not of type ClickDetails")
 		http.Error(w, "Invalid details type", http.StatusInternalServerError)
-		return
-	}
-
-	if !clickauth.ValidatePrepareSignString(
-		dto.SignString,
-		dto.ClickTransId,
-		c.click.ServiceID,
-		c.click.SecretKey,
-		clickDetails.MerchantTransID(),
-		entity.Amount().Quantity(),
-		dto.Action,
-		dto.SignTime,
-	) {
-		logger.WithField("click_trans_id", dto.ClickTransId).Error("Invalid signature in Prepare request")
-		http.Error(w, "Invalid signature", http.StatusBadRequest)
 		return
 	}
 
@@ -221,16 +223,30 @@ func (c *ClickController) Complete(
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
-	if len(entities) != 1 {
-		logger.WithFields(logrus.Fields{
-			"merchant_trans_id": dto.MerchantTransId,
-			"count":             len(entities),
-		}).Error("Unexpected number of transactions found")
+	if len(entities) == 0 {
+		logger.WithField("merchant_trans_id", dto.MerchantTransId).Error("Transaction not found")
 		http.Error(w, "Transaction not found or ambiguous", http.StatusBadRequest)
 		return
 	}
 
-	entity := entities[0]
+	entity, status := c.authenticate(r.Context(), entities, dto.ServiceId, func(entity billing.Transaction, account billing.ClickCredentials) bool {
+		clickDetails, ok := entity.Details().(details.ClickDetails)
+		return ok && clickauth.ValidateCompleteSignString(
+			dto.SignString,
+			clickDetails.PaymentID(),
+			account.ServiceID,
+			account.SecretKey,
+			clickDetails.MerchantTransID(),
+			clickDetails.MerchantPrepareID(),
+			entity.Amount().Quantity(),
+			dto.Action,
+			dto.SignTime,
+		)
+	}, logger)
+	if entity == nil {
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
 
 	if entity.Gateway() != billing.Click {
 		logger.WithFields(logrus.Fields{
@@ -245,22 +261,6 @@ func (c *ClickController) Complete(
 	if !ok {
 		logger.Error("Details is not of type ClickDetails")
 		http.Error(w, "Invalid details type", http.StatusInternalServerError)
-		return
-	}
-
-	if !clickauth.ValidateCompleteSignString(
-		dto.SignString,
-		clickDetails.PaymentID(),
-		c.click.ServiceID,
-		c.click.SecretKey,
-		clickDetails.MerchantTransID(),
-		clickDetails.MerchantPrepareID(),
-		entity.Amount().Quantity(),
-		dto.Action,
-		dto.SignTime,
-	) {
-		logger.WithField("click_trans_id", clickDetails.PaymentID()).Error("Invalid signature in Complete request")
-		http.Error(w, "Invalid signature", http.StatusBadRequest)
 		return
 	}
 
@@ -329,5 +329,54 @@ func (c *ClickController) Complete(
 		logger.WithError(err).Error("Failed to write JSON response in Complete")
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
+	}
+}
+
+// authenticate picks, among the transactions a callback's merchant_trans_id names, the one whose merchant
+// account signed it: the account the transaction is bound to (billing.CredentialsResolver.ForTransaction),
+// never the environment's or the company's newer one. The callback's service_id must be that account's.
+// It returns nil and the HTTP status to answer when no transaction, or more than one, matches.
+func (c *ClickController) authenticate(
+	ctx context.Context,
+	candidates []billing.Transaction,
+	serviceID int64,
+	signed func(billing.Transaction, billing.ClickCredentials) bool,
+	logger *logrus.Entry,
+) (billing.Transaction, int) {
+	var (
+		matched     []billing.Transaction
+		unavailable bool
+	)
+	for _, candidate := range candidates {
+		if candidate.Gateway() != billing.Click {
+			continue
+		}
+		creds, err := c.billingService.Credentials().ForTransaction(ctx, candidate)
+		if errors.Is(err, billing.ErrCredentialsUnavailable) {
+			unavailable = true
+			logger.WithError(err).WithField("billing_transaction_id", candidate.ID()).Error("Click credentials of the transaction cannot be resolved")
+			continue
+		}
+		if err != nil {
+			logger.WithError(err).WithField("billing_transaction_id", candidate.ID()).Warn("Click transaction has no merchant credentials")
+			continue
+		}
+		if creds.Click.ServiceID == serviceID && signed(candidate, *creds.Click) {
+			matched = append(matched, candidate)
+		}
+	}
+	// An unresolved candidate might be the one that signed: an outage is answered as such (Click retries)
+	// whatever the other candidates matched.
+	switch {
+	case unavailable:
+		return nil, http.StatusServiceUnavailable
+	case len(matched) > 1:
+		logger.WithField("count", len(matched)).Error("Click callback matches transactions of several merchants")
+		return nil, http.StatusBadRequest
+	case len(matched) == 1:
+		return matched[0], http.StatusOK
+	default:
+		logger.WithField("service_id", serviceID).Error("Invalid signature in Click request")
+		return nil, http.StatusBadRequest
 	}
 }

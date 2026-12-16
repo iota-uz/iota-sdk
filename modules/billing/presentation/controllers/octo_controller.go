@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"time"
 
@@ -78,21 +77,17 @@ func (c *OctoController) Handle(
 		return
 	}
 
-	if err := c.validateSignature(&notification, logger); err != nil {
-		http.Error(w, errMsgInternalServerError, http.StatusInternalServerError)
-		return
-	}
-
-	// Find transaction
-	entity, err := c.findTransaction(r.Context(), &notification, logger)
-	if err != nil {
-		statusCode := http.StatusInternalServerError
-		errMsg := errMsgInternalServerError
-		if err.Error() == errMsgTransactionNotFound {
-			statusCode = http.StatusBadRequest
-			errMsg = errMsgTransactionNotFound
+	// Find the payment the notification names and verify the notification with the hash of the shop that
+	// payment is bound to — not the environment's or the company's newer shop. An invalid signature gets
+	// the same answer as an unknown payment, so an unauthenticated caller cannot tell whether its
+	// identifiers name one; only a credentials outage is a server error (Octo retries).
+	entity, status := c.authenticate(r.Context(), &notification, logger)
+	if entity == nil {
+		if status == http.StatusInternalServerError {
+			http.Error(w, errMsgInternalServerError, status)
+			return
 		}
-		http.Error(w, errMsg, statusCode)
+		http.Error(w, errMsgTransactionNotFound, status)
 		return
 	}
 
@@ -160,63 +155,126 @@ func (c *OctoController) parseNotification(r *http.Request, logger *logrus.Entry
 	return notification, nil
 }
 
-// validateSignature verifies the webhook signature
-func (c *OctoController) validateSignature(notification *octoapi.NotificationRequest, logger *logrus.Entry) error {
-	if !octoauth.ValidateSignature(
-		notification.Signature,
-		c.octo.SecretHash,
-		notification.OctoPaymentUUID,
-		notification.Status,
-	) {
-		logger.WithFields(logrus.Fields{
-			"octo_payment_uuid": notification.OctoPaymentUUID,
-			"status":            notification.Status,
-		}).Error("Failed to validate Octo signature")
-		return fmt.Errorf("invalid signature")
-	}
-	return nil
-}
-
-// findTransaction locates the transaction by notification details
-func (c *OctoController) findTransaction(
+// authenticate returns the payment the notification is about, verified with the secret hash of the shop
+// that payment is bound to, and otherwise nil with the HTTP status to answer.
+//
+// A notification names a payment by shop_transaction_id and octo_payment_UUID. A payment claimed before
+// its prepare call whose result was then lost (BillingService.Create) is stored without the uuid; such
+// payments of the shop_transaction_id are candidates too. The signature does not cover
+// shop_transaction_id, so a candidate of that kind is recovered only when Octo itself — asked with the
+// credentials of the shop the payment is bound to (billing.StatusChecker) — reports the notification's uuid
+// for the payment's shop_transaction_id.
+func (c *OctoController) authenticate(
 	ctx context.Context,
 	notification *octoapi.NotificationRequest,
 	logger *logrus.Entry,
-) (billing.Transaction, error) {
-	entities, err := c.billingService.GetByDetailsFields(
-		ctx,
-		billing.Octo,
-		[]billing.DetailsFieldFilter{
-			{
-				Path:     []string{"shop_transaction_id"},
-				Operator: billing.OpEqual,
-				Value:    notification.ShopTransactionId,
-			},
-			{
-				Path:     []string{"octo_payment_uuid"},
-				Operator: billing.OpEqual,
-				Value:    notification.OctoPaymentUUID,
-			},
-		},
-	)
+) (billing.Transaction, int) {
+	candidates, err := c.billingService.GetByDetailsFields(ctx, billing.Octo, []billing.DetailsFieldFilter{
+		{Path: []string{"shop_transaction_id"}, Operator: billing.OpEqual, Value: notification.ShopTransactionId},
+		{Path: []string{"octo_payment_uuid"}, Operator: billing.OpEqual, Value: notification.OctoPaymentUUID},
+	})
+	recovering := false
+	if err == nil && len(candidates) == 0 {
+		candidates, err = c.lostPrepares(ctx, notification.ShopTransactionId)
+		recovering = true
+	}
 	if err != nil {
-		logger.WithError(err).WithFields(logrus.Fields{
-			"shop_transaction_id": notification.ShopTransactionId,
-			"octo_payment_uuid":   notification.OctoPaymentUUID,
-		}).Error("Failed to get transaction")
-		return nil, err
+		logger.WithError(err).WithField("shop_transaction_id", notification.ShopTransactionId).Error("Failed to get transaction")
+		return nil, http.StatusInternalServerError
 	}
 
-	if len(entities) != 1 {
+	var (
+		matched     []billing.Transaction
+		unavailable bool
+	)
+	for _, candidate := range candidates {
+		creds, err := c.billingService.Credentials().ForTransaction(ctx, candidate)
+		if errors.Is(err, billing.ErrCredentialsUnavailable) {
+			unavailable = true
+			logger.WithError(err).WithField("billing_transaction_id", candidate.ID()).Error("Octo credentials of the transaction cannot be resolved")
+			continue
+		}
+		if err != nil {
+			logger.WithError(err).WithField("billing_transaction_id", candidate.ID()).Warn("Octo transaction has no merchant credentials")
+			continue
+		}
+		if creds.Octo.SecretHash != "" && octoauth.ValidateSignature(
+			notification.Signature,
+			creds.Octo.SecretHash,
+			notification.OctoPaymentUUID,
+			notification.Status,
+		) {
+			matched = append(matched, candidate)
+		}
+	}
+	switch {
+	case unavailable:
+		return nil, http.StatusInternalServerError
+	case len(matched) == 1 && recovering:
+		return c.confirmRecovery(ctx, matched[0], notification, logger)
+	case len(matched) == 1:
+		return matched[0], http.StatusOK
+	default:
 		logger.WithFields(logrus.Fields{
 			"shop_transaction_id": notification.ShopTransactionId,
 			"octo_payment_uuid":   notification.OctoPaymentUUID,
-			"count":               len(entities),
-		}).Error("Unexpected number of transactions found")
-		return nil, errors.New(errMsgTransactionNotFound)
+			"candidates":          len(candidates),
+			"matched":             len(matched),
+		}).Error("Octo notification names no payment it is signed for")
+		return nil, http.StatusBadRequest
 	}
+}
 
-	return entities[0], nil
+// confirmRecovery accepts a payment recovered from a lost prepare only when Octo, asked with the bound
+// shop's credentials, reports the notification's uuid for the payment's shop_transaction_id.
+func (c *OctoController) confirmRecovery(
+	ctx context.Context,
+	candidate billing.Transaction,
+	notification *octoapi.NotificationRequest,
+	logger *logrus.Entry,
+) (billing.Transaction, int) {
+	fields := logrus.Fields{
+		"shop_transaction_id": notification.ShopTransactionId,
+		"octo_payment_uuid":   notification.OctoPaymentUUID,
+	}
+	checker, ok := c.billingService.Provider(billing.Octo).(billing.StatusChecker)
+	if !ok {
+		logger.WithFields(fields).Error("Octo notification for a lost prepare cannot be confirmed: no status checker")
+		return nil, http.StatusBadRequest
+	}
+	status, err := checker.CheckStatus(ctx, candidate)
+	if err != nil {
+		logger.WithError(err).WithFields(fields).Error("Octo status check for a lost prepare failed")
+		return nil, http.StatusInternalServerError
+	}
+	octoDetails, _ := candidate.Details().(details.OctoDetails)
+	if status == nil || octoDetails == nil ||
+		status.ProviderPaymentID != notification.OctoPaymentUUID ||
+		status.ShopTransactionID != octoDetails.ShopTransactionID() {
+		logger.WithFields(fields).Error("Octo does not hold the notification's payment under this shop_transaction_id")
+		return nil, http.StatusBadRequest
+	}
+	return candidate, http.StatusOK
+}
+
+// lostPrepares are the bound payments of shopTransactionID that have no Octo payment uuid yet.
+func (c *OctoController) lostPrepares(ctx context.Context, shopTransactionID string) ([]billing.Transaction, error) {
+	if shopTransactionID == "" {
+		return nil, nil
+	}
+	rows, err := c.billingService.GetByDetailsFields(ctx, billing.Octo, []billing.DetailsFieldFilter{
+		{Path: []string{"shop_transaction_id"}, Operator: billing.OpEqual, Value: shopTransactionID},
+	})
+	if err != nil {
+		return nil, err
+	}
+	lost := make([]billing.Transaction, 0, len(rows))
+	for _, row := range rows {
+		if d, ok := row.Details().(details.OctoDetails); ok && d.OctoPaymentUUID() == "" && !row.Merchant().IsZero() {
+			lost = append(lost, row)
+		}
+	}
+	return lost, nil
 }
 
 // updateTransactionFromNotification updates transaction details and status based on notification
@@ -232,7 +290,10 @@ func (c *OctoController) updateTransactionFromNotification(
 		return nil, errors.New(errMsgInvalidDetailsType)
 	}
 
-	// Update details with notification data
+	// Update details with notification data; a payment recovered from a lost prepare learns its uuid here.
+	if octoDetails.OctoPaymentUUID() == "" {
+		octoDetails = octoDetails.SetOctoPaymentUUID(notification.OctoPaymentUUID)
+	}
 	octoDetails = c.updateOctoDetailsFromNotification(octoDetails, notification)
 
 	// Map Octo status to billing status
@@ -404,13 +465,21 @@ func (c *OctoController) checkAndUpdateStatusAsync(
 	logger.WithField("shop_transaction_id", notification.ShopTransactionId).
 		Info("Checking payment status after delay")
 
+	// The status is asked of the shop the payment is bound to.
+	creds, err := c.billingService.Credentials().ForTransaction(ctx, entity)
+	if err != nil {
+		logger.WithError(err).WithField("shop_transaction_id", notification.ShopTransactionId).
+			Warn("Octo credentials of the transaction cannot be resolved")
+		return
+	}
+
 	// Create API client
 	apiClient := c.newAPIClient()
 
 	// Create check status request
 	req := octoapi.NewCheckStatusRequest(
-		c.octo.ShopID,
-		c.octo.Secret,
+		creds.Octo.ShopID,
+		creds.Octo.Secret,
 		notification.ShopTransactionId,
 	)
 

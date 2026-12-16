@@ -165,6 +165,11 @@ type paymeDetails struct {
 	params      map[string]any
 }
 
+// MerchantAccount is the Payme merchant id the checkout was opened under.
+func (d *paymeDetails) MerchantAccount() string {
+	return d.merchantID
+}
+
 func (d *paymeDetails) MerchantID() string {
 	return d.merchantID
 }

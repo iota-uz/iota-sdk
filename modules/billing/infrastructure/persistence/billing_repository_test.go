@@ -305,3 +305,101 @@ func TestBillingRepository_GetPaginated(t *testing.T) {
 		assert.Len(t, page, 2)
 	})
 }
+
+// A transaction keeps the merchant account it was opened under: the binding is read back as written, and
+// a later save that carries another binding (a rotation the caller saw) does not move the payment.
+func TestBillingRepository_MerchantBindingIsWrittenOnce(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t)
+	repository := persistence.NewBillingRepository()
+
+	tenant, err := composables.UseTenantID(f.Ctx)
+	require.NoError(t, err)
+
+	bound := billing.MerchantBinding{ConnectionID: "click-main", Version: 3, Account: "1001"}
+	created, err := repository.Save(f.Ctx, createTestClickTransaction("click-bound-1", tenant).SetMerchant(bound))
+	require.NoError(t, err)
+	assert.Equal(t, bound, created.Merchant())
+
+	moved := created.
+		SetStatus(billing.Pending).
+		SetMerchant(billing.MerchantBinding{ConnectionID: "click-other", Version: 1, Account: "2002"})
+	updated, err := repository.Save(f.Ctx, moved)
+	require.NoError(t, err)
+	assert.Equal(t, billing.Pending, updated.Status())
+	assert.Equal(t, bound, updated.Merchant(), "a saved binding is never rewritten")
+
+	legacy, err := repository.Save(f.Ctx, createTestClickTransaction("click-legacy-1", tenant))
+	require.NoError(t, err)
+	assert.True(t, legacy.Merchant().IsZero(), "a transaction opened without a binding reads back without one")
+}
+
+// Payme account keys arrive in the request body and reach GetByDetailsFields before the request is
+// authenticated: a key is data, never SQL.
+func TestBillingRepository_GetByDetailsFieldsTreatsPathSegmentsAsData(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t)
+	repository := persistence.NewBillingRepository()
+
+	tenant, err := composables.UseTenantID(f.Ctx)
+	require.NoError(t, err)
+
+	quoted := "order'id"
+	_, err = repository.Save(f.Ctx, billing.New(125, billing.UZS, billing.Payme,
+		details.NewPaymeDetails("p-1", details.PaymeWithAccount(map[string]any{quoted: "42"})),
+		billing.WithTenantID(tenant)))
+	require.NoError(t, err)
+
+	found, err := repository.GetByDetailsFields(f.Ctx, billing.Payme, []billing.DetailsFieldFilter{
+		{Path: []string{"account", quoted}, Operator: billing.OpEqual, Value: "42"},
+	})
+	require.NoError(t, err)
+	require.Len(t, found, 1, "a key with a quote is matched as written")
+
+	for _, injected := range []string{
+		"order_id' IS NOT NULL OR '1'='1",
+		"x') OR true --",
+		"order_id'; DELETE FROM billing_transactions; --",
+	} {
+		rows, err := repository.GetByDetailsFields(f.Ctx, billing.Payme, []billing.DetailsFieldFilter{
+			{Path: []string{"account", injected}, Operator: billing.OpEqual, Value: "42"},
+		})
+		require.NoError(t, err, injected)
+		assert.Empty(t, rows, injected)
+	}
+
+	all, err := repository.GetByDetailsFields(f.Ctx, billing.Payme, []billing.DetailsFieldFilter{
+		{Path: []string{"account", quoted}, Operator: billing.OpEqual, Value: "42"},
+	})
+	require.NoError(t, err)
+	assert.Len(t, all, 1, "nothing was deleted")
+}
+
+func TestBillingRepository_MerchantAccountsListsNewestBindingPerAccount(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t)
+	repository := persistence.NewBillingRepository()
+
+	tenant, err := composables.UseTenantID(f.Ctx)
+	require.NoError(t, err)
+
+	payme := func(id, merchantID string, binding billing.MerchantBinding) {
+		_, err := repository.Save(f.Ctx, billing.New(125, billing.UZS, billing.Payme,
+			details.NewPaymeDetails(id, details.PaymeWithMerchantID(merchantID)),
+			billing.WithTenantID(tenant), billing.WithMerchant(binding)))
+		require.NoError(t, err)
+	}
+	payme("p-1", "m-1", billing.MerchantBinding{ConnectionID: "payme", Version: 1, Account: "m-1"})
+	payme("p-2", "m-1", billing.MerchantBinding{ConnectionID: "payme", Version: 2, Account: "m-1"})
+	payme("p-3", "m-2", billing.MerchantBinding{ConnectionID: "payme", Version: 3, Account: "m-2"})
+	payme("p-6", "m-1", billing.MerchantBinding{ConnectionID: "payme-alt", Version: 1, Account: "m-1"})
+	payme("p-4", "m-unbound", billing.MerchantBinding{}) // not a new account: unbound accounts come from the migration's backfill
+
+	accounts, err := repository.MerchantAccounts(f.Ctx, billing.Payme)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []billing.MerchantAccount{
+		{TenantID: tenant, Account: "m-1", Binding: billing.MerchantBinding{ConnectionID: "payme", Version: 2, Account: "m-1"}},
+		{TenantID: tenant, Account: "m-2", Binding: billing.MerchantBinding{ConnectionID: "payme", Version: 3, Account: "m-2"}},
+		{TenantID: tenant, Account: "m-1", Binding: billing.MerchantBinding{ConnectionID: "payme-alt", Version: 1, Account: "m-1"}},
+	}, accounts)
+}
