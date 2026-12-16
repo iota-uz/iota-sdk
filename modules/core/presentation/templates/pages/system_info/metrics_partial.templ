@@ -336,6 +336,10 @@ templ MetricsPartial(vm *viewmodels.SystemInfoViewModel) {
 									@badge.New(badge.Props{Variant: badge.VariantPink, Size: badge.SizeNormal}) {
 										down
 									}
+								} else if capability.Status == "disabled_by_build" || capability.Status == "disabled_by_license" {
+									@badge.New(badge.Props{Variant: badge.VariantGray, Size: badge.SizeNormal}) {
+										{ string(capability.Status) }
+									}
 								} else if capability.Status == "disabled" {
 									@badge.New(badge.Props{Variant: badge.VariantGray, Size: badge.SizeNormal}) {
 										disabled
