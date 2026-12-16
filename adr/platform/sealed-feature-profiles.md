@@ -46,12 +46,19 @@ superseded_by: []
 в `NewBuildContext`.
 
 ```sh
-mkdir -p internal/releaseprofile &&
-go run github.com/iota-uz/iota-sdk/cmd/iota-profile \
-  -profile release/starter.json > internal/releaseprofile/profile.generated.go &&
-go run github.com/iota-uz/iota-sdk/cmd/iota-solid \
-  -module . -catalog web/src/solid-features.generated.ts -profile release/starter.json &&
-pnpm --dir web exec vite build
+(
+  set -e
+  mkdir -p internal/releaseprofile
+  profile_tmp=$(mktemp internal/releaseprofile/.profile.XXXXXX)
+  trap 'rm -f "$profile_tmp"' EXIT
+
+  go run github.com/iota-uz/iota-sdk/cmd/iota-profile \
+    -profile release/starter.json > "$profile_tmp"
+  mv -f "$profile_tmp" internal/releaseprofile/profile.generated.go
+  go run github.com/iota-uz/iota-sdk/cmd/iota-solid \
+    -module . -catalog web/src/solid-features.generated.ts -profile release/starter.json
+  pnpm --dir web exec vite build
+)
 ```
 
 Полный профиль для IOTA ERP указывает `true` для всех продаваемых функций.
