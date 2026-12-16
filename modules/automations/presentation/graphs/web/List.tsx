@@ -4,7 +4,7 @@ import { useApp } from './context'
 import { DisableDialog, ReviewDialog } from './Dialogs'
 import { Icon } from './Icon'
 import {
-  absoluteTime, errorText, graphPath, graphStatus, graphStatusText, readFilters, relativeTime, runIcon, runStatusKey, runTone, triggerIcon, writeFilters,
+  absoluteTime, errorText, graphPath, graphStatus, graphStatusText, readFilters, runIcon, runStatusKey, runTone, triggerIcon, writeFilters,
   type Filters, type ListItem, type ListResult, type StatusFilter,
 } from './model'
 
@@ -141,7 +141,7 @@ export function List(): JSX.Element {
       {(r) => (
         <a class="flex flex-col hover:underline" href={graphPath(app.props.basePath, item.id, { run: r().run_id })} data-testid="last-run">
           <span class={`flex items-center gap-1.5 ${TONE[runTone(r().status)]}`}><Icon name={runIcon(r().status)} />{t(runStatusKey(r().status))}</span>
-          <time class="text-xs text-300 tabular-nums" datetime={r().at} title={absoluteTime(r().at, app.lang)}>{relativeTime(r().at, app.now(), app.lang)}</time>
+          <time class="text-xs text-300 tabular-nums" datetime={r().at}>{absoluteTime(r().at, app.lang)}</time>
         </a>
       )}
     </Show>
@@ -156,7 +156,7 @@ export function List(): JSX.Element {
   const updated = (item: ListItem) => (
     <span class="flex flex-col text-sm">
       <span class="truncate">{item.updated_by}</span>
-      <time class="text-xs text-300 tabular-nums" datetime={item.updated_at} title={absoluteTime(item.updated_at, app.lang)}>{relativeTime(item.updated_at, app.now(), app.lang)}</time>
+      <time class="text-xs text-300 tabular-nums" datetime={item.updated_at}>{absoluteTime(item.updated_at, app.lang)}</time>
     </span>
   )
   const name = (item: ListItem) => (

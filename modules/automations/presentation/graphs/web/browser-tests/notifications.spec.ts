@@ -196,7 +196,7 @@ test('NP2 / AS3: a version saved meanwhile is named with who and when; Â«ReloadÂ
   await dialog.getByTestId('graph-choice').getByText('Notifications: KASKO').click()
   await dialog.getByTestId('node-choice').getByText('Delivery step 1').click()
   await dialog.getByTestId('configure-submit').click()
-  await expect(dialog.getByTestId('configure-conflict')).toContainText('Changed by Aziz Rakhimov at Nov 20, 2026')
+  await expect(dialog.getByTestId('configure-conflict')).toContainText('Changed by Aziz Rakhimov at 20.11.2026 09:10')
   await expect(dialog.getByTestId('configure-submit')).toBeDisabled()
   await dialog.getByTestId('configure-reload').click()
   await expect(dialog.getByTestId('configure-conflict')).toHaveCount(0)

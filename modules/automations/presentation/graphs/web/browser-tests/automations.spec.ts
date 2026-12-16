@@ -6,7 +6,6 @@ import { expectNoA11yViolations } from '../../../../../../web/testing/src/a11y'
  * (AL1–AL10) and the standard's states, with axe and screenshots against the Linux baseline.
  */
 
-// Relative times («4 hours ago») are part of the screenshots: the clock is the fixture's.
 test.beforeEach(async ({ page }) => { await page.clock.setFixedTime(new Date('2026-11-20T10:00:00Z')) })
 
 const DIGEST = '00000000-0000-4000-8000-0000000000a1'
@@ -83,6 +82,24 @@ test('AL1: triggers by meaning, status in words, search and filter in the URL', 
   await expect(page.getByTestId('search')).toHaveValue('daily')
   await expect(page.getByRole('button', { name: 'Need attention' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId(`row-${DIGEST}`)).toBeVisible()
+})
+
+test.describe('AL: timestamps in the browser time zone', () => {
+  test.use({ timezoneId: 'Asia/Tashkent' })
+
+  for (const [width, layout] of [[1440, 'row'], [390, 'card']] as const) {
+    test(`shows exact last-run and updated times on the ${layout}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/')
+      const item = page.getByTestId(`${layout}-${DIGEST}`)
+      const lastRun = item.locator('time[datetime="2026-11-20T09:00:00Z"]')
+      const updated = item.locator('time[datetime="2026-11-20T08:00:00Z"]')
+      await expect(lastRun).toBeVisible()
+      await expect(lastRun).toHaveText('20.11.2026 14:00')
+      await expect(updated).toBeVisible()
+      await expect(updated).toHaveText('20.11.2026 13:00')
+    })
+  }
 })
 
 test('AL2: without Automations.Author there is no create button in the DOM', async ({ page }) => {
@@ -813,7 +830,9 @@ test.describe('state panel', () => {
     await expect(panel.getByTestId('state-list').locator('li')).toHaveCount(3)
     await expect(panel.getByTestId('state-total')).toHaveText('3 of 10000 keys')
     await expect(panel.locator('[data-key="release:v2.4"]')).toContainText('does not expire')
-    await expect(panel.locator('[data-key="chat:42"]')).toContainText('"task":"T-17"')
+    const chat = panel.locator('[data-key="chat:42"]')
+    await expect(chat).toContainText('"task":"T-17"')
+    await expect(chat.getByText('changed 20.11.2026 09:00', { exact: false })).toBeVisible()
     await expectNoA11yViolations(page, { include: ['[data-testid="state-panel"]'] })
 
     await panel.getByTestId('state-search').fill('chat')
