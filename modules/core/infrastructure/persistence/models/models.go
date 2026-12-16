@@ -132,15 +132,16 @@ type UploadedImage struct {
 }
 
 type Session struct {
-	Token     string
-	TenantID  string // UUID stored as string
-	UserID    uint
-	ExpiresAt time.Time
-	IP        string
-	UserAgent string
-	CreatedAt time.Time
-	Audience  string
-	Status    string
+	Token          string
+	TenantID       string // UUID stored as string
+	UserID         uint
+	ExpiresAt      time.Time
+	IP             string
+	UserAgent      string
+	CreatedAt      time.Time
+	LastActivityAt time.Time
+	Audience       string
+	Status         string
 }
 
 type AuthenticationLog struct {

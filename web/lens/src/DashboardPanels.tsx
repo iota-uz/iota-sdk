@@ -117,37 +117,7 @@ export function clusterRow(items: LayoutItem[]): LayoutCluster[] {
 /** Beyond this, a strip's cells are slivers whatever the viewport. */
 const metricColumnCap = 6
 
-/**
- * The widest strip on the dashboard, which is how many columns every strip on
- * it is drawn on.
- *
- * A strip is identified by its group id, which is stable per strip, so counting
- * members by id is the same partition the renderer clusters into.
- */
-export function metricColumnCount(rows: LayoutRow[]): number {
-  const sizes = new Map<string, number>()
-  for (const row of rows) {
-    for (const item of row.panels) {
-      for (const group of chainOf(item)) {
-        if (group.kind !== 'metrics') continue
-        sizes.set(group.id, (sizes.get(group.id) ?? 0) + 1)
-      }
-    }
-  }
-  const widest = Math.max(1, ...sizes.values())
-  return Math.min(metricColumnCap, widest)
-}
-
-/**
- * How many of the strip's columns each member occupies.
- *
- * Every strip on a dashboard is drawn on one column grid — that is what makes
- * the vertical rules of a three-member strip and a four-member strip meet
- * instead of zig-zagging past each other. A strip whose member count does not
- * fill its last row hands the leftover columns to the cells that are there, so
- * the row still reaches the card's edge (no half-row of white reading as a card
- * that failed to load) while every seam still lands on a column line.
- */
+/** Spread a partial final row across the available columns. */
 export function metricSpans(count: number, columns: number): number[] {
   const cols = Math.max(1, Math.floor(columns))
   if (count <= 0) return []
@@ -161,13 +131,6 @@ export function metricSpans(count: number, columns: number): number[] {
   }
   return spans
 }
-
-/**
- * The strip's column count. Set once per document from the widest strip so a
- * member can compute its span; 4 is the shape a producer chunks strips into
- * when nothing else is known.
- */
-const MetricColumnsContext = createContext<number>(4)
 
 /**
  * Per-group active-tab memory keyed by group id, held for the dashboard's
@@ -411,17 +374,17 @@ function MetricsGroup(props: {
   panels: Map<string, Panel>
   registry?: PanelRegistry
 }) {
-  const columns = useContext(MetricColumnsContext)
-  // One span per breakpoint: the document's own column count on a wide card,
-  // two columns on a narrow one. The cell carries both, and the sheet picks
-  // which one applies — a container query cannot compute an integer.
-  const spans = metricSpans(props.items.length, columns)
-  const spansNarrow = metricSpans(props.items.length, 2)
+  const columns = createMemo(() => Math.min(metricColumnCap, Math.max(1, props.items.length)))
+  const spans = createMemo(() => metricSpans(props.items.length, columns()))
+  const spansNarrow = createMemo(() => metricSpans(props.items.length, 2))
   return (
     <GroupCard group={props.group} items={props.items} panels={props.panels}>
       {/* Class names stay literal: Tailwind's content scan cannot see an
           interpolated modifier and would drop the rule. */}
-      <div class={`lens-metric-row ${props.group.layout === 'rows' ? 'lens-metric-row-rows' : 'lens-metric-row-columns'}`}>
+      <div
+        class={`lens-metric-row ${props.group.layout === 'rows' ? 'lens-metric-row-rows' : 'lens-metric-row-columns'}`}
+        style={{ '--lens-metric-columns': columns() } as JSX.CSSProperties}
+      >
         <For each={props.items}>
           {(item, index) => {
             const gated = useGatedPanel(() => props.panels.get(item.panelId))
@@ -434,8 +397,8 @@ function MetricsGroup(props: {
               <div
                 class="lens-metric-cell"
                 style={{
-                  '--lens-metric-span': spans[index()] ?? 1,
-                  '--lens-metric-span-2': spansNarrow[index()] ?? 1,
+                  '--lens-metric-span': spans()[index()] ?? 1,
+                  '--lens-metric-span-2': spansNarrow()[index()] ?? 1,
                 } as JSX.CSSProperties}
               >
                 {!panel
@@ -976,7 +939,6 @@ export function DashboardPanels(props: DashboardPanelsProps) {
   }
   const documentEmpty = () => !(document.layout.rows.length > 0 && document.panels.length > 0)
   const empty = (editor?: DashboardEditor) => editor ? editor.session.ids().length === 0 : documentEmpty()
-  const columns = createMemo(() => metricColumnCount(document.layout.rows))
   // Comparison is a property of the dashboard, not of the panels that happen to
   // carry a delta: with it on, every strip reserves the chip's row. Otherwise
   // turning it on grows one strip by 26px and leaves the strip beneath it where
@@ -1023,7 +985,6 @@ export function DashboardPanels(props: DashboardPanelsProps) {
             aria-label={(identityTitle() || (chrome().title === false || chrome().header === false ? documentTitle() : '')) || undefined}
             class={`lens-dashboard${comparing() ? ' lens-dashboard-comparing' : ''}`}
             data-editing={editing() || undefined}
-            style={{ '--lens-metric-columns': columns() } as JSX.CSSProperties}
           >
             <Show when={hasHeader(editor)}>
               <header class="lens-dashboard-header">
@@ -1073,28 +1034,26 @@ export function DashboardPanels(props: DashboardPanelsProps) {
             </Show>
             <Show when={editor && editing()}>{editor!.Notices()}</Show>
             {props.toolbar?.({ get document() { return dashboard.document } })}
-            <MetricColumnsContext.Provider value={columns()}>
-              <PlacementLayoutContext.Provider value={chrome().placements === 'flat' && documentPlacements(document.layout.rows).size > 1 ? 'flat' : 'cards'}>
-                <Show when={!empty(editor)} fallback={<DashboardEmptyState onAdd={editor?.session.host.catalog ? (trigger) => editor.addReport(trigger) : undefined} />}>
-                  <Show fallback={documentRows()} when={editor}>
-                    <ReportPlacementProvider host={editor!.placementHost(placementHost)}>
-                      <DraftLayout
-                        csrf={props.csrf}
-                        editor={editor!}
-                        entrance={entrance}
-                        fetcher={props.fetcher}
-                        filterToday={props.filterToday}
-                        locale={props.locale}
-                        panels={panels()}
-                        registry={props.registry}
-                        rows={document.layout.rows}
-                        theme={theme()}
-                      />
-                    </ReportPlacementProvider>
-                  </Show>
+            <PlacementLayoutContext.Provider value={chrome().placements === 'flat' && documentPlacements(document.layout.rows).size > 1 ? 'flat' : 'cards'}>
+              <Show when={!empty(editor)} fallback={<DashboardEmptyState onAdd={editor?.session.host.catalog ? (trigger) => editor.addReport(trigger) : undefined} />}>
+                <Show fallback={documentRows()} when={editor}>
+                  <ReportPlacementProvider host={editor!.placementHost(placementHost)}>
+                    <DraftLayout
+                      csrf={props.csrf}
+                      editor={editor!}
+                      entrance={entrance}
+                      fetcher={props.fetcher}
+                      filterToday={props.filterToday}
+                      locale={props.locale}
+                      panels={panels()}
+                      registry={props.registry}
+                      rows={document.layout.rows}
+                      theme={theme()}
+                    />
+                  </ReportPlacementProvider>
                 </Show>
-              </PlacementLayoutContext.Provider>
-            </MetricColumnsContext.Provider>
+              </Show>
+            </PlacementLayoutContext.Provider>
             <Show when={editor}>{editor!.Dialogs()}</Show>
             <Show when={print.active}>
               <Suspense fallback={null}>

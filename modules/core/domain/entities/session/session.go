@@ -46,6 +46,22 @@ func WithCreatedAt(createdAt time.Time) Option {
 	}
 }
 
+func WithLastActivityAt(at time.Time) Option {
+	return func(s *session) {
+		s.lastActivityAt = at
+	}
+}
+
+// LastActivityAt falls back to sign-in time for sessions without recorded activity.
+func LastActivityAt(s Session) time.Time {
+	if activity, ok := s.(interface{ LastActivityAt() time.Time }); ok {
+		if at := activity.LastActivityAt(); !at.IsZero() {
+			return at
+		}
+	}
+	return s.CreatedAt()
+}
+
 func WithAudience(audience SessionAudience) Option {
 	return func(s *session) {
 		s.audience = audience
@@ -83,15 +99,16 @@ type Session interface {
 // New creates a new Session with required fields
 func New(token string, userID uint, tenantID uuid.UUID, ip, userAgent string, opts ...Option) Session {
 	s := &session{
-		token:     token,
-		userID:    userID,
-		tenantID:  tenantID,
-		ip:        ip,
-		userAgent: userAgent,
-		expiresAt: time.Now().Add(defaultSessionDuration),
-		createdAt: time.Now(),
-		audience:  "",
-		status:    StatusActive,
+		token:          token,
+		userID:         userID,
+		tenantID:       tenantID,
+		ip:             ip,
+		userAgent:      userAgent,
+		expiresAt:      time.Now().Add(defaultSessionDuration),
+		createdAt:      time.Now(),
+		lastActivityAt: time.Time{},
+		audience:       "",
+		status:         StatusActive,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -100,15 +117,16 @@ func New(token string, userID uint, tenantID uuid.UUID, ip, userAgent string, op
 }
 
 type session struct {
-	token     string
-	userID    uint
-	tenantID  uuid.UUID
-	ip        string
-	userAgent string
-	expiresAt time.Time
-	createdAt time.Time
-	audience  SessionAudience
-	status    SessionStatus
+	token          string
+	userID         uint
+	tenantID       uuid.UUID
+	ip             string
+	userAgent      string
+	expiresAt      time.Time
+	createdAt      time.Time
+	lastActivityAt time.Time
+	audience       SessionAudience
+	status         SessionStatus
 }
 
 func (s *session) Token() string {
@@ -137,6 +155,10 @@ func (s *session) ExpiresAt() time.Time {
 
 func (s *session) CreatedAt() time.Time {
 	return s.createdAt
+}
+
+func (s *session) LastActivityAt() time.Time {
+	return s.lastActivityAt
 }
 
 func (s *session) Audience() SessionAudience {

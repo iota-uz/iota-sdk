@@ -1,6 +1,6 @@
 import type { EChartsOption } from 'echarts'
 import { compactChartLabelWidth, hideOutsidePieLabels } from '../../breakpoints'
-import type { Presentation } from '../../contract'
+import type { GeoJSONFeature, Presentation } from '../../contract'
 import { isVisualRegression } from '../../visualRegression'
 import { radialNodeKey, type ChartInput } from '../adapter'
 import { fallbackMarkKey, markCellText as text } from '../keys'
@@ -358,12 +358,34 @@ export function mixColor(color: string | undefined, over: string | undefined, ra
   return `#${blend.map((value) => value.toString(16).padStart(2, '0')).join('')}`
 }
 
+// Use the largest contiguous patch. A region made up of small islands still
+// has nowhere to put a readable label. ECharts draws these in planar coordinates.
+function regionLabelArea(geometry: GeoJSONFeature['geometry']): number {
+  const { type, coordinates } = geometry
+  if (!Array.isArray(coordinates)) return 0
+  const polygons: unknown[] = type === 'Polygon' ? [coordinates] : type === 'MultiPolygon' ? coordinates : []
+  return polygons.reduce<number>((largest, polygon) => {
+    const ring: unknown = Array.isArray(polygon) ? polygon[0] : undefined
+    if (!Array.isArray(ring)) return largest
+    const vertices = ring.filter((point): point is [number, number] =>
+      Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1]))
+    let area = 0
+    for (let i = 0; i < vertices.length; i += 1) {
+      const [x, y] = vertices[i]!
+      const [nextX, nextY] = vertices[(i + 1) % vertices.length]!
+      area += x * nextY - nextX * y
+    }
+    return Math.max(largest, Math.abs(area) / 2)
+  }, 0)
+}
+
 export function buildMapOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
   if (!input.map) throw new Error('map chart requires registered geometry')
   const idIndex = columnIndex(input, input.encoding.id)
   const labelIndex = columnIndex(input, input.encoding.label)
   const valueIndex = columnIndex(input, input.encoding.value)
   const featureLabels = new Map<string, string>()
+  const regionAreas = new Map<string, number>()
   for (const feature of input.map.geoJSON.features) {
     const key = text(feature.properties[input.map.featureProperty])
     // Locale name, then the geometry's own default name, then the join key. A
@@ -372,8 +394,13 @@ export function buildMapOption(input: ChartInput, theme: EChartsTheme): EChartsO
     const label = (input.map.labelProperty ? text(feature.properties[input.map.labelProperty]) : '')
       || (input.map.fallbackLabelProperty ? text(feature.properties[input.map.fallbackLabelProperty]) : '')
       || key
-    if (key) featureLabels.set(key, label || key)
+    if (key) {
+      featureLabels.set(key, label)
+      regionAreas.set(key, regionLabelArea(feature.geometry))
+    }
   }
+  // Regions under 2% of the mapped area use the tooltip in all states.
+  const minimumLabelArea = [...regionAreas.values()].reduce((sum, area) => sum + area, 0) * 0.02
   const frameLabels = new Map<string, string>()
   const values: number[] = []
   for (const row of input.frame.rows) {
@@ -407,6 +434,10 @@ export function buildMapOption(input: ChartInput, theme: EChartsTheme): EChartsO
       displayLabel: frameLabel || featureLabels.get(key) || key,
     }
   })
+  const regionLabel = ({ name = '' }: { name?: string }) => {
+    const area = regionAreas.get(name)
+    return area !== undefined && area < minimumLabelArea ? '' : frameLabels.get(name) ?? featureLabels.get(name) ?? name
+  }
   const min = values.length > 0 ? Math.min(...values) : 0
   const max = values.length > 0 ? Math.max(...values) : 0
   const rangeMin = min
@@ -475,8 +506,7 @@ export function buildMapOption(input: ChartInput, theme: EChartsTheme): EChartsO
         // Also reserve a small clear zone between labels whose glyph bounds
         // merely touch; without it dense neighbouring names read as one line.
         padding: [4, 8],
-        formatter: (params: { name?: string }) =>
-          frameLabels.get(params.name ?? '') ?? featureLabels.get(params.name ?? '') ?? params.name ?? '',
+        formatter: regionLabel,
       },
       // Region centroids are fixed by the boundary geometry. Moving their
       // labels would visually associate names with the wrong region, so keep
@@ -489,7 +519,7 @@ export function buildMapOption(input: ChartInput, theme: EChartsTheme): EChartsO
       // reads as a warning state on whichever region the pointer crossed. The
       // accent tint is the same one selection uses, one step lighter.
       emphasis: {
-        label: { show: true, color: theme.selectedBorder, fontWeight: 600 },
+        label: { show: true, color: theme.selectedBorder, fontWeight: 600, formatter: regionLabel },
         itemStyle: {
           areaColor: mixColor(input.theme.palette.accent ?? theme.colors[0] ?? theme.accent, theme.card, 0.28),
           borderColor: input.theme.palette.accent ?? theme.accent,
@@ -1582,18 +1612,18 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
     lineStyle: { type: [10, 5] as [number, number], width: 2, color: trendColor(name, index), opacity: 0.95 },
     data: temporalFieldData(input, points, regression.field, name, categories, timeAxis),
   })) : []
-  const movingAverageSeries = (input.temporal?.movingAverages ?? [])
+  const movingAverages = (input.temporal?.movingAverages ?? [])
     .filter((average) => shown.has(overlayId.average(average.window)))
-    .flatMap((average) => seriesNames.map((name, index) => ({
-      type: 'line' as const,
-      name: `${name ? `${name} · ` : ''}${average.label || input.labels?.movingAverage?.(average.window) || `SMA ${average.window}`}`,
-      silent: true,
-      z: 5,
-      showSymbol: false,
-      itemStyle: { color: input.seriesColor?.(name, index) ?? theme.seriesColor(name) },
-      lineStyle: { width: 3, opacity: 0.95 },
-      data: temporalFieldData(input, points, average.field, name, categories, timeAxis),
-    })))
+  const movingAverageSeries = movingAverages.flatMap((average) => seriesNames.map((name, index) => ({
+    type: 'line' as const,
+    name: `${name ? `${name} · ` : ''}${average.label || input.labels?.movingAverage?.(average.window) || `SMA ${average.window}`}`,
+    silent: true,
+    z: 5,
+    showSymbol: false,
+    itemStyle: { color: input.seriesColor?.(name, index) ?? theme.seriesColor(name) },
+    lineStyle: { width: 3, opacity: 0.95 },
+    data: temporalFieldData(input, points, average.field, name, categories, timeAxis),
+  })))
   const annualized = shown.has(overlayId.estimate) ? input.temporal?.period?.annualizedField : undefined
   const annualizedSeries = annualized ? seriesNames.map((name) => ({
     type: 'line' as const,
@@ -1609,8 +1639,8 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
     lineStyle: { type: 'dotted' as const, width: 2, color: theme.mutedText },
     data: temporalFieldData(input, points, annualized, name, categories, timeAxis),
   })) : []
-  const forecastSeries = input.temporal?.forecast && shown.has(overlayId.forecast) ? seriesNames.flatMap((name, index) => {
-    const forecast = input.temporal!.forecast!
+  const forecast = shown.has(overlayId.forecast) ? input.temporal?.forecast : undefined
+  const forecastSeries = forecast ? seriesNames.flatMap((name, index) => {
     const color = input.seriesColor?.(name, index) ?? theme.seriesColor(name) ?? theme.colors[index % theme.colors.length]
     const stack = `lens-forecast-${index}`
     const forecastLabel = forecast.label || input.labels?.forecast || 'Forecast'
@@ -1861,6 +1891,20 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
         : []),
     ],
   )
+  const axisFields = [
+    input.encoding.value,
+    ...(comparisonSeries.length > 0 ? [input.encoding.previous] : []),
+    ...(regression ? [regression.field] : []),
+    ...movingAverages.map(({ field }) => field),
+    ...(annualized ? [annualized] : []),
+    ...(forecast ? [forecast.valueField, forecast.lowerField, forecast.upperField] : []),
+  ]
+  const integerTicks = !logarithmic && axisFields.every((field) => {
+    const format = field ? input.fieldFormats?.[field] : undefined
+    return format?.kind === 'number' && format.precision === 0
+  })
+  const min = clamped?.min
+  const max = clamped?.max
   // The ticks dropped the currency so that eight gridlines would not repeat it;
   // nothing was ever given it in exchange, which is how a revenue axis came to
   // read «35 млн» with the unit findable only by hovering a mark. It is stated
@@ -1869,8 +1913,9 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
     type: logarithmic ? 'log' as const : 'value' as const,
     show: points.some((point) => typeof point.value === 'number' && point.value !== 0),
     logBase: logarithmic ? (input.valueAxis?.logBase || 10) : undefined,
-    min: clamped?.min,
-    max: logMaximum ?? clamped?.max,
+    minInterval: integerTicks ? 1 : undefined,
+    min: integerTicks && min !== undefined ? Math.floor(min) : min,
+    max: logMaximum ?? (integerTicks && max !== undefined ? Math.ceil(max) : max),
     // A phone-width plot holds three labelled ticks, not five: the default
     // split printed labels that overlapped and `hideOverlap` then kept two.
     ...(!logarithmic && input.viewportWidth ? { splitNumber: Math.max(2, Math.min(5, Math.floor(input.viewportWidth / 96))) } : {}),

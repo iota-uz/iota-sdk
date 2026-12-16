@@ -158,6 +158,14 @@ func (s *AuthService) CookieGoogleAuthenticate(ctx context.Context, code string)
 }
 
 func (s *AuthService) Authorize(ctx context.Context, token string) (session.Session, error) {
+	sess, err := s.authorize(ctx, token)
+	if err == nil {
+		s.recordSessionActivity(ctx, sess)
+	}
+	return sess, err
+}
+
+func (s *AuthService) authorize(ctx context.Context, token string) (session.Session, error) {
 	restricted, guarded := restrictedBrowserSession(ctx)
 	if guarded {
 		if restricted.Session.Token() != token || !restricted.Session.IsActive() {
@@ -200,7 +208,7 @@ func (s *AuthService) Authorize(ctx context.Context, token string) (session.Sess
 
 // AuthorizeWithAudience validates a token and ensures the session audience matches the expected audience
 func (s *AuthService) AuthorizeWithAudience(ctx context.Context, token string, expectedAudience session.SessionAudience) (session.Session, error) {
-	sess, err := s.Authorize(ctx, token)
+	sess, err := s.authorize(ctx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +219,17 @@ func (s *AuthService) AuthorizeWithAudience(ctx context.Context, token string, e
 		return nil, ErrAudienceMismatch
 	}
 
+	s.recordSessionActivity(ctx, sess)
 	return sess, nil
+}
+
+func (s *AuthService) recordSessionActivity(ctx context.Context, sess session.Session) {
+	if _, guarded := restrictedBrowserSession(ctx); guarded || !sess.IsActive() {
+		return
+	}
+	if err := s.sessionService.RecordActivity(ctx, sess, time.Now()); err != nil {
+		s.logger.WithError(err).Warn("failed to record session activity")
+	}
 }
 
 // validateIPBinding checks if the request IP matches the session IP

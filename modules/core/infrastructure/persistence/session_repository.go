@@ -4,6 +4,7 @@ package persistence
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
@@ -19,7 +20,9 @@ var (
 )
 
 const (
-	selectSessionQuery = `SELECT token, user_id, expires_at, ip, user_agent, created_at, tenant_id, audience, status FROM sessions`
+	selectSessionQuery = `SELECT token, user_id, expires_at, ip, user_agent, created_at, tenant_id, audience, status, COALESCE(last_activity_at, created_at) FROM sessions`
+	sessionActivity    = "COALESCE(s.last_activity_at, s.created_at)"
+	sessionTokenDigest = "encode(sha256(convert_to(s.token, 'UTF8')), 'hex')"
 	countSessionQuery  = `SELECT COUNT(*) as count FROM sessions`
 	insertSessionQuery = `
         INSERT INTO sessions (
@@ -62,10 +65,12 @@ func NewSessionRepository() session.Repository {
 			session.Status:    "sessions.status",
 		},
 		aliasedFieldMap: map[session.Field]string{
-			session.ExpiresAt: "s.expires_at",
-			session.CreatedAt: "s.created_at",
-			session.UserID:    "s.user_id",
-			session.Status:    "s.status",
+			session.ExpiresAt:    "s.expires_at",
+			session.CreatedAt:    "s.created_at",
+			session.UserID:       "s.user_id",
+			session.Status:       "s.status",
+			session.LastActivity: sessionActivity,
+			session.TokenDigest:  sessionTokenDigest,
 		},
 	}
 }
@@ -76,8 +81,11 @@ func (g *SessionRepository) GetPaginated(ctx context.Context, params *session.Fi
 		return nil, err
 	}
 
-	// Use table alias for select query (must match querySessions scan: 9 columns including status)
-	selectQuery := "SELECT s.token, s.user_id, s.expires_at, s.ip, s.user_agent, s.created_at, s.tenant_id, s.audience, s.status FROM sessions s"
+	selectQuery := "SELECT s.token, s.user_id, s.expires_at, s.ip, s.user_agent, s.created_at, s.tenant_id, s.audience, s.status, " + sessionActivity + " FROM sessions s"
+	if cursor := params.BeforeActivity; cursor != nil {
+		where = append(where, fmt.Sprintf("(%s, %s) < ($%d, $%d)", sessionActivity, sessionTokenDigest, len(args)+1, len(args)+2))
+		args = append(args, cursor.At, cursor.Digest)
+	}
 
 	query := repo.Join(
 		selectQuery,
@@ -105,6 +113,10 @@ func (g *SessionRepository) findWhere(ctx context.Context, params *session.FindP
 	if params.Token != "" {
 		args = append(args, params.Token)
 		where = append(where, fmt.Sprintf("s.token = $%d", len(args)))
+	}
+	if params.ExcludeToken != "" {
+		args = append(args, params.ExcludeToken)
+		where = append(where, fmt.Sprintf("s.token <> $%d", len(args)))
 	}
 
 	// Add search filter with JOIN if search query provided
@@ -413,6 +425,7 @@ func (g *SessionRepository) querySessions(ctx context.Context, query string, arg
 			&sessionRow.TenantID,
 			&sessionRow.Audience,
 			&sessionRow.Status,
+			&sessionRow.LastActivityAt,
 		); err != nil {
 			return nil, err
 		}
@@ -424,6 +437,17 @@ func (g *SessionRepository) querySessions(ctx context.Context, query string, arg
 	}
 
 	return sessions, nil
+}
+
+func (g *SessionRepository) RecordActivity(ctx context.Context, tenantID uuid.UUID, token string, at, before time.Time) error {
+	pool, err := composables.UsePool(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = pool.Exec(ctx, `UPDATE sessions SET last_activity_at = $3
+		WHERE tenant_id = $1 AND token = $2 AND status = 'active'
+		  AND expires_at > $3 AND COALESCE(last_activity_at, created_at) <= $4`, tenantID, token, at, before)
+	return err
 }
 
 func (g *SessionRepository) execQuery(ctx context.Context, query string, args ...interface{}) error {

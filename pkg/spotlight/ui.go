@@ -285,15 +285,19 @@ func splitSummaryLines(value string) []string {
 }
 
 func resultMeta(ctx context.Context, hit SearchHit, query string) string {
+	if hit.WhyMatched == "exact_terms" {
+		return ""
+	}
 	reason := displayWhyMatched(ctx, hit.WhyMatched)
 	query = strings.TrimSpace(query)
+	titleContainsQuery := query != "" && strings.Contains(strings.ToLower(hit.Document.Title), strings.ToLower(query))
 	switch {
-	case reason != "" && query != "":
+	case reason != "" && query != "" && !titleContainsQuery:
 		return fmt.Sprintf("%s: %s", reason, query)
 	case reason != "":
 		return reason
 	case query != "" && strings.EqualFold(strings.TrimSpace(hit.Document.Title), query):
-		return fmt.Sprintf("%s: %s", spotlightText(ctx, "Spotlight.Match.Best", "Best match"), query)
+		return spotlightText(ctx, "Spotlight.Match.Best", "Best match")
 	default:
 		return ""
 	}

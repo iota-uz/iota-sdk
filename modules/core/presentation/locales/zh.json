@@ -146,7 +146,9 @@
       "Email": "电子邮件地址",
       "EmailPlaceholder": "输入电子邮件地址"
     },
-    "Sessions": {"SignedIn": "登录于",
+    "Sessions": {
+      "LoadMore": "加载更多会话",
+      "SignedIn": "登录于",
       "Title": "活动会话",
       "DescText": "管理您在不同设备上的活动会话",
       "CurrentDevice": "当前",
