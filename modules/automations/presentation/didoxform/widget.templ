@@ -3,12 +3,12 @@ package didoxform
 import "github.com/iota-uz/iota-sdk/components/base"
 
 type widgetProps struct {
-	Origin, Host, APIKey string
-	Redirect, Script string
+	Origin, Host, APIKey                    string
+	Redirect, Script                        string
 	ReadURL, PrepareURL, DecideURL, BackURL string
-	Auth bool
-	TIN, State, Content string
-	Unconfigured bool
+	Auth                                    bool
+	TIN, State, Content                     string
+	Unconfigured                            bool
 }
 
 templ authContent(content templ.Component) {
@@ -89,10 +89,10 @@ templ widget(p widgetProps) {
 						</div>
 						<div data-key-enhanced hidden>
 							@base.Combobox(base.ComboboxProps{
-								Searchable: true,
-								Label: tr(ctx, "Key", "Ключ E-IMZO"),
+								Searchable:  true,
+								Label:       tr(ctx, "Key", "Ключ E-IMZO"),
 								Placeholder: tr(ctx, "Select", "Выбрать ключ"),
-								Attrs: templ.Attributes{"data-key-select": true},
+								Attrs:       templ.Attributes{"data-key-select": true},
 							})
 						</div>
 						<p id="didox-key-details" class="mt-1 break-words text-sm text-200"></p>
