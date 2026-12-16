@@ -1,4 +1,4 @@
-import type { Encoding, Frame, GeoJSONFeatureCollection, NodeKey, PanelKind, PanelTemporal, Presentation, RadialConfig, Theme, ValueAxis } from '../contract'
+import type { Encoding, FieldFormat, Frame, GeoJSONFeatureCollection, NodeKey, PanelKind, PanelTemporal, Presentation, RadialConfig, Theme, ValueAxis } from '../contract'
 
 export type ChartKind = Extract<PanelKind, 'pie' | 'donut' | 'radial' | 'bar' | 'hbar' | 'line' | 'area' | 'histogram' | 'boxplot' | 'heatmap' | 'map'>
 export type ChartFormatResolver = (field: string, value: unknown) => string
@@ -31,6 +31,7 @@ export interface ChartInput {
   frame: Frame
   encoding: Encoding
   format: ChartFormatResolver
+  fieldFormats?: Readonly<Record<string, FieldFormat>>
   /** Compact, locale-aware value formatter for axis ticks. Falls back to `format`. */
   formatAxis?: ChartFormatResolver
   formatTooltip?: (field: string, value: unknown, reference: number) => string
