@@ -23,8 +23,14 @@ superseded_by: []
 
 Вендор хранит версионированный JSON-профиль в репозитории продукта. Один и
 тот же файл определяет доступные поверхности Go и каталог Solid для Vite.
-Профиль содержит имя и каталог ключей с булевыми значениями. Отсутствующий
-ключ тоже запрещён. Пример для образа Granite с претензиями и внутренним ЭДО:
+Профиль содержит имя и каталог ключей с булевыми значениями. Перечислите все
+ключи, на которые ссылается код Go или которые объявлены в `solid.WithFeature`.
+Для отключённых фич укажите `false`, например `"claims": false` в профиле без
+претензий. Политика запрещает отсутствующие ключи. `iota-profile` выпускает
+константы для объявленных ключей, а `iota-solid` отклоняет экран с необъявленным
+ключом.
+
+Пример для образа Granite с претензиями и внутренним ЭДО.
 
 ```json
 {
@@ -40,11 +46,11 @@ superseded_by: []
 в `NewBuildContext`.
 
 ```sh
-mkdir -p internal/releaseprofile
+mkdir -p internal/releaseprofile &&
 go run github.com/iota-uz/iota-sdk/cmd/iota-profile \
-  -profile release/starter.json > internal/releaseprofile/profile.generated.go
+  -profile release/starter.json > internal/releaseprofile/profile.generated.go &&
 go run github.com/iota-uz/iota-sdk/cmd/iota-solid \
-  -module . -catalog web/src/solid-features.generated.ts -profile release/starter.json
+  -module . -catalog web/src/solid-features.generated.ts -profile release/starter.json &&
 pnpm --dir web exec vite build
 ```
 

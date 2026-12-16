@@ -105,6 +105,20 @@ func TestVerifyLicense_FailsClosed(t *testing.T) {
 	require.False(t, zero.Allows("claims"))
 }
 
+func TestVerifyLicense_ExplicitZeroExpiryIsExpired(t *testing.T) {
+	public, private := keyPair(t)
+	manifest := strings.NewReplacer(
+		"2026-09-01T00:00:00Z", "0000-01-01T00:00:00Z",
+		"2027-09-01T00:00:00Z", "0001-01-01T00:00:00Z",
+	).Replace(validManifest)
+	data, err := SignLicense([]byte(manifest), private)
+	require.NoError(t, err)
+
+	license, err := VerifyLicense(data, "key-1", public, licensedTenant, issuedAt)
+	require.ErrorContains(t, err, "license expired")
+	require.Nil(t, license)
+}
+
 func TestLicense_RejectsMalformedManifestEvenWithValidSignature(t *testing.T) {
 	public, private := keyPair(t)
 	cases := []struct {

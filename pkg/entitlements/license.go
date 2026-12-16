@@ -36,7 +36,7 @@ type VerifiedLicense struct {
 	tenant    uuid.UUID
 	features  map[FeatureKey]struct{}
 	issuedAt  time.Time
-	expiresAt time.Time
+	expiresAt *time.Time
 }
 
 func (l *VerifiedLicense) Allows(key FeatureKey) bool {
@@ -62,7 +62,7 @@ func (l *VerifiedLicense) ValidateAt(now time.Time) error {
 		return fmt.Errorf("entitlements: verified license required")
 	case now.IsZero() || now.Before(l.issuedAt):
 		return fmt.Errorf("entitlements: license is not yet valid")
-	case !l.expiresAt.IsZero() && !now.Before(l.expiresAt):
+	case l.expiresAt != nil && !now.Before(*l.expiresAt):
 		return fmt.Errorf("entitlements: license expired")
 	default:
 		return nil
@@ -148,7 +148,7 @@ func parseLicenseManifest(data []byte) (licenseManifest, *VerifiedLicense, error
 		if !manifest.ExpiresAt.After(manifest.IssuedAt) {
 			return manifest, nil, fmt.Errorf("entitlements: license expires_at must be after issued_at")
 		}
-		license.expiresAt = *manifest.ExpiresAt
+		license.expiresAt = manifest.ExpiresAt
 	}
 
 	if manifest.Features == nil {
