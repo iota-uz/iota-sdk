@@ -27,8 +27,11 @@ func main() {
 
 func run(args []string, stderr io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprintln(stderr, "usage: iota-license keygen -private FILE -public FILE")
-		fmt.Fprintln(stderr, "       iota-license sign -private FILE -manifest FILE -out FILE")
+		const usage = "usage: iota-license keygen -private FILE -public FILE\n" +
+			"       iota-license sign -private FILE -manifest FILE -out FILE\n"
+		if _, err := io.WriteString(stderr, usage); err != nil {
+			return err
+		}
 		if len(args) != 0 {
 			return nil
 		}

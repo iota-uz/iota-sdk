@@ -61,7 +61,7 @@ func readProfile(path string) (*entitlements.BuildProfile, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	profile, err := entitlements.ReadBuildProfile(file)
 	if err != nil {
 		return nil, fmt.Errorf("read Solid build profile %q: %w", path, err)

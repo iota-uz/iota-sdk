@@ -65,7 +65,8 @@ func (p *BuildProfile) Features() []FeatureKey {
 	return slices.Sorted(maps.Keys(p.features))
 }
 
-func (p *BuildProfile) Lookup(key FeatureKey) (enabled, declared bool) {
-	enabled, declared = p.features[key]
+// Lookup returns the enabled state and whether the key is declared.
+func (p *BuildProfile) Lookup(key FeatureKey) (bool, bool) {
+	enabled, declared := p.features[key]
 	return enabled, declared
 }
