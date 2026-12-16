@@ -46,8 +46,12 @@ func (c *Connector) BrowserSettings() BrowserSettings {
 	hostname := strings.ToLower(u.Hostname())
 	host := hostname
 	port := u.Port()
+	defaultPort := "443"
+	if u.Scheme == "http" {
+		defaultPort = "80"
+	}
 	switch {
-	case port != "" && !(port == "443" && u.Scheme == "https" || port == "80" && u.Scheme == "http"):
+	case port != "" && port != defaultPort:
 		host = net.JoinHostPort(hostname, port)
 	case strings.Contains(hostname, ":"):
 		host = "[" + hostname + "]"
