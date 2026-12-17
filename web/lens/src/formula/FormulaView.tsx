@@ -1,9 +1,10 @@
-import { createEffect, createSignal, createUniqueId, For, on, onCleanup, Show, type JSX } from 'solid-js'
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show, untrack, type JSX } from 'solid-js'
 import { renderMath } from '@iota-uz/sdk-math-internal'
 import type { Formula } from '../contract'
 import { followAnchorLayout } from '../panels/overlayContainer'
 import { useTranslate } from '../runtime'
-import type { FormulaVariableView } from './values'
+import type { FormulaMode } from './mode'
+import { substituteFormulaValues, type FormulaVariableView } from './values'
 
 export interface FormulaViewProps {
   formula: Formula
@@ -19,7 +20,29 @@ export interface FormulaViewProps {
    * reporting every operand as missing.
    */
   definitionOnly?: boolean
+  /**
+   * `values` typesets the formula with this calculation's numbers in place of
+   * the symbols that have one (see substituteFormulaValues). Ignored for a
+   * definition, which has no values. Default `symbols`.
+   */
+  mode?: FormulaMode
+  /** The figure the formula produces; closes the substituted line in `values` mode. */
+  result?: string
+  /**
+   * The variable highlighted from outside the formula (its row in the
+   * variable list is hovered). Its symbol is marked so the two are read as one.
+   */
+  activeKey?: string
+  /** Reports the variable whose symbol is hovered or focused, and undefined when none is. */
+  onActiveKey?: (key: string | undefined) => void
 }
+
+/**
+ * How long a symbol's tip outlives the pointer. Symbols are small and sit
+ * close together: without the grace a pointer crossing the gap between a
+ * fraction's numerator and its bar blinks the tip off and on.
+ */
+const tipHideDelay = 120
 
 type RenderState = 'loading' | 'ready' | 'error'
 
@@ -57,8 +80,22 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
   const [state, setState] = createSignal<RenderState>(props.formula.error ? 'error' : 'loading')
   const [hover, setHover] = createSignal<Hover>()
   const [position, setPosition] = createSignal<TipPosition>()
+  // Bumped each time KaTeX's markup replaces the host's children, so the
+  // symbol wiring below re-runs for a re-typeset that stays 'ready'.
+  const [rendition, setRendition] = createSignal(0)
   const tipId = createUniqueId()
   let host: HTMLDivElement | undefined
+  let hideTimer: ReturnType<typeof globalThis.setTimeout> | undefined
+  const cancelHide = () => {
+    if (hideTimer !== undefined) globalThis.clearTimeout(hideTimer)
+    hideTimer = undefined
+  }
+  onCleanup(cancelHide)
+
+  const substituted = () => props.mode === 'values' && !props.definitionOnly
+  const latex = createMemo(() => substituted()
+    ? substituteFormulaValues(props.formula.latex, props.variables ?? [], props.result)
+    : props.formula.latex)
 
   const alt = () => props.formula.alt?.trim() || ''
   const variable = (key: string) => props.variables?.find((candidate) => candidate.key === key)
@@ -71,19 +108,25 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
 
   createEffect(() => {
     const formula = props.formula
+    const source = latex()
     if (formula.error) {
       setState('error')
       reportFormulaError(new Error('invalid formula markup'), formula)
       props.onError?.(new Error('invalid formula markup'))
       return
     }
-    setState('loading')
+    // A re-typeset of a formula already on screen (the symbols/values switch)
+    // keeps the current rendering until the new one is ready: dropping back to
+    // the loading fallback would flash the symbols between two renderings.
+    if (untrack(state) !== 'ready' || props.holdLoading) setState('loading')
     if (props.holdLoading) return
     let cancelled = false
     onCleanup(() => { cancelled = true })
-    renderMath(formula.latex, { displayMode: true, interactive: true }).then(({ html }) => {
+    renderMath(source, { displayMode: true, interactive: true }).then(({ html }) => {
       if (cancelled || !host) return
       host.innerHTML = html
+      setHover(undefined)
+      setRendition((count) => count + 1)
       setState('ready')
     }, (error: unknown) => {
       if (cancelled) return
@@ -97,6 +140,7 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
   // variables (and so their values) change under the same markup.
   createEffect(() => {
     if (state() !== 'ready' || !host) return
+    void rendition()
     const variables = props.variables ?? []
     const known = new Set(variables.map((entry) => entry.key))
     const cleanups: Array<() => void> = []
@@ -109,23 +153,45 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
       element.setAttribute('role', 'button')
       element.setAttribute('aria-label', symbolLabel(key, entry))
       element.setAttribute('aria-describedby', tipId)
-      const show = () => setHover({ key, element })
-      const hide = () => setHover((current) => current?.key === key ? undefined : current)
-      const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') hide() }
+      const show = () => {
+        cancelHide()
+        setHover({ key, element })
+        props.onActiveKey?.(key)
+      }
+      const hideNow = () => {
+        cancelHide()
+        setHover((current) => current?.key === key ? undefined : current)
+        props.onActiveKey?.(undefined)
+      }
+      const hide = () => {
+        cancelHide()
+        hideTimer = globalThis.setTimeout(hideNow, tipHideDelay)
+      }
+      const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') hideNow() }
       element.addEventListener('mouseenter', show)
       element.addEventListener('focus', show)
       element.addEventListener('mouseleave', hide)
-      element.addEventListener('blur', hide)
+      element.addEventListener('blur', hideNow)
       element.addEventListener('keydown', onKey)
       cleanups.push(() => {
         element.removeEventListener('mouseenter', show)
         element.removeEventListener('focus', show)
         element.removeEventListener('mouseleave', hide)
-        element.removeEventListener('blur', hide)
+        element.removeEventListener('blur', hideNow)
         element.removeEventListener('keydown', onKey)
       })
     })
     onCleanup(() => cleanups.forEach((cleanup) => cleanup()))
+  })
+
+  // A variable list row under the pointer marks its symbol in the formula.
+  createEffect(() => {
+    if (state() !== 'ready' || !host) return
+    void rendition()
+    const active = props.activeKey
+    host.querySelectorAll<HTMLElement>('.lens-formula-var').forEach((element) => {
+      element.classList.toggle('lens-formula-var-active', active !== undefined && element.dataset.var === active)
+    })
   })
 
   // The tip is fixed to the viewport, so it is measured from its symbol while
@@ -153,7 +219,7 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
   }
 
   return (
-    <div class="lens-formula" data-state={state()}>
+    <div class="lens-formula" data-mode={substituted() ? 'values' : 'symbols'} data-state={state()}>
       <Show when={state() === 'error'}>
         <p class="lens-formula-error" role="alert">
           {translate('panel.formula.error', 'The formula could not be displayed.')}
@@ -215,7 +281,14 @@ function missingText(translate: ReturnType<typeof useTranslate>, entry: FormulaV
 }
 
 /** The variable list of the «How it is calculated» panel. */
-export function FormulaVariables(props: { variables: ReadonlyArray<FormulaVariableView>; definitionOnly?: boolean }): JSX.Element {
+export function FormulaVariables(props: {
+  variables: ReadonlyArray<FormulaVariableView>
+  definitionOnly?: boolean
+  /** The variable whose symbol is hovered in the formula; its row is marked. */
+  activeKey?: string
+  /** Reports the row under the pointer, so the formula can mark its symbol. */
+  onActiveKey?: (key: string | undefined) => void
+}): JSX.Element {
   const translate = useTranslate()
   return (
     <Show when={props.variables.length > 0}>
@@ -224,7 +297,13 @@ export function FormulaVariables(props: { variables: ReadonlyArray<FormulaVariab
         <dl class="lens-formula-variable-list">
           <For each={props.variables}>
             {(entry) => (
-              <div class="lens-formula-variable" data-definition={props.definitionOnly || undefined}>
+              <div
+                class="lens-formula-variable"
+                data-active={props.activeKey === entry.key || undefined}
+                data-definition={props.definitionOnly || undefined}
+                onMouseEnter={() => props.onActiveKey?.(entry.key)}
+                onMouseLeave={() => props.onActiveKey?.(undefined)}
+              >
                 <dt>{entry.label}</dt>
                 <Show when={!props.definitionOnly}>
                   <dd class="lens-formula-variable-value" data-missing={entry.value === undefined || undefined}>

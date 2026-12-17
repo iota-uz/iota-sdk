@@ -119,3 +119,91 @@ export function formulaValueLine(panel: Panel, frame: Frame | undefined, locale:
 export function formulaDefinitionVariables(formula: Formula): FormulaVariableView[] {
   return (formula.variables ?? []).map((variable) => ({ key: variable.key, label: variable.label, source: variable.source }))
 }
+
+const textEscapes: Readonly<Record<string, string>> = {
+  '\\': '\\textbackslash{}',
+  '{': '\\{',
+  '}': '\\}',
+  $: '\\$',
+  '&': '\\&',
+  '#': '\\#',
+  '%': '\\%',
+  _: '\\_',
+  '^': '\\textasciicircum{}',
+  '~': '\\textasciitilde{}',
+}
+
+/**
+ * A formatted value as KaTeX text: special characters escaped, and every
+ * space — including the no-break and narrow no-break spaces `Intl` groups
+ * digits with — made a tie, so «4 213 507» neither breaks nor falls back to a
+ * glyph KaTeX has no metrics for.
+ */
+export function latexText(value: string, command: 'text' | 'textbf' = 'text'): string {
+  const escaped = value.replace(/[\\{}$&#%_^~]/g, (char) => textEscapes[char] ?? char)
+  return `\\${command}{${escaped.replace(/[\s\u00a0\u202f\u2007\u2009]+/g, '~')}}`
+}
+
+const htmlDataPrefix = '\\htmlData{'
+
+/** Index just past the brace group that opens at `open`, or -1 when unbalanced. */
+function groupEnd(latex: string, open: number): number {
+  if (latex[open] !== '{') return -1
+  let depth = 0
+  for (let index = open; index < latex.length; index++) {
+    const char = latex[index]
+    if (char === '\\') {
+      index++
+      continue
+    }
+    if (char === '{') depth++
+    else if (char === '}') {
+      depth--
+      if (depth === 0) return index + 1
+    }
+  }
+  return -1
+}
+
+/**
+ * The formula with this calculation's numbers in place of its symbols: every
+ * `\htmlData{var=KEY}{…}` whose variable has a value keeps its tag (so it is
+ * still hoverable and still names its variable) and swaps its body for the
+ * value. A negative operand is bracketed so «RP − (−4,2)» does not read as a
+ * double minus. A variable without a value keeps its symbol: a hole in the
+ * arithmetic stays visible as the quantity that is missing. When the figure
+ * itself is known it closes the line, so the substituted formula reads to its
+ * own result.
+ *
+ * Returns the source unchanged when it cannot be read safely (an unbalanced
+ * group): showing the symbols is always correct, a half-substituted line is not.
+ */
+export function substituteFormulaValues(
+  latex: string,
+  variables: ReadonlyArray<FormulaVariableView>,
+  result?: string,
+): string {
+  const values = new Map(variables.filter((entry) => entry.value !== undefined).map((entry) => [entry.key, entry.value!]))
+  let output = ''
+  let cursor = 0
+  for (let start = latex.indexOf(htmlDataPrefix); start >= 0; start = latex.indexOf(htmlDataPrefix, cursor)) {
+    const attrsOpen = start + htmlDataPrefix.length - 1
+    const attrsEnd = groupEnd(latex, attrsOpen)
+    if (attrsEnd < 0) return latex
+    const bodyEnd = groupEnd(latex, attrsEnd)
+    if (bodyEnd < 0) return latex
+    const attrs = latex.slice(attrsOpen + 1, attrsEnd - 1)
+    const key = /(?:^|,)\s*var=([A-Za-z0-9-]+)/.exec(attrs)?.[1]
+    const value = key ? values.get(key) : undefined
+    if (value === undefined) {
+      output += latex.slice(cursor, bodyEnd)
+    } else {
+      const text = latexText(value.trim())
+      const body = /^[-\u2212]/.test(value.trim()) ? `\\left(${text}\\right)` : text
+      output += `${latex.slice(cursor, start)}\\htmlData{${attrs},filled=true}{${body}}`
+    }
+    cursor = bodyEnd
+  }
+  output += latex.slice(cursor)
+  return result ? `${output}=${latexText(result.trim(), 'textbf')}` : output
+}

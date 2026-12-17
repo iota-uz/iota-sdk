@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Formula, Frame, Panel } from '../contract'
 import { FormulaView } from './FormulaView'
 import { PanelFormula } from './PanelFormula'
-import { formulaValueLine, resolveFormulaVariables } from './values'
+import { formulaMode, setFormulaMode } from './mode'
+import { formulaValueLine, latexText, resolveFormulaVariables, substituteFormulaValues } from './values'
 
 const formula: Formula = {
   latex: String.raw`\frac{\htmlData{var=N}{N}}{E}`,
@@ -66,6 +67,31 @@ describe('formula values', () => {
     const [view] = resolveFormulaVariables(gated, panel, row, 'en')
     expect(view?.value).toBeUndefined()
     expect(view?.availability).toBe('config_required')
+  })
+})
+
+describe('substituted formula', () => {
+  const latex = String.raw`\htmlData{var=RP}{RP}-\htmlData{var=RC}{RC}-\frac{\htmlData{var=FE}{F_{\mathrm{e}}}}{2}`
+
+  it('swaps each tagged symbol that has a value and keeps the tag', () => {
+    const out = substituteFormulaValues(latex, [
+      { key: 'RP', label: 'Premium', value: '4,2 млрд сум' },
+      { key: 'RC', label: 'Ceded', value: '-1 100' },
+      { key: 'FE', label: 'Expense' },
+    ], '3,1 млрд сум')
+    expect(out).toBe(String.raw`\htmlData{var=RP,filled=true}{\text{4,2~млрд~сум}}-`
+      + String.raw`\htmlData{var=RC,filled=true}{\left(\text{-1~100}\right)}-`
+      + String.raw`\frac{\htmlData{var=FE}{F_{\mathrm{e}}}}{2}=\textbf{3,1~млрд~сум}`)
+  })
+
+  it('escapes what TeX would read as markup', () => {
+    expect(latexText('12,5 %')).toBe(String.raw`\text{12,5~\%}`)
+    expect(latexText('a_b{c}$')).toBe(String.raw`\text{a\_b\{c\}\$}`)
+  })
+
+  it('leaves a source it cannot read safely untouched', () => {
+    const broken = String.raw`\htmlData{var=RP}{RP`
+    expect(substituteFormulaValues(broken, [{ key: 'RP', label: 'Premium', value: '1' }])).toBe(broken)
   })
 })
 
@@ -134,6 +160,45 @@ describe('FormulaView', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const { container } = render(() => <FormulaView formula={{ latex: 'x', error: true }} />)
     await waitFor(() => expect(container.querySelector('[role="alert"]')).not.toBeNull())
+  })
+})
+
+describe('formula view switch', () => {
+  it('re-typesets the formula with its values and remembers the choice', async () => {
+    setFormulaMode('symbols')
+    render(() => <PanelFormula frame={frame} panel={panel} />)
+    fireEvent.click(screen.getByTestId('lens-formula-button'))
+    const group = await screen.findByRole('group', { name: 'Formula view' })
+    const values = screen.getByRole('button', { name: 'Values' })
+    expect(screen.getByRole('button', { name: 'Formula' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(values)
+    expect(values).toHaveAttribute('aria-pressed', 'true')
+    expect(formulaMode()).toBe('values')
+    expect(globalThis.localStorage.getItem('lens.formula.mode')).toBe('values')
+    await waitFor(() => expect(document.querySelector('.lens-formula[data-mode="values"] [data-var="N"][data-filled]')).not.toBeNull())
+    expect(document.querySelector('[data-var="N"][data-filled]')).toHaveTextContent('300')
+    // The panel stays open: choosing a view is working with it.
+    expect(group.closest('[data-detailed]')).not.toBeNull()
+    setFormulaMode('symbols')
+  })
+
+  it('offers no switch when nothing could be substituted', async () => {
+    render(() => <PanelFormula frame={undefined} panel={panel} />)
+    fireEvent.click(screen.getByTestId('lens-formula-button'))
+    await screen.findByRole('region', { name: 'How it is calculated' })
+    expect(screen.queryByTestId('lens-formula-mode')).toBeNull()
+  })
+
+  it('marks a symbol while its variable row is hovered', async () => {
+    render(() => <PanelFormula frame={frame} panel={panel} />)
+    fireEvent.click(screen.getByTestId('lens-formula-button'))
+    await waitFor(() => expect(document.querySelector('.lens-formula-var[data-var="N"]')).not.toBeNull())
+    const row = screen.getByText('Net profit').closest('.lens-formula-variable')!
+    fireEvent.mouseEnter(row)
+    expect(row).toHaveAttribute('data-active', 'true')
+    await waitFor(() => expect(document.querySelector('[data-var="N"]')).toHaveClass('lens-formula-var-active'))
+    fireEvent.mouseLeave(row)
+    await waitFor(() => expect(document.querySelector('[data-var="N"]')).not.toHaveClass('lens-formula-var-active'))
   })
 })
 

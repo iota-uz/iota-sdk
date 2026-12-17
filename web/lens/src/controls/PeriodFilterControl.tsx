@@ -294,8 +294,13 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
     end: fieldFromDate(undefined),
   })
   const [position, setPosition] = createSignal<PopoverPosition>({ left: 0, top: 0 })
+  // The month a typed date asks the calendar to show. A date typed into a field
+  // is often far from the open window (another year), and a grid that does not
+  // follow it leaves the reader unable to see what they just chose.
+  const [reveal, setReveal] = createSignal<CalendarDate>()
   let triggerRef: HTMLButtonElement | undefined
   let dialogRef: HTMLDivElement | undefined
+  let endInputRef: HTMLInputElement | undefined
   const container = useOverlayContainer(open, () => triggerRef)
   const animate = isVisualRegression()
     ? false
@@ -409,9 +414,23 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
   // mirroring the legacy picker's From/To inputs plus Apply. A field's text
   // parses into the draft on blur or Enter; text that does not parse marks
   // the field invalid and leaves the draft (the last valid range) untouched.
-  const onFieldChange = (edge: 'start' | 'end', raw: string) => {
-    const text = maskDisplayInput(raw)
-    setFields((current) => ({ ...current, [edge]: { text, invalid: false } }))
+  //
+  // The mask runs on every keystroke (`input`, not `change`, which a browser
+  // only fires on blur): the dots appear as the digits are typed, and a field
+  // that reaches a full valid date moves the draft — and the grid — at once,
+  // so Apply is ready without first having to leave the field.
+  const onFieldInput = (edge: 'start' | 'end', input: HTMLInputElement) => {
+    const text = maskDisplayInput(input.value)
+    if (input.value !== text) input.value = text
+    const complete = text.length === 10
+    const parsed = complete ? parseDisplayDate(text) : undefined
+    // A full but impossible date («31.02.2025») is flagged as soon as its last
+    // digit lands, not only once the reader has moved on.
+    setFields((current) => ({ ...current, [edge]: { text, invalid: complete && !parsed } }))
+    if (parsed) {
+      setDraft((current) => (edge === 'start' ? { start: parsed, end: current.end } : { start: current.start, end: parsed }))
+      setReveal(parsed)
+    }
   }
 
   const commitField = (edge: 'start' | 'end') => {
@@ -428,12 +447,30 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
     }
     setDraft((current) => (edge === 'start' ? { start: parsed, end: current.end } : { start: current.start, end: parsed }))
     setFields((current) => ({ ...current, [edge]: fieldFromDate(parsed) }))
+    setReveal(parsed)
   }
 
+  // Enter walks the form the way it reads: in From it moves on to To, in To it
+  // applies — typing a range never needs the mouse.
   const onFieldKeyDown = (edge: 'start' | 'end') => (event: KeyboardEvent) => {
     if (event.key !== 'Enter') return
     event.preventDefault()
     commitField(edge)
+    if (fields()[edge].invalid) return
+    if (edge === 'start') {
+      endInputRef?.focus()
+      return
+    }
+    if (draftComplete()) applyDraft()
+  }
+
+  // Focus selects the whole date: the common edit is replacing it, and a caret
+  // dropped mid-way through a masked «01.01.2025» makes that a chore.
+  const selectOnFocus = (event: FocusEvent) => {
+    const input = event.currentTarget as HTMLInputElement
+    globalThis.requestAnimationFrame(() => {
+      if (globalThis.document?.activeElement === input) input.select()
+    })
   }
 
   const applyDraft = () => {
@@ -620,6 +657,7 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
                 max={max()}
                 min={min()}
                 onPick={onPick}
+                reveal={reveal()}
                 today={props.today}
                 translate={translate}
               />
@@ -629,10 +667,14 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
                   <span class="lens-filter-range-input" data-invalid={fields().start.invalid || undefined}>
                     <CalendarBlank className="lens-filter-range-icon" size={14} />
                     <input
+                      aria-invalid={fields().start.invalid || undefined}
+                      autocomplete="off"
                       class="lens-filter-input"
                       inputmode="numeric"
+                      maxLength={10}
                       onBlur={() => commitField('start')}
-                      onChange={(event) => onFieldChange('start', event.target.value)}
+                      onFocus={selectOnFocus}
+                      onInput={(event) => onFieldInput('start', event.currentTarget)}
                       onKeyDown={onFieldKeyDown('start')}
                       placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
                       type="text"
@@ -646,12 +688,17 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
                   <span class="lens-filter-range-input" data-invalid={fields().end.invalid || undefined}>
                     <CalendarBlank className="lens-filter-range-icon" size={14} />
                     <input
+                      aria-invalid={fields().end.invalid || undefined}
+                      autocomplete="off"
                       class="lens-filter-input"
                       inputmode="numeric"
+                      maxLength={10}
                       onBlur={() => commitField('end')}
-                      onChange={(event) => onFieldChange('end', event.target.value)}
+                      onFocus={selectOnFocus}
+                      onInput={(event) => onFieldInput('end', event.currentTarget)}
                       onKeyDown={onFieldKeyDown('end')}
                       placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
+                      ref={(el) => { endInputRef = el }}
                       type="text"
                       value={fields().end.text}
                     />

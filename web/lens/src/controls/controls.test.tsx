@@ -511,10 +511,10 @@ describe('FilterBar runtime integration', () => {
     // platform's date widget: they commit on blur, like the period picker's.
     const start = screen.getByLabelText('Comparison start')
     const end = screen.getByLabelText('Comparison end')
-    fireEvent.change(start, { target: { value: '01062026' } })
+    fireEvent.input(start, { target: { value: '01062026' } })
     expect(start).toHaveValue('01.06.2026')
     fireEvent.blur(start)
-    fireEvent.change(end, { target: { value: '30.06.2026' } })
+    fireEvent.input(end, { target: { value: '30.06.2026' } })
     fireEvent.blur(end)
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
 
@@ -887,9 +887,9 @@ describe('FilterBar runtime integration', () => {
     expect(from).toHaveValue('01.01.2026')
     expect(to).toHaveValue('22.07.2026')
 
-    fireEvent.change(from, { target: { value: '05.03.2026' } })
+    fireEvent.input(from, { target: { value: '05.03.2026' } })
     fireEvent.blur(from)
-    fireEvent.change(to, { target: { value: '10.03.2026' } })
+    fireEvent.input(to, { target: { value: '10.03.2026' } })
     fireEvent.blur(to)
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
 
@@ -909,18 +909,24 @@ describe('FilterBar runtime integration', () => {
 
     const from = screen.getByLabelText('From')
     // The mask strips separators and non-digits while typing.
-    fireEvent.change(from, { target: { value: '05032026' } })
+    fireEvent.input(from, { target: { value: '05032026' } })
     expect(from).toHaveValue('05.03.2026')
 
-    // An impossible date marks the field invalid on blur without touching the
-    // draft; an Apply attempt then reverts to the last valid value.
-    fireEvent.change(from, { target: { value: '99.99.2026' } })
-    fireEvent.blur(from)
+    // A complete valid date moves the draft at once — no blur needed — and the
+    // calendar with it.
+    expect(within(dialog).getByRole('gridcell', { name: 'Mar 5, 2026' })).toHaveAttribute('aria-selected', 'true')
+
+    // An impossible date is flagged as soon as its last digit lands, without
+    // touching the draft; an Apply attempt then reverts to the last valid value.
+    fireEvent.input(from, { target: { value: '99.99.2026' } })
     const wrapper = from.closest('.lens-filter-range-input') as HTMLElement
+    expect(wrapper.dataset.invalid).toBe('true')
+    expect(from).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.blur(from)
     expect(wrapper.dataset.invalid).toBe('true')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(screen.getByLabelText('From')).toHaveValue('01.01.2026')
+    expect(screen.getByLabelText('From')).toHaveValue('05.03.2026')
     expect(window.location.search).toBe('')
   })
 

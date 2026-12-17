@@ -1,5 +1,5 @@
 
-import { createEffect, createSignal, createMemo, For, onCleanup, Show } from 'solid-js'
+import { createEffect, createSignal, createMemo, For, on, onCleanup, Show } from 'solid-js'
 import { stackedCalendarMediaQuery } from '../breakpoints'
 import { CaretLeft, CaretRight } from '../icons'
 import type { TranslationVars } from '../runtime'
@@ -34,6 +34,12 @@ export interface CalendarProps {
   max?: CalendarDate
   /** Fixed "today" for deterministic stories and visual regression. */
   today?: CalendarDate
+  /**
+   * A date chosen outside the grid (typed into a field). When it lies outside
+   * the visible window the calendar moves to show it; a date already on screen
+   * leaves the window where it is.
+   */
+  reveal?: CalendarDate
   onPick: (selection: RangeSelection) => void
   translate: (key: string, fallback: string, vars?: TranslationVars) => string
 }
@@ -129,6 +135,14 @@ export function Calendar(props: CalendarProps) {
     focusPending = true
     if (!inWindow(target)) showMonth(target)
   }
+
+  createEffect(on(() => props.reveal, (date) => {
+    if (!date) return
+    const target = clampDate(date, props.min, props.max)
+    setView('days')
+    setFocused(target)
+    if (!inWindow(target)) showMonth(target)
+  }, { defer: true }))
 
   // Focus follows the roving cell after keyboard movement, once the cell for
   // the (possibly new) month exists in the DOM.

@@ -6,6 +6,7 @@ import { useTranslate } from '../runtime'
 import { followAnchorLayout, hoverBridgeDelay, useOverlayContainer } from '../panels/overlayContainer'
 import { infoTipMaxHeight, infoTipTailOffset, positionInfoTip } from '../panels/InfoTip'
 import { FormulaVariables, FormulaView } from './FormulaView'
+import { formulaMode, setFormulaMode, type FormulaMode } from './mode'
 import type { FormulaVariableView } from './values'
 
 export interface FormulaTipProps {
@@ -53,6 +54,9 @@ export function FormulaTip(props: FormulaTipProps) {
   const [placement, setPlacement] = createSignal<Placement>()
   const [tail, setTail] = createSignal(14)
   const [bubbleRef, setBubbleRef] = createSignal<HTMLElement>()
+  // The variable a reader is looking at, from either side: its symbol in the
+  // formula or its row in the list. Both are marked, so the two read as one.
+  const [activeKey, setActiveKey] = createSignal<string>()
   let wrapper: HTMLSpanElement | undefined
   let button: HTMLButtonElement | undefined
   let closeTimer: ReturnType<typeof globalThis.setTimeout> | undefined
@@ -193,6 +197,18 @@ export function FormulaTip(props: FormulaTipProps) {
     })
   })
 
+  // The values view only exists when there is something to substitute: a
+  // definition (a column header) has no values, and a formula none of whose
+  // operands resolved would show the same symbols under a different name.
+  const canSubstitute = () => !props.definitionOnly && (props.variables ?? []).some((entry) => entry.value !== undefined)
+  const mode = (): FormulaMode => canSubstitute() ? formulaMode() : 'symbols'
+  const chooseMode = (next: FormulaMode) => {
+    setFormulaMode(next)
+    // Choosing how to read the formula is working with the panel: it stays
+    // open after the pointer leaves, as a click on the ƒ would keep it.
+    setPinned(true)
+  }
+
   const label = () => translate('panel.formula.show', 'Show how {name} is calculated', { name: props.subject })
   const version = () => {
     const { version: v, date } = props.formula
@@ -274,8 +290,43 @@ export function FormulaTip(props: FormulaTipProps) {
           >
             <span aria-hidden="true" class="lens-info-tip-tail" />
             <span class="lens-info-tip-body lens-formula-body">
-              <strong class="lens-formula-title">{translate('panel.formula', 'How it is calculated')}</strong>
-              <FormulaView definitionOnly={props.definitionOnly} formula={props.formula} variables={props.variables} />
+              <span class="lens-formula-head">
+                <strong class="lens-formula-title">{translate('panel.formula', 'How it is calculated')}</strong>
+                <Show when={canSubstitute()}>
+                  <span
+                    aria-label={translate('panel.formula.view', 'Formula view')}
+                    class="lens-formula-mode"
+                    data-testid="lens-formula-mode"
+                    role="group"
+                  >
+                    <button
+                      aria-pressed={mode() === 'symbols'}
+                      class="lens-formula-mode-option"
+                      onClick={() => chooseMode('symbols')}
+                      type="button"
+                    >
+                      {translate('panel.formula.viewSymbols', 'Formula')}
+                    </button>
+                    <button
+                      aria-pressed={mode() === 'values'}
+                      class="lens-formula-mode-option"
+                      onClick={() => chooseMode('values')}
+                      type="button"
+                    >
+                      {translate('panel.formula.viewValues', 'Values')}
+                    </button>
+                  </span>
+                </Show>
+              </span>
+              <FormulaView
+                activeKey={activeKey()}
+                definitionOnly={props.definitionOnly}
+                formula={props.formula}
+                mode={mode()}
+                onActiveKey={setActiveKey}
+                result={props.value}
+                variables={props.variables}
+              />
               <Show when={props.value && !props.definitionOnly}>
                 <p class="lens-formula-value-line" data-testid="lens-formula-value">
                   <span>{props.subject}</span> = <strong>{props.value}</strong>
@@ -289,7 +340,12 @@ export function FormulaTip(props: FormulaTipProps) {
                   {translate('panel.formula.perRow', "Each row's ƒ shows the values behind that row")}
                 </p>
               </Show>
-              <FormulaVariables definitionOnly={props.definitionOnly} variables={props.variables ?? []} />
+              <FormulaVariables
+                activeKey={activeKey()}
+                definitionOnly={props.definitionOnly}
+                onActiveKey={setActiveKey}
+                variables={props.variables ?? []}
+              />
               <Show when={version()}><p class="lens-formula-version">{version()}</p></Show>
             </span>
           </section>
