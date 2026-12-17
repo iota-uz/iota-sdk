@@ -9,6 +9,7 @@ import (
 
 	"github.com/iota-uz/iota-sdk/components/accessrequest"
 	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/htmx"
 )
 
@@ -84,5 +85,11 @@ func writeForbidden(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set(pkgaccess.DeniedHeader, kind)
 	w.Header().Add("Vary", "HX-Request")
 	w.WriteHeader(http.StatusForbidden)
+	// A request that has no layout head (a bare handler without the SDK
+	// middleware, as in a unit test) gets the screen without the layout
+	// instead of a panic in layouts.Base.
+	if _, err := composables.UseHead(ctx); err != nil {
+		return ForbiddenFragment().Render(ctx, w)
+	}
 	return ForbiddenFor(r).Render(ctx, w)
 }

@@ -154,6 +154,36 @@ func TestActionHandlerErrorShowsNothing(t *testing.T) {
 	assert.Empty(t, render(t, ctx, action(false), protected))
 }
 
+func TestShownMatchesAction(t *testing.T) {
+	t.Parallel()
+	props := accessrequest.ActionProps{Permissions: []permission.Permission{createPerm}, Label: "Create document"}
+	requestable := accessrequesttest.New().Allow(createTarget)
+	cases := []struct {
+		name string
+		ctx  context.Context
+		want bool
+	}{
+		{"available", pkgaccess.WithHandler(testContext(t, "en", createPerm), requestable), true},
+		{"locked and requestable", pkgaccess.WithHandler(testContext(t, "en", readPerm), requestable), true},
+		{"locked, not requestable", pkgaccess.WithHandler(testContext(t, "en", readPerm), accessrequesttest.New()), false},
+		{"locked without integration", testContext(t, "en", readPerm), false},
+	}
+	for _, tc := range cases {
+		assert.Equal(t, tc.want, accessrequest.Shown(tc.ctx, props), tc.name)
+		html := render(t, tc.ctx, accessrequest.Action(props), protected)
+		assert.Equal(t, tc.want, html != "", "%s: Shown agrees with what Action renders", tc.name)
+	}
+}
+
+func TestShownAsksHostOncePerRequest(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.New().Allow(createTarget)
+	ctx := pkgaccess.WithHandler(testContext(t, "en", readPerm), handler)
+	require.True(t, accessrequest.Shown(ctx, accessrequest.ActionProps{Permissions: []permission.Permission{createPerm}}))
+	render(t, ctx, action(false), protected)
+	assert.Equal(t, 1, handler.StateCalls(), "Action reuses the state Shown read")
+}
+
 func TestActionWithoutUserIsDenied(t *testing.T) {
 	t.Parallel()
 	bundle := i18n.NewBundle(language.English)

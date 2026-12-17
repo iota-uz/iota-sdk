@@ -90,6 +90,20 @@ func Denied(ctx context.Context, props ActionProps) (pkgaccess.Target, bool) {
 	return target, denied
 }
 
+// Shown reports whether Action(props) renders anything for the user of ctx:
+// the operation itself when the user holds it, or its locked form when the
+// host offers a request for it. Call sites use it to skip a container that
+// would stay empty, or to keep their previous denial text when no request is
+// offered. The State it reads is cached for the request, so the Action
+// rendered afterwards does not ask the Handler again.
+func Shown(ctx context.Context, props ActionProps) bool {
+	target, denied := Denied(ctx, props)
+	if !denied {
+		return true
+	}
+	return LookupState(ctx, target).Visible()
+}
+
 // LookupState returns the user's State for target; a Handler error is logged
 // and reads as the zero State, which shows nothing.
 func LookupState(ctx context.Context, target pkgaccess.Target) pkgaccess.State {

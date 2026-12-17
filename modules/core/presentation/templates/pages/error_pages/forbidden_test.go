@@ -125,6 +125,23 @@ func TestWriteForbiddenFragmentForHTMX(t *testing.T) {
 	assert.NotContains(t, body, "/roles/7")
 }
 
+func TestWriteForbiddenWithoutLayoutDoesNotPanic(t *testing.T) {
+	t.Parallel()
+	// A bare handler: no head in ctx, so the page layout cannot render.
+	ctx := pkgaccess.WithHandler(baseContext(t, "en"), accessrequesttest.New().Allow(roleTarget))
+	r := httptest.NewRequest(http.MethodGet, "/roles/7/edit?tab=secret", nil).WithContext(ctx)
+	w := httptest.NewRecorder()
+
+	require.NotPanics(t, func() {
+		require.NoError(t, error_pages.WriteForbidden(w, r, roleTarget))
+	})
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Equal(t, "page", w.Header().Get(pkgaccess.DeniedHeader))
+	body := w.Body.String()
+	assert.Contains(t, body, "Request access")
+	assert.NotContains(t, body, "tab=secret")
+}
+
 func TestIsFragmentRequest(t *testing.T) {
 	t.Parallel()
 	page := httptest.NewRequest(http.MethodGet, "/", nil)

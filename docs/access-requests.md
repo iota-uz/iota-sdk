@@ -123,6 +123,11 @@ Guard an action; the children render only when the user holds the permission:
   own form, which must not be nested.
 - In Go code that used to skip the action (`if CanUser(...) == nil { add }`),
   add it also when `accessrequest.Enabled(ctx)` and let `Action` decide.
+- `accessrequest.Shown(ctx, props)` reports whether `Action(props)` renders
+  anything (the operation, or its locked form with a request): use it to skip
+  a wrapper that would stay empty or to keep a previous denial text when no
+  request is offered. The state is cached per request, so the `Action`
+  rendered after it does not call the Handler again.
 - `auth.Guard` is unchanged and still hides protected content entirely; use it
   for data, `Action` for operations.
 - `accessrequest.Control(ControlProps{Target, State, Variant})` is the request
@@ -137,7 +142,9 @@ Guard an action; the children render only when the user holds the permission:
   response carries `X-Iota-Access-Denied: page|fragment`. The browser swaps it
   into the page instead of showing an error toast when it answers an HTMX
   `GET` (boosted navigation or a region); a denied mutation (`hx-post`,
-  `hx-delete`, boosted forms, ...) keeps the page and the toast.
+  `hx-delete`, boosted forms, ...) keeps the page and the toast. A request
+  without a layout head in its context (a bare handler, as in a unit test)
+  gets the screen without the layout instead of a panic.
 - `controllers.RenderForbidden(w, r)` and `error_pages.Forbidden()` keep working;
   `accessrequest.WithDenied(ctx, target)` names the denied operation for them.
 - Route-level permission checks (`AuthPolicy`) name the first missing route
