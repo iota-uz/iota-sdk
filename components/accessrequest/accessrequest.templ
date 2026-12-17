@@ -1,0 +1,206 @@
+package accessrequest
+
+import (
+	icons "github.com/iota-uz/icons/phosphor"
+	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
+)
+
+// Action renders children when the user holds props.Permissions. Otherwise it
+// never renders children: with a host Handler that shows the operation to
+// this user it renders props.Label with a lock and the request Control, and
+// without one it renders nothing, like auth.Guard.
+templ Action(props ActionProps) {
+	{{ target, denied := Denied(ctx, props) }}
+	if !denied {
+		{ children... }
+	} else {
+		@Locked(props, target)
+	}
+}
+
+// Locked renders the locked form of an operation the user cannot perform, or
+// nothing when the host offers no request for it.
+templ Locked(props ActionProps, target pkgaccess.Target) {
+	{{ state := LookupState(ctx, target) }}
+	if state.Visible() && props.Compact {
+		<a
+			href={ templ.SafeURL(target.PageURL()) }
+			class={ "btn btn-secondary btn-md shrink-0 gap-2 border-dashed text-200", props.Class }
+			data-access-locked={ target.Action }
+			data-access-request-status={ statusName(state, false) }
+		>
+			@NavBadgeIcon(state, "16")
+			<span>{ props.Label }</span>
+			<span class="sr-only">{ lockedStatusText(ctx, state) }</span>
+		</a>
+	} else if state.Visible() {
+		<div
+			class={ "inline-flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-dashed border-default bg-surface-200 px-3 py-1.5 text-sm", props.Class }
+			data-access-locked={ target.Action }
+		>
+			<span class="inline-flex min-w-0 items-center gap-2 text-200">
+				if props.Icon != nil {
+					@props.Icon
+				} else {
+					@icons.LockSimple(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				}
+				<span class="truncate font-medium text-100">{ props.Label }</span>
+				<span class="sr-only">{ intl.MustT(ctx, "AccessRequest.Locked") }</span>
+			</span>
+			@Control(ControlProps{Target: target, State: state, Variant: VariantInline})
+		</div>
+	}
+}
+
+// Control is the request control shared by locked actions, locked navigation
+// and the 403 screen: request, pending, decision, error and retry. It renders
+// nothing when the State offers no request and has none to follow.
+templ Control(props ControlProps) {
+	if props.Failed || props.State.Visible() {
+		<div
+			class={ "access-request", templ.KV("flex flex-col gap-3", props.Variant == VariantPage), templ.KV("inline-flex flex-wrap items-center gap-2", props.Variant != VariantPage) }
+			data-access-request={ props.Target.Key() }
+			data-access-request-status={ statusName(props.State, props.Failed) }
+			hx-get={ stateURL(props.Target, props.Variant) }
+			hx-trigger={ refreshTrigger(props.State) }
+			hx-target="this"
+			hx-swap="outerHTML"
+			aria-live="polite"
+		>
+			@controlStatus(props)
+			if props.Failed || props.State.CanSubmit() {
+				<form
+					class={ templ.KV("w-full sm:w-auto", props.Variant == VariantPage) }
+					method="post"
+					action={ templ.SafeURL(pkgaccess.BasePath) }
+					hx-post={ pkgaccess.BasePath }
+					hx-target="closest .access-request"
+					hx-swap="outerHTML"
+					hx-sync="this:drop"
+					hx-disabled-elt="find button"
+				>
+					<input type="hidden" name={ pkgaccess.FieldAction } value={ props.Target.Action }/>
+					if props.Target.Scope != "" {
+						<input type="hidden" name={ pkgaccess.FieldScope } value={ props.Target.Scope }/>
+					}
+					<input type="hidden" name="variant" value={ string(props.Variant) }/>
+					<button
+						type="submit"
+						class={ "btn shrink-0 cursor-pointer", templ.KV("btn-primary btn-normal w-full sm:w-auto", props.Variant == VariantPage), templ.KV("btn-primary-outline btn-xs", props.Variant != VariantPage) }
+						data-access-request-submit
+					>
+						if props.Failed {
+							@icons.ArrowClockwise(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							{ intl.MustT(ctx, "AccessRequest.Retry") }
+						} else if props.State.Status == pkgaccess.StatusRejected {
+							@icons.PaperPlaneTilt(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							{ intl.MustT(ctx, "AccessRequest.RequestAgain") }
+						} else {
+							@icons.PaperPlaneTilt(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							{ intl.MustT(ctx, "AccessRequest.Request") }
+						}
+						<div class="btn-loading-indicator"></div>
+					</button>
+				</form>
+			} else if props.State.Status == pkgaccess.StatusPending {
+				<button
+					type="button"
+					class={ "btn shrink-0 btn-disabled", templ.KV("btn-secondary btn-normal w-full sm:w-auto", props.Variant == VariantPage), templ.KV("btn-secondary btn-xs", props.Variant != VariantPage) }
+					disabled
+					aria-disabled="true"
+					data-access-request-pending
+				>
+					@icons.HourglassMedium(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					{ intl.MustT(ctx, "AccessRequest.Pending") }
+				</button>
+			} else if props.State.Status == pkgaccess.StatusApproved {
+				<button
+					type="button"
+					class={ "btn shrink-0", templ.KV("btn-primary btn-normal w-full sm:w-auto", props.Variant == VariantPage), templ.KV("btn-primary-outline btn-xs", props.Variant != VariantPage) }
+					data-iota-reload
+					data-access-request-reload
+				>
+					@icons.ArrowClockwise(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					{ intl.MustT(ctx, "AccessRequest.Reload") }
+				</button>
+			}
+		</div>
+	}
+}
+
+templ controlStatus(props ControlProps) {
+	if props.Variant == VariantPage {
+		if props.Failed {
+			@statusLine("text-danger", intl.MustT(ctx, "AccessRequest.Failed"), intl.MustT(ctx, "AccessRequest.FailedHint")) {
+				@icons.WarningCircle(icons.Props{Size: "20", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
+		} else if props.State.Status == pkgaccess.StatusPending {
+			@statusLine("text-yellow", intl.MustT(ctx, "AccessRequest.PendingTitle"), noteOr(props.State, intl.MustT(ctx, "AccessRequest.PendingHint"))) {
+				@icons.Clock(icons.Props{Size: "20", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
+		} else if props.State.Status == pkgaccess.StatusApproved {
+			@statusLine("text-green", intl.MustT(ctx, "AccessRequest.Approved"), noteOr(props.State, intl.MustT(ctx, "AccessRequest.ApprovedHint"))) {
+				@icons.CheckCircle(icons.Props{Size: "20", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
+		} else if props.State.Status == pkgaccess.StatusRejected {
+			@statusLine("text-danger", intl.MustT(ctx, "AccessRequest.Rejected"), noteOr(props.State, intl.MustT(ctx, "AccessRequest.RejectedHint"))) {
+				@icons.XCircle(icons.Props{Size: "20", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
+		} else if props.State.Note != "" {
+			<p class="text-sm text-200">{ props.State.Note }</p>
+		}
+	} else {
+		if props.Failed {
+			<span class="inline-flex items-center gap-1 text-xs font-medium text-danger">
+				@icons.WarningCircle(icons.Props{Size: "14", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				{ intl.MustT(ctx, "AccessRequest.Failed") }
+			</span>
+		} else if props.State.Status == pkgaccess.StatusApproved {
+			<span class="inline-flex items-center gap-1 text-xs font-medium text-green">
+				@icons.CheckCircle(icons.Props{Size: "14", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				{ intl.MustT(ctx, "AccessRequest.Approved") }
+			</span>
+		} else if props.State.Status == pkgaccess.StatusRejected {
+			<span class="inline-flex items-center gap-1 text-xs font-medium text-danger" title={ props.State.Note }>
+				@icons.XCircle(icons.Props{Size: "14", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				{ intl.MustT(ctx, "AccessRequest.Rejected") }
+			</span>
+		}
+	}
+}
+
+templ statusLine(tone, title, hint string) {
+	<div class="flex items-start gap-3 rounded-lg border border-subtle bg-surface-100 p-3">
+		<span class={ "mt-0.5 shrink-0", tone }>
+			{ children... }
+		</span>
+		<div class="min-w-0">
+			<p class="text-sm font-semibold text-100">{ title }</p>
+			if hint != "" {
+				<p class="mt-0.5 text-sm text-200">{ hint }</p>
+			}
+		</div>
+	</div>
+}
+
+// NavBadge marks a locked navigation item: a lock, and the request status
+// when there is one.
+templ NavBadge(state pkgaccess.State) {
+	<span class="ml-auto inline-flex shrink-0 items-center gap-1 text-300" data-access-locked-nav>
+		@NavBadgeIcon(state, "14")
+		<span class="sr-only">{ lockedStatusText(ctx, state) }</span>
+	</span>
+}
+
+// NavBadgeIcon is the icon of a locked operation: a lock, an hourglass while
+// a request is pending, a check once it is approved.
+templ NavBadgeIcon(state pkgaccess.State, size string) {
+	if state.Status == pkgaccess.StatusPending {
+		@icons.HourglassMedium(icons.Props{Size: size, Attributes: templ.Attributes{"aria-hidden": "true"}})
+	} else if state.Status == pkgaccess.StatusApproved {
+		@icons.CheckCircle(icons.Props{Size: size, Attributes: templ.Attributes{"aria-hidden": "true"}})
+	} else {
+		@icons.LockSimple(icons.Props{Size: size, Attributes: templ.Attributes{"aria-hidden": "true"}})
+	}
+}

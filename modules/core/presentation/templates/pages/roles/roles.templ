@@ -3,11 +3,13 @@ package roles
 import (
 	"fmt"
 	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/components/base"
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/base/input"
 	sdkhelp "github.com/iota-uz/iota-sdk/components/help"
 	"github.com/iota-uz/iota-sdk/components/loaders"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	corecomponents "github.com/iota-uz/iota-sdk/modules/core/presentation/templates/components"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
@@ -139,7 +141,7 @@ templ RolesContent(props *IndexPageProps) {
 						"value": props.Search,
 					},
 				})
-				if composables.CanUser(ctx, permissions.RoleCreate) == nil {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.RoleCreate}, Label: pageCtx.T("Roles.List.New"), Compact: false}) {
 					@button.Primary(button.Props{
 						Size: button.SizeNormal,
 						Href: "/roles/new",

@@ -1,0 +1,1 @@
+{"bump":"minor","summary":"Add pkg/accessrequest and the shared access request control: SDK actions, locked sidebar items and the redesigned 403 page/fragment offer \"Request access\" through a host Handler, and render as before without one."}

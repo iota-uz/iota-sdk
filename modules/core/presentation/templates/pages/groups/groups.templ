@@ -3,6 +3,7 @@ package groups
 import (
 	"fmt"
 	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/components/base"
 	"github.com/iota-uz/iota-sdk/components/base/avatar"
 	"github.com/iota-uz/iota-sdk/components/base/badge"
@@ -11,6 +12,7 @@ import (
 	"github.com/iota-uz/iota-sdk/components/base/input"
 	"github.com/iota-uz/iota-sdk/components/filters"
 	sdkhelp "github.com/iota-uz/iota-sdk/components/help"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
@@ -157,7 +159,7 @@ templ GroupsContent(props *IndexPageProps) {
 						"@click": "$dispatch('open-group-filters')",
 					},
 				})
-				if composables.CanUser(ctx, permissions.GroupCreate) == nil {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.GroupCreate}, Label: pageCtx.T("Groups.List.New"), Compact: true}) {
 					@button.Primary(button.Props{
 						Size: button.SizeNormal,
 						Icon: icons.PlusCircle(icons.Props{Size: "18"}),
@@ -194,7 +196,7 @@ templ GroupsContent(props *IndexPageProps) {
 				</div>
 				<div class="hidden md:flex gap-3">
 					@filters.CreatedAt()
-					if composables.CanUser(ctx, permissions.GroupCreate) == nil {
+					@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.GroupCreate}, Label: pageCtx.T("Groups.List.New"), Compact: false}) {
 						@button.Primary(button.Props{
 							Size: button.SizeNormal,
 							Icon: icons.PlusCircle(icons.Props{Size: "18"}),

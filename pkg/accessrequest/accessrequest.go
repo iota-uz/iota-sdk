@@ -1,0 +1,159 @@
+// Package accessrequest is the contract between SDK screens that show a
+// protected operation the user cannot perform and the host application that
+// lets the user ask for the missing access.
+//
+// The SDK owns the presentation: locked actions, locked navigation items and
+// the 403 page render the same request control. The host owns everything
+// else: who may ask for what, where requests are stored, who decides them and
+// how access is granted. Without a Handler the SDK renders no request control
+// and protected content stays hidden exactly as before.
+//
+// A Target names an operation with safe, stable identifiers only. It never
+// carries record content, record identifiers, URLs or query parameters, and
+// the SDK never renders protected children for a denied Target.
+package accessrequest
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"regexp"
+	"strings"
+)
+
+const (
+	// BasePath is the route of the SDK request endpoints and the request page.
+	BasePath = "/access-requests"
+	// FieldAction and FieldScope are the form and query fields carrying a Target.
+	FieldAction = "action"
+	FieldScope  = "scope"
+	// ChangedEvent is the HX-Trigger event a request control emits after a
+	// submission so every control of the page refreshes its state.
+	ChangedEvent = "iota:access-request-changed"
+	// DeniedHeader marks a 403 response that renders the SDK denial screen;
+	// its value is "page" or "fragment".
+	DeniedHeader = "X-Iota-Access-Denied"
+)
+
+var identifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+
+// ErrInvalidTarget reports a Target whose identifiers are empty or not safe.
+var ErrInvalidTarget = errors.New("accessrequest: invalid target")
+
+// Target identifies a protected operation. Action is required: a stable
+// identifier such as the name of the permission the operation needs
+// ("User.Create"). Scope optionally narrows it with a stable identifier of an
+// area ("edo", "core.users"); it must not identify a specific record.
+// Both use letters, digits and ". _ : -", up to 128 characters.
+type Target struct {
+	Action string
+	Scope  string
+}
+
+// Validate reports ErrInvalidTarget unless both identifiers are safe.
+func (t Target) Validate() error {
+	if !identifierPattern.MatchString(t.Action) {
+		return ErrInvalidTarget
+	}
+	if t.Scope != "" && !identifierPattern.MatchString(t.Scope) {
+		return ErrInvalidTarget
+	}
+	return nil
+}
+
+// Key is a stable string form of the Target, unique per Action and Scope.
+func (t Target) Key() string {
+	if t.Scope == "" {
+		return t.Action
+	}
+	return t.Action + "@" + t.Scope
+}
+
+// Query encodes the Target as URL query values.
+func (t Target) Query() url.Values {
+	values := url.Values{FieldAction: {t.Action}}
+	if t.Scope != "" {
+		values.Set(FieldScope, t.Scope)
+	}
+	return values
+}
+
+// PageURL is the SDK page where the user can ask for access to the Target.
+func (t Target) PageURL() string {
+	return BasePath + "?" + t.Query().Encode()
+}
+
+// TargetFromValues reads a Target from form or query values and validates it.
+func TargetFromValues(values url.Values) (Target, error) {
+	target := Target{
+		Action: strings.TrimSpace(values.Get(FieldAction)),
+		Scope:  strings.TrimSpace(values.Get(FieldScope)),
+	}
+	if err := target.Validate(); err != nil {
+		return Target{}, err
+	}
+	return target, nil
+}
+
+// Status is the state of the user's latest request for a Target.
+type Status string
+
+const (
+	// StatusNone means there is no request the user should see.
+	StatusNone Status = ""
+	// StatusPending means a request waits for a decision. The SDK offers no
+	// second submission while a request is pending.
+	StatusPending Status = "pending"
+	// StatusApproved means the latest request was approved.
+	StatusApproved Status = "approved"
+	// StatusRejected means the latest request was rejected.
+	StatusRejected Status = "rejected"
+)
+
+// State is what the host tells the SDK about the current user and a Target.
+type State struct {
+	// Requestable reports that the user may submit a request now. The SDK
+	// shows the request button only when it is true and Status is not
+	// pending, so a denial that no request can lift shows no button.
+	Requestable bool
+	// Status is the state of the user's latest request.
+	Status Status
+	// Note is optional localized text safe to show to the user: the reason of
+	// a decision or the next step when no request is possible.
+	Note string
+}
+
+// Visible reports whether the SDK shows a locked operation for this State:
+// the user can request it or has a request to follow.
+func (s State) Visible() bool {
+	return s.Requestable || s.Status == StatusPending || s.Status == StatusApproved || s.Status == StatusRejected
+}
+
+// CanSubmit reports whether the SDK offers the request button.
+func (s State) CanSubmit() bool {
+	return s.Requestable && s.Status != StatusPending
+}
+
+// Handler is implemented by the host application. Both methods act for the
+// user of ctx (composables.UseUser) and must check on the server that the
+// Target is something this user may ask for; the SDK passes Targets that come
+// from the browser and only validates their syntax.
+type Handler interface {
+	// State returns the user's request state for target. It is called while
+	// pages render, so it must be fast; the SDK memoizes it per request.
+	State(ctx context.Context, target Target) (State, error)
+	// Request submits a request for target and returns the resulting State.
+	// It must be idempotent: while a request is pending it returns that
+	// request's state instead of creating another one.
+	Request(ctx context.Context, target Target) (State, error)
+}
+
+// BatchHandler is an optional Handler extension the SDK prefers when it needs
+// the state of many Targets at once (the sidebar). States returns one State
+// per Target, in order.
+type BatchHandler interface {
+	Handler
+	States(ctx context.Context, targets []Target) ([]State, error)
+}
+
+var errBatchLength = errors.New("accessrequest: BatchHandler returned a different number of states")

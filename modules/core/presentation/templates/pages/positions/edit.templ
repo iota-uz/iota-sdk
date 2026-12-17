@@ -2,6 +2,8 @@ package positions
 
 import (
 	"fmt"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
@@ -39,7 +41,7 @@ templ EditForm(props *EditFormProps) {
 		<div
 			class="h-16 md:h-20 shadow-t-lg border-t w-full flex items-center justify-end px-4 md:px-8 bg-surface-300 border-t-primary mt-auto gap-4"
 		>
-			if composables.CanUser(ctx, permissions.PositionDelete) == nil {
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.PositionDelete}, Label: pageCtx.T("Delete"), Compact: true}) {
 				<form
 					id="delete-form"
 					hx-delete={ fmt.Sprintf("/positions/%s", props.Position.ID) }
@@ -59,7 +61,7 @@ templ EditForm(props *EditFormProps) {
 					}
 				</form>
 			}
-			if composables.CanUser(ctx, permissions.PositionUpdate) == nil {
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.PositionUpdate}, Label: pageCtx.T("Save"), Compact: true}) {
 				<form
 					id="save-form"
 					method="post"

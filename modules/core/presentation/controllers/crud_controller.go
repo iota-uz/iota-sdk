@@ -357,7 +357,7 @@ func (c *CrudController[TEntity]) accessDenied(w http.ResponseWriter, r *http.Re
 		return false
 	}
 	if err := composables.CanUserStrict(r.Context(), perm); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, perm)
 		return true
 	}
 	return false

@@ -1,0 +1,148 @@
+// Package accessrequest renders protected operations the user cannot perform
+// and the shared control that asks the host application for access
+// (pkg/accessrequest). Locked actions, locked navigation items and the 403
+// screen all render Control, so they show the same request state.
+package accessrequest
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+
+	"github.com/a-h/templ"
+
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
+	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
+)
+
+// Variant selects the layout of a Control.
+type Variant string
+
+const (
+	// VariantInline fits next to other actions of a toolbar or a footer.
+	VariantInline Variant = "inline"
+	// VariantPage is the full-width control of the 403 screen.
+	VariantPage Variant = "page"
+)
+
+// ParseVariant returns the Variant named v, VariantInline for anything else.
+func ParseVariant(v string) Variant {
+	if Variant(v) == VariantPage {
+		return VariantPage
+	}
+	return VariantInline
+}
+
+// ControlProps describe one request control.
+type ControlProps struct {
+	Target  pkgaccess.Target
+	State   pkgaccess.State
+	Variant Variant
+	// Failed renders the submission error with a retry button.
+	Failed bool
+}
+
+// ActionProps describe an operation guarded by permissions.
+type ActionProps struct {
+	// Permissions the operation needs: all of them, or one with Any.
+	Permissions []permission.Permission
+	Any         bool
+	// Target overrides the Target derived from the missing permission.
+	Target *pkgaccess.Target
+	// Label is the safe name of the operation shown while it is locked. It
+	// must not contain record content.
+	Label string
+	// Icon is shown before Label while locked; nil shows a lock.
+	Icon templ.Component
+	// Class is added to the locked wrapper.
+	Class string
+	// Compact renders the locked operation as one button that opens the
+	// access request page, for footers and rows with several actions.
+	Compact bool
+}
+
+// Enabled reports whether the host offers access requests for this request.
+// Call sites that used to skip an operation the user lacks can render Action
+// when Enabled, and keep their previous markup otherwise.
+func Enabled(ctx context.Context) bool {
+	return pkgaccess.Enabled(ctx)
+}
+
+// Denied returns the Target the user of ctx lacks for props, and false when
+// the operation is available. A request without a user is denied.
+func Denied(ctx context.Context, props ActionProps) (pkgaccess.Target, bool) {
+	u, err := composables.UseUser(ctx)
+	var permitter pkgaccess.Permitter
+	if err == nil && u != nil {
+		permitter = u
+	}
+	target, denied := pkgaccess.Missing(permitter, props.Permissions, props.Any)
+	if denied && props.Target != nil {
+		target = *props.Target
+	}
+	return target, denied
+}
+
+// LookupState returns the user's State for target; a Handler error is logged
+// and reads as the zero State, which shows nothing.
+func LookupState(ctx context.Context, target pkgaccess.Target) pkgaccess.State {
+	state, err := pkgaccess.Lookup(ctx, target)
+	if err != nil {
+		composables.UseLogger(ctx).WithError(err).WithField("access_request_action", target.Action).
+			Warn("access request state lookup failed")
+		return pkgaccess.State{}
+	}
+	return state
+}
+
+func controlID(target pkgaccess.Target, variant Variant) string {
+	sum := sha256.Sum256([]byte(string(variant) + "|" + target.Key()))
+	return "access-request-" + hex.EncodeToString(sum[:6])
+}
+
+func stateURL(target pkgaccess.Target, variant Variant) string {
+	values := target.Query()
+	values.Set("variant", string(variant))
+	return pkgaccess.BasePath + "/state?" + values.Encode()
+}
+
+func refreshTrigger(state pkgaccess.State) string {
+	trigger := pkgaccess.ChangedEvent + " from:body"
+	if state.Status == pkgaccess.StatusPending {
+		trigger += ", every 30s"
+	}
+	return trigger
+}
+
+func noteOr(state pkgaccess.State, fallback string) string {
+	if state.Note != "" {
+		return state.Note
+	}
+	return fallback
+}
+
+func statusName(state pkgaccess.State, failed bool) string {
+	switch {
+	case failed:
+		return "failed"
+	case state.Status == pkgaccess.StatusNone:
+		return "none"
+	default:
+		return string(state.Status)
+	}
+}
+
+func lockedStatusText(ctx context.Context, state pkgaccess.State) string {
+	switch state.Status {
+	case pkgaccess.StatusPending:
+		return intl.MustT(ctx, "AccessRequest.PendingTitle")
+	case pkgaccess.StatusApproved:
+		return intl.MustT(ctx, "AccessRequest.Approved")
+	case pkgaccess.StatusRejected:
+		return intl.MustT(ctx, "AccessRequest.Rejected")
+	default:
+		return intl.MustT(ctx, "AccessRequest.Locked")
+	}
+}

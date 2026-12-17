@@ -466,6 +466,22 @@
   },
   "Delete": "删除",
   "Edit": "编辑",
+  "AccessRequest": {
+    "Locked": "无访问权限",
+    "Request": "申请访问",
+    "RequestAgain": "再次申请",
+    "Retry": "重试",
+    "Pending": "申请已发送",
+    "PendingTitle": "申请待审批",
+    "PendingHint": "您的申请正在等待决定。",
+    "Approved": "已授予访问权限",
+    "ApprovedHint": "刷新页面以继续。",
+    "Reload": "刷新",
+    "Rejected": "申请被拒绝",
+    "RejectedHint": "未授予访问权限。",
+    "Failed": "无法发送申请",
+    "FailedHint": "请检查网络连接后重试。"
+  },
   "ErrorPages": {
     "NotFound": {
       "Title": "404",
@@ -477,7 +493,15 @@
       "Message": "访问被拒绝",
       "_Description": "您没有权限访问此资源。",
       "Home": "首页",
-      "GoBack": "返回"
+      "GoBack": "返回",
+      "Eyebrow": "错误 403",
+      "Heading": "您无权访问此页面",
+      "FragmentHeading": "您无权访问此部分",
+      "Reason": "您的账户缺少执行此操作所需的权限，因此内容已隐藏。",
+      "RequestTitle": "您可以申请访问权限",
+      "RequestHint": "申请将发送给可以授予此权限的人员，其状态会显示在这里。",
+      "NoRequestHint": "如果工作需要此权限，请联系管理员。",
+      "PageTitle": "无访问权限"
     }
   },
   "Errors": {

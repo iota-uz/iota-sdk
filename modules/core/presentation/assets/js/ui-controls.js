@@ -8,6 +8,10 @@
       history.back();
       return;
     }
+    if (event.target.closest('[data-iota-reload]')) {
+      window.location.reload();
+      return;
+    }
     if (event.target.closest('[data-iota-print]')) {
       window.print();
       return;

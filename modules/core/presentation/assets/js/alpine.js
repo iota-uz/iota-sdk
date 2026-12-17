@@ -3211,6 +3211,16 @@ document.addEventListener("htmx:responseError", htmxErrorToast.responseError);
 document.addEventListener("htmx:sendError", htmxErrorToast.sendError);
 document.addEventListener("htmx:timeout", htmxErrorToast.sendError);
 
+// The SDK 403 screen (X-Iota-Access-Denied: page | fragment) replaces what the
+// request targeted, so the user sees the reason and the access request instead
+// of an error toast.
+document.addEventListener("htmx:beforeSwap", (event) => {
+  const xhr = event.detail && event.detail.xhr;
+  if (!xhr || xhr.status !== 403 || !xhr.getResponseHeader("X-Iota-Access-Denied")) return;
+  event.detail.shouldSwap = true;
+  event.detail.isError = false;
+});
+
 // Refresh only the regions a host names. A response sends
 // `HX-Trigger: {"iota:refresh": {"targets": ["#orders-table"]}}` (see
 // htmx.RefreshTargets); each matching element re-runs its own request when it

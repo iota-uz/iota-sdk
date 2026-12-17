@@ -3,11 +3,13 @@ package roles
 import (
 	"fmt"
 	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/base/card"
 	"github.com/iota-uz/iota-sdk/components/base/dialog"
 	"github.com/iota-uz/iota-sdk/components/base/input"
 	"github.com/iota-uz/iota-sdk/components/base/tab"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
@@ -112,7 +114,7 @@ templ EditForm(props *EditFormProps) {
 			x-data
 			class="h-16 md:h-20 shadow-t-lg border-t w-full flex items-center justify-end px-4 md:px-8 bg-surface-300 border-t-primary mt-auto gap-4"
 		>
-			if composables.CanUser(ctx, permissions.RoleDelete) == nil {
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.RoleDelete}, Label: pageCtx.T("Delete"), Compact: true}) {
 				@button.Danger(button.Props{
 					Disabled: !props.Role.CanDelete,
 					Size:     button.SizeMD,
@@ -126,7 +128,7 @@ templ EditForm(props *EditFormProps) {
 					{ pageCtx.T("Delete") }
 				}
 			}
-			if composables.CanUser(ctx, permissions.RoleUpdate) == nil {
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.RoleUpdate}, Label: pageCtx.T("Save"), Compact: true}) {
 				@button.Primary(button.Props{
 					Disabled: !props.Role.CanUpdate,
 					Size:     button.SizeMD,

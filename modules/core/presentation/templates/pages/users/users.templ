@@ -3,6 +3,8 @@ package users
 import (
 	"context"
 	"fmt"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	corecomponents "github.com/iota-uz/iota-sdk/modules/core/presentation/templates/components"
 	"maps"
 	"net/http"
@@ -90,7 +92,7 @@ func BuildTableConfig(ctx context.Context, props *IndexPageProps, r *http.Reques
 		cfg.AddFiltersOOB(filterbuilder.BuilderOOB(filterProps))
 	}
 
-	if composables.CanUser(ctx, permissions.UserCreate) == nil {
+	if composables.CanUser(ctx, permissions.UserCreate) == nil || accessrequest.Enabled(ctx) {
 		cfg.AddActions(newUserButton())
 	}
 
@@ -103,12 +105,14 @@ func BuildTableConfig(ctx context.Context, props *IndexPageProps, r *http.Reques
 
 templ newUserButton() {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
-	@button.Primary(button.Props{
-		Size: button.SizeNormal,
-		Href: "/users/new",
-		Icon: icons.PlusCircle(icons.Props{Size: "18"}),
-	}) {
-		{ pageCtx.T("Users.List.New") }
+	@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserCreate}, Label: pageCtx.T("Users.List.New")}) {
+		@button.Primary(button.Props{
+			Size: button.SizeNormal,
+			Href: "/users/new",
+			Icon: icons.PlusCircle(icons.Props{Size: "18"}),
+		}) {
+			{ pageCtx.T("Users.List.New") }
+		}
 	}
 }
 

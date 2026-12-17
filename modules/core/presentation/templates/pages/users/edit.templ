@@ -2,6 +2,8 @@ package users
 
 import (
 	"fmt"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"strconv"
 
@@ -251,45 +253,49 @@ templ EditFormInner(props *EditFormProps) {
 			}
 		</div>
 		<div class="h-16 md:h-20 shadow-t-lg border-t w-full flex items-center justify-end px-4 md:px-8 bg-surface-300 border-t-primary mt-auto gap-4">
-			if composables.CanUser(ctx, permissions.UserUpdate) == nil && props.User.CanUpdate {
-				<button
-					type="button"
-					class="btn btn-secondary flex items-center gap-2"
-					hx-post={ fmt.Sprintf("/users/%s/temporary-password", props.User.ID) }
-					hx-target="#temporary-password-result"
-					hx-swap="innerHTML show:top"
-					hx-confirm={ pageCtx.T("Users.TemporaryPassword.Confirm") }
-					data-testid="issue-temporary-password"
-				>
-					@icons.Key(icons.Props{Size: "20"})
-					<span>{ pageCtx.T("Users.TemporaryPassword.Button") }</span>
-				</button>
-			}
-			if composables.CanUser(ctx, permissions.UserUpdateBlockStatus) == nil && props.User.CanUpdate {
-				if !props.User.IsBlocked {
+			if props.User.CanUpdate {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserUpdate}, Label: pageCtx.T("Users.TemporaryPassword.Button"), Compact: true}) {
 					<button
 						type="button"
-						class="btn btn-warning flex items-center gap-2"
-						hx-get={ string(blockDrawerURL) }
-						hx-target="#view-drawer"
-						hx-swap="innerHTML"
-						disabled?={ !props.User.CanBeBlocked }
+						class="btn btn-secondary flex items-center gap-2"
+						hx-post={ fmt.Sprintf("/users/%s/temporary-password", props.User.ID) }
+						hx-target="#temporary-password-result"
+						hx-swap="innerHTML show:top"
+						hx-confirm={ pageCtx.T("Users.TemporaryPassword.Confirm") }
+						data-testid="issue-temporary-password"
 					>
-						@icons.Prohibit(icons.Props{Size: "20"})
-						<span>{ pageCtx.T("Users.Block.Button") }</span>
-					</button>
-				} else {
-					<button
-						type="button"
-						class="btn btn-success flex items-center gap-2"
-						@click="$dispatch('open-unblock-user-confirmation')"
-					>
-						@icons.Check(icons.Props{Size: "20"})
-						<span>{ pageCtx.T("Users.Unblock.Button") }</span>
+						@icons.Key(icons.Props{Size: "20"})
+						<span>{ pageCtx.T("Users.TemporaryPassword.Button") }</span>
 					</button>
 				}
 			}
-			if composables.CanUser(ctx, permissions.UserDelete) == nil {
+			if props.User.CanUpdate {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserUpdateBlockStatus}, Label: pageCtx.T("Users.Block.Button"), Compact: true}) {
+					if !props.User.IsBlocked {
+						<button
+							type="button"
+							class="btn btn-warning flex items-center gap-2"
+							hx-get={ string(blockDrawerURL) }
+							hx-target="#view-drawer"
+							hx-swap="innerHTML"
+							disabled?={ !props.User.CanBeBlocked }
+						>
+							@icons.Prohibit(icons.Props{Size: "20"})
+							<span>{ pageCtx.T("Users.Block.Button") }</span>
+						</button>
+					} else {
+						<button
+							type="button"
+							class="btn btn-success flex items-center gap-2"
+							@click="$dispatch('open-unblock-user-confirmation')"
+						>
+							@icons.Check(icons.Props{Size: "20"})
+							<span>{ pageCtx.T("Users.Unblock.Button") }</span>
+						</button>
+					}
+				}
+			}
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserDelete}, Label: pageCtx.T("Delete"), Compact: true}) {
 				if !props.CanDelete {
 					@button.Danger(button.Props{
 						Disabled: true,
@@ -317,7 +323,7 @@ templ EditFormInner(props *EditFormProps) {
 					}
 				}
 			}
-			if composables.CanUser(ctx, permissions.UserUpdate) == nil {
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserUpdate}, Label: pageCtx.T("Save"), Compact: true}) {
 				@button.Primary(button.Props{
 					Disabled: !props.User.CanUpdate,
 					Size:     button.SizeMD,
