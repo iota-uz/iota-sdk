@@ -258,3 +258,44 @@ func TestNavBadge(t *testing.T) {
 	require.NoError(t, accessrequest.NavBadge(pkgaccess.State{Status: pkgaccess.StatusPending}).Render(ctx, io.Writer(&buf)))
 	assert.Contains(t, buf.String(), "Request pending")
 }
+
+// An action any one of several permissions opens offers the alternative the
+// host lets the user request, the same one the sidebar and the 403 offer, and
+// stays hidden when the host offers none of them.
+func TestActionAnyOffersTheRequestableAlternative(t *testing.T) {
+	t.Parallel()
+	signPerm := permission.MustCreate(uuid.New(), "Doc.Sign", "doc", permission.ActionUpdate, permission.ModifierAll)
+	props := accessrequest.ActionProps{
+		Permissions: []permission.Permission{createPerm, signPerm},
+		Any:         true,
+		Label:       "Create document",
+	}
+	signTarget := pkgaccess.Target{Action: "Doc.Sign"}
+
+	handler := accessrequesttest.New().Allow(signTarget)
+	ctx := pkgaccess.WithHandler(testContext(t, "en"), handler)
+	html := render(t, ctx, accessrequest.Action(props), protected)
+	assertNoLeak(t, html)
+	assert.Contains(t, html, `data-access-locked="Doc.Sign"`)
+	assert.Contains(t, html, `name="action" value="Doc.Sign"`)
+	assert.True(t, accessrequest.Shown(ctx, props))
+	assert.Equal(t, 1, handler.StateCalls(), "one batch for both alternatives, reused by the control")
+
+	pending := accessrequesttest.New().Allow(signTarget)
+	pending.Decide(signTarget, pkgaccess.StatusPending, "")
+	html = render(t, pkgaccess.WithHandler(testContext(t, "en"), pending), accessrequest.Action(props), protected)
+	assert.Contains(t, html, `data-access-locked="Doc.Sign"`)
+	assert.Contains(t, html, `data-access-request-status="pending"`)
+	assert.NotContains(t, html, `hx-post="/access-requests"`)
+
+	none := pkgaccess.WithHandler(testContext(t, "en"), accessRequestNone())
+	assert.Empty(t, render(t, none, accessrequest.Action(props), protected))
+	assert.False(t, accessrequest.Shown(none, props))
+
+	explicit := props
+	explicit.Target = &createTarget
+	html = render(t, ctx, accessrequest.Action(explicit), protected)
+	assert.NotContains(t, html, "Doc.Sign", "an explicit Target wins")
+}
+
+func accessRequestNone() pkgaccess.Handler { return accessrequesttest.New() }

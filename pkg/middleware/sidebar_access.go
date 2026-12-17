@@ -26,6 +26,12 @@ func withLockedItems(ctx context.Context, items, filtered []types.NavigationItem
 	states, err := accessrequest.LookupMany(ctx, targets)
 	if err != nil {
 		accesscomponents.LogError(ctx, err, accessrequest.Target{}, "access request states for navigation failed")
+		// Like a failed lookup for an action: the zero State is kept for the
+		// request, so the actions and the 403 rendered after the sidebar show
+		// nothing either and the Handler is not asked again.
+		for _, target := range targets {
+			accessrequest.Remember(ctx, target, accessrequest.State{})
+		}
 		return filtered
 	}
 	visible := make(map[accessrequest.Target]accessrequest.State, len(targets))
@@ -41,25 +47,14 @@ func withLockedItems(ctx context.Context, items, filtered []types.NavigationItem
 }
 
 // deniedLeafTargets returns the Targets that would open a leaf the user
-// cannot open: the first missing permission, or every alternative of a leaf
-// that needs any one of its permissions.
+// cannot open (accessrequest.Candidates): the first missing permission, or
+// every alternative of a leaf that needs any one of its permissions. The leaf
+// offers the first of them the host shows, like accessrequest.Choose.
 func deniedLeafTargets(item types.NavigationItem, u user.User) []accessrequest.Target {
 	if len(item.Children) > 0 || item.Href == "" || item.HasPermission(u) {
 		return nil
 	}
-	if item.Logic != types.PermissionLogicAny {
-		if target, denied := accessrequest.Missing(u, item.Permissions, false); denied {
-			return []accessrequest.Target{target}
-		}
-		return nil
-	}
-	var targets []accessrequest.Target
-	for _, perm := range item.Permissions {
-		if perm != nil {
-			targets = append(targets, accessrequest.ForPermission(perm))
-		}
-	}
-	return targets
+	return accessrequest.Candidates(u, item.Permissions, item.Logic == types.PermissionLogicAny)
 }
 
 func collectDeniedLeaves(items []types.NavigationItem, u user.User, targets *[]accessrequest.Target) {
@@ -84,15 +79,12 @@ func lockItems(items []types.NavigationItem, u user.User, visible map[accessrequ
 				out = append(out, filterItems([]types.NavigationItem{item}, u)...)
 				continue
 			}
-			var target accessrequest.Target
-			var state accessrequest.State
-			ok := false
-			for _, candidate := range deniedLeafTargets(item, u) {
-				if state, ok = visible[candidate]; ok {
-					target = candidate
-					break
-				}
+			candidates := deniedLeafTargets(item, u)
+			states := make([]accessrequest.State, len(candidates))
+			for i, candidate := range candidates {
+				states[i] = visible[candidate]
 			}
+			target, state, ok := accessrequest.FirstVisible(candidates, states)
 			if !ok {
 				continue
 			}

@@ -43,6 +43,7 @@
       "InvalidSelection": "Tanlangan kirish variantlaridan biri noto‘g‘ri yoki mavjud emas. O‘zgarishlar saqlanmadi."
     },
     "Notices": {
+      "ReadOnly": "Siz bu obyektni ko‘rishingiz mumkin, lekin uni o‘zgartirishga ruxsatingiz yo‘q.",
       "ReadOnlyTarget": "Bu obyektning kirish darajasi yuqoriroq. Uni ko‘rishingiz mumkin, ammo o‘zgartira olmaysiz."
     }
   },

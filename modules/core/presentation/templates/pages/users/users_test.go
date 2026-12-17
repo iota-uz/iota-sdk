@@ -105,7 +105,7 @@ func TestUserRow_RendersUserContent(t *testing.T) {
 	user := testUser()
 
 	var b strings.Builder
-	err := UserRow(user, &base.TableRowProps{Attrs: map[string]any{}}).Render(usersTestCtx(), &b)
+	err := UserRow(user, &base.TableRowProps{Attrs: map[string]any{}}).Render(viewerCtx(permissions.UserRead, permissions.UserUpdate), &b)
 	require.NoError(t, err)
 
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(b.String()))
@@ -211,4 +211,26 @@ func TestBuildTableConfig_ActionGating(t *testing.T) {
 	cfgWithPerm := BuildTableConfig(composables.WithUser(usersTestCtx(), permUser), props, req)
 	// Help link + "New user" button are both present with UserCreate.
 	assert.Len(t, cfgWithPerm.Actions, 2)
+}
+
+// viewerCtx is usersTestCtx for a signed-in viewer holding perms.
+func viewerCtx(perms ...permission.Permission) context.Context {
+	viewer := user.New("Test", "Viewer", internet.MustParseEmail("viewer@example.com"), user.UILanguageEN, user.WithPermissions(perms))
+	return composables.WithUser(usersTestCtx(), viewer)
+}
+
+// TestUserRow_EditLinkNeedsUserUpdate: a viewer who may only read users keeps
+// the view link but gets no edit link; without a host offering access
+// requests nothing replaces it.
+func TestUserRow_EditLinkNeedsUserUpdate(t *testing.T) {
+	t.Parallel()
+
+	var b strings.Builder
+	err := UserRow(testUser(), &base.TableRowProps{Attrs: map[string]any{}}).Render(viewerCtx(permissions.UserRead), &b)
+	require.NoError(t, err)
+
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(b.String()))
+	require.NoError(t, err)
+	assert.Equal(t, 1, doc.Find(`a[href="/users/user-42"]`).Length(), "the view link stays")
+	assert.NotContains(t, b.String(), "/users/user-42/edit", "no edit link without User.Update")
 }

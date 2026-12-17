@@ -125,8 +125,12 @@ Guard an action; the children render only when the user holds the permission:
 }
 ```
 
-- `Any: true` accepts one of several permissions; `Target` overrides the derived
-  Target (to add a Scope); `Compact: true` renders one button that opens the
+- `Any: true` accepts one of several permissions; when the user holds none,
+  the locked action offers the first alternative the host shows to this user
+  (`pkgaccess.Choose` over `pkgaccess.Candidates`, one batch call), the same
+  rule as the sidebar item and the route 403 of that permission set, so all
+  three show the same request. `Target` overrides the derived Target (to add
+  a Scope); `Compact: true` renders one button that opens the
   request page (returning to the page the user sees once approved; for a
   drawer or region fragment that is the browser's page, `HX-Current-URL`), for footers,
   rows and toolbars inside another `<form>`: the inline variant renders its
@@ -139,9 +143,19 @@ Guard an action; the children render only when the user holds the permission:
   request is offered. The state is cached per request, so the `Action`
   rendered after it does not call the Handler again.
 - `table.DetailAction` (actions of the scaffold `DetailsDrawer`) takes
-  `Permissions`/`Any` and wraps itself in a compact `Action`; the CRUD
-  controller's drawer guards Edit and Delete with its update and delete
-  permissions.
+  `Permissions`/`Any` and wraps itself in a compact `Action`. The CRUD
+  controller guards its standard actions with the same permissions in the
+  list and in the drawer: Create (create permission) in the toolbar, Edit and
+  Delete (update and delete permissions) in each row and in the drawer. A user
+  who may only read gets the locked control, or nothing without a host, and no
+  URL of the operation. Custom header and row actions are rendered as given;
+  guard them with their own `Action` when they need a permission.
+- Screens that mix a readable record with operations render the form, the
+  handler and the confirmation dialog of an operation only for a user who may
+  perform it. The core role and user editors show a read-only view (no save
+  form) without `Role.Update`/`User.Update`, and leave out the delete form and
+  dialog without `Role.Delete`/`User.Delete` and the unblock dialog without
+  `User.UpdateBlockStatus`.
 - `auth.Guard` is unchanged and still hides protected content entirely; use it
   for data, `Action` for operations.
 - `accessrequest.Control(ControlProps{Target, State, Variant})` is the request
@@ -161,8 +175,10 @@ Guard an action; the children render only when the user holds the permission:
   gets the screen without the layout instead of a panic.
 - `controllers.RenderForbidden(w, r)` and `error_pages.Forbidden()` keep working;
   `accessrequest.WithDenied(ctx, target)` names the denied operation for them.
-- Route-level permission checks (`AuthPolicy`) name the first missing route
-  permission automatically.
+- Route-level permission checks (`AuthPolicy`) name the missing route
+  permission automatically: the first one for `RequireAll`, and for
+  `RequireAny` the first alternative the host shows to the user (the rule of
+  `Action` with `Any` and of the sidebar), on the page and in the fragment.
 
 ## Navigation
 
@@ -173,7 +189,8 @@ Target. `next` is the item's own path (query dropped, same origin only); once
 the request is approved, **Reload** on that screen lands on it. The request
 form carries `next`, so it survives a submission without JavaScript. An item
 that needs any one of several permissions links to the first alternative the
-host lets the user request. Folders the
+host shows to the user, the same one its route 403 and a locked `Action` with
+`Any` offer. Folders the
 user cannot open and users without any permission are unaffected. Quick links,
 spotlight and the shell context still list only items the user can open.
 

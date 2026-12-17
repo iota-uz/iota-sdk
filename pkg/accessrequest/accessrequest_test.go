@@ -212,3 +212,37 @@ func TestStateSeen(t *testing.T) {
 		accessrequest.State{Status: accessrequest.StatusRejected, Revision: "9"}.Seen(),
 		"a second decision does not accept a form of the first")
 }
+
+func TestChooseOffersTheFirstVisibleAlternative(t *testing.T) {
+	t.Parallel()
+	read, update := perm("Doc.Read"), perm("Doc.Update")
+	candidates := accessrequest.Candidates(permitter{}, []permission.Permission{read, update}, true)
+	require.Equal(t, []accessrequest.Target{{Action: "Doc.Read"}, {Action: "Doc.Update"}}, candidates)
+	assert.Empty(t, accessrequest.Candidates(permitter{"Doc.Update": true}, []permission.Permission{read, update}, true))
+	assert.Equal(t, []accessrequest.Target{{Action: "Doc.Update"}},
+		accessrequest.Candidates(permitter{"Doc.Read": true}, []permission.Permission{read, update}, false))
+
+	target, err := accessrequest.Choose(context.Background(), candidates)
+	require.NoError(t, err)
+	assert.Equal(t, "Doc.Read", target.Action, "without a Handler the first alternative")
+
+	handler := accessrequesttest.New().Allow(accessrequest.Target{Action: "Doc.Update"})
+	ctx := accessrequest.WithHandler(context.Background(), handler)
+	target, err = accessrequest.Choose(ctx, candidates)
+	require.NoError(t, err)
+	assert.Equal(t, "Doc.Update", target.Action, "the alternative the host offers")
+	state, err := accessrequest.Lookup(ctx, target)
+	require.NoError(t, err)
+	assert.True(t, state.CanSubmit())
+	assert.Equal(t, 1, handler.StateCalls(), "the States stay cached for the request")
+
+	target, err = accessrequest.Choose(accessrequest.WithHandler(context.Background(), accessrequesttest.New()), candidates)
+	require.NoError(t, err)
+	assert.Equal(t, "Doc.Read", target.Action, "none offered: the first alternative")
+
+	failing := accessrequesttest.New()
+	failing.SetFail(true)
+	target, err = accessrequest.Choose(accessrequest.WithHandler(context.Background(), failing), candidates)
+	require.Error(t, err)
+	assert.Equal(t, "Doc.Read", target.Action)
+}

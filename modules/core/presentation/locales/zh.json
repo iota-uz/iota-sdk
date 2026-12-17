@@ -43,6 +43,7 @@
       "InvalidSelection": "所选访问选项之一无效或不可用。更改未保存。"
     },
     "Notices": {
+      "ReadOnly": "您可以查看此项，但没有修改权限。",
       "ReadOnlyTarget": "此项目具有更高的访问级别。您可以查看，但不能修改。"
     }
   },

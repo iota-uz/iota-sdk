@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"io"
 	"log"
 	"math"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	accesscomponents "github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/components/export"
 	"github.com/iota-uz/iota-sdk/components/multilang"
 
@@ -780,12 +782,7 @@ func (c *CrudController[TEntity]) List(w http.ResponseWriter, r *http.Request) {
 	cfg.AddCols(columns...)
 
 	// Add header actions
-	headerActions := c.buildHeaderActions(ctx)
-	if len(headerActions) > 0 {
-		for _, action := range headerActions {
-			cfg.AddActions(actions.RenderAction(action))
-		}
-	}
+	cfg.AddActions(c.buildHeaderActions(ctx)...)
 
 	if c.enableExport {
 		// The export route repeats the list's own read permission, so the
@@ -1073,69 +1070,94 @@ func (c *CrudController[TEntity]) buildTableRow(ctx context.Context, fieldValues
 	}
 
 	// Add row actions
-	rowActions := c.buildRowActions(ctx, primaryKey)
-	if len(rowActions) > 0 {
-		cells = append(cells, table.Cell(actions.RenderRowActions(rowActions...), ""))
+	if rowActions := c.buildRowActions(ctx, primaryKey); len(rowActions) > 0 {
+		cells = append(cells, table.Cell(renderComponents(`<div class="flex gap-2">`, rowActions, "</div>"), ""))
 	}
 
 	fetchURL := fmt.Sprintf("%s/%v/details", c.basePath, primaryKey)
 	return table.Row(cells...).ApplyOpts(table.WithDrawer(fetchURL)), nil
 }
 
-// buildHeaderActions creates header actions for the list view
-func (c *CrudController[TEntity]) buildHeaderActions(ctx context.Context) []actions.ActionProps {
-	// Pre-allocate slice with estimated capacity
-	capacity := 0
-	if c.enableCreate {
-		capacity++
+// guardedAction renders action for a user holding perm. Any other user gets
+// the locked form of the operation from accessrequest.Action, labelled label:
+// a request control when the host offers one, nothing otherwise; never the
+// action's URL. A nil perm leaves the action unguarded.
+func guardedAction(perm permission.Permission, label string, action actions.ActionProps) templ.Component {
+	rendered := actions.RenderAction(action)
+	if perm == nil {
+		return rendered
 	}
-	capacity += len(c.customHeaderActions)
+	guard := accesscomponents.Action(accesscomponents.ActionProps{
+		Permissions: []permission.Permission{perm},
+		Label:       label,
+		Compact:     true,
+	})
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		return guard.Render(templ.WithChildren(ctx, rendered), w)
+	})
+}
 
-	headerActions := make([]actions.ActionProps, 0, capacity)
+// renderComponents renders components between open and closing markup.
+func renderComponents(open string, components []templ.Component, closing string) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		if _, err := io.WriteString(w, open); err != nil {
+			return err
+		}
+		for _, component := range components {
+			if err := component.Render(ctx, w); err != nil {
+				return err
+			}
+		}
+		_, err := io.WriteString(w, closing)
+		return err
+	})
+}
 
-	if c.enableCreate {
+// buildHeaderActions creates header actions for the list view. Create is
+// guarded by the create permission, like the drawer's Edit and Delete.
+func (c *CrudController[TEntity]) buildHeaderActions(ctx context.Context) []templ.Component {
+	headerActions := make([]templ.Component, 0, len(c.customHeaderActions)+1)
+
+	// A Create the user may not perform and cannot request is left out, so
+	// the toolbar keeps no empty slot (the mobile toolbar's primary action).
+	if c.enableCreate && (c.createPerm == nil ||
+		accesscomponents.Shown(ctx, accesscomponents.ActionProps{Permissions: []permission.Permission{c.createPerm}})) {
 		createLabel, err := c.localize(ctx, fmt.Sprintf("%s.List.New", c.schema.Name()), "New")
 		if err != nil {
 			createLabel = "New"
 		}
 		createAction := actions.CreateAction(createLabel, fmt.Sprintf("%s/new", c.basePath))
-		headerActions = append(headerActions, createAction)
+		headerActions = append(headerActions, guardedAction(c.createPerm, createLabel, createAction))
 	}
 
 	// Add custom header actions
-	headerActions = append(headerActions, c.customHeaderActions...)
+	for _, action := range c.customHeaderActions {
+		headerActions = append(headerActions, actions.RenderAction(action))
+	}
 
 	return headerActions
 }
 
-// buildRowActions creates row actions for table rows
-func (c *CrudController[TEntity]) buildRowActions(_ context.Context, primaryKey any) []actions.ActionProps {
-	// Pre-allocate slice with estimated capacity
-	capacity := 0
-	if c.enableEdit {
-		capacity++
-	}
-	if c.enableDelete {
-		capacity++
-	}
-	capacity += len(c.customRowActions)
-
-	rowActions := make([]actions.ActionProps, 0, capacity)
+// buildRowActions creates row actions for table rows. Edit and Delete are
+// guarded by the update and delete permissions, like the drawer's.
+func (c *CrudController[TEntity]) buildRowActions(ctx context.Context, primaryKey any) []templ.Component {
+	rowActions := make([]templ.Component, 0, len(c.customRowActions)+2)
 
 	if c.enableEdit {
+		editLabel, _ := c.localize(ctx, "Edit", "Edit")
 		editAction := actions.EditAction(fmt.Sprintf("%s/%v/edit", c.basePath, primaryKey))
-		rowActions = append(rowActions, editAction)
+		rowActions = append(rowActions, guardedAction(c.updatePerm, editLabel, editAction))
 	}
 
 	if c.enableDelete {
+		deleteLabel, _ := c.localize(ctx, "Delete", "Delete")
 		deleteAction := actions.DeleteAction(fmt.Sprintf("%s/%v", c.basePath, primaryKey))
-		rowActions = append(rowActions, deleteAction)
+		rowActions = append(rowActions, guardedAction(c.deletePerm, deleteLabel, deleteAction))
 	}
 
 	// Add custom row actions
 	for _, actionBuilder := range c.customRowActions {
-		customAction := actionBuilder(primaryKey)
-		rowActions = append(rowActions, customAction)
+		rowActions = append(rowActions, actions.RenderAction(actionBuilder(primaryKey)))
 	}
 
 	return rowActions

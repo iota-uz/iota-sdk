@@ -13,6 +13,7 @@ import (
 	"github.com/iota-uz/go-i18n/v2/i18n"
 	"golang.org/x/text/language"
 
+	accesscomponents "github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/error_pages"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
@@ -333,12 +334,18 @@ func routeDeniedTarget(ctx context.Context, r *http.Request) accessrequest.Targe
 	if !ok {
 		return accessrequest.Target{}
 	}
-	u, err := composables.UseUser(ctx)
-	var permitter accessrequest.Permitter
-	if err == nil && u != nil {
-		permitter = u
-	}
-	target, _ := accessrequest.Missing(permitter, policy.Permissions, policy.Logic == application.PermissionLogicAny)
+	return policyDeniedTarget(ctx, policy)
+}
+
+// policyDeniedTarget names the permission of policy the 403 offers to
+// request. For a RequireAny policy it is the alternative the host offers to
+// the user (accessrequest.Choose), as on the sidebar item and the action of
+// the same route.
+func policyDeniedTarget(ctx context.Context, policy application.AuthPolicy) accessrequest.Target {
+	target, _ := accesscomponents.Denied(ctx, accesscomponents.ActionProps{
+		Permissions: policy.Permissions,
+		Any:         policy.Logic == application.PermissionLogicAny,
+	})
 	return target
 }
 

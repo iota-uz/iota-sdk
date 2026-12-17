@@ -198,14 +198,16 @@ templ actionsCell(user *viewmodels.User) {
 		}) {
 			@icons.Eye(icons.Props{Size: "20"})
 		}
-		@button.Secondary(button.Props{
-			Fixed:    true,
-			Size:     button.SizeSM,
-			Disabled: !user.CanUpdate,
-			Class:    "btn-fixed",
-			Href:     fmt.Sprintf("/users/%s/edit", user.ID),
-		}) {
-			@icons.PencilSimple(icons.Props{Size: "20"})
+		@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserUpdate}, Label: composables.UsePageCtx(ctx).T("Edit"), Compact: true}) {
+			@button.Secondary(button.Props{
+				Fixed:    true,
+				Size:     button.SizeSM,
+				Disabled: !user.CanUpdate,
+				Class:    "btn-fixed",
+				Href:     fmt.Sprintf("/users/%s/edit", user.ID),
+			}) {
+				@icons.PencilSimple(icons.Props{Size: "20"})
+			}
 		}
 	</div>
 }

@@ -76,18 +76,40 @@ func Enabled(ctx context.Context) bool {
 }
 
 // Denied returns the Target the user of ctx lacks for props, and false when
-// the operation is available. A request without a user is denied.
+// the operation is available. A request without a user is denied. An
+// explicit props.Target wins; otherwise, when any one of several permissions
+// would do, it is the alternative the host offers to this user
+// (pkgaccess.Choose), so the sidebar, the action and the 403 screen of the
+// same operation show the same request.
 func Denied(ctx context.Context, props ActionProps) (pkgaccess.Target, bool) {
 	u, err := composables.UseUser(ctx)
 	var permitter pkgaccess.Permitter
 	if err == nil && u != nil {
 		permitter = u
 	}
-	target, denied := pkgaccess.Missing(permitter, props.Permissions, props.Any)
-	if denied && props.Target != nil {
-		target = *props.Target
+	candidates := pkgaccess.Candidates(permitter, props.Permissions, props.Any)
+	if len(candidates) == 0 {
+		return pkgaccess.Target{}, false
 	}
-	return target, denied
+	if props.Target != nil {
+		return *props.Target, true
+	}
+	return choose(ctx, candidates), true
+}
+
+// choose applies pkgaccess.Choose for the user of ctx. A Handler error is
+// logged and the first candidate is remembered with the zero State, so the
+// control rendered for it shows nothing and asks the Handler no second time.
+func choose(ctx context.Context, candidates []pkgaccess.Target) pkgaccess.Target {
+	if len(candidates) == 1 || Subject(ctx) == "" {
+		return candidates[0]
+	}
+	target, err := pkgaccess.Choose(ctx, candidates)
+	if err != nil {
+		LogError(ctx, err, target, "access request states lookup failed")
+		pkgaccess.Remember(ctx, target, pkgaccess.State{})
+	}
+	return target
 }
 
 // Shown reports whether Action(props) renders anything for the user of ctx:

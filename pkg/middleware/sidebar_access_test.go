@@ -97,3 +97,23 @@ func TestWithLockedItemsSkipsUserWithoutPermissions(t *testing.T) {
 	assert.Empty(t, got)
 	assert.Zero(t, handler.StateCalls())
 }
+
+// A failed sidebar lookup is kept for the request, so a locked action or the
+// 403 rendered after the sidebar shows nothing either and the Handler is not
+// asked again.
+func TestWithLockedItemsKeepsAFailedLookupForTheRequest(t *testing.T) {
+	t.Parallel()
+	u := userWith(usersRead)
+	items := adminNav()
+	handler := accessrequesttest.New().Allow(accessrequest.Target{Action: "Role.Read"})
+	handler.SetFail(true)
+	ctx := accessrequest.WithHandler(context.Background(), handler)
+	withLockedItems(ctx, items, filterItems(items, u), u)
+	calls := handler.StateCalls()
+
+	handler.SetFail(false)
+	state, err := accessrequest.Lookup(ctx, accessrequest.Target{Action: "Role.Read"})
+	require.NoError(t, err)
+	assert.False(t, state.Visible())
+	assert.Equal(t, calls, handler.StateCalls())
+}

@@ -43,6 +43,7 @@
       "InvalidSelection": "Uma das opções de acesso selecionadas é inválida ou indisponível. As alterações não foram salvas."
     },
     "Notices": {
+      "ReadOnly": "Você pode visualizar este item, mas não tem permissão para alterá-lo.",
       "ReadOnlyTarget": "Este item possui um nível de acesso superior. Você pode visualizá-lo, mas não pode modificá-lo."
     }
   },
