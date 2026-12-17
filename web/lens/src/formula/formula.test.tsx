@@ -257,7 +257,7 @@ describe('PanelFormula', () => {
     const bubble = await screen.findByRole('region', { name: 'How it is calculated' })
     expect(bubble).not.toHaveAttribute('data-detailed')
     expect(screen.getByText('Equity').nextElementSibling).toHaveTextContent('no data')
-    expect(screen.getByText('Methodology v2 · 2026-01-01')).toBeInTheDocument()
+    expect(screen.queryByText(/Methodology v/)).toBeNull()
     expect(screen.queryByTestId('lens-formula-hint')).toBeNull()
     expect(button).toHaveAttribute('aria-expanded', 'true')
     expect(button).toHaveAttribute('aria-controls', bubble.id)

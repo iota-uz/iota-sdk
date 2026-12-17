@@ -3295,10 +3295,6 @@
     @apply lens:col-span-2 lens:text-muted;
   }
 
-  .lens-formula-version {
-    @apply lens:m-0 lens:text-xs lens:text-muted;
-  }
-
   /* Print and PDF: the methodology block is an ordinary, unbreakable figure. */
   .lens-print-methodology {
     break-inside: avoid;

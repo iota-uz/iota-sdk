@@ -210,13 +210,6 @@ export function FormulaTip(props: FormulaTipProps) {
   }
 
   const label = () => translate('panel.formula.show', 'Show how {name} is calculated', { name: props.subject })
-  const version = () => {
-    const { version: v, date } = props.formula
-    if (!v && !date) return ''
-    return translate('panel.formula.version', 'Methodology v{version} · {date}', { version: v ?? '', date: date ?? '' })
-      .replace(/\s*·\s*$/, '')
-  }
-
   return (
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- contains the ƒ's own button; this wrapper only keeps its events from reaching the row, card or link it sits in.
     <span
@@ -346,7 +339,6 @@ export function FormulaTip(props: FormulaTipProps) {
                 onActiveKey={setActiveKey}
                 variables={props.variables ?? []}
               />
-              <Show when={version()}><p class="lens-formula-version">{version()}</p></Show>
             </span>
           </section>
         </Portal>
