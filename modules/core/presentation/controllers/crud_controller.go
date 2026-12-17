@@ -350,6 +350,15 @@ func (c *CrudController[TEntity]) initFieldCache() {
 	}
 }
 
+// permissionList returns perm as the Permissions of a guarded action, or nil
+// (no guard) when the controller requires none.
+func permissionList(perm permission.Permission) []permission.Permission {
+	if perm == nil {
+		return nil
+	}
+	return []permission.Permission{perm}
+}
+
 // accessDenied checks if the user has the given permission.
 // Returns true if access is denied and a response has been written.
 func (c *CrudController[TEntity]) accessDenied(w http.ResponseWriter, r *http.Request, perm permission.Permission) bool {
@@ -994,10 +1003,11 @@ func (c *CrudController[TEntity]) Details(w http.ResponseWriter, r *http.Request
 	if c.enableEdit {
 		editLabel, _ := c.localize(ctx, "Edit", "Edit")
 		actions = append(actions, table.DetailAction{
-			Label:  editLabel,
-			URL:    fmt.Sprintf("%s/%v/edit", c.basePath, primaryKey),
-			Method: "GET",
-			Class:  "btn-primary",
+			Label:       editLabel,
+			URL:         fmt.Sprintf("%s/%v/edit", c.basePath, primaryKey),
+			Method:      "GET",
+			Class:       "btn-primary",
+			Permissions: permissionList(c.updatePerm),
 		})
 	}
 
@@ -1005,11 +1015,12 @@ func (c *CrudController[TEntity]) Details(w http.ResponseWriter, r *http.Request
 		deleteLabel, _ := c.localize(ctx, "Delete", "Delete")
 		confirmMsg, _ := c.localize(ctx, "ConfirmDelete", "Are you sure?")
 		actions = append(actions, table.DetailAction{
-			Label:   deleteLabel,
-			URL:     fmt.Sprintf("%s/%v", c.basePath, primaryKey),
-			Method:  "DELETE",
-			Class:   "btn-danger",
-			Confirm: confirmMsg,
+			Label:       deleteLabel,
+			URL:         fmt.Sprintf("%s/%v", c.basePath, primaryKey),
+			Method:      "DELETE",
+			Class:       "btn-danger",
+			Confirm:     confirmMsg,
+			Permissions: permissionList(c.deletePerm),
 		})
 	}
 

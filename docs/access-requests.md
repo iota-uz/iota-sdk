@@ -128,6 +128,10 @@ Guard an action; the children render only when the user holds the permission:
   a wrapper that would stay empty or to keep a previous denial text when no
   request is offered. The state is cached per request, so the `Action`
   rendered after it does not call the Handler again.
+- `table.DetailAction` (actions of the scaffold `DetailsDrawer`) takes
+  `Permissions`/`Any` and wraps itself in a compact `Action`; the CRUD
+  controller's drawer guards Edit and Delete with its update and delete
+  permissions.
 - `auth.Guard` is unchanged and still hides protected content entirely; use it
   for data, `Action` for operations.
 - `accessrequest.Control(ControlProps{Target, State, Variant})` is the request
