@@ -1,7 +1,7 @@
-import type { Availability, Frame, Panel, Formula } from '../contract'
+import type { Availability, FieldFormat, Frame, Panel, Formula } from '../contract'
 import { buildKeyedJoin, columnIndex, finiteNumber, panelField } from '../panels/data'
 import { elementQuality } from '../panels/metricViews'
-import { formatFieldValue, formatFieldValueExact } from '../runtime/format'
+import { formatFieldValue, formatFieldValueExact, rawValueText } from '../runtime/format'
 
 /** One variable of a formula, ready to show: its text, source and value. */
 export interface FormulaVariableView {
@@ -17,6 +17,15 @@ export interface FormulaVariableView {
    * value is not compacted.
    */
   exact?: string
+  /**
+   * The value abbreviated («3,46 млрд сум» for 3 457 697 705,10 сум), for the
+   * formula typeset with values: a ten-digit operand on each side of every
+   * operator is a line no panel can hold. Undefined when the value is short
+   * already or is not a number.
+   */
+  short?: string
+  /** The value as a spreadsheet takes it (see rawValueText): what a click on the operand copies. */
+  raw?: string
   /** Why there is no value, when the data says so (not configured, no source). */
   availability?: Exclude<Availability, 'available'>
 }
@@ -43,7 +52,9 @@ export function resolveFormulaVariables(
     join ??= buildKeyedJoin(panel, frame, { missingColumn: String, duplicateKey: String })
     return join
   }
-  return (formula.variables ?? []).map((variable) => {
+  return (formula.variables ?? []).map((variable) => withTextForms(resolveVariable(variable), locale))
+
+  function resolveVariable(variable: NonNullable<Formula['variables']>[number]): FormulaVariableView {
     const view: FormulaVariableView = { key: variable.key, label: variable.label, source: variable.source, value: variable.value || undefined }
     const ref = variable.ref
     if (!ref || !frame) return view
@@ -65,8 +76,7 @@ export function resolveFormulaVariables(
         } else if (element.value.kind === 'value') {
           const field = panelField(panel, 'value')
           const spec = field ? panel.format[field] : undefined
-          view.value = formatFieldValue(element.value.value, spec, locale)
-          view.exact = formatFieldValueExact(element.value.value, spec, locale)
+          Object.assign(view, numericForms(element.value.value, spec, locale))
         }
       }
       return view
@@ -83,10 +93,58 @@ export function resolveFormulaVariables(
     if (cell === undefined || cell === null) return view
     const numeric = finiteNumber(cell)
     const spec = variable.format ?? panel.format[ref.name]
-    view.value = formatFieldValue(numeric ?? cell, spec, locale)
-    view.exact = formatFieldValueExact(numeric ?? cell, spec, locale)
+    Object.assign(view, numericForms(numeric ?? cell, spec, locale))
     return view
-  })
+  }
+}
+
+/**
+ * A plain localized number read back from its text — «3 457 697 705,10»,
+ * «-1,234.5» — or undefined for anything else (a unit, a percent, a word).
+ * A host that renders the page on the server hands variables over as
+ * formatted text only; this is what lets such an operand still be
+ * abbreviated in the formula and copied in full.
+ */
+export function parseLocalizedNumber(text: string, locale: string): number | undefined {
+  const trimmed = text.trim()
+  if (!/^[-\u2212]?[\d\s\u00a0\u202f.,]+$/.test(trimmed) || !/\d/.test(trimmed)) return undefined
+  const parts = new Intl.NumberFormat(locale).formatToParts(1234567.5)
+  const decimal = parts.find((part) => part.type === 'decimal')?.value ?? '.'
+  const group = parts.find((part) => part.type === 'group')?.value ?? ','
+  let body = trimmed.replace(/[\s\u00a0\u202f]/g, '').replace('\u2212', '-')
+  if (!/^\s$/.test(group)) body = body.split(group).join('')
+  body = body.replace(decimal, '.')
+  if (!/^-?\d+(\.\d+)?$/.test(body)) return undefined
+  const number = Number(body)
+  return Number.isFinite(number) ? number : undefined
+}
+
+/** Derives the abbreviated and clipboard forms of an operand that arrived as text only. */
+function withTextForms(view: FormulaVariableView, locale: string): FormulaVariableView {
+  if (view.value === undefined || view.raw !== undefined) return view
+  const number = parseLocalizedNumber(view.value, locale)
+  if (number === undefined) return view
+  view.raw = String(number)
+  const short = formatFieldValue(number, { kind: 'number', minorUnits: false, compact: true }, locale)
+  if (short !== view.value) view.short = short
+  return view
+}
+
+/** Every written form of one operand: as displayed, unabbreviated, abbreviated, and for the clipboard. */
+function numericForms(value: unknown, spec: FieldFormat | undefined, locale: string): Pick<FormulaVariableView, 'value' | 'exact' | 'short' | 'raw'> {
+  const shown = formatFieldValue(value, spec, locale)
+  const forms: Pick<FormulaVariableView, 'value' | 'exact' | 'short' | 'raw'> = {
+    value: shown,
+    exact: formatFieldValueExact(value, spec, locale),
+    raw: rawValueText(value, spec),
+  }
+  const numericKind = !spec || spec.kind === 'money' || spec.kind === 'number'
+  if (numericKind && !spec?.compact && typeof value === 'number') {
+    const compactSpec: FieldFormat = spec ? { ...spec, compact: true } : { kind: 'number', minorUnits: false, compact: true }
+    const short = formatFieldValue(value, compactSpec, locale)
+    if (short !== shown) forms.short = short
+  }
+  return forms
 }
 
 /** The figure itself, formatted — the line shown under the formula. */
@@ -118,4 +176,94 @@ export function formulaValueLine(panel: Panel, frame: Frame | undefined, locale:
  */
 export function formulaDefinitionVariables(formula: Formula): FormulaVariableView[] {
   return (formula.variables ?? []).map((variable) => ({ key: variable.key, label: variable.label, source: variable.source }))
+}
+
+const textEscapes: Readonly<Record<string, string>> = {
+  '\\': '\\textbackslash{}',
+  '{': '\\{',
+  '}': '\\}',
+  $: '\\$',
+  '&': '\\&',
+  '#': '\\#',
+  '%': '\\%',
+  _: '\\_',
+  '^': '\\textasciicircum{}',
+  '~': '\\textasciitilde{}',
+}
+
+/**
+ * A formatted value as KaTeX text: special characters escaped, and every
+ * space — including the no-break and narrow no-break spaces `Intl` groups
+ * digits with — made a tie, so «4 213 507» neither breaks nor falls back to a
+ * glyph KaTeX has no metrics for.
+ */
+export function latexText(value: string, command: 'text' | 'textbf' = 'text'): string {
+  const escaped = value.replace(/[\\{}$&#%_^~]/g, (char) => textEscapes[char] ?? char)
+  return `\\${command}{${escaped.replace(/[\s\u00a0\u202f\u2007\u2009]+/g, '~')}}`
+}
+
+const htmlDataPrefix = '\\htmlData{'
+
+/** Index just past the brace group that opens at `open`, or -1 when unbalanced. */
+function groupEnd(latex: string, open: number): number {
+  if (latex[open] !== '{') return -1
+  let depth = 0
+  for (let index = open; index < latex.length; index++) {
+    const char = latex[index]
+    if (char === '\\') {
+      index++
+      continue
+    }
+    if (char === '{') depth++
+    else if (char === '}') {
+      depth--
+      if (depth === 0) return index + 1
+    }
+  }
+  return -1
+}
+
+/**
+ * The formula with this calculation's numbers in place of its symbols: every
+ * `\htmlData{var=KEY}{…}` whose variable has a value keeps its tag (so it is
+ * still hoverable and still names its variable) and swaps its body for the
+ * value. A negative operand is bracketed so «RP − (−4,2)» does not read as a
+ * double minus. A variable without a value keeps its symbol: a hole in the
+ * arithmetic stays visible as the quantity that is missing. When the figure
+ * itself is known it closes the line, so the substituted formula reads to its
+ * own result.
+ *
+ * Returns the source unchanged when it cannot be read safely (an unbalanced
+ * group): showing the symbols is always correct, a half-substituted line is not.
+ */
+export function substituteFormulaValues(
+  latex: string,
+  variables: ReadonlyArray<FormulaVariableView>,
+  result?: string,
+): string {
+  // The abbreviated form when there is one: the full figure is a hover (and a
+  // click to copy) away, and the line has to fit the panel.
+  const values = new Map(variables.filter((entry) => entry.value !== undefined).map((entry) => [entry.key, entry.short ?? entry.value!]))
+  let output = ''
+  let cursor = 0
+  for (let start = latex.indexOf(htmlDataPrefix); start >= 0; start = latex.indexOf(htmlDataPrefix, cursor)) {
+    const attrsOpen = start + htmlDataPrefix.length - 1
+    const attrsEnd = groupEnd(latex, attrsOpen)
+    if (attrsEnd < 0) return latex
+    const bodyEnd = groupEnd(latex, attrsEnd)
+    if (bodyEnd < 0) return latex
+    const attrs = latex.slice(attrsOpen + 1, attrsEnd - 1)
+    const key = /(?:^|,)\s*var=([A-Za-z0-9-]+)/.exec(attrs)?.[1]
+    const value = key ? values.get(key) : undefined
+    if (value === undefined) {
+      output += latex.slice(cursor, bodyEnd)
+    } else {
+      const text = latexText(value.trim())
+      const body = /^[-\u2212]/.test(value.trim()) ? `\\left(${text}\\right)` : text
+      output += `${latex.slice(cursor, start)}\\htmlData{${attrs},filled=true}{${body}}`
+    }
+    cursor = bodyEnd
+  }
+  output += latex.slice(cursor)
+  return result ? `${output}=${latexText(result.trim(), 'textbf')}` : output
 }
