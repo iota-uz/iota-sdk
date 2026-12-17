@@ -3145,6 +3145,24 @@
     @apply lens:my-1;
   }
 
+  /* One equation is one line. Left to wrap, a substituted line broke at an
+     operator and read as two statements; a line too wide for the panel is
+     scaled to fit instead (FormulaView, minFitScale). */
+  .lens-formula-typeset .katex-display > .katex,
+  .lens-formula-typeset .katex-html {
+    white-space: nowrap;
+  }
+
+  /* The fallback for a line that still does not fit at the smallest scale:
+     it may scroll, but without a scrollbar track drawn under every formula. */
+  .lens-formula-math {
+    scrollbar-width: none;
+  }
+
+  .lens-formula-math::-webkit-scrollbar {
+    display: none;
+  }
+
   .lens-formula-shimmer {
     @apply lens:block lens:h-8 lens:w-full lens:rounded;
   }
@@ -3208,6 +3226,20 @@
 
   .lens-formula-tip-source {
     @apply lens:max-w-60 lens:text-muted;
+  }
+
+  .lens-formula-tip-hint {
+    @apply lens:text-faint;
+    margin-top: 2px;
+  }
+
+  .lens-formula-tip-hint[data-copied] {
+    color: var(--lens-pos);
+  }
+
+  /* An operand with a value copies it in full on click. */
+  .lens-formula-var[data-copyable] {
+    cursor: copy;
   }
 
   /* A value the data cannot state reads as a remark, not as a figure. */

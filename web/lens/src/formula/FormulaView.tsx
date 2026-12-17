@@ -3,6 +3,7 @@ import { renderMath } from '@iota-uz/sdk-math-internal'
 import type { Formula } from '../contract'
 import { followAnchorLayout } from '../panels/overlayContainer'
 import { useTranslate } from '../runtime'
+import { copyText } from '../runtime/clipboard'
 import type { FormulaMode } from './mode'
 import { substituteFormulaValues, type FormulaVariableView } from './values'
 
@@ -44,6 +45,15 @@ export interface FormulaViewProps {
  */
 const tipHideDelay = 120
 
+/** How long «Copied» stands in the tip after a click on an operand. */
+const copiedFor = 1400
+
+/**
+ * The smallest a substituted line is scaled to fit its panel. Below it the
+ * digits stop being comfortable to read, and the line scrolls instead.
+ */
+const minFitScale = 0.8
+
 type RenderState = 'loading' | 'ready' | 'error'
 
 interface Hover {
@@ -83,8 +93,12 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
   // Bumped each time KaTeX's markup replaces the host's children, so the
   // symbol wiring below re-runs for a re-typeset that stays 'ready'.
   const [rendition, setRendition] = createSignal(0)
+  const [copied, setCopied] = createSignal<string>()
   const tipId = createUniqueId()
   let host: HTMLDivElement | undefined
+  let mathBox: HTMLDivElement | undefined
+  let copiedTimer: ReturnType<typeof globalThis.setTimeout> | undefined
+  onCleanup(() => { if (copiedTimer !== undefined) globalThis.clearTimeout(copiedTimer) })
   let hideTimer: ReturnType<typeof globalThis.setTimeout> | undefined
   const cancelHide = () => {
     if (hideTimer !== undefined) globalThis.clearTimeout(hideTimer)
@@ -100,9 +114,36 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
   const alt = () => props.formula.alt?.trim() || ''
   const variable = (key: string) => props.variables?.find((candidate) => candidate.key === key)
   const valueText = (entry: FormulaVariableView | undefined) => entry?.value ?? missingText(translate, entry)
+  // The tip states the operand in full: the formula may show it abbreviated.
+  const fullText = (entry: FormulaVariableView | undefined) => entry?.exact ?? valueText(entry)
+  const copyable = (entry: FormulaVariableView | undefined) => !props.definitionOnly && (entry?.raw ?? entry?.value) !== undefined
+  const copy = (key: string) => {
+    const entry = variable(key)
+    const text = entry?.raw ?? entry?.value
+    if (props.definitionOnly || text === undefined) return
+    void copyText(text)
+    setCopied(key)
+    if (copiedTimer !== undefined) globalThis.clearTimeout(copiedTimer)
+    copiedTimer = globalThis.setTimeout(() => setCopied(undefined), copiedFor)
+  }
+
+  // A substituted line wider than its panel is scaled down to fit (not below
+  // minFitScale) rather than scrolled or wrapped: a formula broken across two
+  // lines at an operator, or hidden behind a scrollbar, no longer reads as one
+  // equation.
+  const fit = () => {
+    if (!host || !mathBox) return
+    host.style.fontSize = ''
+    if (!substituted()) return
+    const available = mathBox.clientWidth
+    const needed = host.scrollWidth
+    if (available > 0 && needed > available) {
+      host.style.fontSize = `${Math.max(minFitScale, available / needed)}em`
+    }
+  }
   const symbolLabel = (key: string, entry: FormulaVariableView | undefined) => {
     const name = entry?.label ?? key
-    if (!props.definitionOnly) return `${name}: ${valueText(entry)}`
+    if (!props.definitionOnly) return `${name}: ${fullText(entry)}`
     return entry?.source ? `${name}: ${entry.source}` : name
   }
 
@@ -125,6 +166,7 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
     renderMath(source, { displayMode: true, interactive: true }).then(({ html }) => {
       if (cancelled || !host) return
       host.innerHTML = html
+      fit()
       setHover(undefined)
       setRendition((count) => count + 1)
       setState('ready')
@@ -153,6 +195,7 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
       element.setAttribute('role', 'button')
       element.setAttribute('aria-label', symbolLabel(key, entry))
       element.setAttribute('aria-describedby', tipId)
+      element.toggleAttribute('data-copyable', copyable(entry))
       const show = () => {
         cancelHide()
         setHover({ key, element })
@@ -167,7 +210,22 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
         cancelHide()
         hideTimer = globalThis.setTimeout(hideNow, tipHideDelay)
       }
-      const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') hideNow() }
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') hideNow()
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          copy(key)
+        }
+      }
+      const onClick = (event: MouseEvent) => {
+        // The operand sits inside a popover that a click elsewhere closes, and
+        // possibly inside a clickable row; copying is all this click does.
+        event.preventDefault()
+        event.stopPropagation()
+        show()
+        copy(key)
+      }
+      element.addEventListener('click', onClick)
       element.addEventListener('mouseenter', show)
       element.addEventListener('focus', show)
       element.addEventListener('mouseleave', hide)
@@ -179,6 +237,7 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
         element.removeEventListener('mouseleave', hide)
         element.removeEventListener('blur', hideNow)
         element.removeEventListener('keydown', onKey)
+        element.removeEventListener('click', onClick)
       })
     })
     onCleanup(() => cleanups.forEach((cleanup) => cleanup()))
@@ -231,6 +290,7 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
         aria-label={alt() || undefined}
         class="lens-formula-math"
         hidden={state() === 'error'}
+        ref={(el) => { mathBox = el }}
         role="math"
       >
         {/* KaTeX owns this node's children; Solid never renders into it. */}
@@ -255,10 +315,17 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
           >
             <span class="lens-formula-tip-label">{current().entry?.label ?? current().key}</span>
             <Show when={!props.definitionOnly}>
-              <span class="lens-formula-tip-value" data-missing={current().entry?.value === undefined || undefined}>{valueText(current().entry)}</span>
+              <span class="lens-formula-tip-value" data-missing={current().entry?.value === undefined || undefined}>{fullText(current().entry)}</span>
             </Show>
             <Show when={current().entry?.source}>
               <span class="lens-formula-tip-source">{current().entry?.source}</span>
+            </Show>
+            <Show when={copyable(current().entry)}>
+              <span class="lens-formula-tip-hint" data-copied={copied() === current().key || undefined}>
+                {copied() === current().key
+                  ? translate('panel.formula.copied', 'Copied')
+                  : translate('panel.formula.copyHint', 'Click to copy the full value')}
+              </span>
             </Show>
           </div>
         )}

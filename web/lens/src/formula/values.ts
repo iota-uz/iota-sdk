@@ -1,7 +1,7 @@
-import type { Availability, Frame, Panel, Formula } from '../contract'
+import type { Availability, FieldFormat, Frame, Panel, Formula } from '../contract'
 import { buildKeyedJoin, columnIndex, finiteNumber, panelField } from '../panels/data'
 import { elementQuality } from '../panels/metricViews'
-import { formatFieldValue, formatFieldValueExact } from '../runtime/format'
+import { formatFieldValue, formatFieldValueExact, rawValueText } from '../runtime/format'
 
 /** One variable of a formula, ready to show: its text, source and value. */
 export interface FormulaVariableView {
@@ -17,6 +17,15 @@ export interface FormulaVariableView {
    * value is not compacted.
    */
   exact?: string
+  /**
+   * The value abbreviated («3,46 млрд сум» for 3 457 697 705,10 сум), for the
+   * formula typeset with values: a ten-digit operand on each side of every
+   * operator is a line no panel can hold. Undefined when the value is short
+   * already or is not a number.
+   */
+  short?: string
+  /** The value as a spreadsheet takes it (see rawValueText): what a click on the operand copies. */
+  raw?: string
   /** Why there is no value, when the data says so (not configured, no source). */
   availability?: Exclude<Availability, 'available'>
 }
@@ -65,8 +74,7 @@ export function resolveFormulaVariables(
         } else if (element.value.kind === 'value') {
           const field = panelField(panel, 'value')
           const spec = field ? panel.format[field] : undefined
-          view.value = formatFieldValue(element.value.value, spec, locale)
-          view.exact = formatFieldValueExact(element.value.value, spec, locale)
+          Object.assign(view, numericForms(element.value.value, spec, locale))
         }
       }
       return view
@@ -83,10 +91,26 @@ export function resolveFormulaVariables(
     if (cell === undefined || cell === null) return view
     const numeric = finiteNumber(cell)
     const spec = variable.format ?? panel.format[ref.name]
-    view.value = formatFieldValue(numeric ?? cell, spec, locale)
-    view.exact = formatFieldValueExact(numeric ?? cell, spec, locale)
+    Object.assign(view, numericForms(numeric ?? cell, spec, locale))
     return view
   })
+}
+
+/** Every written form of one operand: as displayed, unabbreviated, abbreviated, and for the clipboard. */
+function numericForms(value: unknown, spec: FieldFormat | undefined, locale: string): Pick<FormulaVariableView, 'value' | 'exact' | 'short' | 'raw'> {
+  const shown = formatFieldValue(value, spec, locale)
+  const forms: Pick<FormulaVariableView, 'value' | 'exact' | 'short' | 'raw'> = {
+    value: shown,
+    exact: formatFieldValueExact(value, spec, locale),
+    raw: rawValueText(value, spec),
+  }
+  const numericKind = !spec || spec.kind === 'money' || spec.kind === 'number'
+  if (numericKind && !spec?.compact && typeof value === 'number') {
+    const compactSpec: FieldFormat = spec ? { ...spec, compact: true } : { kind: 'number', minorUnits: false, compact: true }
+    const short = formatFieldValue(value, compactSpec, locale)
+    if (short !== shown) forms.short = short
+  }
+  return forms
 }
 
 /** The figure itself, formatted — the line shown under the formula. */
@@ -183,7 +207,9 @@ export function substituteFormulaValues(
   variables: ReadonlyArray<FormulaVariableView>,
   result?: string,
 ): string {
-  const values = new Map(variables.filter((entry) => entry.value !== undefined).map((entry) => [entry.key, entry.value!]))
+  // The abbreviated form when there is one: the full figure is a hover (and a
+  // click to copy) away, and the line has to fit the panel.
+  const values = new Map(variables.filter((entry) => entry.value !== undefined).map((entry) => [entry.key, entry.short ?? entry.value!]))
   let output = ''
   let cursor = 0
   for (let start = latex.indexOf(htmlDataPrefix); start >= 0; start = latex.indexOf(htmlDataPrefix, cursor)) {

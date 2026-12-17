@@ -292,6 +292,8 @@ func RuntimeI18nDefaults() map[string]string {
 		I18nPanelFormulaView:                    "Formula view",
 		I18nPanelFormulaViewSymbols:             "Formula",
 		I18nPanelFormulaViewValues:              "Values",
+		I18nPanelFormulaCopyHint:                "Click to copy the full value",
+		I18nPanelFormulaCopied:                  "Copied",
 		I18nPrintMethodology:                    "Calculation methodology",
 		I18nChartBoxplotMin:                     "Minimum",
 		I18nChartBoxplotQ1:                      "Q1",

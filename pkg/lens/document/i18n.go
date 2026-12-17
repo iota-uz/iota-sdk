@@ -465,9 +465,12 @@ const (
 	I18nPanelFormulaPerRow = "panel.formula.perRow"
 	// The ƒ panel's switch between the formula's symbols and the values this
 	// calculation substituted for them.
-	I18nPanelFormulaView           = "panel.formula.view"
-	I18nPanelFormulaViewSymbols    = "panel.formula.viewSymbols"
-	I18nPanelFormulaViewValues     = "panel.formula.viewValues"
+	I18nPanelFormulaView        = "panel.formula.view"
+	I18nPanelFormulaViewSymbols = "panel.formula.viewSymbols"
+	I18nPanelFormulaViewValues  = "panel.formula.viewValues"
+	// A click on a substituted operand copies its full value.
+	I18nPanelFormulaCopyHint       = "panel.formula.copyHint"
+	I18nPanelFormulaCopied         = "panel.formula.copied"
 	I18nPrintMethodology           = "print.methodology"
 	I18nPanelMissing               = "panel.missing"
 	I18nPanelOpenMetric            = "panel.openMetric"
@@ -904,7 +907,8 @@ func RuntimeI18nKeys() []string {
 		I18nPanelExpand, I18nPanelInfo, I18nPanelInfoAbout, I18nPanelFormula, I18nPanelFormulaShow, I18nPanelFormulaError,
 		I18nPanelFormulaVariables, I18nPanelFormulaSource, I18nPanelFormulaVersion,
 		I18nPanelFormulaNoValue, I18nPanelFormulaPerRow,
-		I18nPanelFormulaView, I18nPanelFormulaViewSymbols, I18nPanelFormulaViewValues, I18nPrintMethodology, I18nPanelMissing, I18nPanelOpenMetric,
+		I18nPanelFormulaView, I18nPanelFormulaViewSymbols, I18nPanelFormulaViewValues,
+		I18nPanelFormulaCopyHint, I18nPanelFormulaCopied, I18nPrintMethodology, I18nPanelMissing, I18nPanelOpenMetric,
 		I18nPanelRetry, I18nPanelTotal, I18nPanelUnsupported, I18nPanelUpdating,
 		I18nPanelTrendNew, I18nPanelTrendNotAvailable, I18nPanelTrendPercentagePoints,
 		I18nPanelTrendBaseline,

@@ -182,6 +182,29 @@ describe('formula view switch', () => {
     setFormulaMode('symbols')
   })
 
+  it('abbreviates large operands in the substituted line and copies the full value on click', async () => {
+    const big: Frame = { columns: [{ name: 'roe', type: 'number' }, { name: 'net', type: 'number' }], rows: [[12.5, 3457697705.1]] }
+    const vars = resolveFormulaVariables(formula, panel, big, 'en')
+    expect(vars[0]?.short).toBe('3.46B')
+    expect(vars[0]?.raw).toBe('3457697705.1')
+    expect(substituteFormulaValues(formula.latex, vars)).toContain(String.raw`\text{3.46B}`)
+
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { container } = render(() => <FormulaView formula={formula} mode="values" variables={vars} />)
+    await waitFor(() => expect(container.querySelector('[data-var="N"][data-copyable]')).not.toBeNull())
+    const operand = container.querySelector<HTMLElement>('[data-var="N"]')!
+    fireEvent.click(operand)
+    expect(writeText).toHaveBeenCalledWith('3457697705.1')
+    const tip = await waitFor(() => {
+      const element = container.querySelector('[role="tooltip"]')
+      expect(element).not.toBeNull()
+      return element!
+    })
+    expect(tip).toHaveTextContent('3,457,697,705.1')
+    expect(tip).toHaveTextContent('Copied')
+  })
+
   it('offers no switch when nothing could be substituted', async () => {
     render(() => <PanelFormula frame={undefined} panel={panel} />)
     fireEvent.click(screen.getByTestId('lens-formula-button'))
