@@ -324,3 +324,34 @@ func TestActionAnyKeepsAFailedLookupForTheRequest(t *testing.T) {
 	next := pkgaccess.WithHandler(testContext(t, "en"), handler)
 	assert.Contains(t, render(t, next, accessrequest.Action(props), protected), `data-access-locked="Doc.Sign"`)
 }
+
+// A failed lookup for one alternative keeps the request's choice on another
+// alternative it already holds as Visible: Shown, Action and the 403 target
+// agree on it.
+func TestActionAnyChoiceAfterAFailureMatchesLaterChoices(t *testing.T) {
+	t.Parallel()
+	signPerm := permission.MustCreate(uuid.New(), "Doc.Sign", "doc", permission.ActionUpdate, permission.ModifierAll)
+	props := accessrequest.ActionProps{
+		Permissions: []permission.Permission{createPerm, signPerm},
+		Any:         true,
+		Label:       "Create document",
+	}
+	sign := pkgaccess.Target{Action: "Doc.Sign"}
+	handler := accessrequesttest.New().Allow(sign)
+	ctx := pkgaccess.WithHandler(testContext(t, "en"), handler)
+	pkgaccess.Remember(ctx, sign, pkgaccess.State{Requestable: true})
+
+	handler.SetFail(true)
+	target, denied := accessrequest.Denied(ctx, props)
+	require.True(t, denied)
+	assert.Equal(t, sign, target, "the cached Visible alternative stays the choice after the failure")
+	calls := handler.StateCalls()
+	handler.SetFail(false)
+
+	assert.True(t, accessrequest.Shown(ctx, props), "Shown agrees with the choice")
+	assert.Contains(t, render(t, ctx, accessrequest.Action(props), protected), `data-access-locked="Doc.Sign"`,
+		"the Action renders the alternative Shown counted")
+	again, _ := accessrequest.Denied(ctx, props)
+	assert.Equal(t, sign, again)
+	assert.Equal(t, calls, handler.StateCalls(), "the host is not asked again in the same request")
+}

@@ -130,8 +130,13 @@ func TestWithLockedItemsKeepsCachedStatesOnFailure(t *testing.T) {
 	accessrequest.Remember(ctx, roles, accessrequest.State{Requestable: true})
 
 	handler.SetFail(true)
-	withLockedItems(ctx, items, filterItems(items, u), u)
+	got := withLockedItems(ctx, items, filterItems(items, u), u)
 	handler.SetFail(false)
+
+	children := got[0].Children
+	require.Len(t, children, 2, "the leaf the request already holds as Visible stays locked, like its action")
+	assert.Equal(t, "/access-requests?action=Role.Read&next=%2Froles", children[1].Href)
+	assert.NotNil(t, children[1].Badge)
 
 	state, err := accessrequest.Lookup(ctx, roles)
 	require.NoError(t, err)

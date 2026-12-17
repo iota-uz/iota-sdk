@@ -74,7 +74,7 @@ type BatchHandler interface {
   | `approved` | **Access granted** + **Reload** (no new request, even if `Requestable`) |
   | `rejected` | **Request declined** (+ `Note`), **Request again** if `Requestable` |
   | not `Requestable`, no status | action hidden (as `auth.Guard`); 403 shows `Note` or "contact your administrator", no button |
-  | Handler error | action hidden; after a submission: **Could not send the request**, with **Try again** only if the last known State allowed a submission; while refreshing, the control on the page stays as it was |
+  | Handler error | action hidden, and the failed Targets read as hidden for the rest of the request (an `Any` action, sidebar item or 403 keeps an alternative the request already holds as shown); after a submission: **Could not send the request**, with **Try again** only if the last known State allowed a submission; while refreshing, the control on the page stays as it was |
 
 ## Connecting a host
 
