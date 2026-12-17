@@ -5,6 +5,7 @@ package accessrequesttest
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 
 	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
@@ -20,6 +21,7 @@ type Handler struct {
 	requestable  map[accessrequest.Target]bool
 	states       map[accessrequest.Target]accessrequest.State
 	submissions  map[accessrequest.Target]int
+	revision     int
 	stateCalls   int
 	requestCalls int
 	fail         bool
@@ -45,11 +47,16 @@ func (h *Handler) Allow(targets ...accessrequest.Target) *Handler {
 	return h
 }
 
-// Decide records a decision for target.
+// Decide records a decision for target with a new Revision.
 func (h *Handler) Decide(target accessrequest.Target, status accessrequest.Status, note string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.states[target] = accessrequest.State{Status: status, Note: note}
+	h.states[target] = accessrequest.State{Status: status, Note: note, Revision: h.nextRevision()}
+}
+
+func (h *Handler) nextRevision() string {
+	h.revision++
+	return strconv.Itoa(h.revision)
 }
 
 // SetFail makes every call fail with ErrUnavailable.
@@ -132,7 +139,7 @@ func (h *Handler) Request(_ context.Context, target accessrequest.Target) (acces
 	}
 	if h.states[target].Status != accessrequest.StatusPending {
 		h.submissions[target]++
-		h.states[target] = accessrequest.State{Status: accessrequest.StatusPending}
+		h.states[target] = accessrequest.State{Status: accessrequest.StatusPending, Revision: h.nextRevision()}
 	}
 	return h.state(target), nil
 }

@@ -201,3 +201,14 @@ func TestDeniedTarget(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, "Role.Read", target.Action)
 }
+
+func TestStateSeen(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "none", accessrequest.State{}.Seen())
+	assert.Equal(t, "rejected", accessrequest.State{Status: accessrequest.StatusRejected}.Seen())
+	assert.Equal(t, "rejected:7", accessrequest.State{Status: accessrequest.StatusRejected, Revision: "7"}.Seen())
+	assert.NotEqual(t,
+		accessrequest.State{Status: accessrequest.StatusRejected, Revision: "7"}.Seen(),
+		accessrequest.State{Status: accessrequest.StatusRejected, Revision: "9"}.Seen(),
+		"a second decision does not accept a form of the first")
+}

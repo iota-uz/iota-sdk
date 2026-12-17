@@ -18,6 +18,7 @@ type State struct {
 	Requestable bool   // the user may submit a request now
 	Status      Status // "", "pending", "approved", "rejected"
 	Note        string // optional localized text: decision reason or next step
+	Revision    string // optional opaque token of the latest request and decision
 }
 
 type Handler interface {
@@ -46,8 +47,17 @@ type BatchHandler interface {
   form returns the current state. The form also names the user it was
   rendered for: after the browser switches to another account, a submission
   from an old tab shows the new account's own state instead of filing a
-  request for it. `Request` must still be idempotent (two requests can
-  race): while a request is pending it returns that request.
+  request for it. It also carries `State.Seen()` of the state it was
+  rendered for (status plus `Revision`), and the SDK submits only while the
+  current State has the same one: an old form that arrives after a decision
+  (say a rejection that allows another request) shows the decision and
+  **Request again** instead of filing a request the user did not confirm.
+  Set `Revision` (for example the latest request ID and its decision time)
+  so that a second decision with the same status also invalidates forms of
+  the first; without it the status alone is compared. It is rendered into
+  the page, so it must not contain anything the user may not see.
+  `Request` must still be idempotent (two requests can race): while a
+  request is pending it returns that request.
 - Report `approved` while the grant is fresh or in effect; once the user holds
   the access, the SDK screens no longer ask for the State.
 - What the SDK shows for a State:
@@ -184,5 +194,5 @@ page.
 | Route | Purpose |
 | --- | --- |
 | `GET /access-requests?action=&scope=&next=` | request page (403 screen for the Target); 303 to `next` once approved |
-| `POST /access-requests` (`action`, `scope`, `variant`, `subject`, `next`) | submit; HTMX gets the updated control and `HX-Trigger-After-Settle: {"iota:access-request-changed": {"key": ...}}`, which refreshes the other controls of the same Target; other clients a 303 to the request page, or the 403 page with the failed state |
+| `POST /access-requests` (`action`, `scope`, `variant`, `subject`, `seen`, `next`) | submit; HTMX gets the updated control and `HX-Trigger-After-Settle: {"iota:access-request-changed": {"key": ...}}`, which refreshes the other controls of the same Target; other clients a 303 to the request page, or the 403 page with the failed state |
 | `GET /access-requests/state?action=&scope=&variant=&next=` | current control; 204 when the host cannot answer, so the control stays |

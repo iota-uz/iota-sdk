@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -47,12 +48,17 @@ func accessRequestContext(t *testing.T, handler pkgaccess.Handler) context.Conte
 }
 
 // submitAccessRequest posts form as the test user (whose ID is 0) unless form
-// names another subject.
+// names another subject, rendered for no request yet unless form names the
+// state it saw.
 func submitAccessRequest(t *testing.T, ctx context.Context, form url.Values, hx bool) *httptest.ResponseRecorder {
 	t.Helper()
 	if _, ok := form[pkgaccess.FieldSubject]; !ok {
 		form = cloneValues(form)
 		form.Set(pkgaccess.FieldSubject, "0")
+	}
+	if _, ok := form[pkgaccess.FieldSeen]; !ok {
+		form = cloneValues(form)
+		form.Set(pkgaccess.FieldSeen, pkgaccess.State{}.Seen())
 	}
 	r := httptest.NewRequest(http.MethodPost, pkgaccess.BasePath, strings.NewReader(form.Encode())).WithContext(ctx)
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -136,6 +142,34 @@ func TestAccessRequestSubmitCreatesOneRequest(t *testing.T) {
 	plain := submitAccessRequest(t, accessRequestContext(t, handler), form, false)
 	assert.Equal(t, http.StatusSeeOther, plain.Code)
 	assert.Equal(t, 1, handler.RequestCalls())
+}
+
+func TestAccessRequestOldFormAfterDecisionCreatesNothing(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.New().Allow(accessTarget)
+	first := submitAccessRequest(t, accessRequestContext(t, handler), url.Values{"action": {"User.Create"}}, true)
+	require.Contains(t, first.Body.String(), `data-access-request-status="pending"`)
+	handler.Decide(accessTarget, pkgaccess.StatusRejected, "Not this quarter")
+
+	// A delayed or replayed copy of the first form (rendered before any
+	// request) arrives after the rejection: the user sees the decision and
+	// «Request again» instead of a new pending request.
+	stale := submitAccessRequest(t, accessRequestContext(t, handler), url.Values{"action": {"User.Create"}}, true)
+	require.Equal(t, http.StatusOK, stale.Code)
+	body := stale.Body.String()
+	assert.Contains(t, body, `data-access-request-status="rejected"`)
+	assert.Contains(t, body, "Not this quarter")
+	assert.Contains(t, body, "Request again")
+	assert.Equal(t, 1, handler.RequestCalls(), "the stale form never reaches the host")
+	assert.Equal(t, 1, handler.Submissions(accessTarget))
+
+	seen := regexp.MustCompile(`name="seen" value="([^"]+)"`).FindStringSubmatch(body)
+	require.Len(t, seen, 2, "the rejected control binds its form to the decision")
+	require.Equal(t, "rejected:2", seen[1])
+
+	again := submitAccessRequest(t, accessRequestContext(t, handler), url.Values{"action": {"User.Create"}, pkgaccess.FieldSeen: {seen[1]}}, true)
+	assert.Contains(t, again.Body.String(), `data-access-request-status="pending"`)
+	assert.Equal(t, 2, handler.Submissions(accessTarget), "«Request again» on the decision the user saw creates the request")
 }
 
 func TestAccessRequestSubmitWithoutJavaScriptRedirects(t *testing.T) {

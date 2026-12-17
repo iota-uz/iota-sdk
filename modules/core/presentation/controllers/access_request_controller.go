@@ -103,9 +103,10 @@ func (c *AccessRequestController) State(w http.ResponseWriter, r *http.Request) 
 }
 
 // Submit asks the host for access to the Target of the form. It calls the
-// Handler only when the form was rendered for the current user and the
-// current state allows a submission, so a repeated, stale or cross-account
-// submission returns the current state instead of a new request.
+// Handler only when the form was rendered for the current user and for the
+// current state (State.Seen), and that state allows a submission, so a
+// repeated, stale or cross-account submission, or one made before a decision
+// the user has not seen, returns the current state instead of a new request.
 func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
@@ -130,7 +131,8 @@ func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request)
 	}
 	props.State = current
 	subject := r.PostForm.Get(pkgaccess.FieldSubject)
-	if subject == "" || subject != accessrequest.Subject(ctx) || !current.CanSubmit() {
+	if subject == "" || subject != accessrequest.Subject(ctx) ||
+		r.PostForm.Get(pkgaccess.FieldSeen) != current.Seen() || !current.CanSubmit() {
 		c.respond(w, r, props)
 		return
 	}

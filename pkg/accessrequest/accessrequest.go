@@ -33,6 +33,10 @@ const (
 	// FieldSubject is the form field naming the user a request form was
 	// rendered for; a submission by another user is not sent to the host.
 	FieldSubject = "subject"
+	// FieldSeen is the form field carrying State.Seen of the state a request
+	// form was rendered for; a submission made against another state (an old
+	// form after a decision) is not sent to the host.
+	FieldSeen = "seen"
 	// ChangedEvent is the HX-Trigger event a request control emits after a
 	// submission; its detail carries the Key of the Target.
 	ChangedEvent = "iota:access-request-changed"
@@ -160,6 +164,27 @@ type State struct {
 	// Note is optional localized text safe to show to the user: the reason of
 	// a decision or the next step when no request is possible.
 	Note string
+	// Revision is an optional opaque token of the user's latest request and
+	// its decision (for example the request ID and its decision time). It
+	// must change whenever a request is created or decided, so a form the
+	// user saw before a decision no longer matches. It is rendered into the
+	// request form; it must not contain anything the user may not see.
+	Revision string
+}
+
+// Seen identifies the state a request form was rendered for (FieldSeen). The
+// SDK submits a form only while the current State has the same Seen, so a
+// delayed or replayed form never creates a request the user did not confirm
+// against the latest decision. Without a Revision it is the Status alone.
+func (s State) Seen() string {
+	status := string(s.Status)
+	if status == "" {
+		status = "none"
+	}
+	if s.Revision == "" {
+		return status
+	}
+	return status + ":" + s.Revision
 }
 
 // Visible reports whether the SDK shows a locked operation for this State:

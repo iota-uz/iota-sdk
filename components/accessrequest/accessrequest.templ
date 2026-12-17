@@ -88,6 +88,7 @@ templ Control(props ControlProps) {
 					}
 					<input type="hidden" name="variant" value={ string(props.Variant) }/>
 					<input type="hidden" name={ pkgaccess.FieldSubject } value={ Subject(ctx) }/>
+					<input type="hidden" name={ pkgaccess.FieldSeen } value={ props.State.Seen() }/>
 					if props.Next != "" {
 						<input type="hidden" name={ pkgaccess.FieldNext } value={ props.Next }/>
 					}
