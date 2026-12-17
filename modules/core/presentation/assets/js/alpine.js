@@ -3226,6 +3226,18 @@ document.addEventListener("htmx:beforeSwap", (event) => {
   detail.isError = false;
 });
 
+// History restore of a page htmx did not snapshot (the access request page
+// opts out) refetches it; htmx drops a 403 answer there without beforeSwap,
+// leaving the previous page under the restored URL. A full load of that URL
+// renders the SDK 403 screen it answered.
+document.addEventListener("htmx:historyCacheMissLoadError", (event) => {
+  const xhr = event.detail && event.detail.xhr;
+  if (!xhr || xhr.status !== 403) return;
+  const kind = xhr.getResponseHeader("X-Iota-Access-Denied");
+  if (kind !== "page" && kind !== "fragment") return;
+  window.location.reload();
+});
+
 // After a submission (HX-Trigger-After-Settle iota:access-request-changed with
 // the Target key) the other request controls of the same Target refresh.
 document.addEventListener("iota:access-request-changed", (event) => {

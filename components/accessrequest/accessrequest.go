@@ -104,12 +104,20 @@ func Shown(ctx context.Context, props ActionProps) bool {
 	return LookupState(ctx, target).Visible()
 }
 
-// LookupState returns the user's State for target; a Handler error is logged
-// and reads as the zero State, which shows nothing.
+// LookupState returns the user's State for target. The Handler acts for the
+// user of the request, so without a resolved user it is never asked. A
+// Handler error is logged and reads as the zero State, which shows nothing;
+// that answer is kept for the rest of the request, so every control rendered
+// for it (Shown, Action, the 403 screen) agrees, and the next request asks
+// again.
 func LookupState(ctx context.Context, target pkgaccess.Target) pkgaccess.State {
+	if Subject(ctx) == "" {
+		return pkgaccess.State{}
+	}
 	state, err := pkgaccess.Lookup(ctx, target)
 	if err != nil {
 		LogError(ctx, err, target, "access request state lookup failed")
+		pkgaccess.Remember(ctx, target, pkgaccess.State{})
 		return pkgaccess.State{}
 	}
 	return state

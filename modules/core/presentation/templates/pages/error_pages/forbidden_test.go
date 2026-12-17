@@ -142,6 +142,22 @@ func TestWriteForbiddenWithoutLayoutDoesNotPanic(t *testing.T) {
 	assert.NotContains(t, body, "tab=secret")
 }
 
+func TestWriteForbiddenWithoutUserDoesNotAskHost(t *testing.T) {
+	t.Parallel()
+	bundle := i18n.NewBundle(language.English)
+	_, err := bundle.LoadMessageFile("../../../locales/en.json")
+	require.NoError(t, err)
+	handler := accessrequesttest.New().Allow(roleTarget)
+	ctx := pkgaccess.WithHandler(intl.WithLocalizer(context.Background(), i18n.NewLocalizer(bundle, "en")), handler)
+	r := httptest.NewRequest(http.MethodGet, "/roles/7/edit", nil).WithContext(ctx)
+	w := httptest.NewRecorder()
+
+	require.NoError(t, error_pages.WriteForbidden(w, r, roleTarget))
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Zero(t, handler.StateCalls(), "the host acts for a resolved user only")
+	assert.NotContains(t, w.Body.String(), "Request access")
+}
+
 func TestIsFragmentRequest(t *testing.T) {
 	t.Parallel()
 	page := httptest.NewRequest(http.MethodGet, "/", nil)

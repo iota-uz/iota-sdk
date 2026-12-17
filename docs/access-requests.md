@@ -169,11 +169,17 @@ spotlight and the shell context still list only items the user can open.
 
 ## Endpoints
 
-All answer 404 without a Handler and 401 without a resolved user, so the host
-is only ever asked for the user of the request. They sit behind the session
-cookie (`SameSite=Lax`), like the other SDK form endpoints. Every element that
-shows a personal request state carries `hx-history="false"`, so HTMX keeps such
-pages out of its history cache (`localStorage`) and refetches them instead.
+Like the other SDK pages, a request without a session is redirected to the
+login page first (`RedirectNotAuthenticated`), whether a Handler is installed
+or not. With a session, they answer 404 without a Handler and 401 when no user
+is resolved, so the host is only ever asked for the user of the request; the
+403 screen and the locked controls likewise never ask it without a user. They
+sit behind the session cookie (`SameSite=Lax`), like the other SDK form
+endpoints. Every element that shows a personal request state carries
+`hx-history="false"`, so HTMX keeps such pages out of its history cache
+(`localStorage`) and refetches them instead; when that refetch answers the SDK
+403, the browser loads the URL in full so the 403 screen replaces the previous
+page.
 
 | Route | Purpose |
 | --- | --- |

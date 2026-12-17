@@ -184,6 +184,22 @@ func TestShownAsksHostOncePerRequest(t *testing.T) {
 	assert.Equal(t, 1, handler.StateCalls(), "Action reuses the state Shown read")
 }
 
+func TestShownAndActionAgreeAfterLookupError(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.New().Allow(createTarget)
+	handler.SetFail(true)
+	ctx := pkgaccess.WithHandler(testContext(t, "en", readPerm), handler)
+	props := accessrequest.ActionProps{Permissions: []permission.Permission{createPerm}, Label: "Create document"}
+	assert.False(t, accessrequest.Shown(ctx, props))
+
+	handler.SetFail(false)
+	assert.Empty(t, render(t, ctx, accessrequest.Action(props), protected), "the failed answer holds for the rest of the request")
+	assert.Zero(t, handler.StateCalls(), "Action did not ask the host again in the same request")
+
+	next := pkgaccess.WithHandler(testContext(t, "en", readPerm), handler)
+	assert.True(t, accessrequest.Shown(next, props), "the next request asks the host again")
+}
+
 func TestActionWithoutUserIsDenied(t *testing.T) {
 	t.Parallel()
 	bundle := i18n.NewBundle(language.English)
