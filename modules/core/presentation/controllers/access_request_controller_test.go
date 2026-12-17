@@ -292,3 +292,50 @@ func TestRenderForbiddenForNamesPermission(t *testing.T) {
 }
 
 func rolePermForTest() permission.Permission { return permissions.RoleRead }
+
+// staleStateHandler answers State with a snapshot taken before a later
+// decision, as when the decision lands between the SDK's check and the
+// submission.
+type staleStateHandler struct {
+	*accessrequesttest.Handler
+	snapshot pkgaccess.State
+}
+
+func (h staleStateHandler) State(context.Context, pkgaccess.Target) (pkgaccess.State, error) {
+	return h.snapshot, nil
+}
+
+// A decision made after the SDK compared the form with the current State
+// does not let the form create a request: a SeenRequester host repeats the
+// check with the request and answers the newer decision.
+func TestAccessRequestSubmitAfterConcurrentDecisionCreatesNothing(t *testing.T) {
+	t.Parallel()
+	inner := accessRequestRejectedTwice(t)
+	snapshot := inner.snapshot
+	handler := staleStateHandler{Handler: inner.Handler, snapshot: snapshot}
+
+	form := url.Values{"action": {"User.Create"}, pkgaccess.FieldSeen: {snapshot.Seen()}}
+	w := submitAccessRequest(t, accessRequestContext(t, handler), form, true)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Zero(t, inner.Submissions(accessTarget), "the form saw the first decision, not the second")
+	current, err := inner.State(context.Background(), accessTarget)
+	require.NoError(t, err)
+	assert.Contains(t, w.Body.String(), `value="`+current.Seen()+`"`, "the control shows the newer decision")
+}
+
+type rejectedTwice struct {
+	*accessrequesttest.Handler
+	snapshot pkgaccess.State
+}
+
+// accessRequestRejectedTwice returns a host whose request for accessTarget was
+// rejected twice, and the State after the first rejection.
+func accessRequestRejectedTwice(t *testing.T) rejectedTwice {
+	t.Helper()
+	handler := accessrequesttest.New().Allow(accessTarget)
+	handler.Decide(accessTarget, pkgaccess.StatusRejected, "")
+	first, err := handler.State(context.Background(), accessTarget)
+	require.NoError(t, err)
+	handler.Decide(accessTarget, pkgaccess.StatusRejected, "")
+	return rejectedTwice{Handler: handler, snapshot: first}
+}

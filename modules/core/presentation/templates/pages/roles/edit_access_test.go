@@ -31,6 +31,11 @@ import (
 // with a host that lets the user request Role.Update and Role.Delete.
 func renderRoleEdit(t *testing.T, perms ...permission.Permission) string {
 	t.Helper()
+	return renderRole(t, Edit, perms...)
+}
+
+func renderRole(t *testing.T, page func(*EditFormProps) templ.Component, perms ...permission.Permission) string {
+	t.Helper()
 	bundle := i18n.NewBundle(language.English)
 	_, err := bundle.LoadMessageFile("../../../locales/en.json")
 	require.NoError(t, err)
@@ -45,7 +50,7 @@ func renderRoleEdit(t *testing.T, perms ...permission.Permission) string {
 		pkgaccess.ForPermission(permissions.RoleUpdate), pkgaccess.ForPermission(permissions.RoleDelete)))
 
 	var buf bytes.Buffer
-	require.NoError(t, Edit(&EditFormProps{
+	require.NoError(t, page(&EditFormProps{
 		Role: &viewmodels.Role{ID: "7", Name: "Accountant", CanUpdate: true, CanDelete: true},
 	}).Render(ctx, &buf))
 	return buf.String()
@@ -102,4 +107,21 @@ func TestRoleEditRendersOnlyPermittedOperations(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The fragment a validation response swaps in (EditForm) renders the Delete
+// button together with its confirmation, so a permission granted while the
+// editor was open works without a reload; without Role.Delete it renders
+// neither.
+func TestRoleEditFormFragmentCarriesPermittedConfirmation(t *testing.T) {
+	t.Parallel()
+	fragment := renderRole(t, EditForm, permissions.RoleRead, permissions.RoleUpdate, permissions.RoleDelete)
+	assert.Contains(t, fragment, `data-test-id="delete-role-btn"`)
+	assert.Contains(t, fragment, `hx-delete="/roles/7"`)
+	assert.Contains(t, fragment, "open-delete-role-confirmation")
+	assert.Contains(t, fragment, `hx-target="#role-editor"`, "the save form swaps the whole fragment")
+
+	denied := renderRole(t, EditForm, permissions.RoleRead, permissions.RoleUpdate)
+	assert.NotContains(t, denied, `hx-delete="/roles/7"`)
+	assert.NotContains(t, denied, `"open-delete-role-confirmation"`)
 }

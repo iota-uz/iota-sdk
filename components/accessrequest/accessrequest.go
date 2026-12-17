@@ -98,8 +98,10 @@ func Denied(ctx context.Context, props ActionProps) (pkgaccess.Target, bool) {
 }
 
 // choose applies pkgaccess.Choose for the user of ctx. A Handler error is
-// logged and the first candidate is remembered with the zero State, so the
-// control rendered for it shows nothing and asks the Handler no second time.
+// logged and every candidate without a cached State is remembered with the
+// zero State, so Shown, Action and the 403 rendered later in the request pick
+// the same alternative, show nothing for it and ask the Handler no second
+// time.
 func choose(ctx context.Context, candidates []pkgaccess.Target) pkgaccess.Target {
 	if len(candidates) == 1 || Subject(ctx) == "" {
 		return candidates[0]
@@ -107,7 +109,7 @@ func choose(ctx context.Context, candidates []pkgaccess.Target) pkgaccess.Target
 	target, err := pkgaccess.Choose(ctx, candidates)
 	if err != nil {
 		LogError(ctx, err, target, "access request states lookup failed")
-		pkgaccess.Remember(ctx, target, pkgaccess.State{})
+		pkgaccess.RememberFailed(ctx, candidates...)
 	}
 	return target
 }
@@ -139,7 +141,7 @@ func LookupState(ctx context.Context, target pkgaccess.Target) pkgaccess.State {
 	state, err := pkgaccess.Lookup(ctx, target)
 	if err != nil {
 		LogError(ctx, err, target, "access request state lookup failed")
-		pkgaccess.Remember(ctx, target, pkgaccess.State{})
+		pkgaccess.RememberFailed(ctx, target)
 		return pkgaccess.State{}
 	}
 	return state

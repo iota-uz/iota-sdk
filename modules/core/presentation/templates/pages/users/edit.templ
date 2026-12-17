@@ -42,16 +42,31 @@ templ EditForm(props *EditFormProps) {
 	@EditFormContent(props)
 }
 
+// EditFormContent is the user editor, the fragment validation, block and
+// unblock responses swap in. Next to the save form it holds the delete and
+// unblock confirmations, rendered only for a user who may perform them, so a
+// response renders each permitted button together with its confirmation.
 templ EditFormContent(props *EditFormProps) {
 	<div id="edit-content">
 		@EditFormInner(props)
+		@userConfirmations(props)
 	</div>
 }
 
 templ EditFormContentOOB(props *EditFormProps) {
 	<div id="edit-content" hx-swap-oob="true">
 		@EditFormInner(props)
+		@userConfirmations(props)
 	</div>
+}
+
+templ userConfirmations(props *EditFormProps) {
+	if composables.CanUser(ctx, permissions.UserDelete) == nil {
+		@deleteUser(props)
+	}
+	if props.User.CanUpdate && composables.CanUser(ctx, permissions.UserUpdateBlockStatus) == nil {
+		@unblockUser(props)
+	}
 }
 
 // EditFormInner is the user editor. Only a user who may update users gets
@@ -363,18 +378,12 @@ templ Edit(props *EditFormProps) {
 		BaseProps: layouts.BaseProps{Title: pageCtx.T("Users.Meta.Edit.Title")},
 	}) {
 		@EditForm(props)
-		if composables.CanUser(ctx, permissions.UserDelete) == nil {
-			@deleteUser(props)
-		}
-		if props.User.CanUpdate && composables.CanUser(ctx, permissions.UserUpdateBlockStatus) == nil {
-			@unblockUser(props)
-		}
 		<div id="view-drawer"></div>
 	}
 }
 
-// deleteUser is the delete form and its confirmation, rendered only for a
-// user who may delete users.
+// deleteUser is the delete form and its confirmation; userConfirmations
+// renders it only for a user who may delete users.
 templ deleteUser(props *EditFormProps) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	{{ deleteURL := templ.URL(fmt.Sprintf("/users/%s", props.User.ID)) }}
@@ -408,8 +417,8 @@ templ deleteUser(props *EditFormProps) {
 	})
 }
 
-// unblockUser is the unblock confirmation, rendered only for a user who may
-// change the block status of this user.
+// unblockUser is the unblock confirmation; userConfirmations renders it only
+// for a user who may change the block status of this user.
 templ unblockUser(props *EditFormProps) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	{{ unblockURL := strconv.Quote(string(templ.URL(fmt.Sprintf("/users/%s/unblock", props.User.ID)))) }}

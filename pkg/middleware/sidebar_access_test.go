@@ -117,3 +117,26 @@ func TestWithLockedItemsKeepsAFailedLookupForTheRequest(t *testing.T) {
 	assert.False(t, state.Visible())
 	assert.Equal(t, calls, handler.StateCalls())
 }
+
+// A failed sidebar lookup keeps the States the request already holds, such
+// as one a NavItemsDecorator read through Shown.
+func TestWithLockedItemsKeepsCachedStatesOnFailure(t *testing.T) {
+	t.Parallel()
+	u := userWith(usersRead)
+	items := adminNav()
+	roles := accessrequest.Target{Action: "Role.Read"}
+	handler := accessrequesttest.New().Allow(roles)
+	ctx := accessrequest.WithHandler(context.Background(), handler)
+	accessrequest.Remember(ctx, roles, accessrequest.State{Requestable: true})
+
+	handler.SetFail(true)
+	withLockedItems(ctx, items, filterItems(items, u), u)
+	handler.SetFail(false)
+
+	state, err := accessrequest.Lookup(ctx, roles)
+	require.NoError(t, err)
+	assert.True(t, state.CanSubmit(), "the requestable Role.Read the request already showed stays")
+	groups, err := accessrequest.Lookup(ctx, accessrequest.Target{Action: "Group.Read"})
+	require.NoError(t, err)
+	assert.False(t, groups.Visible(), "the failed Target reads as zero for the rest of the request")
+}

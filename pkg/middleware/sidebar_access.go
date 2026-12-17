@@ -28,10 +28,9 @@ func withLockedItems(ctx context.Context, items, filtered []types.NavigationItem
 		accesscomponents.LogError(ctx, err, accessrequest.Target{}, "access request states for navigation failed")
 		// Like a failed lookup for an action: the zero State is kept for the
 		// request, so the actions and the 403 rendered after the sidebar show
-		// nothing either and the Handler is not asked again.
-		for _, target := range targets {
-			accessrequest.Remember(ctx, target, accessrequest.State{})
-		}
+		// nothing either and the Handler is not asked again. States the
+		// request already holds (a NavItemsDecorator calling Shown) stay.
+		accessrequest.RememberFailed(ctx, targets...)
 		return filtered
 	}
 	visible := make(map[accessrequest.Target]accessrequest.State, len(targets))

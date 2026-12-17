@@ -299,3 +299,28 @@ func TestActionAnyOffersTheRequestableAlternative(t *testing.T) {
 }
 
 func accessRequestNone() pkgaccess.Handler { return accessrequesttest.New() }
+
+// A failed lookup of the alternatives is kept for the whole request: when the
+// host recovers before the Action renders, the Action still agrees with Shown
+// and the host is not asked again; the next request asks again.
+func TestActionAnyKeepsAFailedLookupForTheRequest(t *testing.T) {
+	t.Parallel()
+	signPerm := permission.MustCreate(uuid.New(), "Doc.Sign", "doc", permission.ActionUpdate, permission.ModifierAll)
+	props := accessrequest.ActionProps{
+		Permissions: []permission.Permission{createPerm, signPerm},
+		Any:         true,
+		Label:       "Create document",
+	}
+	handler := accessrequesttest.New().Allow(pkgaccess.Target{Action: "Doc.Sign"})
+	handler.SetFail(true)
+	ctx := pkgaccess.WithHandler(testContext(t, "en"), handler)
+	assert.False(t, accessrequest.Shown(ctx, props))
+	calls := handler.StateCalls()
+
+	handler.SetFail(false)
+	assert.Empty(t, render(t, ctx, accessrequest.Action(props), protected), "the Action agrees with Shown")
+	assert.Equal(t, calls, handler.StateCalls(), "the host is not asked again in the same request")
+
+	next := pkgaccess.WithHandler(testContext(t, "en"), handler)
+	assert.Contains(t, render(t, next, accessrequest.Action(props), protected), `data-access-locked="Doc.Sign"`)
+}

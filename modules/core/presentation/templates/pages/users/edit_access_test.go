@@ -32,6 +32,11 @@ import (
 // management permissions.
 func renderUserEdit(t *testing.T, perms ...permission.Permission) string {
 	t.Helper()
+	return renderUser(t, Edit, perms...)
+}
+
+func renderUser(t *testing.T, page func(*EditFormProps) templ.Component, perms ...permission.Permission) string {
+	t.Helper()
 	bundle := i18n.NewBundle(language.English)
 	_, err := bundle.LoadMessageFile("../../../locales/en.json")
 	require.NoError(t, err)
@@ -49,7 +54,7 @@ func renderUserEdit(t *testing.T, perms ...permission.Permission) string {
 	))
 
 	var buf bytes.Buffer
-	require.NoError(t, Edit(&EditFormProps{
+	require.NoError(t, page(&EditFormProps{
 		User: &viewmodels.User{
 			ID: "42", FirstName: "Jane", LastName: "Doe", Email: "jane@example.com",
 			CanUpdate: true, CanDelete: true, IsBlocked: true, BlockReason: "Audit",
@@ -126,5 +131,25 @@ func TestUserEditRendersOnlyPermittedOperations(t *testing.T) {
 				assert.Contains(t, html, `data-access-locked="`+permissions.UserUpdateBlockStatus.Name()+`"`)
 			}
 		})
+	}
+}
+
+// The fragment validation, block and unblock responses swap in (EditForm)
+// renders the Delete and Unblock buttons together with their confirmations,
+// so a permission granted while the editor was open works without a reload.
+func TestUserEditFormFragmentCarriesPermittedConfirmations(t *testing.T) {
+	t.Parallel()
+	for name, fragment := range map[string]func(*EditFormProps) templ.Component{
+		"fragment":     EditForm,
+		"oob fragment": EditFormContentOOB,
+	} {
+		html := renderUser(t, fragment, permissions.UserRead, permissions.UserUpdate, permissions.UserDelete, permissions.UserUpdateBlockStatus)
+		assert.Contains(t, html, `hx-delete="/users/42"`, name)
+		assert.Contains(t, html, "open-delete-user-confirmation", name)
+		assert.Contains(t, html, "/users/42/unblock", name)
+
+		denied := renderUser(t, fragment, permissions.UserRead, permissions.UserUpdate)
+		assert.NotContains(t, denied, `hx-delete="/users/42"`, name)
+		assert.NotContains(t, denied, "/users/42/unblock", name)
 	}
 }

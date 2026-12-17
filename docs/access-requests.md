@@ -57,7 +57,12 @@ type BatchHandler interface {
   the first; without it the status alone is compared. It is rendered into
   the page, so it must not contain anything the user may not see.
   `Request` must still be idempotent (two requests can race): while a
-  request is pending it returns that request.
+  request is pending it returns that request. A decision can still land
+  between the SDK's check and `Request`; implement the optional
+  `SeenRequester` (`RequestSeen(ctx, target, seen)`) to close that window:
+  the SDK then calls it instead of `Request`, and the host creates the request
+  only while the user's current `State.Seen()` equals `seen`, in the same
+  transaction, returning the current State otherwise.
 - Report `approved` while the grant is fresh or in effect; once the user holds
   the access, the SDK screens no longer ask for the State.
 - What the SDK shows for a State:
@@ -155,7 +160,14 @@ Guard an action; the children render only when the user holds the permission:
   perform it. The core role and user editors show a read-only view (no save
   form) without `Role.Update`/`User.Update`, and leave out the delete form and
   dialog without `Role.Delete`/`User.Delete` and the unblock dialog without
-  `User.UpdateBlockStatus`.
+  `User.UpdateBlockStatus`. Each confirmation lives in the editor fragment
+  that validation, block and unblock responses swap in (`#role-editor`,
+  `#edit-content`), so a permitted button always arrives with its
+  confirmation.
+- Realtime rows render the same controls as the HTTP page when the code that
+  broadcasts them installs the Handler on each recipient's context
+  (`accessrequest.WithHandler`, one state cache per recipient); the core
+  users list does so for a Handler provided in the container.
 - `auth.Guard` is unchanged and still hides protected content entirely; use it
   for data, `Action` for operations.
 - `accessrequest.Control(ControlProps{Target, State, Variant})` is the request

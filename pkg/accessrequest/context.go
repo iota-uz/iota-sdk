@@ -144,6 +144,25 @@ func Remember(ctx context.Context, target Target, state State) {
 	}
 }
 
+// RememberFailed keeps the zero State for the rest of the request for those
+// of targets that have no State cached yet: the answer to a Handler error.
+// States already cached (by an earlier lookup or Remember) are kept, so a
+// failure on one Target never hides another the request already showed. The
+// next request asks the Handler again.
+func RememberFailed(ctx context.Context, targets ...Target) {
+	cache, ok := ctx.Value(cacheKey{}).(*stateCache)
+	if !ok {
+		return
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	for _, target := range targets {
+		if _, cached := cache.states[target]; !cached {
+			cache.states[target] = State{}
+		}
+	}
+}
+
 // WithDenied returns ctx naming the Target a 403 response denies; the SDK
 // 403 screen offers the request control for it.
 func WithDenied(ctx context.Context, target Target) context.Context {

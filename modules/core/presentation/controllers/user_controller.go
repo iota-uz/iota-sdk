@@ -18,6 +18,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/users"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
+	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/di"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
@@ -33,6 +34,21 @@ import (
 type UserRealtimeUpdates struct {
 	app    application.Application
 	logger *logrus.Logger
+	access pkgaccess.Handler
+}
+
+// WithAccessRequestHandler lets realtime rows render the same locked request
+// controls as the HTTP list: each recipient's render gets h with its own
+// per-recipient state cache. A nil h renders rows without them.
+func (ru *UserRealtimeUpdates) WithAccessRequestHandler(h pkgaccess.Handler) *UserRealtimeUpdates {
+	ru.access = h
+	return ru
+}
+
+// recipientContext is connCtx (one recipient's context) with the host's
+// access request Handler and a state cache of its own.
+func (ru *UserRealtimeUpdates) recipientContext(connCtx context.Context) context.Context {
+	return pkgaccess.WithHandler(connCtx, ru.access)
 }
 
 // NewUserRealtimeUpdates is the reflection-injector-friendly constructor.
@@ -55,7 +71,7 @@ func (ru *UserRealtimeUpdates) OnUserCreated(event *user.CreatedEvent) {
 			return nil
 		}
 		var buf bytes.Buffer
-		if err := component.Render(connCtx, &buf); err != nil {
+		if err := component.Render(ru.recipientContext(connCtx), &buf); err != nil {
 			ru.logger.WithError(err).Error("failed to render user created event for websocket")
 			return nil // Continue processing other connections
 		}
@@ -112,7 +128,7 @@ func (ru *UserRealtimeUpdates) OnUserUpdated(event *user.UpdatedEvent) {
 			return nil
 		}
 		var buf bytes.Buffer
-		if err := component.Render(connCtx, &buf); err != nil {
+		if err := component.Render(ru.recipientContext(connCtx), &buf); err != nil {
 			ru.logger.WithError(err).Error("failed to render user updated event for websocket")
 			return nil // Continue processing other connections
 		}

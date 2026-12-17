@@ -144,4 +144,22 @@ func (h *Handler) Request(_ context.Context, target accessrequest.Target) (acces
 	return h.state(target), nil
 }
 
-var _ accessrequest.BatchHandler = (*Handler)(nil)
+// RequestSeen implements accessrequest.SeenRequester: it submits only while
+// the current State has Seen seen.
+func (h *Handler) RequestSeen(ctx context.Context, target accessrequest.Target, seen string) (accessrequest.State, error) {
+	h.mu.Lock()
+	stale := !h.fail && !h.failRequests && h.state(target).Seen() != seen
+	if stale {
+		h.requestCalls++
+		state := h.state(target)
+		h.mu.Unlock()
+		return state, nil
+	}
+	h.mu.Unlock()
+	return h.Request(ctx, target)
+}
+
+var (
+	_ accessrequest.BatchHandler  = (*Handler)(nil)
+	_ accessrequest.SeenRequester = (*Handler)(nil)
+)

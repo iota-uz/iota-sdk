@@ -444,7 +444,26 @@ func (c *component) Build(builder *composition.Builder) error {
 	// Realtime websocket broadcasts for user CRUD events — one subscription
 	// per event kind, torn down cleanly via the hook lifecycle.
 	if builder.Context().HasCapability(composition.CapabilityAPI) {
-		composition.ProvideFunc(builder, controllers.NewUserRealtimeUpdates)
+		composition.Provide[*controllers.UserRealtimeUpdates](builder, func(container *composition.Container) (*controllers.UserRealtimeUpdates, error) {
+			app, err := composition.Resolve[application.Application](container)
+			if err != nil {
+				return nil, err
+			}
+			logger, err := composition.Resolve[*logrus.Logger](container)
+			if err != nil {
+				return nil, err
+			}
+			updates := controllers.NewUserRealtimeUpdates(app, logger)
+			// Realtime rows render the locked request controls of the HTTP list.
+			if composition.Has[accessrequest.Handler](container) {
+				handler, err := composition.Resolve[accessrequest.Handler](container)
+				if err != nil {
+					return nil, err
+				}
+				updates.WithAccessRequestHandler(handler)
+			}
+			return updates, nil
+		})
 		composition.ContributeEventHandlerFunc(builder, func(ru *controllers.UserRealtimeUpdates) any {
 			return ru.OnUserCreated
 		})

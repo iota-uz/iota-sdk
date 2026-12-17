@@ -107,6 +107,8 @@ func (c *AccessRequestController) State(w http.ResponseWriter, r *http.Request) 
 // current state (State.Seen), and that state allows a submission, so a
 // repeated, stale or cross-account submission, or one made before a decision
 // the user has not seen, returns the current state instead of a new request.
+// A Handler that implements SeenRequester repeats the Seen check atomically
+// with creating the request.
 func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
@@ -136,7 +138,14 @@ func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request)
 		c.respond(w, r, props)
 		return
 	}
-	state, err := handler.Request(ctx, target)
+	var state pkgaccess.State
+	if requester, ok := handler.(pkgaccess.SeenRequester); ok {
+		// The host checks the Seen of the form atomically with creating the
+		// request, so a decision made since the check above is never passed.
+		state, err = requester.RequestSeen(ctx, target, current.Seen())
+	} else {
+		state, err = handler.Request(ctx, target)
+	}
 	if err != nil {
 		c.failed(w, r, props, err)
 		return

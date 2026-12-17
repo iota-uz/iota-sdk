@@ -221,4 +221,16 @@ type BatchHandler interface {
 	States(ctx context.Context, targets []Target) ([]State, error)
 }
 
+// SeenRequester is an optional Handler extension the SDK prefers for
+// submissions. RequestSeen submits a request for target only while the
+// user's current State has the given Seen (the State the form was rendered
+// for), checked atomically with creating the request; otherwise it creates
+// nothing and returns the current State. Like Request it is idempotent while
+// a request is pending. A host without it gets Request after the SDK's own
+// Seen check, which a concurrent decision between that check and Request
+// can still pass.
+type SeenRequester interface {
+	RequestSeen(ctx context.Context, target Target, seen string) (State, error)
+}
+
 var errBatchLength = errors.New("accessrequest: BatchHandler returned a different number of states")
