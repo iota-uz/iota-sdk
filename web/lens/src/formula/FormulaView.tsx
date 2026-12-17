@@ -136,9 +136,13 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
     host.style.fontSize = ''
     if (!substituted()) return
     const available = mathBox.clientWidth
-    const needed = host.scrollWidth
-    if (available > 0 && needed > available) {
-      host.style.fontSize = `${Math.max(minFitScale, available / needed)}em`
+    if (available <= 0) return
+    // Not every part of the line scales with the font (KaTeX's struts and
+    // spacing do not), so one ratio lands a few pixels short: refine twice.
+    let scale = 1
+    for (let pass = 0; pass < 3 && host.scrollWidth > available && scale > minFitScale; pass++) {
+      scale = Math.max(minFitScale, scale * (available / host.scrollWidth) - 0.01)
+      host.style.fontSize = `${scale}em`
     }
   }
   const symbolLabel = (key: string, entry: FormulaVariableView | undefined) => {
