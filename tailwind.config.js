@@ -1,4 +1,9 @@
 /** @type {import('tailwindcss').Config} */
+// A toast colour reads its --clr-toast-* token and, on a host stylesheet that predates those tokens
+// (a consumer's own build of iota.css), the general surface/text/border token, then a literal: an
+// undefined token would leave the toast transparent with a currentColor (black) border.
+const toastColor = (token, fallback) => `oklch(var(--clr-toast-${token}, ${fallback}))`
+
 module.exports = {
   darkMode: "class",
   theme: {
@@ -28,14 +33,14 @@ module.exports = {
           600: "oklch(var(--clr-surface-600))",
         },
         avatar: "oklch(var(--clr-avatar-bg))",
-        toast: "oklch(var(--clr-toast-surface))",
+        toast: toastColor("surface", "var(--clr-surface-300, 100% 0 0)"),
         // Status fills (dots, counters) and the off track of a switch: semantic tokens, not palette shades.
         danger: "oklch(var(--clr-border-danger))",
         warning: "oklch(var(--clr-border-warning))",
         track: "oklch(var(--clr-border-strong))",
       },
       borderColor: {
-        toast: "oklch(var(--clr-toast-border))",
+        toast: toastColor("border", "var(--clr-border-subtle, 92.8% 0.006 264.531)"),
         subtle: "oklch(var(--clr-border-subtle) / <alpha-value>)",
         default: "oklch(var(--clr-border-default) / <alpha-value>)",
         strong: "oklch(var(--clr-border-strong) / <alpha-value>)",
@@ -54,14 +59,14 @@ module.exports = {
         purple: "oklch(var(--clr-border-purple))",
       },
       textColor: {
-        toast: "oklch(var(--clr-toast-text))",
-        "toast-muted": "oklch(var(--clr-toast-text-muted))",
-        "toast-icon": "oklch(var(--clr-toast-icon-muted))",
-        "toast-success": "oklch(var(--clr-toast-success))",
-        "toast-error": "oklch(var(--clr-toast-error))",
-        "toast-warning": "oklch(var(--clr-toast-warning))",
-        "toast-info": "oklch(var(--clr-toast-info))",
-        "toast-action": "oklch(var(--clr-toast-action))",
+        toast: toastColor("text", "var(--clr-text-100, 18.67% 0 0)"),
+        "toast-muted": toastColor("text-muted", "var(--clr-text-200, 44.6% 0.03 256.802)"),
+        "toast-icon": toastColor("icon-muted", "var(--clr-text-300, 55.1% 0.027 264.364)"),
+        "toast-success": toastColor("success", "var(--clr-text-green, 50% 0.12 168.27)"),
+        "toast-error": toastColor("error", "59.16% 0.218 0.58"),
+        "toast-warning": toastColor("warning", "var(--clr-text-yellow, 53% 0.13 73.41)"),
+        "toast-info": toastColor("info", "var(--clr-text-blue, 52% 0.099 240.98)"),
+        "toast-action": toastColor("action", "var(--primary-500, 58.73% 0.23 279.66)"),
         // Error text, readable on surfaces in both themes (the danger button's text shade).
         danger: "oklch(var(--clr-danger-btn-text))",
         100: "oklch(var(--clr-text-100))",
