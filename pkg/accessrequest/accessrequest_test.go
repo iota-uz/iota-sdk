@@ -53,6 +53,16 @@ func TestTargetFromValuesRoundTrip(t *testing.T) {
 	require.ErrorIs(t, err, accessrequest.ErrInvalidTarget)
 }
 
+func TestPageURLReturningKeepsOnlyLocalPaths(t *testing.T) {
+	t.Parallel()
+	target := accessrequest.Target{Action: "Role.Read"}
+	assert.Equal(t, "/access-requests?action=Role.Read&next=%2Froles", target.PageURLReturning("/roles"))
+	assert.Equal(t, "/access-requests?action=Role.Read&next=%2Faudit%2Flog", target.PageURLReturning("/audit/log?tenant=secret#x"))
+	for _, unsafe := range []string{"", "roles", "//evil.example", "/\\evil.example", "https://evil.example/roles", "/access-requests", "/access-requests/state"} {
+		assert.Equal(t, target.PageURL(), target.PageURLReturning(unsafe), unsafe)
+	}
+}
+
 func TestStateVisibility(t *testing.T) {
 	t.Parallel()
 	assert.False(t, accessrequest.State{}.Visible(), "a denial nobody can lift shows nothing")

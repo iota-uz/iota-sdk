@@ -108,7 +108,7 @@ templ forbiddenRequest(model forbiddenModel, variant accessrequest.Variant) {
 			<p class="mt-1 mb-4 text-sm leading-6 text-200">
 				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.RequestHint") }
 			</p>
-			@accessrequest.Control(accessrequest.ControlProps{Target: model.Target, State: model.State, Variant: variant})
+			@accessrequest.Control(accessrequest.ControlProps{Target: model.Target, State: model.State, Variant: variant, Failed: model.Failed})
 		</div>
 	} else {
 		<p class="mt-6 rounded-lg bg-surface-100 p-3 text-sm leading-6 text-200" data-access-denied-next-step>

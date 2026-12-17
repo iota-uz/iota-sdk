@@ -27,9 +27,15 @@ const (
 	// FieldAction and FieldScope are the form and query fields carrying a Target.
 	FieldAction = "action"
 	FieldScope  = "scope"
+	// FieldNext is the query field of the request page naming the local path
+	// the page returns to once the request is approved.
+	FieldNext = "next"
 	// ChangedEvent is the HX-Trigger event a request control emits after a
-	// submission so every control of the page refreshes its state.
+	// submission; its detail carries the Key of the Target.
 	ChangedEvent = "iota:access-request-changed"
+	// RefreshEvent is the event the browser sends, after ChangedEvent, to the
+	// other controls of the same Target so they refresh their state.
+	RefreshEvent = "iota:access-request-refresh"
 	// DeniedHeader marks a 403 response that renders the SDK denial screen;
 	// its value is "page" or "fragment".
 	DeniedHeader = "X-Iota-Access-Denied"
@@ -81,6 +87,35 @@ func (t Target) Query() url.Values {
 // PageURL is the SDK page where the user can ask for access to the Target.
 func (t Target) PageURL() string {
 	return BasePath + "?" + t.Query().Encode()
+}
+
+// PageURLReturning is PageURL with the local path the page returns to once
+// the request is approved. A path LocalPath refuses is left out.
+func (t Target) PageURLReturning(next string) string {
+	values := t.Query()
+	if path, ok := LocalPath(next); ok {
+		values.Set(FieldNext, path)
+	}
+	return BasePath + "?" + values.Encode()
+}
+
+// LocalPath returns the path of raw, without query and fragment, when raw is
+// a same-origin absolute path other than the request page, so the request
+// page may redirect to it.
+func LocalPath(raw string) (string, bool) {
+	if len(raw) > 512 || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, "/\\") {
+		return "", false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" {
+		return "", false
+	}
+	path := u.EscapedPath()
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.Contains(path, "\\") ||
+		path == BasePath || strings.HasPrefix(path, BasePath+"/") {
+		return "", false
+	}
+	return path, true
 }
 
 // TargetFromValues reads a Target from form or query values and validates it.

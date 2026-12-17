@@ -1,3 +1,4 @@
+//nolint:staticcheck // ST1003 package name follows directory naming
 package error_pages
 
 import (
@@ -15,19 +16,23 @@ type forbiddenModel struct {
 	Target    pkgaccess.Target
 	HasTarget bool
 	State     pkgaccess.State
+	Failed    bool
 }
+
+type requestFailedKey struct{}
 
 func newForbiddenModel(ctx context.Context) forbiddenModel {
 	target, ok := pkgaccess.DeniedFrom(ctx)
 	if !ok {
 		return forbiddenModel{}
 	}
-	return forbiddenModel{Target: target, HasTarget: true, State: accessrequest.LookupState(ctx, target)}
+	failed, _ := ctx.Value(requestFailedKey{}).(bool)
+	return forbiddenModel{Target: target, HasTarget: true, State: accessrequest.LookupState(ctx, target), Failed: failed}
 }
 
 // Visible reports whether the screen offers the request control.
 func (m forbiddenModel) Visible() bool {
-	return m.HasTarget && m.State.Visible()
+	return m.HasTarget && (m.Failed || m.State.Visible())
 }
 
 // IsFragmentRequest reports whether a 403 for r replaces a region of the page
@@ -51,7 +56,19 @@ func ForbiddenFor(r *http.Request) templ.Component {
 // it. The X-Iota-Access-Denied header lets the browser swap the screen into
 // the page for HTMX requests.
 func WriteForbidden(w http.ResponseWriter, r *http.Request, target pkgaccess.Target) error {
-	ctx := pkgaccess.WithDenied(r.Context(), target)
+	return writeForbidden(w, r.WithContext(pkgaccess.WithDenied(r.Context(), target)))
+}
+
+// WriteRequestFailed writes the 403 screen for target with its request
+// control in the failed state: the answer to a submission without JavaScript
+// that the host could not take.
+func WriteRequestFailed(w http.ResponseWriter, r *http.Request, target pkgaccess.Target) error {
+	ctx := context.WithValue(pkgaccess.WithDenied(r.Context(), target), requestFailedKey{}, true)
+	return writeForbidden(w, r.WithContext(ctx))
+}
+
+func writeForbidden(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
 	kind := "page"
 	if IsFragmentRequest(r) {
 		kind = "fragment"

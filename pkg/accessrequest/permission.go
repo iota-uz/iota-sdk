@@ -17,10 +17,10 @@ func ForPermission(perm permission.Permission) Target {
 }
 
 // Missing returns the Target of the permission u lacks among perms, and false
-// when u may perform the operation. With any set, one held permission is
+// when u may perform the operation. With anyOf set, one held permission is
 // enough and the Target names the first of perms; otherwise it names the
 // first permission u lacks. A nil u lacks every permission.
-func Missing(u Permitter, perms []permission.Permission, any bool) (Target, bool) {
+func Missing(u Permitter, perms []permission.Permission, anyOf bool) (Target, bool) {
 	var first permission.Permission
 	for _, perm := range perms {
 		if perm == nil {
@@ -30,14 +30,14 @@ func Missing(u Permitter, perms []permission.Permission, any bool) (Target, bool
 			first = perm
 		}
 		held := u != nil && u.Can(perm)
-		if any && held {
+		if anyOf && held {
 			return Target{}, false
 		}
-		if !any && !held {
+		if !anyOf && !held {
 			return ForPermission(perm), true
 		}
 	}
-	if any && first != nil {
+	if anyOf && first != nil {
 		return ForPermission(first), true
 	}
 	return Target{}, false

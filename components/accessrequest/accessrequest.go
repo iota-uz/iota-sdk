@@ -6,8 +6,6 @@ package accessrequest
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 
 	"github.com/a-h/templ"
 	"github.com/sirupsen/logrus"
@@ -97,11 +95,6 @@ func LookupState(ctx context.Context, target pkgaccess.Target) pkgaccess.State {
 	return state
 }
 
-func controlID(target pkgaccess.Target, variant Variant) string {
-	sum := sha256.Sum256([]byte(string(variant) + "|" + target.Key()))
-	return "access-request-" + hex.EncodeToString(sum[:6])
-}
-
 func stateURL(target pkgaccess.Target, variant Variant) string {
 	values := target.Query()
 	values.Set("variant", string(variant))
@@ -109,7 +102,7 @@ func stateURL(target pkgaccess.Target, variant Variant) string {
 }
 
 func refreshTrigger(state pkgaccess.State) string {
-	trigger := pkgaccess.ChangedEvent + " from:body"
+	trigger := pkgaccess.RefreshEvent
 	if state.Status == pkgaccess.StatusPending {
 		trigger += ", every 30s"
 	}
@@ -142,6 +135,8 @@ func lockedStatusText(ctx context.Context, state pkgaccess.State) string {
 		return Text(ctx, "AccessRequest.Approved")
 	case pkgaccess.StatusRejected:
 		return Text(ctx, "AccessRequest.Rejected")
+	case pkgaccess.StatusNone:
+		return Text(ctx, "AccessRequest.Locked")
 	default:
 		return Text(ctx, "AccessRequest.Locked")
 	}

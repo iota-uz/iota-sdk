@@ -58,10 +58,17 @@ func (c *AccessRequestController) Register(r *mux.Router) {
 
 // Page renders the 403 screen for the Target of the query: the destination
 // of a locked navigation item. It answers 403 because the user lacks the
-// access the Target names.
+// access the Target names; once the request is approved it redirects to the
+// local path of the next field, when there is one.
 func (c *AccessRequestController) Page(w http.ResponseWriter, r *http.Request) {
-	target, ok := c.target(w, r, r.URL.Query())
+	query := r.URL.Query()
+	target, ok := c.target(w, r, query)
 	if !ok {
+		return
+	}
+	if next, ok := pkgaccess.LocalPath(query.Get(pkgaccess.FieldNext)); ok &&
+		accessrequest.LookupState(r.Context(), target).Status == pkgaccess.StatusApproved {
+		http.Redirect(w, r, next, http.StatusSeeOther)
 		return
 	}
 	if err := error_pages.WriteForbidden(w, r, target); err != nil {
@@ -84,7 +91,9 @@ func (c *AccessRequestController) State(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// Submit asks the host for access to the Target of the form.
+// Submit asks the host for access to the Target of the form. It calls the
+// Handler only when the current state allows a submission, so a repeated or
+// stale submission returns the current state instead of a new request.
 func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
@@ -97,19 +106,18 @@ func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request)
 	ctx := r.Context()
 	handler, _ := pkgaccess.HandlerFrom(ctx)
 	variant := accessrequest.ParseVariant(r.PostForm.Get("variant"))
+	current, err := pkgaccess.Lookup(ctx, target)
+	if err != nil {
+		c.failed(w, r, target, pkgaccess.State{}, variant, err)
+		return
+	}
+	if !current.CanSubmit() {
+		c.respond(w, r, accessrequest.ControlProps{Target: target, State: current, Variant: variant})
+		return
+	}
 	state, err := handler.Request(ctx, target)
 	if err != nil {
-		accessrequest.LogError(ctx, err, target, "access request submission failed")
-		if !htmx.IsHxRequest(r) {
-			http.Redirect(w, r, target.PageURL(), http.StatusSeeOther)
-			return
-		}
-		c.render(w, r, accessrequest.ControlProps{
-			Target:  target,
-			State:   accessrequest.LookupState(ctx, target),
-			Variant: variant,
-			Failed:  true,
-		})
+		c.failed(w, r, target, current, variant, err)
 		return
 	}
 	pkgaccess.Remember(ctx, target, state)
@@ -117,9 +125,34 @@ func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request)
 		http.Redirect(w, r, target.PageURL(), http.StatusSeeOther)
 		return
 	}
-	detail, _ := json.Marshal(map[string]string{"key": target.Key()})
-	htmx.TriggerAfterSettle(w, pkgaccess.ChangedEvent, string(detail))
+	if detail, err := json.Marshal(map[string]string{"key": target.Key()}); err == nil {
+		htmx.TriggerAfterSettle(w, pkgaccess.ChangedEvent, string(detail))
+	}
 	c.render(w, r, accessrequest.ControlProps{Target: target, State: state, Variant: variant})
+}
+
+// failed answers a submission the Handler could not take. The control keeps
+// the last known state, so it offers a retry only when that state allows a
+// submission.
+func (c *AccessRequestController) failed(w http.ResponseWriter, r *http.Request, target pkgaccess.Target, state pkgaccess.State, variant accessrequest.Variant, err error) {
+	ctx := r.Context()
+	accessrequest.LogError(ctx, err, target, "access request submission failed")
+	if !htmx.IsHxRequest(r) {
+		pkgaccess.Remember(ctx, target, state)
+		if err := error_pages.WriteRequestFailed(w, r, target); err != nil {
+			accessrequest.LogError(ctx, err, target, "failed to render access request page")
+		}
+		return
+	}
+	c.render(w, r, accessrequest.ControlProps{Target: target, State: state, Variant: variant, Failed: true})
+}
+
+func (c *AccessRequestController) respond(w http.ResponseWriter, r *http.Request, props accessrequest.ControlProps) {
+	if !htmx.IsHxRequest(r) {
+		http.Redirect(w, r, props.Target.PageURL(), http.StatusSeeOther)
+		return
+	}
+	c.render(w, r, props)
 }
 
 func (c *AccessRequestController) target(w http.ResponseWriter, r *http.Request, values url.Values) (pkgaccess.Target, bool) {

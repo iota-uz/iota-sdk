@@ -48,7 +48,7 @@ func TestWithLockedItemsShowsRequestableLeaves(t *testing.T) {
 	assert.Equal(t, "/users", children[0].Href)
 	assert.Nil(t, children[0].Badge)
 	assert.Equal(t, "Roles", children[1].Name)
-	assert.Equal(t, "/access-requests?action=Role.Read", children[1].Href)
+	assert.Equal(t, "/access-requests?action=Role.Read&next=%2Froles", children[1].Href)
 	assert.NotNil(t, children[1].Badge)
 	assert.Equal(t, 1, handler.StateCalls(), "one batch for the sidebar")
 }

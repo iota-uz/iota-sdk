@@ -111,7 +111,7 @@ func TestWriteForbiddenFragmentForHTMX(t *testing.T) {
 	t.Parallel()
 	ctx := pkgaccess.WithHandler(baseContext(t, "en"), accessrequesttest.New().Allow(roleTarget))
 	r := httptest.NewRequest(http.MethodGet, "/roles/7/edit?tab=secret", nil).WithContext(ctx)
-	r.Header.Set("HX-Request", "true")
+	r.Header.Set("Hx-Request", "true")
 	w := httptest.NewRecorder()
 
 	require.NoError(t, error_pages.WriteForbidden(w, r, roleTarget))
@@ -130,10 +130,10 @@ func TestIsFragmentRequest(t *testing.T) {
 	page := httptest.NewRequest(http.MethodGet, "/", nil)
 	assert.False(t, error_pages.IsFragmentRequest(page))
 	boosted := httptest.NewRequest(http.MethodGet, "/", nil)
-	boosted.Header.Set("HX-Request", "true")
-	boosted.Header.Set("HX-Boosted", "true")
+	boosted.Header.Set("Hx-Request", "true")
+	boosted.Header.Set("Hx-Boosted", "true")
 	assert.False(t, error_pages.IsFragmentRequest(boosted))
 	region := httptest.NewRequest(http.MethodGet, "/", strings.NewReader(""))
-	region.Header.Set("HX-Request", "true")
+	region.Header.Set("Hx-Request", "true")
 	assert.True(t, error_pages.IsFragmentRequest(region))
 }

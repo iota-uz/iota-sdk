@@ -10,18 +10,20 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
 )
 
-// ErrUnavailable is returned by a Handler whose Fail flag is set.
+// ErrUnavailable is returned by a Handler set to fail.
 var ErrUnavailable = errors.New("accessrequesttest: unavailable")
 
 // Handler keeps one request per Target. Only Targets passed to Allow can be
 // requested; Request on a pending Target returns it without a new request.
 type Handler struct {
-	mu          sync.Mutex
-	requestable map[accessrequest.Target]bool
-	states      map[accessrequest.Target]accessrequest.State
-	submissions map[accessrequest.Target]int
-	stateCalls  int
-	fail        bool
+	mu           sync.Mutex
+	requestable  map[accessrequest.Target]bool
+	states       map[accessrequest.Target]accessrequest.State
+	submissions  map[accessrequest.Target]int
+	stateCalls   int
+	requestCalls int
+	fail         bool
+	failRequests bool
 }
 
 // New returns an empty Handler.
@@ -55,6 +57,20 @@ func (h *Handler) SetFail(fail bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.fail = fail
+}
+
+// SetFailRequests makes Request fail with ErrUnavailable while State answers.
+func (h *Handler) SetFailRequests(fail bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.failRequests = fail
+}
+
+// RequestCalls returns how many times Request was called.
+func (h *Handler) RequestCalls() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.requestCalls
 }
 
 // Submissions returns how many requests were created for target.
@@ -107,7 +123,8 @@ func (h *Handler) States(_ context.Context, targets []accessrequest.Target) ([]a
 func (h *Handler) Request(_ context.Context, target accessrequest.Target) (accessrequest.State, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.fail {
+	h.requestCalls++
+	if h.fail || h.failRequests {
 		return accessrequest.State{}, ErrUnavailable
 	}
 	if !h.requestable[target] {

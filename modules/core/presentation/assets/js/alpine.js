@@ -3211,14 +3211,30 @@ document.addEventListener("htmx:responseError", htmxErrorToast.responseError);
 document.addEventListener("htmx:sendError", htmxErrorToast.sendError);
 document.addEventListener("htmx:timeout", htmxErrorToast.sendError);
 
-// The SDK 403 screen (X-Iota-Access-Denied: page | fragment) replaces what the
-// request targeted, so the user sees the reason and the access request instead
-// of an error toast.
+// The SDK 403 screen (X-Iota-Access-Denied: page | fragment) replaces what a
+// navigation or a GET of a region targeted, so the user sees the reason and the
+// access request instead of an error toast. A denied mutation keeps the page
+// and the toast: its target may be a row or a control, not a region.
 document.addEventListener("htmx:beforeSwap", (event) => {
-  const xhr = event.detail && event.detail.xhr;
-  if (!xhr || xhr.status !== 403 || !xhr.getResponseHeader("X-Iota-Access-Denied")) return;
-  event.detail.shouldSwap = true;
-  event.detail.isError = false;
+  const detail = event.detail || {};
+  const xhr = detail.xhr;
+  if (!xhr || xhr.status !== 403) return;
+  const kind = xhr.getResponseHeader("X-Iota-Access-Denied");
+  const verb = detail.requestConfig && detail.requestConfig.verb;
+  if (kind !== "page" && !(kind === "fragment" && verb === "get")) return;
+  detail.shouldSwap = true;
+  detail.isError = false;
+});
+
+// After a submission (HX-Trigger-After-Settle iota:access-request-changed with
+// the Target key) the other request controls of the same Target refresh.
+document.addEventListener("iota:access-request-changed", (event) => {
+  const key = event.detail && event.detail.key;
+  document.querySelectorAll("[data-access-request]").forEach((control) => {
+    if (!key || control.dataset.accessRequest === key) {
+      htmx.trigger(control, "iota:access-request-refresh");
+    }
+  });
 });
 
 // Refresh only the regions a host names. A response sends

@@ -363,7 +363,7 @@ func Control(props ControlProps) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if props.Failed || props.State.CanSubmit() {
+			if props.State.CanSubmit() {
 				var templ_7745c5c3_Var22 = []any{templ.KV("w-full sm:w-auto", props.Variant == VariantPage)}
 				templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_Var22...)
 				if templ_7745c5c3_Err != nil {

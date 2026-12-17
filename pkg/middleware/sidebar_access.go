@@ -76,7 +76,7 @@ func lockItems(items []types.NavigationItem, u user.User, visible map[accessrequ
 			if !denied || !ok {
 				continue
 			}
-			item.Href = target.PageURL()
+			item.Href = target.PageURLReturning(item.Href)
 			item.Badge = accesscomponents.NavBadge(state)
 			item.Keywords = append([]string(nil), item.Keywords...)
 			out = append(out, item)

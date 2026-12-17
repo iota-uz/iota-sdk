@@ -175,6 +175,10 @@ func TestControlStates(t *testing.T) {
 	assert.Contains(t, failed, "Try again")
 	assert.Contains(t, failed, "<form")
 
+	failedUnknown := control(pkgaccess.State{}, true)
+	assert.Contains(t, failedUnknown, "Could not send the request")
+	assert.NotContains(t, failedUnknown, "<form", "no retry when the state never allowed a submission")
+
 	assert.Empty(t, control(pkgaccess.State{}, false))
 }
 

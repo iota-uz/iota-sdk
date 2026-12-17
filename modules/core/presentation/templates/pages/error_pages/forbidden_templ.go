@@ -367,7 +367,7 @@ func forbiddenRequest(model forbiddenModel, variant accessrequest.Variant) templ
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = accessrequest.Control(accessrequest.ControlProps{Target: model.Target, State: model.State, Variant: variant}).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = accessrequest.Control(accessrequest.ControlProps{Target: model.Target, State: model.State, Variant: variant, Failed: model.Failed}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

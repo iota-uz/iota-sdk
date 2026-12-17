@@ -41,8 +41,12 @@ type BatchHandler interface {
 - Both methods act for `composables.UseUser(ctx)`. Targets come from the
   browser: the host must check on the server that this user may ask for this
   Target, and grant only what was requested.
-- `Request` must be idempotent: while a request is pending it returns that
-  request instead of creating another one.
+- The SDK calls `Request` only when `State` reports `Requestable` and no
+  pending request, so a second click, a second tab or a replayed form returns
+  the current state. `Request` must still be idempotent (two requests can
+  race): while a request is pending it returns that request.
+- Report `approved` while the grant is fresh or in effect; once the user holds
+  the access, the SDK screens no longer ask for the State.
 - What the SDK shows for a State:
 
   | State | Locked action / 403 |
@@ -52,7 +56,7 @@ type BatchHandler interface {
   | `approved` | **Access granted** + **Reload** |
   | `rejected` | **Request declined** (+ `Note`), **Request again** if `Requestable` |
   | not `Requestable`, no status | action hidden (as `auth.Guard`); 403 shows `Note` or "contact your administrator", no button |
-  | Handler error | action hidden; after a submission: **Could not send the request** + **Try again** |
+  | Handler error | action hidden; after a submission: **Could not send the request**, with **Try again** only if the last known State allowed a submission |
 
 ## Connecting a host
 
@@ -124,8 +128,10 @@ Guard an action; the children render only when the user holds the permission:
   `error_pages.WriteForbidden(w, r, target)` answers 403 with the screen that
   fits the request: the page (inside the authenticated layout when the sidebar
   is available) or, for an HTMX region request, `ForbiddenFragment`. The
-  response carries `X-Iota-Access-Denied: page|fragment`, which makes the
-  browser swap it into the page instead of showing an error toast.
+  response carries `X-Iota-Access-Denied: page|fragment`. The browser swaps a
+  page response, and a fragment answering an HTMX `GET`, into the page instead
+  of showing an error toast; a denied mutation (`hx-post`, `hx-delete`, ...)
+  keeps the page and the toast.
 - `controllers.RenderForbidden(w, r)` and `error_pages.Forbidden()` keep working;
   `accessrequest.WithDenied(ctx, target)` names the denied operation for them.
 - Route-level permission checks (`AuthPolicy`) name the first missing route
@@ -135,16 +141,19 @@ Guard an action; the children render only when the user holds the permission:
 
 With a Handler, sidebar leaves the user cannot open but may request are shown
 with a lock (hourglass while pending) and link to
-`/access-requests?action=<Action>`, the 403 screen for that Target. Folders the
+`/access-requests?action=<Action>&next=<path>`, the 403 screen for that
+Target. `next` is the item's own path (query dropped, same origin only); once
+the request is approved, **Reload** on that screen lands on it. Folders the
 user cannot open and users without any permission are unaffected. Quick links,
 spotlight and the shell context still list only items the user can open.
 
 ## Endpoints
 
-All answer 404 without a Handler.
+All answer 404 without a Handler. They sit behind the session cookie
+(`SameSite=Lax`), like the other SDK form endpoints.
 
 | Route | Purpose |
 | --- | --- |
-| `GET /access-requests?action=&scope=` | request page (403 screen for the Target) |
-| `POST /access-requests` (`action`, `scope`, `variant`) | submit; HTMX gets the updated control and `HX-Trigger: iota:access-request-changed`, other clients a 303 to the request page |
+| `GET /access-requests?action=&scope=&next=` | request page (403 screen for the Target); 303 to `next` once approved |
+| `POST /access-requests` (`action`, `scope`, `variant`) | submit; HTMX gets the updated control and `HX-Trigger-After-Settle: {"iota:access-request-changed": {"key": ...}}`, which refreshes the other controls of the same Target; other clients a 303 to the request page, or the 403 page with the failed state |
 | `GET /access-requests/state?action=&scope=&variant=` | current control |
