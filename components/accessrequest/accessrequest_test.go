@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -117,7 +118,7 @@ func TestActionCompactLinksToRequestPage(t *testing.T) {
 func TestActionCompactInFragmentReturnsToBrowserPage(t *testing.T) {
 	t.Parallel()
 	ctx := pkgaccess.WithHandler(testContext(t, "en"), accessrequesttest.New().Allow(createTarget))
-	drawer := httptest.NewRequest("GET", "/docs/42", nil)
+	drawer := httptest.NewRequest(http.MethodGet, "/docs/42", nil)
 	drawer.Header.Set("Hx-Request", "true")
 	drawer.Header.Set("Hx-Current-Url", "https://erp.example/docs?page=2")
 	html := render(t, composables.WithParams(ctx, &composables.Params{Request: drawer}), action(true), protected)
