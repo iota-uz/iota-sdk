@@ -42,8 +42,11 @@ type BatchHandler interface {
   browser: the host must check on the server that this user may ask for this
   Target, and grant only what was requested.
 - The SDK calls `Request` only when `State` reports `Requestable` and no
-  pending request, so a second click, a second tab or a replayed form returns
-  the current state. `Request` must still be idempotent (two requests can
+  pending or approved request, so a second click, a second tab or a replayed
+  form returns the current state. The form also names the user it was
+  rendered for: after the browser switches to another account, a submission
+  from an old tab shows the new account's own state instead of filing a
+  request for it. `Request` must still be idempotent (two requests can
   race): while a request is pending it returns that request.
 - Report `approved` while the grant is fresh or in effect; once the user holds
   the access, the SDK screens no longer ask for the State.
@@ -53,10 +56,10 @@ type BatchHandler interface {
   | --- | --- |
   | `Requestable`, no status | label + **Request access** |
   | `pending` | disabled **Request sent**; refreshes every 30 s |
-  | `approved` | **Access granted** + **Reload** |
+  | `approved` | **Access granted** + **Reload** (no new request, even if `Requestable`) |
   | `rejected` | **Request declined** (+ `Note`), **Request again** if `Requestable` |
   | not `Requestable`, no status | action hidden (as `auth.Guard`); 403 shows `Note` or "contact your administrator", no button |
-  | Handler error | action hidden; after a submission: **Could not send the request**, with **Try again** only if the last known State allowed a submission |
+  | Handler error | action hidden; after a submission: **Could not send the request**, with **Try again** only if the last known State allowed a submission; while refreshing, the control on the page stays as it was |
 
 ## Connecting a host
 
@@ -114,7 +117,9 @@ Guard an action; the children render only when the user holds the permission:
 
 - `Any: true` accepts one of several permissions; `Target` overrides the derived
   Target (to add a Scope); `Compact: true` renders one button that opens the
-  request page, for footers and rows.
+  request page (returning to the current page once approved), for footers,
+  rows and toolbars inside another `<form>`: the inline variant renders its
+  own form, which must not be nested.
 - In Go code that used to skip the action (`if CanUser(...) == nil { add }`),
   add it also when `accessrequest.Enabled(ctx)` and let `Action` decide.
 - `auth.Guard` is unchanged and still hides protected content entirely; use it
@@ -128,10 +133,10 @@ Guard an action; the children render only when the user holds the permission:
   `error_pages.WriteForbidden(w, r, target)` answers 403 with the screen that
   fits the request: the page (inside the authenticated layout when the sidebar
   is available) or, for an HTMX region request, `ForbiddenFragment`. The
-  response carries `X-Iota-Access-Denied: page|fragment`. The browser swaps a
-  page response, and a fragment answering an HTMX `GET`, into the page instead
-  of showing an error toast; a denied mutation (`hx-post`, `hx-delete`, ...)
-  keeps the page and the toast.
+  response carries `X-Iota-Access-Denied: page|fragment`. The browser swaps it
+  into the page instead of showing an error toast when it answers an HTMX
+  `GET` (boosted navigation or a region); a denied mutation (`hx-post`,
+  `hx-delete`, boosted forms, ...) keeps the page and the toast.
 - `controllers.RenderForbidden(w, r)` and `error_pages.Forbidden()` keep working;
   `accessrequest.WithDenied(ctx, target)` names the denied operation for them.
 - Route-level permission checks (`AuthPolicy`) name the first missing route
@@ -143,7 +148,10 @@ With a Handler, sidebar leaves the user cannot open but may request are shown
 with a lock (hourglass while pending) and link to
 `/access-requests?action=<Action>&next=<path>`, the 403 screen for that
 Target. `next` is the item's own path (query dropped, same origin only); once
-the request is approved, **Reload** on that screen lands on it. Folders the
+the request is approved, **Reload** on that screen lands on it. The request
+form carries `next`, so it survives a submission without JavaScript. An item
+that needs any one of several permissions links to the first alternative the
+host lets the user request. Folders the
 user cannot open and users without any permission are unaffected. Quick links,
 spotlight and the shell context still list only items the user can open.
 
@@ -155,5 +163,5 @@ All answer 404 without a Handler. They sit behind the session cookie
 | Route | Purpose |
 | --- | --- |
 | `GET /access-requests?action=&scope=&next=` | request page (403 screen for the Target); 303 to `next` once approved |
-| `POST /access-requests` (`action`, `scope`, `variant`) | submit; HTMX gets the updated control and `HX-Trigger-After-Settle: {"iota:access-request-changed": {"key": ...}}`, which refreshes the other controls of the same Target; other clients a 303 to the request page, or the 403 page with the failed state |
-| `GET /access-requests/state?action=&scope=&variant=` | current control |
+| `POST /access-requests` (`action`, `scope`, `variant`, `subject`, `next`) | submit; HTMX gets the updated control and `HX-Trigger-After-Settle: {"iota:access-request-changed": {"key": ...}}`, which refreshes the other controls of the same Target; other clients a 303 to the request page, or the 403 page with the failed state |
+| `GET /access-requests/state?action=&scope=&variant=&next=` | current control; 204 when the host cannot answer, so the control stays |

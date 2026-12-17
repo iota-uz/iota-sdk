@@ -92,6 +92,7 @@ func TestActionLockedShowsRequestWithoutProtectedContent(t *testing.T) {
 	assert.Contains(t, html, `hx-post="/access-requests"`)
 	assert.Contains(t, html, `name="action" value="Doc.Create"`)
 	assert.Contains(t, html, `hx-sync="this:drop"`)
+	assert.Contains(t, html, `name="subject" value="0"`, "the form names the user it was rendered for")
 }
 
 func TestActionLockedLocalized(t *testing.T) {
@@ -156,7 +157,7 @@ func TestControlStates(t *testing.T) {
 	pending := control(pkgaccess.State{Requestable: true, Status: pkgaccess.StatusPending}, false)
 	assert.Contains(t, pending, `data-access-request-status="pending"`)
 	assert.Contains(t, pending, "Request pending")
-	assert.Contains(t, pending, "disabled")
+	assert.Regexp(t, `<button[^>]*\sdisabled[\s>][^>]*data-access-request-pending`, pending, "the pending button is natively disabled")
 	assert.NotContains(t, pending, "<form", "pending offers no second submission")
 	assert.Contains(t, pending, "every 30s")
 
@@ -164,6 +165,11 @@ func TestControlStates(t *testing.T) {
 	assert.Contains(t, approved, "Access granted")
 	assert.Contains(t, approved, "data-iota-reload")
 	assert.NotContains(t, approved, "<form")
+
+	approvedRequestable := control(pkgaccess.State{Requestable: true, Status: pkgaccess.StatusApproved}, false)
+	assert.Contains(t, approvedRequestable, "data-iota-reload", "approved keeps Reload when the host still reports Requestable")
+	assert.NotContains(t, approvedRequestable, "<form")
+	assert.Contains(t, approvedRequestable, `hx-push-url="false"`, "state polling never changes the page URL")
 
 	rejected := control(pkgaccess.State{Requestable: true, Status: pkgaccess.StatusRejected, Note: "Ask your team lead"}, false)
 	assert.Contains(t, rejected, "Request declined")

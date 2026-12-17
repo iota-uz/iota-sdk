@@ -9,6 +9,7 @@ import (
 type handlerKey struct{}
 type cacheKey struct{}
 type deniedKey struct{}
+type nextKey struct{}
 
 type stateCache struct {
 	mu     sync.Mutex
@@ -72,7 +73,7 @@ func LookupMany(ctx context.Context, targets []Target) ([]State, error) {
 	}
 	cache, _ := ctx.Value(cacheKey{}).(*stateCache)
 	missing := make([]Target, 0, len(targets))
-	missingAt := make([]int, 0, len(targets))
+	missingAt := map[Target][]int{}
 	for i, target := range targets {
 		if target.Validate() != nil {
 			continue
@@ -86,8 +87,10 @@ func LookupMany(ctx context.Context, targets []Target) ([]State, error) {
 				continue
 			}
 		}
-		missing = append(missing, target)
-		missingAt = append(missingAt, i)
+		if _, seen := missingAt[target]; !seen {
+			missing = append(missing, target)
+		}
+		missingAt[target] = append(missingAt[target], i)
 	}
 	if len(missing) == 0 {
 		return result, nil
@@ -97,7 +100,9 @@ func LookupMany(ctx context.Context, targets []Target) ([]State, error) {
 		return make([]State, len(targets)), err
 	}
 	for j, state := range states {
-		result[missingAt[j]] = state
+		for _, i := range missingAt[missing[j]] {
+			result[i] = state
+		}
 		if cache != nil {
 			cache.mu.Lock()
 			cache.states[missing[j]] = state
@@ -146,6 +151,22 @@ func WithDenied(ctx context.Context, target Target) context.Context {
 		return ctx
 	}
 	return context.WithValue(ctx, deniedKey{}, target)
+}
+
+// WithNext returns ctx carrying the local path a request control returns to
+// once its request is approved; a path LocalPath refuses is ignored.
+func WithNext(ctx context.Context, raw string) context.Context {
+	path, ok := LocalPath(raw)
+	if !ok {
+		return ctx
+	}
+	return context.WithValue(ctx, nextKey{}, path)
+}
+
+// NextFrom returns the path set by WithNext.
+func NextFrom(ctx context.Context) string {
+	path, _ := ctx.Value(nextKey{}).(string)
+	return path
 }
 
 // DeniedFrom returns the Target set by WithDenied.

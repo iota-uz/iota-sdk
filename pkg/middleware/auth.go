@@ -279,15 +279,17 @@ func ProvideUser() mux.MiddlewareFunc {
 
 				// Set the user in context
 				ctx = context.WithValue(ctx, constants.UserKey, u)
-				if !routeAuthAllowsUser(ctx, r, u) {
-					renderRouteForbidden(w, r.WithContext(ctx))
-					return
-				}
 
-				// Check if we already have a tenant in context
+				// Check if we already have a tenant in context; the 403 below
+				// asks the host for request states, which may need it.
 				_, tenantErr := composables.UseTenantID(ctx)
 				if tenantErr != nil {
 					ctx = context.WithValue(ctx, constants.TenantIDKey, u.TenantID())
+				}
+
+				if !routeAuthAllowsUser(ctx, r, u) {
+					renderRouteForbidden(w, r.WithContext(ctx))
+					return
 				}
 
 				next.ServeHTTP(w, r.WithContext(ctx))

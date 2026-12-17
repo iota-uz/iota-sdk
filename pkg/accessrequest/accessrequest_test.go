@@ -73,6 +73,43 @@ func TestStateVisibility(t *testing.T) {
 	assert.False(t, pending.CanSubmit(), "no second submission while pending")
 	assert.True(t, accessrequest.State{Status: accessrequest.StatusRejected}.Visible())
 	assert.False(t, accessrequest.State{Status: accessrequest.StatusRejected}.CanSubmit())
+	approved := accessrequest.State{Requestable: true, Status: accessrequest.StatusApproved}
+	assert.True(t, approved.Visible())
+	assert.False(t, approved.CanSubmit(), "an approved request is not submitted again")
+}
+
+// countingHandler is a Handler without the batch extension.
+type countingHandler struct{ calls map[accessrequest.Target]int }
+
+func (h *countingHandler) State(_ context.Context, target accessrequest.Target) (accessrequest.State, error) {
+	h.calls[target]++
+	return accessrequest.State{Requestable: true}, nil
+}
+
+func (h *countingHandler) Request(_ context.Context, _ accessrequest.Target) (accessrequest.State, error) {
+	return accessrequest.State{}, nil
+}
+
+func TestLookupManyAsksOncePerTarget(t *testing.T) {
+	t.Parallel()
+	handler := &countingHandler{calls: map[accessrequest.Target]int{}}
+	ctx := accessrequest.WithHandler(context.Background(), handler)
+	role := accessrequest.Target{Action: "Role.Read"}
+	group := accessrequest.Target{Action: "Group.Read"}
+
+	states, err := accessrequest.LookupMany(ctx, []accessrequest.Target{role, group, role})
+	require.NoError(t, err)
+	require.Len(t, states, 3)
+	assert.True(t, states[0].Requestable)
+	assert.True(t, states[2].Requestable, "a repeated Target gets the same State")
+	assert.Equal(t, map[accessrequest.Target]int{role: 1, group: 1}, handler.calls)
+}
+
+func TestNextKeepsOnlyLocalPaths(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	assert.Equal(t, "/groups", accessrequest.NextFrom(accessrequest.WithNext(ctx, "/groups?tab=1")))
+	assert.Empty(t, accessrequest.NextFrom(accessrequest.WithNext(ctx, "https://evil.example")))
 }
 
 type permitter map[string]bool

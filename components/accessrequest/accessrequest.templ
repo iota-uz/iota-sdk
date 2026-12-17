@@ -24,7 +24,7 @@ templ Locked(props ActionProps, target pkgaccess.Target) {
 	{{ state := LookupState(ctx, target) }}
 	if state.Visible() && props.Compact {
 		<a
-			href={ templ.SafeURL(target.PageURL()) }
+			href={ templ.SafeURL(target.PageURLReturning(currentPath(ctx))) }
 			class={ "btn btn-secondary btn-md shrink-0 gap-2 border-dashed text-200", props.Class }
 			data-access-locked={ target.Action }
 			data-access-request-status={ statusName(state, false) }
@@ -47,7 +47,7 @@ templ Locked(props ActionProps, target pkgaccess.Target) {
 				<span class="max-w-[16rem] truncate font-medium text-100">{ props.Label }</span>
 				<span class="sr-only">{ Text(ctx, "AccessRequest.Locked") }</span>
 			</span>
-			@Control(ControlProps{Target: target, State: state, Variant: VariantInline})
+			@Control(ControlProps{Target: target, State: state, Variant: VariantInline, Next: currentPath(ctx)})
 		</div>
 	}
 }
@@ -61,10 +61,11 @@ templ Control(props ControlProps) {
 			class={ "access-request", templ.KV("flex flex-col items-stretch gap-3 sm:items-start", props.Variant == VariantPage), templ.KV("inline-flex flex-wrap items-center gap-2", props.Variant != VariantPage) }
 			data-access-request={ props.Target.Key() }
 			data-access-request-status={ statusName(props.State, props.Failed) }
-			hx-get={ stateURL(props.Target, props.Variant) }
+			hx-get={ stateURL(props.Target, props.Variant, props.Next) }
 			hx-trigger={ refreshTrigger(props.State) }
 			hx-target="this"
 			hx-swap="outerHTML"
+			hx-push-url="false"
 			aria-live="polite"
 		>
 			@controlStatus(props)
@@ -84,6 +85,10 @@ templ Control(props ControlProps) {
 						<input type="hidden" name={ pkgaccess.FieldScope } value={ props.Target.Scope }/>
 					}
 					<input type="hidden" name="variant" value={ string(props.Variant) }/>
+					<input type="hidden" name={ pkgaccess.FieldSubject } value={ Subject(ctx) }/>
+					if props.Next != "" {
+						<input type="hidden" name={ pkgaccess.FieldNext } value={ props.Next }/>
+					}
 					<button
 						type="submit"
 						class={ "btn shrink-0 cursor-pointer gap-2", templ.KV("btn-primary btn-normal w-full sm:w-auto", props.Variant == VariantPage), templ.KV("btn-primary-outline btn-xs", props.Variant != VariantPage) }

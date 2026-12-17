@@ -66,34 +66,45 @@ func (c *AccessRequestController) Page(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if next, ok := pkgaccess.LocalPath(query.Get(pkgaccess.FieldNext)); ok &&
-		accessrequest.LookupState(r.Context(), target).Status == pkgaccess.StatusApproved {
+	ctx := pkgaccess.WithNext(r.Context(), query.Get(pkgaccess.FieldNext))
+	if next := pkgaccess.NextFrom(ctx); next != "" &&
+		accessrequest.LookupState(ctx, target).Status == pkgaccess.StatusApproved {
 		http.Redirect(w, r, next, http.StatusSeeOther)
 		return
 	}
-	if err := error_pages.WriteForbidden(w, r, target); err != nil {
+	if err := error_pages.WriteForbidden(w, r.WithContext(ctx), target); err != nil {
 		accessrequest.LogError(r.Context(), err, target, "failed to render access request page")
 	}
 }
 
-// State renders the current control of a Target.
+// State renders the current control of a Target. When the host cannot
+// answer it responds 204, so the control on the page and its polling stay.
 func (c *AccessRequestController) State(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	target, ok := c.target(w, r, query)
 	if !ok {
 		return
 	}
-	state := accessrequest.LookupState(r.Context(), target)
-	c.render(w, r, accessrequest.ControlProps{
+	ctx := pkgaccess.WithNext(r.Context(), query.Get(pkgaccess.FieldNext))
+	state, err := pkgaccess.Lookup(ctx, target)
+	if err != nil {
+		accessrequest.LogError(ctx, err, target, "access request state lookup failed")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	c.render(w, r.WithContext(ctx), accessrequest.ControlProps{
 		Target:  target,
 		State:   state,
 		Variant: accessrequest.ParseVariant(query.Get("variant")),
+		Next:    pkgaccess.NextFrom(ctx),
 	})
 }
 
 // Submit asks the host for access to the Target of the form. It calls the
-// Handler only when the current state allows a submission, so a repeated or
-// stale submission returns the current state instead of a new request.
+// Handler only when the form was rendered for the current user and the
+// current state allows a submission, so a repeated, stale or cross-account
+// submission returns the current state instead of a new request.
 func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
@@ -103,53 +114,62 @@ func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	ctx := r.Context()
+	ctx := pkgaccess.WithNext(r.Context(), r.PostForm.Get(pkgaccess.FieldNext))
+	r = r.WithContext(ctx)
 	handler, _ := pkgaccess.HandlerFrom(ctx)
-	variant := accessrequest.ParseVariant(r.PostForm.Get("variant"))
+	props := accessrequest.ControlProps{
+		Target:  target,
+		Variant: accessrequest.ParseVariant(r.PostForm.Get("variant")),
+		Next:    pkgaccess.NextFrom(ctx),
+	}
 	current, err := pkgaccess.Lookup(ctx, target)
 	if err != nil {
-		c.failed(w, r, target, pkgaccess.State{}, variant, err)
+		c.failed(w, r, props, err)
 		return
 	}
-	if !current.CanSubmit() {
-		c.respond(w, r, accessrequest.ControlProps{Target: target, State: current, Variant: variant})
+	props.State = current
+	subject := r.PostForm.Get(pkgaccess.FieldSubject)
+	if subject == "" || subject != accessrequest.Subject(ctx) || !current.CanSubmit() {
+		c.respond(w, r, props)
 		return
 	}
 	state, err := handler.Request(ctx, target)
 	if err != nil {
-		c.failed(w, r, target, current, variant, err)
+		c.failed(w, r, props, err)
 		return
 	}
 	pkgaccess.Remember(ctx, target, state)
 	if !htmx.IsHxRequest(r) {
-		http.Redirect(w, r, target.PageURL(), http.StatusSeeOther)
+		http.Redirect(w, r, target.PageURLReturning(props.Next), http.StatusSeeOther)
 		return
 	}
 	if detail, err := json.Marshal(map[string]string{"key": target.Key()}); err == nil {
 		htmx.TriggerAfterSettle(w, pkgaccess.ChangedEvent, string(detail))
 	}
-	c.render(w, r, accessrequest.ControlProps{Target: target, State: state, Variant: variant})
+	props.State = state
+	c.render(w, r, props)
 }
 
 // failed answers a submission the Handler could not take. The control keeps
-// the last known state, so it offers a retry only when that state allows a
-// submission.
-func (c *AccessRequestController) failed(w http.ResponseWriter, r *http.Request, target pkgaccess.Target, state pkgaccess.State, variant accessrequest.Variant, err error) {
+// the last known state (props.State), so it offers a retry only when that
+// state allows a submission.
+func (c *AccessRequestController) failed(w http.ResponseWriter, r *http.Request, props accessrequest.ControlProps, err error) {
 	ctx := r.Context()
-	accessrequest.LogError(ctx, err, target, "access request submission failed")
+	accessrequest.LogError(ctx, err, props.Target, "access request submission failed")
 	if !htmx.IsHxRequest(r) {
-		pkgaccess.Remember(ctx, target, state)
-		if err := error_pages.WriteRequestFailed(w, r, target); err != nil {
-			accessrequest.LogError(ctx, err, target, "failed to render access request page")
+		pkgaccess.Remember(ctx, props.Target, props.State)
+		if err := error_pages.WriteRequestFailed(w, r, props.Target); err != nil {
+			accessrequest.LogError(ctx, err, props.Target, "failed to render access request page")
 		}
 		return
 	}
-	c.render(w, r, accessrequest.ControlProps{Target: target, State: state, Variant: variant, Failed: true})
+	props.Failed = true
+	c.render(w, r, props)
 }
 
 func (c *AccessRequestController) respond(w http.ResponseWriter, r *http.Request, props accessrequest.ControlProps) {
 	if !htmx.IsHxRequest(r) {
-		http.Redirect(w, r, props.Target.PageURL(), http.StatusSeeOther)
+		http.Redirect(w, r, props.Target.PageURLReturning(props.Next), http.StatusSeeOther)
 		return
 	}
 	c.render(w, r, props)

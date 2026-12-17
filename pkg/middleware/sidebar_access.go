@@ -40,11 +40,26 @@ func withLockedItems(ctx context.Context, items, filtered []types.NavigationItem
 	return lockItems(items, u, visible)
 }
 
-func deniedLeafTarget(item types.NavigationItem, u user.User) (accessrequest.Target, bool) {
+// deniedLeafTargets returns the Targets that would open a leaf the user
+// cannot open: the first missing permission, or every alternative of a leaf
+// that needs any one of its permissions.
+func deniedLeafTargets(item types.NavigationItem, u user.User) []accessrequest.Target {
 	if len(item.Children) > 0 || item.Href == "" || item.HasPermission(u) {
-		return accessrequest.Target{}, false
+		return nil
 	}
-	return accessrequest.Missing(u, item.Permissions, item.Logic == types.PermissionLogicAny)
+	if item.Logic != types.PermissionLogicAny {
+		if target, denied := accessrequest.Missing(u, item.Permissions, false); denied {
+			return []accessrequest.Target{target}
+		}
+		return nil
+	}
+	var targets []accessrequest.Target
+	for _, perm := range item.Permissions {
+		if perm != nil {
+			targets = append(targets, accessrequest.ForPermission(perm))
+		}
+	}
+	return targets
 }
 
 func collectDeniedLeaves(items []types.NavigationItem, u user.User, targets *[]accessrequest.Target) {
@@ -55,9 +70,7 @@ func collectDeniedLeaves(items []types.NavigationItem, u user.User, targets *[]a
 			}
 			continue
 		}
-		if target, denied := deniedLeafTarget(item, u); denied {
-			*targets = append(*targets, target)
-		}
+		*targets = append(*targets, deniedLeafTargets(item, u)...)
 	}
 }
 
@@ -71,9 +84,16 @@ func lockItems(items []types.NavigationItem, u user.User, visible map[accessrequ
 				out = append(out, filterItems([]types.NavigationItem{item}, u)...)
 				continue
 			}
-			target, denied := deniedLeafTarget(item, u)
-			state, ok := visible[target]
-			if !denied || !ok {
+			var target accessrequest.Target
+			var state accessrequest.State
+			ok := false
+			for _, candidate := range deniedLeafTargets(item, u) {
+				if state, ok = visible[candidate]; ok {
+					target = candidate
+					break
+				}
+			}
+			if !ok {
 				continue
 			}
 			item.Href = target.PageURLReturning(item.Href)

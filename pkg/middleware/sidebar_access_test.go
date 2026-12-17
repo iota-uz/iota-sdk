@@ -68,6 +68,26 @@ func TestWithLockedItemsWithoutIntegrationKeepsFiltering(t *testing.T) {
 	assert.Equal(t, filtered, withLockedItems(accessrequest.WithHandler(context.Background(), failing), items, filtered, u))
 }
 
+func TestWithLockedItemsOffersAnyRequestableAlternative(t *testing.T) {
+	t.Parallel()
+	u := userWith(usersRead)
+	items := []types.NavigationItem{{
+		Key: "admin", Name: "Administration", Children: []types.NavigationItem{
+			{Key: "users", Name: "Users", Href: "/users", Permissions: []permission.Permission{usersRead}},
+			{
+				Key: "access", Name: "Access", Href: "/access", Logic: types.PermissionLogicAny,
+				Permissions: []permission.Permission{rolesRead, groupsRead},
+			},
+		},
+	}}
+	handler := accessrequesttest.New().Allow(accessrequest.Target{Action: "Group.Read"})
+	got := withLockedItems(accessrequest.WithHandler(context.Background(), handler), items, filterItems(items, u), u)
+	require.Len(t, got, 1)
+	require.Len(t, got[0].Children, 2)
+	assert.Equal(t, "/access-requests?action=Group.Read&next=%2Faccess", got[0].Children[1].Href,
+		"the leaf asks for the alternative the host allows")
+}
+
 func TestWithLockedItemsSkipsUserWithoutPermissions(t *testing.T) {
 	t.Parallel()
 	u := userWith()

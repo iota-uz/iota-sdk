@@ -27,9 +27,12 @@ const (
 	// FieldAction and FieldScope are the form and query fields carrying a Target.
 	FieldAction = "action"
 	FieldScope  = "scope"
-	// FieldNext is the query field of the request page naming the local path
-	// the page returns to once the request is approved.
+	// FieldNext is the query and form field naming the local path the request
+	// page returns to once the request is approved.
 	FieldNext = "next"
+	// FieldSubject is the form field naming the user a request form was
+	// rendered for; a submission by another user is not sent to the host.
+	FieldSubject = "subject"
 	// ChangedEvent is the HX-Trigger event a request control emits after a
 	// submission; its detail carries the Key of the Target.
 	ChangedEvent = "iota:access-request-changed"
@@ -148,8 +151,9 @@ const (
 // State is what the host tells the SDK about the current user and a Target.
 type State struct {
 	// Requestable reports that the user may submit a request now. The SDK
-	// shows the request button only when it is true and Status is not
-	// pending, so a denial that no request can lift shows no button.
+	// shows the request button only when it is true and Status is neither
+	// pending nor approved, so a denial that no request can lift shows no
+	// button.
 	Requestable bool
 	// Status is the state of the user's latest request.
 	Status Status
@@ -164,9 +168,10 @@ func (s State) Visible() bool {
 	return s.Requestable || s.Status == StatusPending || s.Status == StatusApproved || s.Status == StatusRejected
 }
 
-// CanSubmit reports whether the SDK offers the request button.
+// CanSubmit reports whether the SDK offers the request button: the user may
+// request and has no pending or approved request.
 func (s State) CanSubmit() bool {
-	return s.Requestable && s.Status != StatusPending
+	return s.Requestable && s.Status != StatusPending && s.Status != StatusApproved
 }
 
 // Handler is implemented by the host application. Both methods act for the

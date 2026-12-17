@@ -46,8 +46,14 @@ func accessRequestContext(t *testing.T, handler pkgaccess.Handler) context.Conte
 	return ctx
 }
 
+// submitAccessRequest posts form as the test user (whose ID is 0) unless form
+// names another subject.
 func submitAccessRequest(t *testing.T, ctx context.Context, form url.Values, hx bool) *httptest.ResponseRecorder {
 	t.Helper()
+	if _, ok := form[pkgaccess.FieldSubject]; !ok {
+		form = cloneValues(form)
+		form.Set(pkgaccess.FieldSubject, "0")
+	}
 	r := httptest.NewRequest(http.MethodPost, pkgaccess.BasePath, strings.NewReader(form.Encode())).WithContext(ctx)
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if hx {
@@ -58,6 +64,55 @@ func submitAccessRequest(t *testing.T, ctx context.Context, form url.Values, hx 
 	require.True(t, ok)
 	controller.Submit(w, r)
 	return w
+}
+
+func cloneValues(values url.Values) url.Values {
+	out := url.Values{}
+	for k, v := range values {
+		out[k] = append([]string(nil), v...)
+	}
+	return out
+}
+
+func TestAccessRequestSubmitForAnotherAccountCreatesNothing(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.New().Allow(accessTarget)
+	for _, subject := range []string{"42", ""} {
+		form := url.Values{"action": {"User.Create"}, pkgaccess.FieldSubject: {subject}}
+		w := submitAccessRequest(t, accessRequestContext(t, handler), form, true)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), "hx-post", "the current account sees its own request form")
+	}
+	assert.Zero(t, handler.RequestCalls(), "a form rendered for another account never reaches the host")
+}
+
+func TestAccessRequestSubmitWithoutJavaScriptKeepsNext(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.New().Allow(accessTarget)
+	form := url.Values{"action": {"User.Create"}, pkgaccess.FieldNext: {"/users"}}
+	w := submitAccessRequest(t, accessRequestContext(t, handler), form, false)
+	assert.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "/access-requests?action=User.Create&next=%2Fusers", w.Header().Get("Location"))
+
+	failing := accessrequesttest.New().Allow(accessTarget)
+	failing.SetFailRequests(true)
+	failed := submitAccessRequest(t, accessRequestContext(t, failing), form, false)
+	assert.Equal(t, http.StatusForbidden, failed.Code)
+	assert.Contains(t, failed.Body.String(), `name="next" value="/users"`, "the retry form keeps the return path")
+}
+
+func TestAccessRequestStateLookupFailureKeepsControl(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.New().Allow(accessTarget)
+	handler.SetFail(true)
+	r := httptest.NewRequest(http.MethodGet, "/access-requests/state?action=User.Create&variant=inline", nil).
+		WithContext(accessRequestContext(t, handler))
+	w := httptest.NewRecorder()
+	controller, ok := controllers.NewAccessRequestController().(*controllers.AccessRequestController)
+	require.True(t, ok)
+	controller.State(w, r)
+	assert.Equal(t, http.StatusNoContent, w.Code, "htmx keeps the current control and its polling")
+	assert.Empty(t, w.Body.String())
 }
 
 func TestAccessRequestSubmitCreatesOneRequest(t *testing.T) {

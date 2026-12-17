@@ -3212,16 +3212,16 @@ document.addEventListener("htmx:sendError", htmxErrorToast.sendError);
 document.addEventListener("htmx:timeout", htmxErrorToast.sendError);
 
 // The SDK 403 screen (X-Iota-Access-Denied: page | fragment) replaces what a
-// navigation or a GET of a region targeted, so the user sees the reason and the
-// access request instead of an error toast. A denied mutation keeps the page
-// and the toast: its target may be a row or a control, not a region.
+// GET (boosted navigation or a region) targeted, so the user sees the reason
+// and the access request instead of an error toast. A denied mutation, boosted
+// forms included, keeps the page and the toast.
 document.addEventListener("htmx:beforeSwap", (event) => {
   const detail = event.detail || {};
   const xhr = detail.xhr;
   if (!xhr || xhr.status !== 403) return;
   const kind = xhr.getResponseHeader("X-Iota-Access-Denied");
   const verb = detail.requestConfig && detail.requestConfig.verb;
-  if (kind !== "page" && !(kind === "fragment" && verb === "get")) return;
+  if ((kind !== "page" && kind !== "fragment") || verb !== "get") return;
   detail.shouldSwap = true;
   detail.isError = false;
 });

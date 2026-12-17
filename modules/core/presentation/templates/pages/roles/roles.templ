@@ -141,7 +141,7 @@ templ RolesContent(props *IndexPageProps) {
 						"value": props.Search,
 					},
 				})
-				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.RoleCreate}, Label: pageCtx.T("Roles.List.New"), Compact: false}) {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.RoleCreate}, Label: pageCtx.T("Roles.List.New"), Compact: true}) {
 					@button.Primary(button.Props{
 						Size: button.SizeNormal,
 						Href: "/roles/new",

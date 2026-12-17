@@ -17,6 +17,7 @@ type forbiddenModel struct {
 	HasTarget bool
 	State     pkgaccess.State
 	Failed    bool
+	Next      string
 }
 
 type requestFailedKey struct{}
@@ -27,7 +28,13 @@ func newForbiddenModel(ctx context.Context) forbiddenModel {
 		return forbiddenModel{}
 	}
 	failed, _ := ctx.Value(requestFailedKey{}).(bool)
-	return forbiddenModel{Target: target, HasTarget: true, State: accessrequest.LookupState(ctx, target), Failed: failed}
+	return forbiddenModel{
+		Target:    target,
+		HasTarget: true,
+		State:     accessrequest.LookupState(ctx, target),
+		Failed:    failed,
+		Next:      pkgaccess.NextFrom(ctx),
+	}
 }
 
 // Visible reports whether the screen offers the request control.

@@ -196,7 +196,7 @@ templ GroupsContent(props *IndexPageProps) {
 				</div>
 				<div class="hidden md:flex gap-3">
 					@filters.CreatedAt()
-					@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.GroupCreate}, Label: pageCtx.T("Groups.List.New"), Compact: false}) {
+					@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.GroupCreate}, Label: pageCtx.T("Groups.List.New"), Compact: true}) {
 						@button.Primary(button.Props{
 							Size: button.SizeNormal,
 							Icon: icons.PlusCircle(icons.Props{Size: "18"}),

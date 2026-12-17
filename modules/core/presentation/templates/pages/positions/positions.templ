@@ -205,7 +205,7 @@ templ PositionsContent(props *IndexPageProps) {
 					})
 				</div>
 				<div class="hidden md:flex gap-3">
-					@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.PositionCreate}, Label: pageCtx.T("Positions.List.New"), Compact: false}) {
+					@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.PositionCreate}, Label: pageCtx.T("Positions.List.New"), Compact: true}) {
 						@button.Primary(button.Props{
 							Size: button.SizeNormal,
 							Icon: icons.PlusCircle(icons.Props{Size: "18"}),

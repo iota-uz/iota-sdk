@@ -6,6 +6,7 @@ package accessrequest
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/a-h/templ"
 	"github.com/sirupsen/logrus"
@@ -41,6 +42,9 @@ type ControlProps struct {
 	Variant Variant
 	// Failed renders the submission error with a retry button.
 	Failed bool
+	// Next is the local path the request page returns to once the request
+	// is approved; it travels with the form and the state refreshes.
+	Next string
 }
 
 // ActionProps describe an operation guarded by permissions.
@@ -95,9 +99,33 @@ func LookupState(ctx context.Context, target pkgaccess.Target) pkgaccess.State {
 	return state
 }
 
-func stateURL(target pkgaccess.Target, variant Variant) string {
+// Subject identifies the user of ctx in a request form, so a submission made
+// after the browser switched to another account is not sent to the host.
+func Subject(ctx context.Context) string {
+	u, err := composables.UseUser(ctx)
+	if err != nil || u == nil {
+		return ""
+	}
+	return strconv.FormatUint(uint64(u.ID()), 10)
+}
+
+// currentPath is the local path of the page being rendered, where a locked
+// operation returns once its request is approved.
+func currentPath(ctx context.Context) string {
+	pageCtx, ok := composables.TryUsePageCtx(ctx)
+	if !ok || pageCtx == nil || pageCtx.GetURL() == nil {
+		return ""
+	}
+	path, _ := pkgaccess.LocalPath(pageCtx.GetURL().Path)
+	return path
+}
+
+func stateURL(target pkgaccess.Target, variant Variant, next string) string {
 	values := target.Query()
 	values.Set("variant", string(variant))
+	if path, ok := pkgaccess.LocalPath(next); ok {
+		values.Set(pkgaccess.FieldNext, path)
+	}
 	return pkgaccess.BasePath + "/state?" + values.Encode()
 }
 
