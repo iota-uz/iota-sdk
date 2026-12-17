@@ -12,6 +12,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/error_pages"
 	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
 	"github.com/iota-uz/iota-sdk/pkg/application"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/htmx"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 )
@@ -178,6 +179,12 @@ func (c *AccessRequestController) respond(w http.ResponseWriter, r *http.Request
 func (c *AccessRequestController) target(w http.ResponseWriter, r *http.Request, values url.Values) (pkgaccess.Target, bool) {
 	if !pkgaccess.Enabled(r.Context()) {
 		http.NotFound(w, r)
+		return pkgaccess.Target{}, false
+	}
+	// The Handler acts for the user of the request: without a resolved user
+	// the host is never asked.
+	if u, err := composables.UseUser(r.Context()); err != nil || u == nil {
+		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return pkgaccess.Target{}, false
 	}
 	target, err := pkgaccess.TargetFromValues(values)

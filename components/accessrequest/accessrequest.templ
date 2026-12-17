@@ -28,6 +28,7 @@ templ Locked(props ActionProps, target pkgaccess.Target) {
 			class={ "btn btn-secondary btn-md shrink-0 gap-2 border-dashed text-200", props.Class }
 			data-access-locked={ target.Action }
 			data-access-request-status={ statusName(state, false) }
+			hx-history="false"
 		>
 			@NavBadgeIcon(state, "16")
 			<span>{ props.Label }</span>
@@ -66,6 +67,7 @@ templ Control(props ControlProps) {
 			hx-target="this"
 			hx-swap="outerHTML"
 			hx-push-url="false"
+			hx-history="false"
 			aria-live="polite"
 		>
 			@controlStatus(props)
@@ -191,7 +193,7 @@ templ statusLine(tone, title, hint string) {
 // NavBadge marks a locked navigation item: a lock, and the request status
 // when there is one.
 templ NavBadge(state pkgaccess.State) {
-	<span class="ml-auto inline-flex shrink-0 items-center gap-1 text-300" data-access-locked-nav>
+	<span class="ml-auto inline-flex shrink-0 items-center gap-1 text-300" data-access-locked-nav hx-history="false">
 		@NavBadgeIcon(state, "14")
 		<span class="sr-only">{ lockedStatusText(ctx, state) }</span>
 	</span>

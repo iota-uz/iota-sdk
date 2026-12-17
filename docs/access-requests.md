@@ -117,7 +117,8 @@ Guard an action; the children render only when the user holds the permission:
 
 - `Any: true` accepts one of several permissions; `Target` overrides the derived
   Target (to add a Scope); `Compact: true` renders one button that opens the
-  request page (returning to the current page once approved), for footers,
+  request page (returning to the page the user sees once approved; for a
+  drawer or region fragment that is the browser's page, `HX-Current-URL`), for footers,
   rows and toolbars inside another `<form>`: the inline variant renders its
   own form, which must not be nested.
 - In Go code that used to skip the action (`if CanUser(...) == nil { add }`),
@@ -157,8 +158,11 @@ spotlight and the shell context still list only items the user can open.
 
 ## Endpoints
 
-All answer 404 without a Handler. They sit behind the session cookie
-(`SameSite=Lax`), like the other SDK form endpoints.
+All answer 404 without a Handler and 401 without a resolved user, so the host
+is only ever asked for the user of the request. They sit behind the session
+cookie (`SameSite=Lax`), like the other SDK form endpoints. Every element that
+shows a personal request state carries `hx-history="false"`, so HTMX keeps such
+pages out of its history cache (`localStorage`) and refetches them instead.
 
 | Route | Purpose |
 | --- | --- |

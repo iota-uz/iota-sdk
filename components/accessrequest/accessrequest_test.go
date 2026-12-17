@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/a-h/templ"
@@ -20,6 +21,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
 	"github.com/iota-uz/iota-sdk/pkg/accessrequest/accessrequesttest"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
 	"github.com/iota-uz/iota-sdk/pkg/rbac"
@@ -112,6 +114,19 @@ func TestActionCompactLinksToRequestPage(t *testing.T) {
 	assert.NotContains(t, html, "hx-post")
 }
 
+func TestActionCompactInFragmentReturnsToBrowserPage(t *testing.T) {
+	t.Parallel()
+	ctx := pkgaccess.WithHandler(testContext(t, "en"), accessrequesttest.New().Allow(createTarget))
+	drawer := httptest.NewRequest("GET", "/docs/42", nil)
+	drawer.Header.Set("Hx-Request", "true")
+	drawer.Header.Set("Hx-Current-Url", "https://erp.example/docs?page=2")
+	html := render(t, composables.WithParams(ctx, &composables.Params{Request: drawer}), action(true), protected)
+	assert.Contains(t, html, `href="/access-requests?action=Doc.Create&amp;next=%2Fdocs"`,
+		"a drawer returns to the page it was opened on, not to its own endpoint")
+	assert.Contains(t, html, `hx-history="false"`, "personal request state stays out of the HTMX history cache")
+	assertNoLeak(t, html)
+}
+
 func TestActionWithoutIntegrationMatchesGuard(t *testing.T) {
 	t.Parallel()
 	ctx := testContext(t, "en", readPerm)
@@ -170,6 +185,7 @@ func TestControlStates(t *testing.T) {
 	assert.Contains(t, approvedRequestable, "data-iota-reload", "approved keeps Reload when the host still reports Requestable")
 	assert.NotContains(t, approvedRequestable, "<form")
 	assert.Contains(t, approvedRequestable, `hx-push-url="false"`, "state polling never changes the page URL")
+	assert.Contains(t, approvedRequestable, `hx-history="false"`, "personal request state stays out of the HTMX history cache")
 
 	rejected := control(pkgaccess.State{Requestable: true, Status: pkgaccess.StatusRejected, Note: "Ask your team lead"}, false)
 	assert.Contains(t, rejected, "Request declined")

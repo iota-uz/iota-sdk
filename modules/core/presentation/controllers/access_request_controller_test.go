@@ -208,6 +208,16 @@ func TestAccessRequestSubmitNotGrantableCreatesNothing(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), "hx-post")
 }
 
+func TestAccessRequestWithoutUserNeverAsksHost(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.New().Allow(accessTarget)
+	ctx := pkgaccess.WithHandler(context.WithValue(accessRequestContext(t, nil), constants.UserKey, nil), handler)
+	w := submitAccessRequest(t, ctx, url.Values{"action": {"User.Create"}}, true)
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	assert.Zero(t, handler.StateCalls())
+	assert.Zero(t, handler.RequestCalls())
+}
+
 func TestAccessRequestWithoutHandlerIsNotFound(t *testing.T) {
 	t.Parallel()
 	w := submitAccessRequest(t, accessRequestContext(t, nil), url.Values{"action": {"User.Create"}}, true)

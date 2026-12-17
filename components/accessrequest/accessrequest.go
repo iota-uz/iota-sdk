@@ -6,6 +6,7 @@ package accessrequest
 
 import (
 	"context"
+	"net/url"
 	"strconv"
 
 	"github.com/a-h/templ"
@@ -15,6 +16,7 @@ import (
 	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
+	"github.com/iota-uz/iota-sdk/pkg/htmx"
 )
 
 // Variant selects the layout of a Control.
@@ -109,9 +111,20 @@ func Subject(ctx context.Context) string {
 	return strconv.FormatUint(uint64(u.ID()), 10)
 }
 
-// currentPath is the local path of the page being rendered, where a locked
-// operation returns once its request is approved.
+// currentPath is the local path of the page the user sees, where a locked
+// operation returns once its request is approved. A fragment (a drawer, a
+// region) is rendered for the browser's page (HX-Current-URL), not for its
+// own endpoint; without that header it has no return path.
 func currentPath(ctx context.Context) string {
+	if r, ok := composables.UseRequest(ctx); ok && r != nil &&
+		htmx.IsHxRequest(r) && !htmx.IsBoosted(r) && !htmx.IsHistoryRestoreRequest(r) {
+		page, err := url.Parse(htmx.CurrentURL(r))
+		if err != nil {
+			return ""
+		}
+		path, _ := pkgaccess.LocalPath(page.EscapedPath())
+		return path
+	}
 	pageCtx, ok := composables.TryUsePageCtx(ctx)
 	if !ok || pageCtx == nil || pageCtx.GetURL() == nil {
 		return ""
