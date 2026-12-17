@@ -500,8 +500,7 @@
       "Reason": "Hisobingizda bu amal uchun zarur huquq yo'q, shuning uchun mazmuni yashirilgan.",
       "RequestTitle": "Ruxsat so'rashingiz mumkin",
       "RequestHint": "So'rov bu huquqni bera oladigan xodimlarga yuboriladi. Uning holati shu yerda ko'rinadi.",
-      "NoRequestHint": "Agar ruxsat ishingiz uchun kerak bo'lsa, administratorga murojaat qiling.",
-      "PageTitle": "Ruxsat yo'q"
+      "NoRequestHint": "Agar ruxsat ishingiz uchun kerak bo'lsa, administratorga murojaat qiling."
     }
   },
   "Errors": {

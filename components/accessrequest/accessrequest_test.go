@@ -1,0 +1,187 @@
+package accessrequest_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"testing"
+
+	"github.com/a-h/templ"
+	"github.com/google/uuid"
+	"github.com/iota-uz/go-i18n/v2/i18n"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/text/language"
+
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
+	"github.com/iota-uz/iota-sdk/components/auth"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
+	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest/accessrequesttest"
+	"github.com/iota-uz/iota-sdk/pkg/constants"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
+	"github.com/iota-uz/iota-sdk/pkg/rbac"
+)
+
+var (
+	createPerm   = permission.MustCreate(uuid.New(), "Doc.Create", "doc", permission.ActionCreate, permission.ModifierAll)
+	readPerm     = permission.MustCreate(uuid.New(), "Doc.Read", "doc", permission.ActionRead, permission.ModifierAll)
+	createTarget = pkgaccess.Target{Action: "Doc.Create"}
+)
+
+// protected is what only a permitted user may see: a record's content and a
+// URL with private parameters inside an active form.
+var protected = templ.Raw(`<form action="/docs/42/sign?token=s3cret" method="post"><input name="amount" value="Secret record 42"><button>Create document</button></form>`)
+
+func testContext(t *testing.T, lang string, perms ...permission.Permission) context.Context {
+	t.Helper()
+	bundle := i18n.NewBundle(language.English)
+	_, err := bundle.LoadMessageFile("../../modules/core/presentation/locales/" + lang + ".json")
+	require.NoError(t, err)
+	ctx := intl.WithLocalizer(context.Background(), i18n.NewLocalizer(bundle, lang))
+	u := user.New("Test", "User", internet.MustParseEmail("test@example.com"), user.UILanguageEN, user.WithPermissions(perms))
+	return context.WithValue(ctx, constants.UserKey, u)
+}
+
+func render(t *testing.T, ctx context.Context, c templ.Component, children templ.Component) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if children != nil {
+		ctx = templ.WithChildren(ctx, children)
+	}
+	require.NoError(t, c.Render(ctx, &buf))
+	return buf.String()
+}
+
+func action(compact bool) templ.Component {
+	return accessrequest.Action(accessrequest.ActionProps{
+		Permissions: []permission.Permission{createPerm},
+		Label:       "Create document",
+		Compact:     compact,
+	})
+}
+
+func assertNoLeak(t *testing.T, html string) {
+	t.Helper()
+	for _, secret := range []string{"Secret record 42", "token=s3cret", "/docs/42", "<input name=\"amount\""} {
+		assert.NotContains(t, html, secret)
+	}
+}
+
+func TestActionAvailableRendersChildren(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.New().Allow(createTarget)
+	ctx := pkgaccess.WithHandler(testContext(t, "en", createPerm), handler)
+	html := render(t, ctx, action(false), protected)
+	assert.Contains(t, html, "Secret record 42", "an available operation works as before")
+	assert.NotContains(t, html, "data-access-locked")
+	assert.Zero(t, handler.StateCalls(), "available operations do not ask the host")
+}
+
+func TestActionLockedShowsRequestWithoutProtectedContent(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.New().Allow(createTarget)
+	ctx := pkgaccess.WithHandler(testContext(t, "en", readPerm), handler)
+	html := render(t, ctx, action(false), protected)
+	assertNoLeak(t, html)
+	assert.Contains(t, html, `data-access-locked="Doc.Create"`)
+	assert.Contains(t, html, "Create document")
+	assert.Contains(t, html, "Request access")
+	assert.Contains(t, html, `hx-post="/access-requests"`)
+	assert.Contains(t, html, `name="action" value="Doc.Create"`)
+	assert.Contains(t, html, `hx-sync="this:drop"`)
+}
+
+func TestActionLockedLocalized(t *testing.T) {
+	t.Parallel()
+	ctx := pkgaccess.WithHandler(testContext(t, "ru"), accessrequesttest.New().Allow(createTarget))
+	html := render(t, ctx, action(false), protected)
+	assert.Contains(t, html, "Запросить доступ")
+	assertNoLeak(t, html)
+}
+
+func TestActionCompactLinksToRequestPage(t *testing.T) {
+	t.Parallel()
+	ctx := pkgaccess.WithHandler(testContext(t, "en"), accessrequesttest.New().Allow(createTarget))
+	html := render(t, ctx, action(true), protected)
+	assertNoLeak(t, html)
+	assert.Contains(t, html, `href="/access-requests?action=Doc.Create"`)
+	assert.NotContains(t, html, "hx-post")
+}
+
+func TestActionWithoutIntegrationMatchesGuard(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t, "en", readPerm)
+	html := render(t, ctx, action(false), protected)
+	assert.Empty(t, html, "without a handler the operation stays hidden")
+
+	guard := render(t, ctx, auth.Guard(rbac.Perm(createPerm)), protected)
+	assert.Empty(t, guard, "auth.Guard keeps hiding protected children")
+	guard = render(t, testContext(t, "en", createPerm), auth.Guard(rbac.Perm(createPerm)), protected)
+	assert.Contains(t, guard, "Secret record 42")
+}
+
+func TestActionNotRequestableShowsNothing(t *testing.T) {
+	t.Parallel()
+	ctx := pkgaccess.WithHandler(testContext(t, "en"), accessrequesttest.New())
+	assert.Empty(t, render(t, ctx, action(false), protected), "no false call to action")
+}
+
+func TestActionHandlerErrorShowsNothing(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.New().Allow(createTarget)
+	handler.SetFail(true)
+	ctx := pkgaccess.WithHandler(testContext(t, "en"), handler)
+	assert.Empty(t, render(t, ctx, action(false), protected))
+}
+
+func TestActionWithoutUserIsDenied(t *testing.T) {
+	t.Parallel()
+	bundle := i18n.NewBundle(language.English)
+	ctx := intl.WithLocalizer(context.Background(), i18n.NewLocalizer(bundle, "en"))
+	assert.Empty(t, render(t, ctx, action(false), protected))
+}
+
+func TestControlStates(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t, "en")
+	control := func(state pkgaccess.State, failed bool) string {
+		return render(t, ctx, accessrequest.Control(accessrequest.ControlProps{
+			Target: createTarget, State: state, Variant: accessrequest.VariantPage, Failed: failed,
+		}), nil)
+	}
+
+	pending := control(pkgaccess.State{Requestable: true, Status: pkgaccess.StatusPending}, false)
+	assert.Contains(t, pending, `data-access-request-status="pending"`)
+	assert.Contains(t, pending, "Request pending")
+	assert.Contains(t, pending, "disabled")
+	assert.NotContains(t, pending, "<form", "pending offers no second submission")
+	assert.Contains(t, pending, "every 30s")
+
+	approved := control(pkgaccess.State{Status: pkgaccess.StatusApproved}, false)
+	assert.Contains(t, approved, "Access granted")
+	assert.Contains(t, approved, "data-iota-reload")
+	assert.NotContains(t, approved, "<form")
+
+	rejected := control(pkgaccess.State{Requestable: true, Status: pkgaccess.StatusRejected, Note: "Ask your team lead"}, false)
+	assert.Contains(t, rejected, "Request declined")
+	assert.Contains(t, rejected, "Ask your team lead")
+	assert.Contains(t, rejected, "Request again")
+
+	failed := control(pkgaccess.State{Requestable: true}, true)
+	assert.Contains(t, failed, "Could not send the request")
+	assert.Contains(t, failed, "Try again")
+	assert.Contains(t, failed, "<form")
+
+	assert.Empty(t, control(pkgaccess.State{}, false))
+}
+
+func TestNavBadge(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t, "en")
+	var buf bytes.Buffer
+	require.NoError(t, accessrequest.NavBadge(pkgaccess.State{Status: pkgaccess.StatusPending}).Render(ctx, io.Writer(&buf)))
+	assert.Contains(t, buf.String(), "Request pending")
+}

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
+
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -328,8 +330,7 @@ func (c *MCPController) requirePagePerm(next http.Handler, perms ...permission.P
 }
 
 func renderForbiddenPage(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusForbidden)
-	if err := error_pages.Forbidden().Render(r.Context(), w); err != nil {
+	if err := error_pages.WriteForbidden(w, r, accessrequest.Target{}); err != nil {
 		_, _ = w.Write([]byte("<h1>403 Forbidden</h1>"))
 	}
 }

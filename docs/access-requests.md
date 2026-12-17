@@ -1,0 +1,150 @@
+# Access requests
+
+SDK screens can show an operation the user cannot perform and offer
+**Request access**. The SDK owns the presentation; the host application owns
+the policy: who may ask for what, where requests live, who decides them and
+how access is granted. Without a host `Handler` nothing changes: locked
+operations stay hidden and the 403 screen shows no request button.
+
+## Contract (`pkg/accessrequest`)
+
+```go
+type Target struct {
+	Action string // stable, safe id, e.g. a permission name "User.Create"
+	Scope  string // optional area id, e.g. "edo"; never a record id
+}
+
+type State struct {
+	Requestable bool   // the user may submit a request now
+	Status      Status // "", "pending", "approved", "rejected"
+	Note        string // optional localized text: decision reason or next step
+}
+
+type Handler interface {
+	State(ctx context.Context, target Target) (State, error)
+	Request(ctx context.Context, target Target) (State, error)
+}
+
+// Optional, used by the sidebar for many Targets in one call.
+type BatchHandler interface {
+	Handler
+	States(ctx context.Context, targets []Target) ([]State, error)
+}
+```
+
+- Identifiers use letters, digits and `. _ : -` (1–128 characters). The SDK
+  rejects anything else with 400, so URLs, query strings and record content
+  never travel as a Target.
+- By default the SDK names the permission the operation needs:
+  `Target{Action: perm.Name()}`. The host maps it to the minimal right and
+  scope it grants.
+- Both methods act for `composables.UseUser(ctx)`. Targets come from the
+  browser: the host must check on the server that this user may ask for this
+  Target, and grant only what was requested.
+- `Request` must be idempotent: while a request is pending it returns that
+  request instead of creating another one.
+- What the SDK shows for a State:
+
+  | State | Locked action / 403 |
+  | --- | --- |
+  | `Requestable`, no status | label + **Request access** |
+  | `pending` | disabled **Request sent**; refreshes every 30 s |
+  | `approved` | **Access granted** + **Reload** |
+  | `rejected` | **Request declined** (+ `Note`), **Request again** if `Requestable` |
+  | not `Requestable`, no status | action hidden (as `auth.Guard`); 403 shows `Note` or "contact your administrator", no button |
+  | Handler error | action hidden; after a submission: **Could not send the request** + **Try again** |
+
+## Connecting a host
+
+Provide the Handler in the composition container; the core component installs
+it on every request:
+
+```go
+composition.ProvideFunc(builder, func(svc *services.AccessRequestService) accessrequest.Handler {
+	return accessrequestadapter.New(svc)
+})
+```
+
+Hosts that do not use the container install the middleware themselves:
+`server.WithBeforeMiddleware(accessrequest.Middleware(handler))`.
+
+A minimal adapter (Granite keeps its own storage, approval and policy):
+
+```go
+type Adapter struct{ svc *services.AccessRequestService }
+
+func (a Adapter) State(ctx context.Context, t accessrequest.Target) (accessrequest.State, error) {
+	req, err := a.svc.Latest(ctx, t.Action, t.Scope) // the current user's latest request
+	if err != nil {
+		return accessrequest.State{}, err
+	}
+	return accessrequest.State{
+		Requestable: a.svc.CanRequest(ctx, t.Action, t.Scope) && !req.Pending(),
+		Status:      toStatus(req),
+		Note:        req.DecisionNote(),
+	}, nil
+}
+
+func (a Adapter) Request(ctx context.Context, t accessrequest.Target) (accessrequest.State, error) {
+	if _, err := a.svc.Submit(ctx, t.Action, t.Scope); err != nil { // returns the pending one if any
+		return accessrequest.State{}, err
+	}
+	return a.State(ctx, t)
+}
+```
+
+`pkg/accessrequest/accessrequesttest` has an in-memory Handler for tests.
+
+## UI (`components/accessrequest`)
+
+Guard an action; the children render only when the user holds the permission:
+
+```templ
+@accessrequest.Action(accessrequest.ActionProps{
+	Permissions: []permission.Permission{permissions.PolicyCreate},
+	Label:       pageCtx.T("Policies.List.New"), // safe name, no record content
+}) {
+	@button.Primary(button.Props{Href: "/policies/new"}) { { pageCtx.T("Policies.List.New") } }
+}
+```
+
+- `Any: true` accepts one of several permissions; `Target` overrides the derived
+  Target (to add a Scope); `Compact: true` renders one button that opens the
+  request page, for footers and rows.
+- In Go code that used to skip the action (`if CanUser(...) == nil { add }`),
+  add it also when `accessrequest.Enabled(ctx)` and let `Action` decide.
+- `auth.Guard` is unchanged and still hides protected content entirely; use it
+  for data, `Action` for operations.
+- `accessrequest.Control(ControlProps{Target, State, Variant})` is the request
+  block itself, shared by actions and the 403 screen.
+
+## 403 screen
+
+- `controllers.RenderForbiddenFor(w, r, perm)` or
+  `error_pages.WriteForbidden(w, r, target)` answers 403 with the screen that
+  fits the request: the page (inside the authenticated layout when the sidebar
+  is available) or, for an HTMX region request, `ForbiddenFragment`. The
+  response carries `X-Iota-Access-Denied: page|fragment`, which makes the
+  browser swap it into the page instead of showing an error toast.
+- `controllers.RenderForbidden(w, r)` and `error_pages.Forbidden()` keep working;
+  `accessrequest.WithDenied(ctx, target)` names the denied operation for them.
+- Route-level permission checks (`AuthPolicy`) name the first missing route
+  permission automatically.
+
+## Navigation
+
+With a Handler, sidebar leaves the user cannot open but may request are shown
+with a lock (hourglass while pending) and link to
+`/access-requests?action=<Action>`, the 403 screen for that Target. Folders the
+user cannot open and users without any permission are unaffected. Quick links,
+spotlight and the shell context still list only items the user can open.
+
+## Endpoints
+
+All answer 404 without a Handler.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /access-requests?action=&scope=` | request page (403 screen for the Target) |
+| `POST /access-requests` (`action`, `scope`, `variant`) | submit; HTMX gets the updated control and `HX-Trigger: iota:access-request-changed`, other clients a 303 to the request page |
+| `GET /access-requests/state?action=&scope=&variant=` | current control |

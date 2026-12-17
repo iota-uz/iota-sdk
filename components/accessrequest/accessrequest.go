@@ -10,11 +10,12 @@ import (
 	"encoding/hex"
 
 	"github.com/a-h/templ"
+	"github.com/sirupsen/logrus"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
-	"github.com/iota-uz/iota-sdk/pkg/intl"
+	"github.com/iota-uz/iota-sdk/pkg/constants"
 )
 
 // Variant selects the layout of a Control.
@@ -90,8 +91,7 @@ func Denied(ctx context.Context, props ActionProps) (pkgaccess.Target, bool) {
 func LookupState(ctx context.Context, target pkgaccess.Target) pkgaccess.State {
 	state, err := pkgaccess.Lookup(ctx, target)
 	if err != nil {
-		composables.UseLogger(ctx).WithError(err).WithField("access_request_action", target.Action).
-			Warn("access request state lookup failed")
+		LogError(ctx, err, target, "access request state lookup failed")
 		return pkgaccess.State{}
 	}
 	return state
@@ -137,12 +137,21 @@ func statusName(state pkgaccess.State, failed bool) string {
 func lockedStatusText(ctx context.Context, state pkgaccess.State) string {
 	switch state.Status {
 	case pkgaccess.StatusPending:
-		return intl.MustT(ctx, "AccessRequest.PendingTitle")
+		return Text(ctx, "AccessRequest.PendingTitle")
 	case pkgaccess.StatusApproved:
-		return intl.MustT(ctx, "AccessRequest.Approved")
+		return Text(ctx, "AccessRequest.Approved")
 	case pkgaccess.StatusRejected:
-		return intl.MustT(ctx, "AccessRequest.Rejected")
+		return Text(ctx, "AccessRequest.Rejected")
 	default:
-		return intl.MustT(ctx, "AccessRequest.Locked")
+		return Text(ctx, "AccessRequest.Locked")
 	}
+}
+
+// LogError logs a Handler error with the request logger, when there is one.
+func LogError(ctx context.Context, err error, target pkgaccess.Target, message string) {
+	logger, ok := ctx.Value(constants.LoggerKey).(*logrus.Entry)
+	if !ok || logger == nil {
+		return
+	}
+	logger.WithError(err).WithField("access_request_action", target.Action).Warn(message)
 }

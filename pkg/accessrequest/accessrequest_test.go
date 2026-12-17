@@ -1,0 +1,156 @@
+package accessrequest_test
+
+import (
+	"context"
+	"net/url"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest/accessrequesttest"
+)
+
+func TestTargetValidate(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		target accessrequest.Target
+		valid  bool
+	}{
+		{"permission name", accessrequest.Target{Action: "User.Create"}, true},
+		{"with scope", accessrequest.Target{Action: "edo.sign", Scope: "edo:outgoing"}, true},
+		{"empty action", accessrequest.Target{}, false},
+		{"url", accessrequest.Target{Action: "/users/42/edit?token=secret"}, false},
+		{"spaces", accessrequest.Target{Action: "Delete user John"}, false},
+		{"query in scope", accessrequest.Target{Action: "User.Read", Scope: "id=42&x"}, false},
+		{"too long", accessrequest.Target{Action: string(make([]byte, 200))}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if tc.valid {
+				require.NoError(t, tc.target.Validate())
+			} else {
+				require.ErrorIs(t, tc.target.Validate(), accessrequest.ErrInvalidTarget)
+			}
+		})
+	}
+}
+
+func TestTargetFromValuesRoundTrip(t *testing.T) {
+	t.Parallel()
+	target := accessrequest.Target{Action: "Role.Update", Scope: "core"}
+	parsed, err := accessrequest.TargetFromValues(target.Query())
+	require.NoError(t, err)
+	assert.Equal(t, target, parsed)
+	assert.Equal(t, "/access-requests?action=Role.Update&scope=core", target.PageURL())
+
+	_, err = accessrequest.TargetFromValues(url.Values{"action": {"<script>"}})
+	require.ErrorIs(t, err, accessrequest.ErrInvalidTarget)
+}
+
+func TestStateVisibility(t *testing.T) {
+	t.Parallel()
+	assert.False(t, accessrequest.State{}.Visible(), "a denial nobody can lift shows nothing")
+	assert.True(t, accessrequest.State{Requestable: true}.Visible())
+	assert.True(t, accessrequest.State{Requestable: true}.CanSubmit())
+	pending := accessrequest.State{Requestable: true, Status: accessrequest.StatusPending}
+	assert.True(t, pending.Visible())
+	assert.False(t, pending.CanSubmit(), "no second submission while pending")
+	assert.True(t, accessrequest.State{Status: accessrequest.StatusRejected}.Visible())
+	assert.False(t, accessrequest.State{Status: accessrequest.StatusRejected}.CanSubmit())
+}
+
+type permitter map[string]bool
+
+func (p permitter) Can(perm permission.Permission) bool { return p[perm.Name()] }
+
+func perm(name string) permission.Permission {
+	return permission.MustCreate(uuid.New(), name, "test", permission.ActionRead, permission.ModifierAll)
+}
+
+func TestMissing(t *testing.T) {
+	t.Parallel()
+	read, update := perm("Doc.Read"), perm("Doc.Update")
+	perms := []permission.Permission{read, update}
+
+	_, denied := accessrequest.Missing(permitter{"Doc.Read": true, "Doc.Update": true}, perms, false)
+	assert.False(t, denied)
+
+	target, denied := accessrequest.Missing(permitter{"Doc.Read": true}, perms, false)
+	assert.True(t, denied)
+	assert.Equal(t, accessrequest.Target{Action: "Doc.Update"}, target, "names the permission the user lacks")
+
+	_, denied = accessrequest.Missing(permitter{"Doc.Update": true}, perms, true)
+	assert.False(t, denied, "one permission is enough with any")
+
+	target, denied = accessrequest.Missing(permitter{}, perms, true)
+	assert.True(t, denied)
+	assert.Equal(t, "Doc.Read", target.Action)
+
+	target, denied = accessrequest.Missing(nil, perms, false)
+	assert.True(t, denied, "no user lacks every permission")
+	assert.Equal(t, "Doc.Read", target.Action)
+
+	_, denied = accessrequest.Missing(nil, nil, false)
+	assert.False(t, denied, "no permission required")
+}
+
+func TestLookupWithoutHandler(t *testing.T) {
+	t.Parallel()
+	state, err := accessrequest.Lookup(context.Background(), accessrequest.Target{Action: "User.Create"})
+	require.NoError(t, err)
+	assert.False(t, state.Visible())
+	assert.False(t, accessrequest.Enabled(context.Background()))
+}
+
+func TestLookupMemoizesPerRequest(t *testing.T) {
+	t.Parallel()
+	target := accessrequest.Target{Action: "User.Create"}
+	handler := accessrequesttest.New().Allow(target)
+	ctx := accessrequest.WithHandler(context.Background(), handler)
+
+	for range 3 {
+		state, err := accessrequest.Lookup(ctx, target)
+		require.NoError(t, err)
+		assert.True(t, state.CanSubmit())
+	}
+	assert.Equal(t, 1, handler.StateCalls())
+
+	states, err := accessrequest.LookupMany(ctx, []accessrequest.Target{target, {Action: "Role.Read"}, {Action: "bad target"}})
+	require.NoError(t, err)
+	assert.True(t, states[0].Requestable)
+	assert.False(t, states[1].Visible())
+	assert.False(t, states[2].Visible(), "invalid targets never reach the handler")
+	assert.Equal(t, 2, handler.StateCalls())
+
+	accessrequest.Remember(ctx, target, accessrequest.State{Status: accessrequest.StatusPending})
+	state, err := accessrequest.Lookup(ctx, target)
+	require.NoError(t, err)
+	assert.Equal(t, accessrequest.StatusPending, state.Status)
+}
+
+func TestLookupReportsHandlerError(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.New()
+	handler.SetFail(true)
+	ctx := accessrequest.WithHandler(context.Background(), handler)
+	_, err := accessrequest.Lookup(ctx, accessrequest.Target{Action: "User.Create"})
+	require.ErrorIs(t, err, accessrequesttest.ErrUnavailable)
+}
+
+func TestDeniedTarget(t *testing.T) {
+	t.Parallel()
+	ctx := accessrequest.WithDenied(context.Background(), accessrequest.Target{Action: "/secret?id=1"})
+	_, ok := accessrequest.DeniedFrom(ctx)
+	assert.False(t, ok, "unsafe targets are dropped")
+
+	ctx = accessrequest.WithDenied(context.Background(), accessrequest.Target{Action: "Role.Read"})
+	target, ok := accessrequest.DeniedFrom(ctx)
+	assert.True(t, ok)
+	assert.Equal(t, "Role.Read", target.Action)
+}

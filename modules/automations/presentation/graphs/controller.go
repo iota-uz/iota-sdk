@@ -16,6 +16,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
+
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -376,8 +378,7 @@ func (c *Controller) requirePage(next http.Handler) http.Handler {
 		}
 		for _, p := range need {
 			if !sub.Has(p) {
-				w.WriteHeader(http.StatusForbidden)
-				if err := error_pages.Forbidden().Render(r.Context(), w); err != nil {
+				if err := error_pages.WriteForbidden(w, r, accessrequest.Target{Action: p}); err != nil {
 					_, _ = w.Write([]byte("<h1>403 Forbidden</h1>"))
 				}
 				return

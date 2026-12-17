@@ -500,8 +500,7 @@
       "Reason": "您的账户缺少执行此操作所需的权限，因此内容已隐藏。",
       "RequestTitle": "您可以申请访问权限",
       "RequestHint": "申请将发送给可以授予此权限的人员，其状态会显示在这里。",
-      "NoRequestHint": "如果工作需要此权限，请联系管理员。",
-      "PageTitle": "无访问权限"
+      "NoRequestHint": "如果工作需要此权限，请联系管理员。"
     }
   },
   "Errors": {

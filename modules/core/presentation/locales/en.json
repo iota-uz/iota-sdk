@@ -500,8 +500,7 @@
       "Reason": "Your account lacks the permission this action needs, so its content is hidden.",
       "RequestTitle": "You can request access",
       "RequestHint": "Your request goes to the people who can grant this permission. Its status appears here.",
-      "NoRequestHint": "If you need this access for your work, contact your administrator.",
-      "PageTitle": "No access"
+      "NoRequestHint": "If you need this access for your work, contact your administrator."
     }
   },
   "Errors": {

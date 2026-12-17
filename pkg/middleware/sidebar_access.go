@@ -6,7 +6,6 @@ import (
 	accesscomponents "github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
-	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 )
 
@@ -26,7 +25,7 @@ func withLockedItems(ctx context.Context, items, filtered []types.NavigationItem
 	}
 	states, err := accessrequest.LookupMany(ctx, targets)
 	if err != nil {
-		composables.UseLogger(ctx).WithError(err).Warn("access request states for navigation failed")
+		accesscomponents.LogError(ctx, err, accessrequest.Target{}, "access request states for navigation failed")
 		return filtered
 	}
 	visible := make(map[accessrequest.Target]accessrequest.State, len(targets))

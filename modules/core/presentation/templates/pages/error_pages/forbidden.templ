@@ -5,7 +5,6 @@ import (
 	"github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
-	"github.com/iota-uz/iota-sdk/pkg/intl"
 )
 
 // ForbiddenBody renders the 403 screen without any layout wrapper. When the
@@ -19,7 +18,7 @@ templ ForbiddenBody() {
 		aria-labelledby="access-denied-title"
 	>
 		<div class="w-full max-w-xl">
-			<div class="rounded-2xl border border-subtle bg-surface-100 p-5 shadow-sm sm:p-8">
+			<div class="rounded-2xl border border-subtle bg-surface-300 p-5 shadow-sm sm:p-8">
 				@forbiddenHeader(model, "h1")
 				@forbiddenRequest(model, accessrequest.VariantPage)
 				<div class="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
@@ -33,7 +32,7 @@ templ ForbiddenBody() {
 							"data-access-denied-back": true,
 						},
 					}) {
-						{ intl.MustT(ctx, "ErrorPages.Forbidden.GoBack") }
+						{ accessrequest.Text(ctx, "ErrorPages.Forbidden.GoBack") }
 					}
 					if model.Visible() {
 						@button.Secondary(button.Props{
@@ -42,7 +41,7 @@ templ ForbiddenBody() {
 							Class: "w-full justify-center sm:w-auto",
 							Icon:  icons.House(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}}),
 						}) {
-							{ intl.MustT(ctx, "ErrorPages.Forbidden.Home") }
+							{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Home") }
 						}
 					} else {
 						@button.Primary(button.Props{
@@ -51,7 +50,7 @@ templ ForbiddenBody() {
 							Class: "w-full justify-center sm:w-auto",
 							Icon:  icons.House(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}}),
 						}) {
-							{ intl.MustT(ctx, "ErrorPages.Forbidden.Home") }
+							{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Home") }
 						}
 					}
 				</div>
@@ -65,7 +64,7 @@ templ ForbiddenBody() {
 templ ForbiddenFragment() {
 	{{ model := newForbiddenModel(ctx) }}
 	<div
-		class="w-full rounded-xl border border-subtle bg-surface-100 p-4 sm:p-5"
+		class="w-full rounded-xl border border-subtle bg-surface-300 p-4 sm:p-5"
 		data-access-denied="fragment"
 		role="region"
 		aria-labelledby="access-denied-title"
@@ -77,26 +76,26 @@ templ ForbiddenFragment() {
 
 templ forbiddenHeader(model forbiddenModel, level string) {
 	<div class="flex items-start gap-4">
-		<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-300 text-200">
+		<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-400 text-200">
 			@icons.LockKey(icons.Props{Size: "22", Attributes: templ.Attributes{"aria-hidden": "true"}})
 		</span>
 		<div class="min-w-0">
 			<p class="text-xs font-semibold uppercase tracking-wide text-300">
-				{ intl.MustT(ctx, "ErrorPages.Forbidden.Eyebrow") }
+				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Eyebrow") }
 			</p>
 			if level == "h1" {
 				<h1 id="access-denied-title" class="mt-1 text-xl font-semibold text-100 sm:text-2xl">
-					{ intl.MustT(ctx, "ErrorPages.Forbidden.Heading") }
+					{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Heading") }
 				</h1>
 			} else {
 				<h2 id="access-denied-title" class="mt-1 text-lg font-semibold text-100">
-					{ intl.MustT(ctx, "ErrorPages.Forbidden.FragmentHeading") }
+					{ accessrequest.Text(ctx, "ErrorPages.Forbidden.FragmentHeading") }
 				</h2>
 			}
 		</div>
 	</div>
 	<p class="mt-4 text-sm leading-6 text-200">
-		{ intl.MustT(ctx, "ErrorPages.Forbidden.Reason") }
+		{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Reason") }
 	</p>
 }
 
@@ -104,19 +103,19 @@ templ forbiddenRequest(model forbiddenModel, variant accessrequest.Variant) {
 	if model.Visible() {
 		<div class="mt-6 border-t border-subtle pt-6" data-access-denied-request>
 			<h3 class="text-sm font-semibold text-100">
-				{ intl.MustT(ctx, "ErrorPages.Forbidden.RequestTitle") }
+				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.RequestTitle") }
 			</h3>
 			<p class="mt-1 mb-4 text-sm leading-6 text-200">
-				{ intl.MustT(ctx, "ErrorPages.Forbidden.RequestHint") }
+				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.RequestHint") }
 			</p>
 			@accessrequest.Control(accessrequest.ControlProps{Target: model.Target, State: model.State, Variant: variant})
 		</div>
 	} else {
-		<p class="mt-6 rounded-lg bg-surface-200 p-3 text-sm leading-6 text-200" data-access-denied-next-step>
+		<p class="mt-6 rounded-lg bg-surface-100 p-3 text-sm leading-6 text-200" data-access-denied-next-step>
 			if model.State.Note != "" {
 				{ model.State.Note }
 			} else {
-				{ intl.MustT(ctx, "ErrorPages.Forbidden.NoRequestHint") }
+				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.NoRequestHint") }
 			}
 		</p>
 	}
@@ -130,7 +129,7 @@ templ Forbidden() {
 	}}
 	if sidebarErr == nil {
 		@layouts.Authenticated(layouts.AuthenticatedProps{
-			BaseProps: layouts.BaseProps{Title: intl.MustT(ctx, "ErrorPages.Forbidden.PageTitle"), WebsocketURL: "/ws"},
+			BaseProps: layouts.BaseProps{Title: accessrequest.Text(ctx, "ErrorPages.Forbidden.Message"), WebsocketURL: "/ws"},
 		}) {
 			@ForbiddenBody()
 		}
@@ -142,8 +141,8 @@ templ Forbidden() {
 // ForbiddenContent renders the standalone 403 page (no sidebar/navbar).
 // Kept for backward compatibility.
 templ ForbiddenContent() {
-	@layouts.Base(&layouts.BaseProps{Title: intl.MustT(ctx, "ErrorPages.Forbidden.PageTitle"), WebsocketURL: "/ws"}) {
-		<div class="flex min-h-screen w-full flex-col bg-surface-200">
+	@layouts.Base(&layouts.BaseProps{Title: accessrequest.Text(ctx, "ErrorPages.Forbidden.Message"), WebsocketURL: "/ws"}) {
+		<div class="flex min-h-screen w-full flex-col bg-surface-100">
 			@ForbiddenBody()
 		</div>
 	}

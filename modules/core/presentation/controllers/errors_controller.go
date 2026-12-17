@@ -5,10 +5,10 @@ import (
 	"net/http"
 
 	"github.com/gorilla/mux"
+	accesscomponents "github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/error_pages"
 	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
-	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 )
 
@@ -30,7 +30,7 @@ func RenderForbiddenFor(w http.ResponseWriter, r *http.Request, perm permission.
 
 func writeForbidden(w http.ResponseWriter, r *http.Request, target accessrequest.Target) {
 	if err := error_pages.WriteForbidden(w, r, target); err != nil {
-		composables.UseLogger(r.Context()).WithError(err).Error("failed to render forbidden page")
+		accesscomponents.LogError(r.Context(), err, target, "failed to render forbidden page")
 	}
 }
 

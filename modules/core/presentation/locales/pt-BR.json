@@ -500,8 +500,7 @@
       "Reason": "Sua conta não tem a permissão necessária para esta ação, por isso o conteúdo está oculto.",
       "RequestTitle": "Você pode solicitar acesso",
       "RequestHint": "A solicitação vai para as pessoas que podem conceder esta permissão. O status aparece aqui.",
-      "NoRequestHint": "Se você precisa deste acesso para trabalhar, fale com o administrador.",
-      "PageTitle": "Sem acesso"
+      "NoRequestHint": "Se você precisa deste acesso para trabalhar, fale com o administrador."
     }
   },
   "Errors": {

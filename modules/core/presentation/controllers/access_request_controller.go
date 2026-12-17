@@ -12,7 +12,6 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/error_pages"
 	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
 	"github.com/iota-uz/iota-sdk/pkg/application"
-	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/htmx"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 )
@@ -66,7 +65,7 @@ func (c *AccessRequestController) Page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := error_pages.WriteForbidden(w, r, target); err != nil {
-		composables.UseLogger(r.Context()).WithError(err).Error("failed to render access request page")
+		accessrequest.LogError(r.Context(), err, target, "failed to render access request page")
 	}
 }
 
@@ -100,8 +99,7 @@ func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request)
 	variant := accessrequest.ParseVariant(r.PostForm.Get("variant"))
 	state, err := handler.Request(ctx, target)
 	if err != nil {
-		composables.UseLogger(ctx).WithError(err).WithField("access_request_action", target.Action).
-			Warn("access request submission failed")
+		accessrequest.LogError(ctx, err, target, "access request submission failed")
 		if !htmx.IsHxRequest(r) {
 			http.Redirect(w, r, target.PageURL(), http.StatusSeeOther)
 			return
@@ -120,7 +118,7 @@ func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	detail, _ := json.Marshal(map[string]string{"key": target.Key()})
-	htmx.SetTrigger(w, pkgaccess.ChangedEvent, string(detail))
+	htmx.TriggerAfterSettle(w, pkgaccess.ChangedEvent, string(detail))
 	c.render(w, r, accessrequest.ControlProps{Target: target, State: state, Variant: variant})
 }
 

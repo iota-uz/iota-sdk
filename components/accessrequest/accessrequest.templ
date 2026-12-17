@@ -3,7 +3,6 @@ package accessrequest
 import (
 	icons "github.com/iota-uz/icons/phosphor"
 	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
-	"github.com/iota-uz/iota-sdk/pkg/intl"
 )
 
 // Action renders children when the user holds props.Permissions. Otherwise it
@@ -36,17 +35,17 @@ templ Locked(props ActionProps, target pkgaccess.Target) {
 		</a>
 	} else if state.Visible() {
 		<div
-			class={ "inline-flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-dashed border-default bg-surface-200 px-3 py-1.5 text-sm", props.Class }
+			class={ "inline-flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-dashed border-default bg-surface-300 py-1 pl-3 pr-1 text-sm", props.Class }
 			data-access-locked={ target.Action }
 		>
-			<span class="inline-flex min-w-0 items-center gap-2 text-200">
+			<span class="inline-flex items-center gap-2 text-200">
 				if props.Icon != nil {
 					@props.Icon
 				} else {
 					@icons.LockSimple(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
 				}
-				<span class="truncate font-medium text-100">{ props.Label }</span>
-				<span class="sr-only">{ intl.MustT(ctx, "AccessRequest.Locked") }</span>
+				<span class="max-w-[16rem] truncate font-medium text-100">{ props.Label }</span>
+				<span class="sr-only">{ Text(ctx, "AccessRequest.Locked") }</span>
 			</span>
 			@Control(ControlProps{Target: target, State: state, Variant: VariantInline})
 		</div>
@@ -59,7 +58,7 @@ templ Locked(props ActionProps, target pkgaccess.Target) {
 templ Control(props ControlProps) {
 	if props.Failed || props.State.Visible() {
 		<div
-			class={ "access-request", templ.KV("flex flex-col gap-3", props.Variant == VariantPage), templ.KV("inline-flex flex-wrap items-center gap-2", props.Variant != VariantPage) }
+			class={ "access-request", templ.KV("flex flex-col items-stretch gap-3 sm:items-start", props.Variant == VariantPage), templ.KV("inline-flex flex-wrap items-center gap-2", props.Variant != VariantPage) }
 			data-access-request={ props.Target.Key() }
 			data-access-request-status={ statusName(props.State, props.Failed) }
 			hx-get={ stateURL(props.Target, props.Variant) }
@@ -87,18 +86,18 @@ templ Control(props ControlProps) {
 					<input type="hidden" name="variant" value={ string(props.Variant) }/>
 					<button
 						type="submit"
-						class={ "btn shrink-0 cursor-pointer", templ.KV("btn-primary btn-normal w-full sm:w-auto", props.Variant == VariantPage), templ.KV("btn-primary-outline btn-xs", props.Variant != VariantPage) }
+						class={ "btn shrink-0 cursor-pointer gap-2", templ.KV("btn-primary btn-normal w-full sm:w-auto", props.Variant == VariantPage), templ.KV("btn-primary-outline btn-xs", props.Variant != VariantPage) }
 						data-access-request-submit
 					>
 						if props.Failed {
 							@icons.ArrowClockwise(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
-							{ intl.MustT(ctx, "AccessRequest.Retry") }
+							{ Text(ctx, "AccessRequest.Retry") }
 						} else if props.State.Status == pkgaccess.StatusRejected {
 							@icons.PaperPlaneTilt(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
-							{ intl.MustT(ctx, "AccessRequest.RequestAgain") }
+							{ Text(ctx, "AccessRequest.RequestAgain") }
 						} else {
 							@icons.PaperPlaneTilt(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
-							{ intl.MustT(ctx, "AccessRequest.Request") }
+							{ Text(ctx, "AccessRequest.Request") }
 						}
 						<div class="btn-loading-indicator"></div>
 					</button>
@@ -106,23 +105,23 @@ templ Control(props ControlProps) {
 			} else if props.State.Status == pkgaccess.StatusPending {
 				<button
 					type="button"
-					class={ "btn shrink-0 btn-disabled", templ.KV("btn-secondary btn-normal w-full sm:w-auto", props.Variant == VariantPage), templ.KV("btn-secondary btn-xs", props.Variant != VariantPage) }
+					class={ "btn shrink-0 gap-2 btn-disabled", templ.KV("btn-secondary btn-normal w-full sm:w-auto", props.Variant == VariantPage), templ.KV("btn-secondary btn-xs", props.Variant != VariantPage) }
 					disabled
 					aria-disabled="true"
 					data-access-request-pending
 				>
 					@icons.HourglassMedium(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
-					{ intl.MustT(ctx, "AccessRequest.Pending") }
+					{ Text(ctx, "AccessRequest.Pending") }
 				</button>
 			} else if props.State.Status == pkgaccess.StatusApproved {
 				<button
 					type="button"
-					class={ "btn shrink-0", templ.KV("btn-primary btn-normal w-full sm:w-auto", props.Variant == VariantPage), templ.KV("btn-primary-outline btn-xs", props.Variant != VariantPage) }
+					class={ "btn shrink-0 gap-2", templ.KV("btn-primary btn-normal w-full sm:w-auto", props.Variant == VariantPage), templ.KV("btn-primary-outline btn-xs", props.Variant != VariantPage) }
 					data-iota-reload
 					data-access-request-reload
 				>
 					@icons.ArrowClockwise(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
-					{ intl.MustT(ctx, "AccessRequest.Reload") }
+					{ Text(ctx, "AccessRequest.Reload") }
 				</button>
 			}
 		</div>
@@ -132,19 +131,19 @@ templ Control(props ControlProps) {
 templ controlStatus(props ControlProps) {
 	if props.Variant == VariantPage {
 		if props.Failed {
-			@statusLine("text-danger", intl.MustT(ctx, "AccessRequest.Failed"), intl.MustT(ctx, "AccessRequest.FailedHint")) {
+			@statusLine("text-danger", Text(ctx, "AccessRequest.Failed"), Text(ctx, "AccessRequest.FailedHint")) {
 				@icons.WarningCircle(icons.Props{Size: "20", Attributes: templ.Attributes{"aria-hidden": "true"}})
 			}
 		} else if props.State.Status == pkgaccess.StatusPending {
-			@statusLine("text-yellow", intl.MustT(ctx, "AccessRequest.PendingTitle"), noteOr(props.State, intl.MustT(ctx, "AccessRequest.PendingHint"))) {
+			@statusLine("text-yellow", Text(ctx, "AccessRequest.PendingTitle"), noteOr(props.State, Text(ctx, "AccessRequest.PendingHint"))) {
 				@icons.Clock(icons.Props{Size: "20", Attributes: templ.Attributes{"aria-hidden": "true"}})
 			}
 		} else if props.State.Status == pkgaccess.StatusApproved {
-			@statusLine("text-green", intl.MustT(ctx, "AccessRequest.Approved"), noteOr(props.State, intl.MustT(ctx, "AccessRequest.ApprovedHint"))) {
+			@statusLine("text-green", Text(ctx, "AccessRequest.Approved"), noteOr(props.State, Text(ctx, "AccessRequest.ApprovedHint"))) {
 				@icons.CheckCircle(icons.Props{Size: "20", Attributes: templ.Attributes{"aria-hidden": "true"}})
 			}
 		} else if props.State.Status == pkgaccess.StatusRejected {
-			@statusLine("text-danger", intl.MustT(ctx, "AccessRequest.Rejected"), noteOr(props.State, intl.MustT(ctx, "AccessRequest.RejectedHint"))) {
+			@statusLine("text-danger", Text(ctx, "AccessRequest.Rejected"), noteOr(props.State, Text(ctx, "AccessRequest.RejectedHint"))) {
 				@icons.XCircle(icons.Props{Size: "20", Attributes: templ.Attributes{"aria-hidden": "true"}})
 			}
 		} else if props.State.Note != "" {
@@ -154,24 +153,24 @@ templ controlStatus(props ControlProps) {
 		if props.Failed {
 			<span class="inline-flex items-center gap-1 text-xs font-medium text-danger">
 				@icons.WarningCircle(icons.Props{Size: "14", Attributes: templ.Attributes{"aria-hidden": "true"}})
-				{ intl.MustT(ctx, "AccessRequest.Failed") }
+				{ Text(ctx, "AccessRequest.Failed") }
 			</span>
 		} else if props.State.Status == pkgaccess.StatusApproved {
 			<span class="inline-flex items-center gap-1 text-xs font-medium text-green">
 				@icons.CheckCircle(icons.Props{Size: "14", Attributes: templ.Attributes{"aria-hidden": "true"}})
-				{ intl.MustT(ctx, "AccessRequest.Approved") }
+				{ Text(ctx, "AccessRequest.Approved") }
 			</span>
 		} else if props.State.Status == pkgaccess.StatusRejected {
 			<span class="inline-flex items-center gap-1 text-xs font-medium text-danger" title={ props.State.Note }>
 				@icons.XCircle(icons.Props{Size: "14", Attributes: templ.Attributes{"aria-hidden": "true"}})
-				{ intl.MustT(ctx, "AccessRequest.Rejected") }
+				{ Text(ctx, "AccessRequest.Rejected") }
 			</span>
 		}
 	}
 }
 
 templ statusLine(tone, title, hint string) {
-	<div class="flex items-start gap-3 rounded-lg border border-subtle bg-surface-100 p-3">
+	<div class="flex w-full items-start gap-3 rounded-lg border border-subtle bg-surface-100 p-3">
 		<span class={ "mt-0.5 shrink-0", tone }>
 			{ children... }
 		</span>
