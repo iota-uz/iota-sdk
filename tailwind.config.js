@@ -66,7 +66,8 @@ module.exports = {
         "toast-error": toastColor("error", "59.16% 0.218 0.58"),
         "toast-warning": toastColor("warning", "var(--clr-text-yellow, 53% 0.13 73.41)"),
         "toast-info": toastColor("info", "var(--clr-text-blue, 52% 0.099 240.98)"),
-        "toast-action": toastColor("action", "var(--primary-500, 58.73% 0.23 279.66)"),
+        // The action fallback follows the host's colour scheme: primary-500 on a dark toast is below 4.5:1.
+        "toast-action": `light-dark(${toastColor("action", "var(--primary-500, 58.73% 0.23 279.66)")}, ${toastColor("action", "var(--primary-300, 70% 0.15 283.89)")})`,
         // Error text, readable on surfaces in both themes (the danger button's text shade).
         danger: "oklch(var(--clr-danger-btn-text))",
         100: "oklch(var(--clr-text-100))",
