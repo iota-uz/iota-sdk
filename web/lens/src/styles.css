@@ -2017,6 +2017,19 @@
     transition-delay: 300ms;
   }
 
+  /* The back arrow opens the scope row, usually flush with the page's left
+     edge: centred, its tip would run under the host's sidebar. It hangs to
+     the right instead. */
+  .lens-filter-step[data-tip]:first-child::after {
+    left: 0;
+    transform: translate(0, -2px);
+  }
+
+  .lens-filter-step[data-tip]:first-child:hover::after,
+  .lens-filter-step[data-tip]:first-child:focus-visible::after {
+    transform: translate(0, 0);
+  }
+
   .lens-filter-trigger-label {
     font-variant-numeric: tabular-nums lining-nums;
   }
