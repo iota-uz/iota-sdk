@@ -52,7 +52,7 @@ const copiedFor = 1400
  * The smallest a substituted line is scaled to fit its panel. Below it the
  * digits stop being comfortable to read, and the line scrolls instead.
  */
-const minFitScale = 0.8
+const minFitScale = 0.7
 
 type RenderState = 'loading' | 'ready' | 'error'
 
@@ -167,6 +167,10 @@ export function FormulaView(props: FormulaViewProps): JSX.Element {
       if (cancelled || !host) return
       host.innerHTML = html
       fit()
+      // KaTeX's own faces widen the line once they arrive; measure again then.
+      void (globalThis.document as Document & { fonts?: FontFaceSet }).fonts?.ready?.then(() => {
+        if (!cancelled) fit()
+      })
       setHover(undefined)
       setRendition((count) => count + 1)
       setState('ready')

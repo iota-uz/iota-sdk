@@ -4,7 +4,7 @@ import type { Formula, Frame, Panel } from '../contract'
 import { FormulaView } from './FormulaView'
 import { PanelFormula } from './PanelFormula'
 import { formulaMode, setFormulaMode } from './mode'
-import { formulaValueLine, latexText, resolveFormulaVariables, substituteFormulaValues } from './values'
+import { formulaValueLine, latexText, parseLocalizedNumber, resolveFormulaVariables, substituteFormulaValues } from './values'
 
 const formula: Formula = {
   latex: String.raw`\frac{\htmlData{var=N}{N}}{E}`,
@@ -82,6 +82,18 @@ describe('substituted formula', () => {
     expect(out).toBe(String.raw`\htmlData{var=RP,filled=true}{\text{4,2~млрд~сум}}-`
       + String.raw`\htmlData{var=RC,filled=true}{\left(\text{-1~100}\right)}-`
       + String.raw`\frac{\htmlData{var=FE}{F_{\mathrm{e}}}}{2}=\textbf{3,1~млрд~сум}`)
+  })
+
+  it('reads a server-formatted operand back into a number to abbreviate and copy it', () => {
+    expect(parseLocalizedNumber('3 457 697 705,10', 'ru')).toBe(3457697705.1)
+    expect(parseLocalizedNumber('-1,234.5', 'en')).toBe(-1234.5)
+    expect(parseLocalizedNumber('12,5 %', 'ru')).toBeUndefined()
+    expect(parseLocalizedNumber('нет данных', 'ru')).toBeUndefined()
+    const supplied: Formula = { latex: 'a', variables: [{ key: 'N', label: 'Net', value: '3 457 697 705,10' }] }
+    const [view] = resolveFormulaVariables(supplied, panel, undefined, 'ru')
+    expect(view?.raw).toBe('3457697705.1')
+    expect(view?.short).toMatch(/^3,46\s?млрд$/)
+    expect(view?.value).toBe('3 457 697 705,10')
   })
 
   it('escapes what TeX would read as markup', () => {

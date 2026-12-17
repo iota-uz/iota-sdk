@@ -52,7 +52,9 @@ export function resolveFormulaVariables(
     join ??= buildKeyedJoin(panel, frame, { missingColumn: String, duplicateKey: String })
     return join
   }
-  return (formula.variables ?? []).map((variable) => {
+  return (formula.variables ?? []).map((variable) => withTextForms(resolveVariable(variable), locale))
+
+  function resolveVariable(variable: NonNullable<Formula['variables']>[number]): FormulaVariableView {
     const view: FormulaVariableView = { key: variable.key, label: variable.label, source: variable.source, value: variable.value || undefined }
     const ref = variable.ref
     if (!ref || !frame) return view
@@ -93,7 +95,39 @@ export function resolveFormulaVariables(
     const spec = variable.format ?? panel.format[ref.name]
     Object.assign(view, numericForms(numeric ?? cell, spec, locale))
     return view
-  })
+  }
+}
+
+/**
+ * A plain localized number read back from its text — «3 457 697 705,10»,
+ * «-1,234.5» — or undefined for anything else (a unit, a percent, a word).
+ * A host that renders the page on the server hands variables over as
+ * formatted text only; this is what lets such an operand still be
+ * abbreviated in the formula and copied in full.
+ */
+export function parseLocalizedNumber(text: string, locale: string): number | undefined {
+  const trimmed = text.trim()
+  if (!/^[-\u2212]?[\d\s\u00a0\u202f.,]+$/.test(trimmed) || !/\d/.test(trimmed)) return undefined
+  const parts = new Intl.NumberFormat(locale).formatToParts(1234567.5)
+  const decimal = parts.find((part) => part.type === 'decimal')?.value ?? '.'
+  const group = parts.find((part) => part.type === 'group')?.value ?? ','
+  let body = trimmed.replace(/[\s\u00a0\u202f]/g, '').replace('\u2212', '-')
+  if (!/^\s$/.test(group)) body = body.split(group).join('')
+  body = body.replace(decimal, '.')
+  if (!/^-?\d+(\.\d+)?$/.test(body)) return undefined
+  const number = Number(body)
+  return Number.isFinite(number) ? number : undefined
+}
+
+/** Derives the abbreviated and clipboard forms of an operand that arrived as text only. */
+function withTextForms(view: FormulaVariableView, locale: string): FormulaVariableView {
+  if (view.value === undefined || view.raw !== undefined) return view
+  const number = parseLocalizedNumber(view.value, locale)
+  if (number === undefined) return view
+  view.raw = String(number)
+  const short = formatFieldValue(number, { kind: 'number', minorUnits: false, compact: true }, locale)
+  if (short !== view.value) view.short = short
+  return view
 }
 
 /** Every written form of one operand: as displayed, unabbreviated, abbreviated, and for the clipboard. */
