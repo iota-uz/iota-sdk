@@ -1989,6 +1989,34 @@
     @apply lens:cursor-default lens:opacity-40;
   }
 
+  /* Where a step lands, said before it is pressed. The aria-label already
+     carried it; a sighted reader had to click to find out. A short delay keeps
+     it from flashing while the pointer only crosses the arrows. */
+  .lens-filter-step[data-tip] {
+    @apply lens:relative;
+  }
+
+  .lens-filter-step[data-tip]::after {
+    @apply lens:pointer-events-none lens:absolute lens:whitespace-nowrap lens:rounded-card lens:border lens:border-solid lens:border-border lens:bg-card lens:px-2 lens:py-1 lens:text-xs lens:font-medium lens:text-text;
+    content: attr(data-tip);
+    top: calc(100% + 6px);
+    left: 50%;
+    z-index: var(--lens-z-tooltip);
+    box-shadow: var(--lens-shadow-popover);
+    font-variant-numeric: tabular-nums lining-nums;
+    opacity: 0;
+    transform: translate(-50%, -2px);
+    transition: opacity var(--lens-dur-fast) var(--lens-ease-standard),
+      transform var(--lens-dur-fast) var(--lens-ease-standard);
+  }
+
+  .lens-filter-step[data-tip]:hover::after,
+  .lens-filter-step[data-tip]:focus-visible::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition-delay: 300ms;
+  }
+
   .lens-filter-trigger-label {
     font-variant-numeric: tabular-nums lining-nums;
   }
@@ -2101,6 +2129,17 @@
     background: var(--lens-accent-50);
     color: var(--lens-accent-700);
     box-shadow: inset 3px 0 0 var(--lens-accent-600);
+  }
+
+  /* The draft in the grid or the fields equals this preset: an outline, not
+     the applied fill — it says «this is what you drew», not «this is on». */
+  .lens-filter-preset[data-match] {
+    @apply lens:text-strong;
+    box-shadow: inset 0 0 0 1px var(--lens-accent-300);
+  }
+
+  .lens-filter-preset[data-match] .lens-filter-preset-icon {
+    color: var(--lens-accent-600);
   }
 
   .lens-filter-preset[aria-pressed='true'] .lens-filter-preset-icon {
@@ -2375,6 +2414,10 @@
     @apply lens:font-medium lens:text-text;
   }
 
+  .lens-filter-summary[data-unavailable] {
+    color: var(--lens-warn);
+  }
+
   /* The footer buttons are dialog actions, not tray segments: they carry their
      own hit area and hover instead of inheriting the segmented track's. They
      stand on the picker's own scale, a step above the scope row's chips — a
@@ -2554,7 +2597,7 @@
     pointer-events: none;
   }
 
-  .lens-calendar-day:hover:not(:disabled):not([data-state]) {
+  .lens-calendar-day:hover:not([aria-disabled]):not([data-state]) {
     @apply lens:bg-inset;
     border-radius: var(--lens-radius-sm);
   }
@@ -2653,8 +2696,11 @@
     background: var(--lens-text-on-accent);
   }
 
-  .lens-calendar-day:disabled {
+  /* Out of the document's bounds. aria-disabled rather than disabled: a
+     disabled button swallows the hover that explains why it is grey. */
+  .lens-calendar-day[aria-disabled='true'] {
     @apply lens:text-faint;
+    cursor: not-allowed;
     opacity: 0.4;
   }
 
@@ -2709,6 +2755,16 @@
   .lens-calendar-jump-cell:disabled {
     @apply lens:text-faint;
     opacity: 0.4;
+  }
+
+  /* The months panel: each row is a quarter, led by the quarter itself. */
+  .lens-calendar-jump[data-view='months'] .lens-calendar-jump-grid {
+    grid-template-columns: 0.8fr repeat(3, 1fr);
+    max-width: 380px;
+  }
+
+  .lens-calendar-jump-quarter {
+    @apply lens:text-sm lens:text-muted;
   }
 
   .lens-visually-hidden {

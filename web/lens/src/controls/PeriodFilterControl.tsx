@@ -18,6 +18,9 @@ import { useOverlayContainer } from '../panels/overlayContainer'
 import { isVisualRegression } from '../visualRegression'
 import { Calendar } from './Calendar'
 import {
+  addDays,
+  addMonths,
+  clampDate,
   compactRangeLabel,
   compareDates,
   daysInMonth,
@@ -267,6 +270,66 @@ export function maskDisplayInput(raw: string): string {
   return `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4)}`
 }
 
+// One date as people actually paste it: `dd.mm.yyyy` and its `/`/`-` kin with
+// one- or two-digit parts, a two-digit year, ISO `yyyy-mm-dd`, or eight bare
+// digits. The ISO form is tried first so «2025-01-31» is never read as
+// day 20, month 25.
+const looseDatePattern = /\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|(?<!\d)\d{8}(?!\d)/g
+
+function looseDate(token: string): CalendarDate | undefined {
+  let day: number
+  let month: number
+  let year: number
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(token)
+  if (iso) {
+    year = Number(iso[1]); month = Number(iso[2]); day = Number(iso[3])
+  } else if (/^\d{8}$/.test(token)) {
+    day = Number(token.slice(0, 2)); month = Number(token.slice(2, 4)); year = Number(token.slice(4))
+  } else {
+    const parts = token.split(/[./-]/)
+    day = Number(parts[0]); month = Number(parts[1]); year = Number(parts[2])
+    if (parts[2]!.length === 2) year += 2000
+    else if (parts[2]!.length !== 4) return undefined
+  }
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return undefined
+  return { year, month, day }
+}
+
+/**
+ * Reads the dates out of pasted text — one date, or a range copied from a
+ * report, a spreadsheet or a message («01.01.2025 – 31.12.2025»,
+ * «2025-01-01..2025-12-31», «с 1.1.25 по 31.3.25»). Returns the valid dates in
+ * the order they appear; anything that is not a date is ignored.
+ */
+export function parsePastedDates(text: string): Array<CalendarDate> {
+  const dates: Array<CalendarDate> = []
+  for (const match of text.matchAll(looseDatePattern)) {
+    const date = looseDate(match[0])
+    if (date) dates.push(date)
+  }
+  return dates
+}
+
+/** Which part of a masked `dd.mm.yyyy` the caret stands in. */
+function dateSegment(caret: number): 'day' | 'month' | 'year' {
+  if (caret <= 2) return 'day'
+  if (caret <= 5) return 'month'
+  return 'year'
+}
+
+const segmentRanges = { day: [0, 2], month: [3, 5], year: [6, 10] } as const
+
+/**
+ * ArrowUp/ArrowDown on a field: the part under the caret moves by one — a day,
+ * a month (day clamped to the month's length) or a year — the way a native
+ * date input steps, so «last year, same dates» is two key presses.
+ */
+export function stepDateSegment(date: CalendarDate, caret: number, direction: 1 | -1): CalendarDate {
+  const segment = dateSegment(caret)
+  if (segment === 'day') return addDays(date, direction)
+  return addMonths(date, segment === 'month' ? direction : direction * 12)
+}
+
 interface DateFieldState {
   text: string
   invalid: boolean
@@ -380,6 +443,16 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
   createEffect(() => {
     if (!open() || typeof document === 'undefined') return
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      // Ctrl/Cmd+Enter anywhere in the popover — the grid, a preset, the
+      // footer — applies the draft, so a range drawn with the mouse does not
+      // need a trip to the Apply button either. The fields handle it
+      // themselves first, committing the text being typed.
+      if (applyShortcut(event)) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (draftComplete()) applyDraft()
+        return
+      }
       if (event.key !== 'Escape') return
       event.stopPropagation()
       close()
@@ -427,10 +500,43 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
     // A full but impossible date («31.02.2025») is flagged as soon as its last
     // digit lands, not only once the reader has moved on.
     setFields((current) => ({ ...current, [edge]: { text, invalid: complete && !parsed } }))
-    if (parsed) {
-      setDraft((current) => (edge === 'start' ? { start: parsed, end: current.end } : { start: current.start, end: parsed }))
-      setReveal(parsed)
+    if (parsed) placeDate(edge, parsed)
+  }
+
+  // A finished date that crosses the other bound is never an error. An end
+  // before the start is the same range typed back to front, so the bounds
+  // swap. A start after the end is a new range being typed from its first
+  // date: the stale end clears and the To field asks for the new one.
+  const placeDate = (edge: 'start' | 'end', date: CalendarDate) => {
+    setDraft((current) => {
+      if (edge === 'start') {
+        return current.end && compareDates(date, current.end) > 0 ? { start: date } : { start: date, end: current.end }
+      }
+      return current.start && compareDates(date, current.start) < 0
+        ? { start: date, end: current.start }
+        : { start: current.start, end: date }
+    })
+    setReveal(date)
+  }
+
+  const syncFields = () => setFields({ start: fieldFromDate(draft().start), end: fieldFromDate(draft().end) })
+
+  // A paste that holds dates is read as dates, not as keystrokes for the mask:
+  // two of them fill the whole range whichever field took the paste, one fills
+  // this field in any common spelling. Anything else pastes as typed digits.
+  const onFieldPaste = (edge: 'start' | 'end') => (event: ClipboardEvent) => {
+    const dates = parsePastedDates(event.clipboardData?.getData('text') ?? '')
+    if (dates.length === 0) return
+    event.preventDefault()
+    if (dates.length >= 2) {
+      const [first, second] = [dates[0]!, dates[1]!]
+      const ordered = compareDates(first, second) <= 0 ? { start: first, end: second } : { start: second, end: first }
+      setDraft(ordered)
+      setReveal(ordered.start)
+    } else {
+      placeDate(edge, dates[0]!)
     }
+    syncFields()
   }
 
   const commitField = (edge: 'start' | 'end') => {
@@ -445,24 +551,52 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
       setFields((current) => ({ ...current, [edge]: { text, invalid: true } }))
       return
     }
-    setDraft((current) => (edge === 'start' ? { start: parsed, end: current.end } : { start: current.start, end: parsed }))
-    setFields((current) => ({ ...current, [edge]: fieldFromDate(parsed) }))
-    setReveal(parsed)
+    placeDate(edge, parsed)
+    syncFields()
+  }
+
+  // ArrowUp/ArrowDown step the part of the date under the caret. The bounds
+  // are set as stepped, without the swap rule: a key held through the other
+  // bound should not flip the range under the reader's fingers.
+  const stepField = (edge: 'start' | 'end', input: HTMLInputElement, direction: 1 | -1) => {
+    const text = input.value.trim()
+    const typed = parseDisplayDate(text)
+    if (text !== '' && !typed) return false
+    const caret = input.selectionStart === 0 && input.selectionEnd === input.value.length ? 0 : input.selectionStart ?? 0
+    const base = typed ?? draft()[edge] ?? (edge === 'end' ? draft().start : draft().end) ?? resolvedToday()
+    const next = clampDate(typed ? stepDateSegment(base, caret, direction) : base, min(), max())
+    const nextText = formatDisplayDate(next)
+    input.value = nextText
+    setDraft((current) => (edge === 'start' ? { start: next, end: current.end } : { start: current.start, end: next }))
+    setFields((current) => ({ ...current, [edge]: { text: nextText, invalid: false } }))
+    setReveal(next)
+    const [from, to] = segmentRanges[dateSegment(caret)]
+    globalThis.requestAnimationFrame(() => input.setSelectionRange(from, to))
+    return true
   }
 
   // Enter walks the form the way it reads: in From it moves on to To, in To it
-  // applies — typing a range never needs the mouse.
+  // applies — typing a range never needs the mouse. Ctrl/Cmd+Enter applies
+  // from either field.
   const onFieldKeyDown = (edge: 'start' | 'end') => (event: KeyboardEvent) => {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      if (stepField(edge, event.currentTarget as HTMLInputElement, event.key === 'ArrowUp' ? 1 : -1)) event.preventDefault()
+      return
+    }
     if (event.key !== 'Enter') return
     event.preventDefault()
+    event.stopPropagation()
     commitField(edge)
     if (fields()[edge].invalid) return
-    if (edge === 'start') {
+    if (edge === 'start' && !applyShortcut(event)) {
       endInputRef?.focus()
       return
     }
     if (draftComplete()) applyDraft()
   }
+
+  const applyShortcut = (event: KeyboardEvent) => event.key === 'Enter' && (event.ctrlKey || event.metaKey)
+
 
   // Focus selects the whole date: the common edit is replacing it, and a caret
   // dropped mid-way through a masked «01.01.2025» makes that a chore.
@@ -507,6 +641,44 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
   const min = () => period?.min ? parseISODate(period.min) : undefined
   const max = () => period?.max ? parseISODate(period.max) : undefined
 
+  // A greyed-out day says why it is grey: the document has no data before its
+  // first or after its last day. The footer states it while the pointer is on
+  // such a day, so the reader is not left guessing whether the grid is broken.
+  const [unavailable, setUnavailable] = createSignal<string>()
+  const describeUnavailable = (date: CalendarDate) => {
+    if (min() && compareDates(date, min()!) < 0) {
+      return translate('calendar.availableFrom', 'Data is available from {date}', { date: formatDisplayDate(min()!) })
+    }
+    if (max() && compareDates(date, max()!) > 0) {
+      return translate('calendar.availableUntil', 'Data is available until {date}', { date: formatDisplayDate(max()!) })
+    }
+    return undefined
+  }
+
+  // The rail marks the preset a typed or drawn draft happens to equal, so a
+  // reader who typed 01.01.2025 – 31.12.2025 sees it is simply «Last year».
+  const draftValue = () => draftComplete()
+    ? { start: formatISODate(draft().start!), end: formatISODate(draft().end!) }
+    : undefined
+  const matchesDraft = (preset: RenderablePreset) => {
+    const current = draftValue()
+    return Boolean(current && sameValue(preset.value, current) && !sameValue(preset.value, value()))
+  }
+  const applyKeys = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? '⌘↵' : 'Ctrl+Enter'
+
+  const presetButton = (preset: RenderablePreset) => (
+    <button
+      aria-pressed={sameValue(preset.value, value())}
+      class="lens-filter-preset"
+      data-match={matchesDraft(preset) || undefined}
+      onClick={() => applyValue(preset.value, preset.id)}
+      type="button"
+    >
+      <PresetIcon glyph={preset.icon} />
+      <span class="lens-filter-preset-label">{preset.label}</span>
+    </button>
+  )
+
   // A step is offered only for a resolved range: "all time" has no length to
   // step by, and a step landing wholly outside the document's own bounds is not
   // a period this dashboard can show.
@@ -536,6 +708,7 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
       <button
         aria-label={stepLabel(stepBack(), translate('filter.period.previous', 'Previous period'))}
         class="lens-filter-step"
+        data-tip={stepBack() ? compactRangeLabel(stepBack()!.start, stepBack()!.end) : undefined}
         disabled={!stepBack()}
         onClick={() => stepBack() && applyValue({ start: formatISODate(stepBack()!.start), end: formatISODate(stepBack()!.end) })}
         type="button"
@@ -563,6 +736,7 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
       <button
         aria-label={stepLabel(stepForward(), translate('filter.period.next', 'Next period'))}
         class="lens-filter-step"
+        data-tip={stepForward() ? compactRangeLabel(stepForward()!.start, stepForward()!.end) : undefined}
         disabled={!stepForward()}
         onClick={() => stepForward() && applyValue({ start: formatISODate(stepForward()!.start), end: formatISODate(stepForward()!.end) })}
         type="button"
@@ -588,55 +762,19 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
               // completed group as its last entry: it is the widest finished
               // period this dashboard can be read over, not a group of one.
               <div class="lens-filter-popover-side">
-                <For each={presets}>
-                  {(preset) => (
-                    <button
-                      aria-pressed={sameValue(preset.value, value())}
-                      class="lens-filter-preset"
-                      onClick={() => applyValue(preset.value, preset.id)}
-                      type="button"
-                    >
-                      <PresetIcon glyph={preset.icon} />
-                      <span class="lens-filter-preset-label">{preset.label}</span>
-                    </button>
-                  )}
-                </For>
+                <For each={presets}>{presetButton}</For>
                 <Show when={toDatePresets().length > 0}>
                   <span class="lens-filter-preset-heading">
                     {translate('filter.period.quickSelect', 'Quick select')}
                   </span>
                 </Show>
-                <For each={toDatePresets()}>
-                  {(preset) => (
-                    <button
-                      aria-pressed={sameValue(preset.value, value())}
-                      class="lens-filter-preset"
-                      onClick={() => applyValue(preset.value, preset.id)}
-                      type="button"
-                    >
-                      <PresetIcon glyph={preset.icon} />
-                      <span class="lens-filter-preset-label">{preset.label}</span>
-                    </button>
-                  )}
-                </For>
+                <For each={toDatePresets()}>{presetButton}</For>
                 <Show when={pastPresets().length > 0}>
                   <span class="lens-filter-preset-heading">
                     {translate('filter.period.completed', 'Completed')}
                   </span>
                 </Show>
-                <For each={pastPresets()}>
-                  {(preset) => (
-                    <button
-                      aria-pressed={sameValue(preset.value, value())}
-                      class="lens-filter-preset"
-                      onClick={() => applyValue(preset.value, preset.id)}
-                      type="button"
-                    >
-                      <PresetIcon glyph={preset.icon} />
-                      <span class="lens-filter-preset-label">{preset.label}</span>
-                    </button>
-                  )}
-                </For>
+                <For each={pastPresets()}>{presetButton}</For>
                 <Show when={period?.allowEmpty}>
                   <button
                     aria-pressed={value().start === '' && value().end === ''}
@@ -652,11 +790,13 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
             )}
             <div class="lens-filter-popover-main">
               <Calendar
+                describeUnavailable={describeUnavailable}
                 draft={draft()}
                 locale={locale}
                 max={max()}
                 min={min()}
                 onPick={onPick}
+                onUnavailableHover={setUnavailable}
                 reveal={reveal()}
                 today={props.today}
                 translate={translate}
@@ -676,6 +816,7 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
                       onFocus={selectOnFocus}
                       onInput={(event) => onFieldInput('start', event.currentTarget)}
                       onKeyDown={onFieldKeyDown('start')}
+                      onPaste={onFieldPaste('start')}
                       placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
                       type="text"
                       value={fields().start.text}
@@ -697,6 +838,7 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
                       onFocus={selectOnFocus}
                       onInput={(event) => onFieldInput('end', event.currentTarget)}
                       onKeyDown={onFieldKeyDown('end')}
+                      onPaste={onFieldPaste('end')}
                       placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
                       ref={(el) => { endInputRef = el }}
                       type="text"
@@ -712,8 +854,12 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
                 <span aria-hidden="true" class="lens-filter-summary-badge">
                   <Clock size={14} />
                 </span>
-                <span class="lens-filter-summary" data-complete={draftComplete() || undefined}>
-                  {rangeHint(draft(), translate)}
+                <span
+                  class="lens-filter-summary"
+                  data-complete={(draftComplete() && !unavailable()) || undefined}
+                  data-unavailable={unavailable() ? true : undefined}
+                >
+                  {unavailable() ?? rangeHint(draft(), translate)}
                 </span>
                 <button
                   class="lens-filter-chip lens-filter-cancel"
@@ -723,9 +869,11 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
                   {translate('filter.period.cancel', 'Cancel')}
                 </button>
                 <button
+                  aria-keyshortcuts="Control+Enter Meta+Enter"
                   class="lens-filter-chip lens-filter-apply"
                   disabled={!draftComplete()}
                   onClick={applyDraft}
+                  title={`${translate('filter.period.apply', 'Apply')} (${applyKeys})`}
                   type="button"
                 >
                   {translate('filter.period.apply', 'Apply')}

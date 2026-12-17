@@ -8,7 +8,7 @@ import { stackedCalendarMediaQuery } from '../breakpoints'
 import { Calendar } from './Calendar'
 import { FilterBar, FilterControls } from './FilterBar'
 import { chipRange } from './PeriodChips'
-import { periodChoices } from './PeriodFilterControl'
+import { parsePastedDates, periodChoices, stepDateSegment } from './PeriodFilterControl'
 import { FacetFilterMenu, stagedFilterURL } from './FacetFilterMenu'
 import type { RangeSelection } from './model'
 
@@ -235,9 +235,57 @@ describe('Calendar', () => {
       />,
     )
     const day = screen.getByRole('gridcell', { name: 'Jul 28, 2026' })
-    expect(day).toBeDisabled()
+    expect(day).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(day)
     expect(picks).toHaveLength(0)
+  })
+
+  it('says why an out-of-bounds day is grey while the pointer rests on it', () => {
+    const reasons: Array<string | undefined> = []
+    render(() =>
+      <Calendar
+        {...baseProps}
+        describeUnavailable={() => 'Data is available until 25.07.2026'}
+        max={{ year: 2026, month: 7, day: 25 }}
+        onPick={() => {}}
+        onUnavailableHover={(reason) => reasons.push(reason)}
+      />,
+    )
+    const day = screen.getByRole('gridcell', { name: 'Jul 28, 2026' })
+    expect(day).toHaveAttribute('title', 'Data is available until 25.07.2026')
+    fireEvent.mouseEnter(day)
+    fireEvent.mouseEnter(screen.getByRole('gridcell', { name: 'Jul 20, 2026' }))
+    expect(reasons).toEqual(['Data is available until 25.07.2026', undefined])
+  })
+
+  it('picks a whole month or quarter from the months panel, and extends with Shift', () => {
+    const picks: Array<RangeSelection> = []
+    let draft = {}
+    const { unmount } = render(() =>
+      <Calendar {...baseProps} draft={draft} onPick={(selection) => { picks.push(selection); draft = selection.draft }} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Choose month: July 2026' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mar' }))
+    expect(picks.at(-1)?.complete).toEqual({ start: { year: 2026, month: 3, day: 1 }, end: { year: 2026, month: 3, day: 31 } })
+    // A plain pick returns to the day grid on the chosen month.
+    expect(screen.getAllByRole('grid')[0]).toHaveAccessibleName('Calendar, March 2026')
+    unmount()
+
+    render(() =>
+      <Calendar
+        {...baseProps}
+        draft={{ start: { year: 2026, month: 1, day: 1 }, end: { year: 2026, month: 1, day: 31 } }}
+        onPick={(selection) => picks.push(selection)}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Choose month: January 2026' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Q2' }))
+    expect(picks.at(-1)?.complete).toEqual({ start: { year: 2026, month: 4, day: 1 }, end: { year: 2026, month: 6, day: 30 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Choose month: April 2026' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Q2' }), { shiftKey: true })
+    // Shift keeps the January start and stays on the panel for the next pick.
+    expect(picks.at(-1)?.complete).toEqual({ start: { year: 2026, month: 1, day: 1 }, end: { year: 2026, month: 6, day: 30 } })
+    expect(screen.getByRole('button', { name: 'Q2' })).toBeInTheDocument()
   })
 
   it('announces range completion through the live region', () => {
@@ -930,6 +978,101 @@ describe('FilterBar runtime integration', () => {
     expect(window.location.search).toBe('')
   })
 
+  it('fills both bounds from a pasted range, in any common spelling', async () => {
+    window.history.replaceState(null, '', '/dash')
+    render(() =><FiltersFixture fetcher={presetlessFetcher([])} />)
+    fireEvent.click(await screen.findByRole('button', { name: /Change period/ }))
+    await screen.findByRole('dialog')
+
+    const from = screen.getByLabelText('From')
+    fireEvent.paste(from, { clipboardData: { getData: () => '31.03.25 – 2025-01-01' } })
+    expect(from).toHaveValue('01.01.2025')
+    expect(screen.getByLabelText('To')).toHaveValue('31.03.2025')
+
+    // A single date fills only the field it was pasted into.
+    fireEvent.paste(screen.getByLabelText('To'), { clipboardData: { getData: () => '2025-02-15' } })
+    expect(screen.getByLabelText('To')).toHaveValue('15.02.2025')
+    expect(from).toHaveValue('01.01.2025')
+  })
+
+  it('swaps an end typed before the start, and clears an end a new start passes', async () => {
+    window.history.replaceState(null, '', '/dash')
+    render(() =><FiltersFixture fetcher={presetlessFetcher([])} />)
+    fireEvent.click(await screen.findByRole('button', { name: /Change period/ }))
+    await screen.findByRole('dialog')
+    const from = screen.getByLabelText('From')
+    const to = screen.getByLabelText('To')
+
+    // Applied 01.01.2026 – 22.07.2026; an end before the start swaps the bounds.
+    fireEvent.input(to, { target: { value: '01.12.2025' } })
+    expect(from).toHaveValue('01.12.2025')
+    expect(to).toHaveValue('01.01.2026')
+
+    // A start after the end begins a new range: the stale end clears.
+    fireEvent.input(from, { target: { value: '01.03.2026' } })
+    expect(from).toHaveValue('01.03.2026')
+    expect(to).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
+  })
+
+  it('steps the date part under the caret with ArrowUp/ArrowDown', async () => {
+    window.history.replaceState(null, '', '/dash')
+    render(() =><FiltersFixture fetcher={presetlessFetcher([])} />)
+    fireEvent.click(await screen.findByRole('button', { name: /Change period/ }))
+    await screen.findByRole('dialog')
+    const from = screen.getByLabelText<HTMLInputElement>('From')
+
+    from.setSelectionRange(8, 8)
+    fireEvent.keyDown(from, { key: 'ArrowDown' })
+    expect(from).toHaveValue('01.01.2025')
+    from.setSelectionRange(4, 4)
+    fireEvent.keyDown(from, { key: 'ArrowUp' })
+    expect(from).toHaveValue('01.02.2025')
+    from.setSelectionRange(1, 1)
+    fireEvent.keyDown(from, { key: 'ArrowDown' })
+    expect(from).toHaveValue('31.01.2025')
+  })
+
+  it('applies the draft with Ctrl/Cmd+Enter from anywhere in the popover', async () => {
+    window.history.replaceState(null, '', '/dash')
+    render(() =><FiltersFixture fetcher={presetlessFetcher([])} />)
+    fireEvent.click(await screen.findByRole('button', { name: /Change period/ }))
+    const dialog = await screen.findByRole('dialog')
+
+    fireEvent.input(screen.getByLabelText('From'), { target: { value: '05.03.2026' } })
+    fireEvent.keyDown(within(dialog).getByRole('gridcell', { name: 'Mar 5, 2026' }), { key: 'Enter', metaKey: true })
+    expect(window.location.search).toBe('?ActualRangeStart=2026-03-05&ActualRangeEnd=2026-07-22')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('marks the preset a typed draft equals', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 6, 22, 12))
+    try {
+      window.history.replaceState(null, '', '/dash')
+      render(() =><FiltersFixture fetcher={presetlessFetcher([])} />)
+      fireEvent.click(await screen.findByRole('button', { name: /Change period/ }))
+      const dialog = await screen.findByRole('dialog')
+      const lastMonth = within(dialog).getByRole('button', { name: 'Last month' })
+      expect(lastMonth).not.toHaveAttribute('data-match')
+
+      fireEvent.input(screen.getByLabelText('From'), { target: { value: '01.06.2026' } })
+      fireEvent.input(screen.getByLabelText('To'), { target: { value: '30.06.2026' } })
+      expect(lastMonth).toHaveAttribute('data-match')
+      expect(lastMonth).toHaveAttribute('aria-pressed', 'false')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows where each step arrow lands before it is pressed', async () => {
+    window.history.replaceState(null, '', '/dash')
+    render(() =><FiltersFixture fetcher={presetlessFetcher([])} />)
+    const back = await screen.findByRole('button', { name: /^Previous period/ })
+    expect(back.dataset.tip).toMatch(/^\d{2}\.\d{2}\.\d{4} – \d{2}\.\d{2}\.\d{4}$/)
+    expect(back.getAttribute('aria-label')).toContain(back.dataset.tip!)
+  })
+
   it('labels the preset rail and summarizes the open range as a day count', async () => {
     window.history.replaceState(null, '', '/dash')
     render(() =><FiltersFixture fetcher={presetlessFetcher([])} />)
@@ -1271,5 +1414,28 @@ describe('Period chips: ranges, ids and placement', () => {
     expect(within(chips).getByRole('button', { name: /Period.*01\.01\.2026 – …/ })).toBeInTheDocument()
     // Optional period: removable, and its add flow is translatable.
     expect(within(chips).getByRole('button', { name: 'Remove filter' })).toBeInTheDocument()
+  })
+})
+
+describe('period field helpers', () => {
+  it('reads one date or a range out of pasted text', () => {
+    expect(parsePastedDates('01.01.2025 – 31.12.2025')).toEqual([
+      { year: 2025, month: 1, day: 1 }, { year: 2025, month: 12, day: 31 },
+    ])
+    expect(parsePastedDates('с 1.1.25 по 31/3/2025')).toEqual([
+      { year: 2025, month: 1, day: 1 }, { year: 2025, month: 3, day: 31 },
+    ])
+    expect(parsePastedDates('2025-01-31..2025-02-28')).toEqual([
+      { year: 2025, month: 1, day: 31 }, { year: 2025, month: 2, day: 28 },
+    ])
+    expect(parsePastedDates('15032025')).toEqual([{ year: 2025, month: 3, day: 15 }])
+    expect(parsePastedDates('31.02.2025, 1234')).toEqual([])
+  })
+
+  it('steps the day, month or year under the caret', () => {
+    const date = { year: 2024, month: 1, day: 31 }
+    expect(stepDateSegment(date, 1, 1)).toEqual({ year: 2024, month: 2, day: 1 })
+    expect(stepDateSegment(date, 4, 1)).toEqual({ year: 2024, month: 2, day: 29 })
+    expect(stepDateSegment(date, 8, -1)).toEqual({ year: 2023, month: 1, day: 31 })
   })
 })

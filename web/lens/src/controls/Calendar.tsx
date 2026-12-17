@@ -41,6 +41,10 @@ export interface CalendarProps {
    */
   reveal?: CalendarDate
   onPick: (selection: RangeSelection) => void
+  /** Why a day outside min/max cannot be picked («Data is available from …»). */
+  describeUnavailable?: (date: CalendarDate) => string | undefined
+  /** Reports that reason while the pointer rests on such a day, undefined after. */
+  onUnavailableHover?: (reason: string | undefined) => void
   translate: (key: string, fallback: string, vars?: TranslationVars) => string
 }
 
@@ -175,6 +179,8 @@ export function Calendar(props: CalendarProps) {
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
+    // Ctrl/Cmd+Enter belongs to the popover (apply), not to the focused day.
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) return
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       pick(focused())
@@ -237,12 +243,44 @@ export function Calendar(props: CalendarProps) {
     (props.min !== undefined && year < props.min.year) || (props.max !== undefined && year > props.max.year)
   )
 
-  const pickMonth = (month: number) => {
-    const target = { year: panelYear(), month, day: 1 }
-    setVisibleMonth(target)
-    setFocused((current) => clampDate({ ...target, day: Math.min(current.day, daysInMonth(panelYear(), month)) }, props.min, props.max))
-    setAnnouncement(monthLabel(props.locale, panelYear(), month))
+  /**
+   * A month (or a quarter: three months) picked in the jump panel is chosen
+   * whole — the unit insurance periods are actually cut on, which otherwise
+   * took a click on the 1st, a page through the grid and a click on the 30th.
+   * Shift extends the current draft to cover it instead, and keeps the panel
+   * open so «January to May» is two clicks; a plain pick shows the result on
+   * the day grid.
+   */
+  const pickMonths = (first: number, count: number, extend: boolean) => {
+    const year = panelYear()
+    const monthStart = clampDate({ year, month: first, day: 1 }, props.min, props.max)
+    const last = first + count - 1
+    const monthEnd = clampDate({ year, month: last, day: daysInMonth(year, last) }, props.min, props.max)
+    let start = monthStart
+    let end = monthEnd
+    const draftEnd = props.draft.end ?? props.draft.start
+    if (extend && props.draft.start && draftEnd) {
+      if (compareDates(props.draft.start, start) < 0) start = props.draft.start
+      if (compareDates(draftEnd, end) > 0) end = draftEnd
+    }
+    setAnnouncement(props.translate('calendar.announceRange', 'Selected {start} to {end}', {
+      start: dayLabel(props.locale, start),
+      end: dayLabel(props.locale, end),
+    }))
+    props.onPick({ draft: { start, end }, complete: { start, end } })
+    if (extend) return
+    setVisibleMonth({ year, month: first, day: 1 })
+    setFocused(start)
     setView('days')
+  }
+
+  /** The month cell lies wholly inside the draft range. */
+  const monthChosen = (year: number, month: number) => {
+    const { start, end } = props.draft
+    if (!start || !end) return false
+    const first = clampDate({ year, month, day: 1 }, props.min, props.max)
+    const last = clampDate({ year, month, day: daysInMonth(year, month) }, props.min, props.max)
+    return compareDates(start, first) <= 0 && compareDates(end, last) >= 0
   }
 
   const jumpHeading = createMemo(() => {
@@ -262,7 +300,7 @@ export function Calendar(props: CalendarProps) {
       when={view() === 'days'}
       fallback={
         <div class="lens-calendar" data-panes={paneCount()} data-view={view()}>
-          <div class="lens-calendar-jump">
+          <div class="lens-calendar-jump" data-view={view()}>
             <div class="lens-calendar-header">
               <span class="lens-calendar-nav-group">
                 <button
@@ -311,18 +349,38 @@ export function Calendar(props: CalendarProps) {
                   </For>
                 }
               >
-                <For each={monthNames}>
-                  {(name, index) => (
-                    <button
-                      aria-pressed={panelYear() === visibleMonth().year && index() + 1 === visibleMonth().month}
-                      class="lens-calendar-jump-cell"
-                      disabled={monthDisabled(panelYear(), index() + 1)}
-                      onClick={() => pickMonth(index() + 1)}
-                      type="button"
-                    >
-                      {name}
-                    </button>
-                  )}
+                {/* Each row of three months is a quarter, so the row leads with
+                    the quarter itself: one click takes all three. */}
+                <For each={[1, 2, 3, 4]}>
+                  {(quarter) => {
+                    const first = (quarter - 1) * 3 + 1
+                    return (
+                      <>
+                        <button
+                          aria-pressed={[0, 1, 2].every((offset) => monthChosen(panelYear(), first + offset))}
+                          class="lens-calendar-jump-cell lens-calendar-jump-quarter"
+                          disabled={[0, 1, 2].every((offset) => monthDisabled(panelYear(), first + offset))}
+                          onClick={(event) => pickMonths(first, 3, event.shiftKey)}
+                          type="button"
+                        >
+                          {props.translate('calendar.quarter', 'Q{quarter}', { quarter })}
+                        </button>
+                        <For each={monthNames.slice(first - 1, first + 2)}>
+                          {(name, index) => (
+                            <button
+                              aria-pressed={monthChosen(panelYear(), first + index())}
+                              class="lens-calendar-jump-cell"
+                              disabled={monthDisabled(panelYear(), first + index())}
+                              onClick={(event) => pickMonths(first + index(), 1, event.shiftKey)}
+                              type="button"
+                            >
+                              {name}
+                            </button>
+                          )}
+                        </For>
+                      </>
+                    )
+                  }}
                 </For>
               </Show>
             </div>
@@ -336,7 +394,10 @@ export function Calendar(props: CalendarProps) {
         <div
           class="lens-calendar-panes"
           onKeyDown={onKeyDown}
-          onMouseLeave={() => setHover(undefined)}
+          onMouseLeave={() => {
+            setHover(undefined)
+            props.onUnavailableHover?.(undefined)
+          }}
           ref={(el) => { panesRef = el }}
         >
           <For each={paneMonths()}>
@@ -421,6 +482,7 @@ export function Calendar(props: CalendarProps) {
                                 ? sameDate(cell.date, focused())
                                 : sameDate(cell.date, fallbackTab())
                               const cellDisabled = disabled(cell.date)
+                              const reason = cellDisabled ? props.describeUnavailable?.(cell.date) : undefined
                               return (
                                 <button
                                   aria-disabled={cellDisabled || undefined}
@@ -432,12 +494,15 @@ export function Calendar(props: CalendarProps) {
                                   data-focused={isFocusCell() || undefined}
                                   data-state={state() === 'none' ? undefined : state()}
                                   data-today={sameDate(cell.date, resolvedToday()) ? true : undefined}
-                                  disabled={cellDisabled}
                                   onClick={() => pick(cell.date)}
                                   onFocus={() => setFocused(cell.date)}
-                                  onMouseEnter={() => setHover(cellDisabled ? undefined : cell.date)}
+                                  onMouseEnter={() => {
+                                    setHover(cellDisabled ? undefined : cell.date)
+                                    props.onUnavailableHover?.(reason)
+                                  }}
                                   role="gridcell"
                                   tabIndex={isFocusCell() ? 0 : -1}
+                                  title={reason}
                                   type="button"
                                 >
                                   <span class="lens-calendar-day-label">{cell.date.day}</span>

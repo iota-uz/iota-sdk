@@ -286,7 +286,6 @@ func RuntimeI18nDefaults() map[string]string {
 		I18nPanelFormulaError:                   "The formula could not be displayed.",
 		I18nPanelFormulaVariables:               "Variables",
 		I18nPanelFormulaSource:                  "Source",
-		I18nPanelFormulaVersion:                 "Methodology v{version} · {date}",
 		I18nPanelFormulaNoValue:                 "no data",
 		I18nPanelFormulaPerRow:                  "Each row's ƒ shows the values behind that row",
 		I18nPanelFormulaView:                    "Formula view",
