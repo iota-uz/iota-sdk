@@ -1,7 +1,9 @@
 package controllers_test
 
 import (
+	"bytes"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
@@ -317,6 +320,70 @@ func TestUsersController_Update_PersistsDirectPermissions(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, updatedUser.Permissions(), 1)
 	assert.Equal(t, permissions.UploadRead.Name(), updatedUser.Permissions()[0].Name())
+}
+
+// The edit form applies the chosen avatar, and the upload is still verified on
+// save: a non-image upload or an upload of another tenant is refused and the
+// stored avatar is left untouched.
+func TestUsersController_Update_AppliesAvatar(t *testing.T) {
+	t.Parallel()
+
+	suite := itf.NewSuiteBuilder(t).
+		WithComponents(modules.Components()...).
+		AsUser(permissions.UserRead, permissions.UserUpdate, permissions.UploadRead).
+		Build()
+	persistAdministrativeTestActor(t, suite, permissions.UserRead, permissions.UserUpdate, permissions.UploadRead)
+
+	controller := controllers.NewUsersController(
+		suite.Env().App,
+		controllers.WithUserControllerBasePath("/users"),
+		controllers.WithUserControllerPermissionSchema(defaults.PermissionSchema()),
+	)
+	suite.Register(controller)
+
+	ctx := suite.Env().Ctx
+	targetUser := createTargetUserForControllerTest(t, suite, "user-avatar-edit@test.com")
+	require.Zero(t, targetUser.AvatarID())
+
+	uploadService := itf.GetService[services.UploadService](suite.Env())
+	picture, err := uploadService.Create(ctx, &upload.CreateDTO{Profile: upload.ProfileRasterImage, Name: "avatar.png", File: bytes.NewReader(pngImage(t)), Size: len(pngImage(t))})
+	require.NoError(t, err)
+	document, err := uploadService.Create(ctx, &upload.CreateDTO{Name: "avatar.pdf", File: bytes.NewReader([]byte("%PDF-1.4\n%%EOF\n")), Size: 15})
+	require.NoError(t, err)
+	other, err := itf.GetService[services.TenantService](suite.Env()).Create(ctx, "Other Avatar Tenant", "other-avatar-tenant.example")
+	require.NoError(t, err)
+	foreign, err := uploadService.Create(composables.WithTenantID(ctx, other.ID()), &upload.CreateDTO{Profile: upload.ProfileRasterImage, Name: "foreign.png", File: bytes.NewReader(pngImage(t)), Size: len(pngImage(t))})
+	require.NoError(t, err)
+
+	userService := itf.GetService[services.UserService](suite.Env())
+	save := func(avatarID uint) *itf.Response {
+		t.Helper()
+		return suite.POST(fmt.Sprintf("/users/%d", targetUser.ID())).
+			FormFields(map[string]interface{}{
+				"FirstName":  targetUser.FirstName(),
+				"LastName":   targetUser.LastName(),
+				"MiddleName": targetUser.MiddleName(),
+				"Email":      targetUser.Email().Value(),
+				"Language":   string(targetUser.UILanguage()),
+				"AvatarID":   avatarID,
+			}).
+			Expect(t)
+	}
+	avatarOf := func() uint {
+		t.Helper()
+		current, err := userService.GetByID(ctx, targetUser.ID())
+		require.NoError(t, err)
+		return current.AvatarID()
+	}
+
+	save(picture.ID()).Status(http.StatusFound)
+	assert.Equal(t, picture.ID(), avatarOf())
+
+	assert.Contains(t, save(document.ID()).Status(http.StatusOK).Body(), "The avatar must be an image")
+	assert.Equal(t, picture.ID(), avatarOf(), "a non-image upload never becomes the avatar")
+
+	assert.Contains(t, save(foreign.ID()).Status(http.StatusOK).Body(), "The avatar must be an image")
+	assert.Equal(t, picture.ID(), avatarOf(), "an upload of another tenant never becomes the avatar")
 }
 
 func TestUsersController_Update_InvalidFormPreservesSubmittedPermissions(t *testing.T) {
