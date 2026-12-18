@@ -176,7 +176,11 @@ Guard an action; the children render only when the user holds the permission:
 - Realtime rows render the same controls as the HTTP page when the code that
   broadcasts them installs the Handler on each recipient's context
   (`accessrequest.WithHandler`, one state cache per recipient); the core
-  users list does so for a Handler provided in the container.
+  users list does so for a Handler provided in the container. Build the row
+  for each recipient too, with the rule the HTTP page applies to that user:
+  the core users list checks `PrivilegeGrantPolicy.CanManageUser` per
+  recipient, so a recipient's own record, or a user holding more than the
+  recipient, offers neither Edit nor a request for it.
 - `auth.Guard` is unchanged and still hides protected content entirely; use it
   for data, `Action` for operations.
 - `accessrequest.Control(ControlProps{Target, State, Variant})` is the request

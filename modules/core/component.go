@@ -453,7 +453,12 @@ func (c *component) Build(builder *composition.Builder) error {
 			if err != nil {
 				return nil, err
 			}
-			updates := controllers.NewUserRealtimeUpdates(app, logger)
+			policy, err := composition.Resolve[*services.PrivilegeGrantPolicy](container)
+			if err != nil {
+				return nil, err
+			}
+			// Realtime rows offer Edit only where the HTTP list does.
+			updates := controllers.NewUserRealtimeUpdates(app, logger).WithManagePolicy(policy)
 			// Realtime rows render the locked request controls of the HTTP list.
 			if composition.Has[accessrequest.Handler](container) {
 				handler, err := composition.Resolve[accessrequest.Handler](container)
