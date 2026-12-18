@@ -3,6 +3,7 @@ package sql_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -236,4 +237,79 @@ func TestSchemaDescriber_AllowlistFuncScopesQualifiedAndBareLookups(t *testing.T
 	_, err = describer.SchemaDescribe(ordinary, "finance.postings")
 	require.Error(t, err)
 	require.Empty(t, exec.queries, "a qualified lookup outside the allowlist must not reach the database")
+}
+
+// cappedCatalogExecutor answers the SchemaList catalog query like PostgreSQL
+// behind an executor with a row cap: it validates the query with the real
+// guard, honors the keyset (schema, name) bound when one is passed, and
+// returns at most limit rows with Truncated set when more remain.
+type cappedCatalogExecutor struct {
+	validator *bichatsql.SafeQueryExecutor
+	relations [][]any // sorted by schema, name
+	limit     int
+	calls     int
+}
+
+func (e *cappedCatalogExecutor) ExecuteQuery(ctx context.Context, query string, args []any, _ time.Duration) (*bichatsql.QueryResult, error) {
+	if err := e.validator.ValidateQuery(ctx, query); err != nil {
+		return nil, err
+	}
+	e.calls++
+	schemas, _ := args[0].([]string)
+	var after []string
+	if len(args) == 3 {
+		after = []string{args[1].(string), args[2].(string)}
+	}
+	result := &bichatsql.QueryResult{Columns: []string{"schema", "name", "approximate_row_count", "description", "relkind"}}
+	for _, rel := range e.relations {
+		schema, name := rel[0].(string), rel[1].(string)
+		if !slices.Contains(schemas, schema) {
+			continue
+		}
+		if after != nil && (schema < after[0] || (schema == after[0] && name <= after[1])) {
+			continue
+		}
+		if len(result.Rows) == e.limit {
+			result.Truncated = true
+			break
+		}
+		result.Rows = append(result.Rows, rel)
+	}
+	return result, nil
+}
+
+func TestSchemaLister_ListsEveryRelationPastTheExecutorRowCap(t *testing.T) {
+	t.Parallel()
+
+	var relations [][]any
+	for _, schema := range []string{"alpha", "beta", "gamma"} {
+		for i := range 90 {
+			relations = append(relations, []any{schema, fmt.Sprintf("t%03d", i), int64(1), "", "r"})
+		}
+	}
+	schemas := []string{"alpha", "beta", "gamma"}
+
+	for name, opt := range map[string]bichatsql.SchemaListerOption{
+		"static allowlist": bichatsql.WithSchemaAllowlist(schemas),
+		"allowlist func": bichatsql.WithSchemaAllowlistFunc(func(context.Context) ([]string, error) {
+			return schemas, nil
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			exec := &cappedCatalogExecutor{
+				validator: bichatsql.NewSafeQueryExecutor(nil, bichatsql.BIChatDefaults(nil)...),
+				relations: relations,
+				limit:     100,
+			}
+			tables, err := bichatsql.NewQueryExecutorSchemaLister(exec, opt).SchemaList(context.Background())
+			require.NoError(t, err)
+			require.Len(t, tables, len(relations))
+			require.Equal(t, 3, exec.calls)
+			for i, ti := range tables {
+				require.Equal(t, relations[i][0], ti.Schema)
+				require.Equal(t, relations[i][1], ti.Name)
+			}
+		})
+	}
 }
