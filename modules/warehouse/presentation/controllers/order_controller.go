@@ -160,7 +160,7 @@ func (c *OrdersController) viewModelOrders(r *http.Request) (*OrderPaginatedResp
 		return nil, errors.Wrap(err, "Error counting orders")
 	}
 	return &OrderPaginatedResponse{
-		PaginationState: pagination.New(c.basePath, paginationParams.Page, int(total), params.Limit),
+		PaginationState: pagination.NewWithQuery(c.basePath, r.URL.Query(), paginationParams.Page, int(total), params.Limit),
 		Orders:          OrdersToViewModels(entities),
 	}, nil
 }
