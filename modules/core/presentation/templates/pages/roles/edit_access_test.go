@@ -36,6 +36,13 @@ func renderRoleEdit(t *testing.T, perms ...permission.Permission) string {
 
 func renderRole(t *testing.T, page func(*EditFormProps) templ.Component, perms ...permission.Permission) string {
 	t.Helper()
+	return renderRoleAs(t, page, &viewmodels.Role{ID: "7", Name: "Accountant", CanUpdate: true, CanDelete: true}, true, perms...)
+}
+
+// renderRoleAs renders page for role, for a signed-in viewer holding perms
+// when signedIn, and with no user in the context otherwise.
+func renderRoleAs(t *testing.T, page func(*EditFormProps) templ.Component, role *viewmodels.Role, signedIn bool, perms ...permission.Permission) string {
+	t.Helper()
 	bundle := i18n.NewBundle(language.English)
 	_, err := bundle.LoadMessageFile("../../../locales/en.json")
 	require.NoError(t, err)
@@ -45,14 +52,14 @@ func renderRole(t *testing.T, page func(*EditFormProps) templ.Component, perms .
 	ctx = context.WithValue(ctx, constants.HeadKey, templ.ComponentFunc(func(context.Context, io.Writer) error { return nil }))
 	ctx = context.WithValue(ctx, constants.SidebarPropsKey, sidebar.Props{})
 	u := user.New("Test", "User", internet.MustParseEmail("test@example.com"), user.UILanguageEN, user.WithPermissions(perms))
-	ctx = context.WithValue(ctx, constants.UserKey, u)
+	if signedIn {
+		ctx = context.WithValue(ctx, constants.UserKey, u)
+	}
 	ctx = pkgaccess.WithHandler(ctx, accessrequesttest.New().Allow(
 		pkgaccess.ForPermission(permissions.RoleUpdate), pkgaccess.ForPermission(permissions.RoleDelete)))
 
 	var buf bytes.Buffer
-	require.NoError(t, page(&EditFormProps{
-		Role: &viewmodels.Role{ID: "7", Name: "Accountant", CanUpdate: true, CanDelete: true},
-	}).Render(ctx, &buf))
+	require.NoError(t, page(&EditFormProps{Role: role}).Render(ctx, &buf))
 	return buf.String()
 }
 
@@ -124,4 +131,45 @@ func TestRoleEditFormFragmentCarriesPermittedConfirmation(t *testing.T) {
 	denied := renderRole(t, EditForm, permissions.RoleRead, permissions.RoleUpdate)
 	assert.NotContains(t, denied, `hx-delete="/roles/7"`)
 	assert.NotContains(t, denied, `"open-delete-role-confirmation"`)
+}
+
+// A role that cannot be changed (a system role, or one the viewer may not
+// manage) is shown read-only whatever the viewer holds: no form, no
+// confirmation and no request, since granting a permission would not make
+// the operation possible.
+func TestRoleEditOfAnUnchangeableRoleOffersNothing(t *testing.T) {
+	t.Parallel()
+	system := &viewmodels.Role{ID: "7", Name: "Admin", Type: "system"}
+	for name, perms := range map[string][]permission.Permission{
+		"without permissions": {permissions.RoleRead},
+		"with permissions":    {permissions.RoleRead, permissions.RoleUpdate, permissions.RoleDelete},
+	} {
+		for page, render := range map[string]func(*EditFormProps) templ.Component{"page": Edit, "fragment": EditForm} {
+			html := renderRoleAs(t, render, system, true, perms...)
+			assert.Contains(t, html, `value="Admin"`, name, page)
+			assert.NotContains(t, html, `hx-post="/roles/7"`, name, page)
+			assert.NotContains(t, html, `hx-delete="/roles/7"`, name, page)
+			assert.NotContains(t, html, "open-delete-role-confirmation", name, page)
+			assert.NotContains(t, html, "data-access-locked", name, page)
+			assert.NotContains(t, html, "/access-requests", name, page)
+			assert.NotContains(t, html, `data-test-id="save-role-btn"`, name, page)
+			assert.NotContains(t, html, `data-test-id="delete-role-btn"`, name, page)
+			assert.Contains(t, html, `<fieldset class="min-w-0" disabled`, name, page)
+		}
+	}
+}
+
+// Rendered with no user in the context, the editor fragment gets the
+// read-only view: the strict check refuses what composables.CanUser would let
+// through.
+func TestRoleEditWithoutUserRendersNoForms(t *testing.T) {
+	t.Parallel()
+	role := &viewmodels.Role{ID: "7", Name: "Accountant", CanUpdate: true, CanDelete: true}
+	for page, render := range map[string]func(*EditFormProps) templ.Component{"fragment": EditForm} {
+		html := renderRoleAs(t, render, role, false)
+		assert.NotContains(t, html, `hx-post="/roles/7"`, page)
+		assert.NotContains(t, html, `hx-delete="/roles/7"`, page)
+		assert.NotContains(t, html, "open-delete-role-confirmation", page)
+		assert.Contains(t, html, `data-test-id="role-read-only"`, page)
+	}
 }

@@ -61,20 +61,21 @@ templ EditFormContentOOB(props *EditFormProps) {
 }
 
 templ userConfirmations(props *EditFormProps) {
-	if composables.CanUser(ctx, permissions.UserDelete) == nil {
+	if canDeleteUser(ctx, props) {
 		@deleteUser(props)
 	}
-	if props.User.CanUpdate && composables.CanUser(ctx, permissions.UserUpdateBlockStatus) == nil {
+	if canUnblockUser(ctx, props.User) {
 		@unblockUser(props)
 	}
 }
 
-// EditFormInner is the user editor. Only a user who may update users gets
-// the save form; any other user gets the same fields as a read-only view,
-// with no form or URL that would update the user.
+// EditFormInner is the user editor. Only a signed-in user who may update
+// users gets the save form, and only for a user that can be changed; any
+// other user gets the same fields as a read-only view, with no form or URL
+// that would update the user.
 templ EditFormInner(props *EditFormProps) {
 	{{ updateURL := templ.URL(fmt.Sprintf("/users/%s", props.User.ID)) }}
-	if composables.CanUser(ctx, permissions.UserUpdate) == nil {
+	if canSaveUser(ctx, props.User) {
 		<form
 			id="save-form"
 			method="post"
@@ -99,13 +100,13 @@ templ editFormBody(props *EditFormProps, canSave bool) {
 	{{ uploads := useUploads(props.User) }}
 	{{ blockDrawerURL := templ.URL(fmt.Sprintf("/users/%s/block/drawer", props.User.ID)) }}
 	<div class="flex-1 overflow-y-auto p-4 md:p-6">
-		if !canSave {
-			<div role="status" aria-live="polite" data-test-id="authorization-read-only-notice" class="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-				{ pageCtx.T("Authorization.Notices.ReadOnly") }
-			</div>
-		} else if !props.User.CanUpdate {
+		if !props.User.CanUpdate {
 			<div role="status" aria-live="polite" data-test-id="authorization-read-only-notice" class="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
 				{ pageCtx.T("Authorization.Notices.ReadOnlyTarget") }
+			</div>
+		} else if !canSave {
+			<div role="status" aria-live="polite" data-test-id="authorization-read-only-notice" class="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+				{ pageCtx.T("Authorization.Notices.ReadOnly") }
 			</div>
 		}
 		if props.User.IsBlocked {
@@ -302,50 +303,43 @@ templ editFormBody(props *EditFormProps, canSave bool) {
 				</button>
 			}
 		}
-		if props.User.CanUpdate {
+		// The locked control names the operation the button would perform:
+		// Unblock for a blocked user, Block otherwise. A user that cannot be
+		// blocked offers neither the button nor a request for it.
+		if props.User.CanUpdate && props.User.IsBlocked {
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserUpdateBlockStatus}, Label: pageCtx.T("Users.Unblock.Button"), Compact: true}) {
+				<button
+					type="button"
+					class="btn btn-success flex items-center gap-2"
+					@click="$dispatch('open-unblock-user-confirmation')"
+					data-testid="unblock-user-btn"
+				>
+					@icons.Check(icons.Props{Size: "20"})
+					<span>{ pageCtx.T("Users.Unblock.Button") }</span>
+				</button>
+			}
+		} else if props.User.CanUpdate && props.User.CanBeBlocked {
 			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserUpdateBlockStatus}, Label: pageCtx.T("Users.Block.Button"), Compact: true}) {
-				if !props.User.IsBlocked {
-					<button
-						type="button"
-						class="btn btn-warning flex items-center gap-2"
-						hx-get={ string(blockDrawerURL) }
-						hx-target="#view-drawer"
-						hx-swap="innerHTML"
-						disabled?={ !props.User.CanBeBlocked }
-					>
-						@icons.Prohibit(icons.Props{Size: "20"})
-						<span>{ pageCtx.T("Users.Block.Button") }</span>
-					</button>
-				} else {
-					<button
-						type="button"
-						class="btn btn-success flex items-center gap-2"
-						@click="$dispatch('open-unblock-user-confirmation')"
-					>
-						@icons.Check(icons.Props{Size: "20"})
-						<span>{ pageCtx.T("Users.Unblock.Button") }</span>
-					</button>
-				}
+				<button
+					type="button"
+					class="btn btn-warning flex items-center gap-2"
+					hx-get={ string(blockDrawerURL) }
+					hx-target="#view-drawer"
+					hx-swap="innerHTML"
+					data-testid="block-user-btn"
+				>
+					@icons.Prohibit(icons.Props{Size: "20"})
+					<span>{ pageCtx.T("Users.Block.Button") }</span>
+				</button>
 			}
 		}
-		@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserDelete}, Label: pageCtx.T("Delete"), Compact: true}) {
-			if !props.CanDelete {
+		// A user that cannot be deleted or changed offers neither the
+		// operation nor a request for it: granting the permission would not
+		// make it possible. A user who holds the permission still sees why.
+		if props.CanDelete {
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserDelete}, Label: pageCtx.T("Delete"), Compact: true}) {
 				@button.Danger(button.Props{
-					Disabled: true,
-					Size:     button.SizeMD,
-					Attrs: templ.Attributes{
-						"type":          "button",
-						"@click":        "$dispatch('open-delete-user-confirmation')",
-						"id":            "delete-user-btn",
-						"x-tooltip.raw": pageCtx.T("Users.Delete.NotAllowed"),
-					},
-				}) {
-					{ pageCtx.T("Delete") }
-				}
-			} else {
-				@button.Danger(button.Props{
-					Disabled: false,
-					Size:     button.SizeMD,
+					Size: button.SizeMD,
 					Attrs: templ.Attributes{
 						"type":   "button",
 						"@click": "$dispatch('open-delete-user-confirmation')",
@@ -355,18 +349,31 @@ templ editFormBody(props *EditFormProps, canSave bool) {
 					{ pageCtx.T("Delete") }
 				}
 			}
-		}
-		@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserUpdate}, Label: pageCtx.T("Save"), Compact: true}) {
-			@button.Primary(button.Props{
-				Disabled: !props.User.CanUpdate,
+		} else if composables.CanUserStrict(ctx, permissions.UserDelete) == nil {
+			@button.Danger(button.Props{
+				Disabled: true,
 				Size:     button.SizeMD,
 				Attrs: templ.Attributes{
-					"name":  "_action",
-					"value": "save",
-					"id":    "save-btn",
+					"type":          "button",
+					"id":            "delete-user-btn",
+					"x-tooltip.raw": pageCtx.T("Users.Delete.NotAllowed"),
 				},
 			}) {
-				{ pageCtx.T("Save") }
+				{ pageCtx.T("Delete") }
+			}
+		}
+		if props.User.CanUpdate {
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserUpdate}, Label: pageCtx.T("Save"), Compact: true}) {
+				@button.Primary(button.Props{
+					Size: button.SizeMD,
+					Attrs: templ.Attributes{
+						"name":  "_action",
+						"value": "save",
+						"id":    "save-btn",
+					},
+				}) {
+					{ pageCtx.T("Save") }
+				}
 			}
 		}
 	</div>

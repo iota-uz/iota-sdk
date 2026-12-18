@@ -41,48 +41,50 @@ templ EditForm(props *EditFormProps) {
 		<div
 			class="h-16 md:h-20 shadow-t-lg border-t w-full flex items-center justify-end px-4 md:px-8 bg-surface-300 border-t-primary mt-auto gap-4"
 		>
-			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.PositionDelete}, Label: pageCtx.T("Delete"), Compact: true}) {
-				<form
-					id="delete-form"
-					hx-delete={ fmt.Sprintf("/positions/%s", props.Position.ID) }
-					hx-trigger="submit"
-					hx-indicator="#delete-position-btn"
-				>
-					@button.Danger(button.Props{
-						Disabled: !props.Position.CanDelete,
-						Size:     button.SizeMD,
-						Class:    "justify-center",
-						Attrs: templ.Attributes{
-							"type": "submit",
-							"id":   "delete-position-btn",
-						},
-					}) {
-						{ pageCtx.T("Delete") }
-					}
-				</form>
+			if props.Position.CanDelete {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.PositionDelete}, Label: pageCtx.T("Delete"), Compact: true}) {
+					<form
+						id="delete-form"
+						hx-delete={ fmt.Sprintf("/positions/%s", props.Position.ID) }
+						hx-trigger="submit"
+						hx-indicator="#delete-position-btn"
+					>
+						@button.Danger(button.Props{
+							Size:  button.SizeMD,
+							Class: "justify-center",
+							Attrs: templ.Attributes{
+								"type": "submit",
+								"id":   "delete-position-btn",
+							},
+						}) {
+							{ pageCtx.T("Delete") }
+						}
+					</form>
+				}
 			}
-			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.PositionUpdate}, Label: pageCtx.T("Save"), Compact: true}) {
-				<form
-					id="save-form"
-					method="post"
-					hx-post={ fmt.Sprintf("/positions/%s", props.Position.ID) }
-					hx-indicator="#save-btn"
-					hx-target="#edit-content"
-					hx-swap="outerHTML"
-				>
-					@button.Primary(button.Props{
-						Disabled: !props.Position.CanUpdate,
-						Size:     button.SizeMD,
-						Class:    "bg-[#695eff] hover:bg-[#544bcc] text-white justify-center",
-						Attrs: templ.Attributes{
-							"name":  "_action",
-							"value": "save",
-							"id":    "save-btn",
-						},
-					}) {
-						{ pageCtx.T("Save") }
-					}
-				</form>
+			if props.Position.CanUpdate {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.PositionUpdate}, Label: pageCtx.T("Save"), Compact: true}) {
+					<form
+						id="save-form"
+						method="post"
+						hx-post={ fmt.Sprintf("/positions/%s", props.Position.ID) }
+						hx-indicator="#save-btn"
+						hx-target="#edit-content"
+						hx-swap="outerHTML"
+					>
+						@button.Primary(button.Props{
+							Size:  button.SizeMD,
+							Class: "bg-[#695eff] hover:bg-[#544bcc] text-white justify-center",
+							Attrs: templ.Attributes{
+								"name":  "_action",
+								"value": "save",
+								"id":    "save-btn",
+							},
+						}) {
+							{ pageCtx.T("Save") }
+						}
+					</form>
+				}
 			}
 		</div>
 	</div>

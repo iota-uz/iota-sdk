@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/a-h/templ"
@@ -37,6 +38,19 @@ func renderUserEdit(t *testing.T, perms ...permission.Permission) string {
 
 func renderUser(t *testing.T, page func(*EditFormProps) templ.Component, perms ...permission.Permission) string {
 	t.Helper()
+	return renderUserAs(t, page, &EditFormProps{
+		User: &viewmodels.User{
+			ID: "42", FirstName: "Jane", LastName: "Doe", Email: "jane@example.com",
+			CanUpdate: true, CanDelete: true, CanBeBlocked: true, IsBlocked: true, BlockReason: "Audit",
+		},
+		CanDelete: true,
+	}, true, perms...)
+}
+
+// renderUserAs renders page for props, for a signed-in viewer holding perms
+// when signedIn, and with no user in the context otherwise.
+func renderUserAs(t *testing.T, page func(*EditFormProps) templ.Component, props *EditFormProps, signedIn bool, perms ...permission.Permission) string {
+	t.Helper()
 	bundle := i18n.NewBundle(language.English)
 	_, err := bundle.LoadMessageFile("../../../locales/en.json")
 	require.NoError(t, err)
@@ -46,7 +60,9 @@ func renderUser(t *testing.T, page func(*EditFormProps) templ.Component, perms .
 	ctx = context.WithValue(ctx, constants.HeadKey, templ.ComponentFunc(func(context.Context, io.Writer) error { return nil }))
 	ctx = context.WithValue(ctx, constants.SidebarPropsKey, sidebar.Props{})
 	viewer := user.New("Test", "Viewer", internet.MustParseEmail("viewer@example.com"), user.UILanguageEN, user.WithPermissions(perms))
-	ctx = context.WithValue(ctx, constants.UserKey, viewer)
+	if signedIn {
+		ctx = context.WithValue(ctx, constants.UserKey, viewer)
+	}
 	ctx = pkgaccess.WithHandler(ctx, accessrequesttest.New().Allow(
 		pkgaccess.ForPermission(permissions.UserUpdate),
 		pkgaccess.ForPermission(permissions.UserDelete),
@@ -54,13 +70,7 @@ func renderUser(t *testing.T, page func(*EditFormProps) templ.Component, perms .
 	))
 
 	var buf bytes.Buffer
-	require.NoError(t, page(&EditFormProps{
-		User: &viewmodels.User{
-			ID: "42", FirstName: "Jane", LastName: "Doe", Email: "jane@example.com",
-			CanUpdate: true, CanDelete: true, IsBlocked: true, BlockReason: "Audit",
-		},
-		CanDelete: true,
-	}).Render(ctx, &buf))
+	require.NoError(t, page(props).Render(ctx, &buf))
 	return buf.String()
 }
 
@@ -152,4 +162,90 @@ func TestUserEditFormFragmentCarriesPermittedConfirmations(t *testing.T) {
 		assert.NotContains(t, denied, `hx-delete="/users/42"`, name)
 		assert.NotContains(t, denied, "/users/42/unblock", name)
 	}
+}
+
+func systemUserProps(blocked bool) *EditFormProps {
+	return &EditFormProps{User: &viewmodels.User{
+		ID: "42", FirstName: "System", LastName: "User", Email: "system@example.com", Type: "system", IsBlocked: blocked,
+	}}
+}
+
+// A user that cannot be changed (a system user, or one the viewer may not
+// manage) is shown read-only whatever the viewer holds: no form, no handler,
+// no confirmation and no request, since granting a permission would not make
+// the operation possible.
+func TestUserEditOfAnUnchangeableUserOffersNothing(t *testing.T) {
+	t.Parallel()
+	for name, perms := range map[string][]permission.Permission{
+		"without permissions": {permissions.UserRead},
+		"with permissions":    {permissions.UserRead, permissions.UserUpdate, permissions.UserDelete, permissions.UserUpdateBlockStatus},
+	} {
+		for _, blocked := range []bool{false, true} {
+			for page, render := range map[string]func(*EditFormProps) templ.Component{"page": Edit, "fragment": EditFormContentOOB} {
+				html := renderUserAs(t, render, systemUserProps(blocked), true, perms...)
+				assert.Contains(t, html, `value="System"`, name, page)
+				assert.NotContains(t, html, `hx-post="/users/42"`, name, page)
+				assert.NotContains(t, html, `hx-delete="/users/42"`, name, page)
+				assert.NotContains(t, html, "open-delete-user-confirmation", name, page)
+				assert.NotContains(t, html, "/users/42/unblock", name, page)
+				assert.NotContains(t, html, "open-unblock-user-confirmation", name, page)
+				assert.NotContains(t, html, "/users/42/block/drawer", name, page)
+				assert.NotContains(t, html, "/users/42/temporary-password", name, page)
+				assert.NotContains(t, html, "data-access-locked", name, page)
+				assert.NotContains(t, html, "/access-requests", name, page)
+				assert.NotContains(t, html, `id="save-btn"`, name, page)
+			}
+		}
+	}
+}
+
+// Rendered with no user in the context, the editor fragments get the
+// read-only view with no save, delete or unblock handler.
+func TestUserEditWithoutUserRendersNoForms(t *testing.T) {
+	t.Parallel()
+	for page, render := range map[string]func(*EditFormProps) templ.Component{"fragment": EditForm, "oob fragment": EditFormContentOOB} {
+		html := renderUserAs(t, render, &EditFormProps{
+			User: &viewmodels.User{
+				ID: "42", FirstName: "Jane", CanUpdate: true, CanDelete: true, CanBeBlocked: true, IsBlocked: true,
+			},
+			CanDelete: true,
+		}, false)
+		assert.NotContains(t, html, `hx-post="/users/42"`, page)
+		assert.NotContains(t, html, `hx-delete="/users/42"`, page)
+		assert.NotContains(t, html, "open-delete-user-confirmation", page)
+		assert.NotContains(t, html, "/users/42/unblock", page)
+		assert.Contains(t, html, `data-testid="user-read-only"`, page)
+	}
+}
+
+// The locked block-status control names the operation the button performs:
+// Unblock for a blocked user, Block for an active one.
+func TestUserEditLockedBlockStatusNamesTheOperation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		blocked bool
+		want    string
+		notWant string
+	}{
+		{blocked: true, want: "Unblock User", notWant: "Block User<"},
+		{blocked: false, want: "Block User", notWant: "Unblock User"},
+	} {
+		html := renderUserAs(t, Edit, &EditFormProps{User: &viewmodels.User{
+			ID: "42", FirstName: "Jane", CanUpdate: true, CanBeBlocked: true, IsBlocked: tc.blocked,
+		}}, true, permissions.UserRead)
+		locked := lockedControl(t, html, permissions.UserUpdateBlockStatus.Name())
+		assert.Contains(t, locked, tc.want, "blocked=%v", tc.blocked)
+		assert.NotContains(t, locked, tc.notWant, "blocked=%v", tc.blocked)
+	}
+}
+
+// lockedControl returns the markup of the locked control for action.
+func lockedControl(t *testing.T, html, action string) string {
+	t.Helper()
+	marker := `data-access-locked="` + action + `"`
+	start := strings.Index(html, marker)
+	require.GreaterOrEqual(t, start, 0, "no locked control for %s", action)
+	end := strings.Index(html[start:], "</a>")
+	require.Positive(t, end)
+	return html[start : start+end]
 }

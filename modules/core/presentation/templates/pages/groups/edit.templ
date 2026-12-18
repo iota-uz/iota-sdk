@@ -61,48 +61,50 @@ templ EditForm(props *EditFormProps) {
 		<div
 			class="h-16 md:h-20 shadow-t-lg border-t w-full flex items-center justify-end px-4 md:px-8 bg-surface-300 border-t-primary mt-auto gap-4"
 		>
-			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.GroupDelete}, Label: pageCtx.T("Delete"), Compact: true}) {
-				<form
-					id="delete-form"
-					hx-delete={ fmt.Sprintf("/groups/%s", props.Group.ID) }
-					hx-trigger="submit"
-					hx-indicator="#delete-group-btn"
-				>
-					@button.Danger(button.Props{
-						Disabled: !props.Group.CanDelete,
-						Size:     button.SizeMD,
-						Class:    "justify-center",
-						Attrs: templ.Attributes{
-							"type": "submit",
-							"id":   "delete-group-btn",
-						},
-					}) {
-						{ pageCtx.T("Delete") }
-					}
-				</form>
+			if props.Group.CanDelete {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.GroupDelete}, Label: pageCtx.T("Delete"), Compact: true}) {
+					<form
+						id="delete-form"
+						hx-delete={ fmt.Sprintf("/groups/%s", props.Group.ID) }
+						hx-trigger="submit"
+						hx-indicator="#delete-group-btn"
+					>
+						@button.Danger(button.Props{
+							Size:  button.SizeMD,
+							Class: "justify-center",
+							Attrs: templ.Attributes{
+								"type": "submit",
+								"id":   "delete-group-btn",
+							},
+						}) {
+							{ pageCtx.T("Delete") }
+						}
+					</form>
+				}
 			}
-			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.GroupUpdate}, Label: pageCtx.T("Save"), Compact: true}) {
-				<form
-					id="save-form"
-					method="post"
-					hx-post={ fmt.Sprintf("/groups/%s", props.Group.ID) }
-					hx-indicator="#save-btn"
-					hx-target="#edit-content"
-					hx-swap="outerHTML"
-				>
-					@button.Primary(button.Props{
-						Disabled: !props.Group.CanUpdate,
-						Size:     button.SizeMD,
-						Class:    "bg-[#695eff] hover:bg-[#544bcc] text-white justify-center",
-						Attrs: templ.Attributes{
-							"name":  "_action",
-							"value": "save",
-							"id":    "save-btn",
-						},
-					}) {
-						{ pageCtx.T("Save") }
-					}
-				</form>
+			if props.Group.CanUpdate {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.GroupUpdate}, Label: pageCtx.T("Save"), Compact: true}) {
+					<form
+						id="save-form"
+						method="post"
+						hx-post={ fmt.Sprintf("/groups/%s", props.Group.ID) }
+						hx-indicator="#save-btn"
+						hx-target="#edit-content"
+						hx-swap="outerHTML"
+					>
+						@button.Primary(button.Props{
+							Size:  button.SizeMD,
+							Class: "bg-[#695eff] hover:bg-[#544bcc] text-white justify-center",
+							Attrs: templ.Attributes{
+								"name":  "_action",
+								"value": "save",
+								"id":    "save-btn",
+							},
+						}) {
+							{ pageCtx.T("Save") }
+						}
+					</form>
+				}
 			}
 		</div>
 	</div>

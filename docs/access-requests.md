@@ -163,7 +163,16 @@ Guard an action; the children render only when the user holds the permission:
   `User.UpdateBlockStatus`. Each confirmation lives in the editor fragment
   that validation, block and unblock responses swap in (`#role-editor`,
   `#edit-content`), so a permitted button always arrives with its
-  confirmation.
+  confirmation. These checks are strict: a render without a user in the
+  context (`composables.CanUserStrict`) gets the read-only view.
+- Check what the record allows before choosing between the operation and
+  `Action`. When the record itself refuses an operation (a system role, user
+  or group, or one the user may not manage: `CanUpdate`/`CanDelete` false),
+  granting the permission would not make it possible, so render neither the
+  operation nor a request for it, only the read-only view and its notice.
+  The core role, user, group, position and department editors and the users
+  list do so. A locked control is labelled with the operation its button
+  would perform (for example **Unblock User** for a blocked user).
 - Realtime rows render the same controls as the HTTP page when the code that
   broadcasts them installs the Handler on each recipient's context
   (`accessrequest.WithHandler`, one state cache per recipient); the core
