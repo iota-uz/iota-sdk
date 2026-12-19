@@ -119,15 +119,26 @@ export function triggerIcon(k: TriggerKind): IconName {
   }
 }
 
-export function absoluteTime(iso: string, lang: string): string {
+/**
+ * A timestamp as DD.MM.YYYY HH:MM in the host's display zone (an IANA name, the screen's props.timeZone);
+ * no zone, or one the browser does not know, is the browser's own.
+ */
+export function absoluteTime(iso: string, lang: string, timeZone?: string): string {
   if (!iso || iso.startsWith('0001-01-01')) return '—'
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return '—'
 
-  const parts = new Intl.DateTimeFormat(intlTag(lang), {
+  const options: Intl.DateTimeFormatOptions = {
     calendar: 'gregory', numberingSystem: 'latn', hourCycle: 'h23',
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-  }).formatToParts(at)
+  }
+  let format: Intl.DateTimeFormat
+  try {
+    format = new Intl.DateTimeFormat(intlTag(lang), timeZone ? { ...options, timeZone } : options)
+  } catch {
+    format = new Intl.DateTimeFormat(intlTag(lang), options)
+  }
+  const parts = format.formatToParts(at)
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value
   return `${part('day')}.${part('month')}.${part('year').padStart(4, '0')} ${part('hour')}:${part('minute')}`
 }

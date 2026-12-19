@@ -264,7 +264,7 @@ export default function NotificationsPage(): JSX.Element {
       </Show>
       <Show when={error() && data()}>
         <p role="alert" class="flex flex-wrap items-center gap-2 text-sm text-300" data-testid="notifications-stale">
-          <Icon name="alert" class="text-yellow" />{t('List.Stale', { time: loadedAt() ? absoluteTime(loadedAt()!.toISOString(), app.lang) : '' })}
+          <Icon name="alert" class="text-yellow" />{t('List.Stale', { time: loadedAt() ? absoluteTime(loadedAt()!.toISOString(), app.lang, app.props.timeZone) : '' })}
           <Button variant="ghost" size="sm" onClick={() => void load()}>{t('Common.Retry')}</Button>
         </p>
       </Show>
@@ -609,7 +609,7 @@ function ConfigureDialog(props: {
           {(c) => (
             <div role="alert" class="flex flex-wrap items-center gap-2 text-sm" data-testid="configure-conflict">
               <Icon name="alert" class="text-yellow" />
-              <span>{c().at ? t('Notifications.ConflictAt', { by: c().by, time: absoluteTime(c().at!, app.lang) }) : t('Notifications.Conflict', { by: c().by })}</span>
+              <span>{c().at ? t('Notifications.ConflictAt', { by: c().by, time: absoluteTime(c().at!, app.lang, app.props.timeZone) }) : t('Notifications.Conflict', { by: c().by })}</span>
               <Button variant="secondary" size="sm" loading={reloading()} onClick={() => void reread()} data-testid="configure-reload">{t('Notifications.Reload')}</Button>
             </div>
           )}

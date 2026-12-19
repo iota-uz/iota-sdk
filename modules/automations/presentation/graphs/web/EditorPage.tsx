@@ -733,6 +733,7 @@ export default function EditorPage(): JSX.Element {
                   actions={actions()}
                   banner={banner()}
                   locale={locale}
+                  {...(app.props.timeZone ? { timeZone: app.props.timeZone } : {})}
                   selected={selected()}
                   onSelect={select}
                   dock={dock()}

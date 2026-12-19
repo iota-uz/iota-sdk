@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { EditorCatalog } from '@iota-uz/sdk/automation-editor'
 import {
   absoluteTime, counted, editorLocale, errorText, graphPath, graphStatus, graphStatusText, highlight, inputFields, inputValue, intlTag, manualTriggers,
@@ -115,6 +115,26 @@ describe('absoluteTime', () => {
 
   it.each(['', 'invalid', '0001-01-01', '0001-01-01T00:00:00Z'])('shows a dash for %j', (value) => {
     expect(absoluteTime(value, 'en')).toBe('—')
+    expect(absoluteTime(value, 'en', 'Asia/Tashkent')).toBe('—')
+  })
+})
+
+// The host's display zone (props.timeZone) wins over the browser's: a browser in UTC shows Tashkent's
+// wall clock, past midnight on the next day.
+describe('absoluteTime in a display time zone', () => {
+  let tz: string | undefined
+  beforeAll(() => { tz = process.env.TZ; process.env.TZ = 'UTC' })
+  afterAll(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz })
+
+  it.each(['en', 'ru', 'uz', 'oz', 'uz-Cyrl'])('shows the configured zone for %s', (lang) => {
+    expect(new Date('2026-12-14T21:10:00Z').getTimezoneOffset()).toBe(0)
+    expect(absoluteTime('2026-12-14T21:10:00Z', lang, 'Asia/Tashkent')).toBe('15.12.2026 02:10')
+  })
+
+  it('keeps the browser zone without one, or with one the browser does not know', () => {
+    expect(absoluteTime('2026-12-14T21:10:00Z', 'ru')).toBe('14.12.2026 21:10')
+    expect(absoluteTime('2026-12-14T21:10:00Z', 'ru', '')).toBe('14.12.2026 21:10')
+    expect(absoluteTime('2026-12-14T21:10:00Z', 'ru', 'Mars/Olympus')).toBe('14.12.2026 21:10')
   })
 })
 
