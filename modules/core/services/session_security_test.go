@@ -13,7 +13,9 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
+	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 )
 
@@ -144,8 +146,8 @@ func TestSessionCredentialAndReferenceCanHaveIdenticalText(t *testing.T) {
 func TestSessionServiceRejectsLegacyRestrictedReferenceUpdates(t *testing.T) {
 	f := setupTestWithPermissions(t)
 	persistAuthTestUser(t, f)
-	store := itf.GetService[services.SessionService](f)
-	repository := persistence.NewSessionRepository()
+	repository := persistence.NewSessionRepository(persistence.WithLegacyTokens(true))
+	store := services.NewSessionService(repository, eventbus.NewEventPublisher(logrus.New()), nil)
 	tx, err := composables.UseTx(f.Ctx)
 	require.NoError(t, err)
 	const legacyToken = "restricted.legacy-security-test.binding"

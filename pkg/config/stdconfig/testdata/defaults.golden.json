@@ -124,7 +124,8 @@
     "Mode": "report-only"
   },
   "Session": {
-    "Duration": 2592000000000000
+    "Duration": 2592000000000000,
+    "LegacyTokens": false
   },
   "Pagination": {
     "PageSize": 25,

@@ -63,27 +63,51 @@ access and retention requirements.
 
 ### Rolling upgrades from v0.68.1 and earlier
 
-The SQL session repository also reads legacy rows that still hold the raw
-credential, so a host can upgrade with overlapping old and new instances, and roll
-back, without signing out the sessions created before the upgrade. This works
-only while the table accepts both formats. `changes-1796700000.sql` does not: it
-rewrites tokens in place and adds `sessions_token_hash_check`, after which old
-instances can neither find sessions nor insert new ones. A host on this path keeps
-that migration from running during the overlap and replaces it with two steps of
-its own, which together leave the schema `changes-1796700000.sql` produces:
+With `HTTP_SESSION_LEGACYTOKENS=true` (`session.Config.LegacyTokens`, wired into
+`persistence.WithLegacyTokens`), the SQL session repository also serves legacy
+rows that still hold the raw credential. A host can then run old and new
+instances side by side, and roll back, without signing out sessions created
+before the upgrade. The setting is off by default and is meant only for that
+window: with it off, the repository sends PostgreSQL nothing but hashes.
 
-1. **Expand**, before the first new instance starts. Old instances keep reading
-   and writing raw tokens; new instances write hashed tokens.
+**Who can use it.** The path needs the table to accept both formats, which
+`changes-1796700000.sql` does not: it rewrites tokens in place and adds
+`sessions_token_hash_check`, after which old instances can neither find sessions
+nor insert new ones. Use this path only if both of these hold:
+
+- The host decides which migrations run. It must keep `changes-1796700000.sql`
+  from running until the contract step below.
+- The SDK migration runner accepts the host's recorded history. The runner refuses
+  to start when `gorp_migrations` holds an id that is missing from its migration
+  source, for example after migrations were squashed. A host whose history the
+  runner refuses must restore into a fresh database instead, and cannot upgrade in
+  place this way.
+
+Hosts that issued their own raw credentials shaped like `^[0-9a-f]{64}$` or
+starting with `sha256:` cannot use this path either. Such legacy rows are never
+matched, because a credential of that shape is only ever looked up by hash.
+Credentials issued by the SDK are base64url and never have those shapes. All
+these hosts use the stopped-fleet migration above, which hashes every token
+before any new instance starts.
+
+**Steps:**
+
+1. **Expand**, before the first new instance starts:
 
    ```sql
    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS is_restricted boolean NOT NULL DEFAULT false;
    ```
 
-2. **Contract**, once no old instance can start again. It drops raw rows whose
-   hash is already stored, hashes the rest, keeping the `restricted.`
-   classification, and adds the constraint.
+   Then deploy the new version with `HTTP_SESSION_LEGACYTOKENS=true`. Old
+   instances keep reading and writing raw tokens; new instances write hashed
+   tokens and read both.
+2. **Contract**, once no old instance can start again. Keep the setting on while
+   this runs, and run it as one transaction. It drops raw rows whose hash is
+   already stored, hashes the rest while keeping the `restricted.` classification,
+   adds the constraint, and records the SDK migration it replaces:
 
    ```sql
+   BEGIN;
    DELETE FROM sessions legacy
    WHERE legacy.token !~ '^[0-9a-f]{64}$'
      AND EXISTS (SELECT 1 FROM sessions hashed
@@ -93,36 +117,52 @@ its own, which together leave the schema `changes-1796700000.sql` produces:
        token = encode(sha256(convert_to(token, 'UTF8')), 'hex')
    WHERE token !~ '^[0-9a-f]{64}$';
    ALTER TABLE sessions ADD CONSTRAINT sessions_token_hash_check CHECK (token ~ '^[0-9a-f]{64}$');
+   INSERT INTO gorp_migrations (id, applied_at) VALUES ('changes-1796700000.sql', now())
+   ON CONFLICT (id) DO NOTHING;
+   COMMIT;
    ```
 
-Between the two steps:
+3. **Turn the setting off**: deploy with `HTTP_SESSION_LEGACYTOKENS=false`, or
+   remove the variable.
+
+**While the setting is on:**
 
 - `GetByToken`, `GetByTokenAnyTenant`, `GetByTokenAndAudience`, `Update`,
   `Delete`, `DeleteAllExceptToken` and `FindParams.Token` match a credential's
-  hashed row or its legacy raw row. Each session has one row, so lists and counts
-  hold it once. Do not add hashed shadow copies of legacy rows: unfiltered lists
-  (`GetPaginated`, `CountFound`, `GetByUserID`) would show both. If a tenant holds
-  both rows of a credential anyway, credential lookups read the hashed row, and
-  `Update` and `Delete` act on both, so a revoked session stays revoked on old
-  instances.
-- A credential shaped like a stored hash (`^[0-9a-f]{64}$`) or starting with
-  `sha256:` never matches a legacy row, so a leaked hash or reference still does
-  not authenticate. A host that issued 64-hex credentials itself cannot use this
-  path: such legacy rows are neither found nor told apart from hashes. SDK-issued
-  credentials are base64url and never have that shape.
-- List and management reads hash a legacy token before exposing it, so its
-  `Reference()` is `sha256:` plus the hash of the credential, the same as for a
-  hashed row. A legacy `restricted.` token is restricted even when old instances
-  left `is_restricted` false.
-- `GetByReference`, `UpdateByReference` and `DeleteByReference` look a reference up
-  through the primary key and, on a miss, among the tenant's unhashed rows, so
-  administrators can view and revoke legacy sessions in `/settings/sessions`.
-- Old instances cannot read sessions that new instances create, so a user routed
-  to an old instance, or a user after a rollback, signs in again for those.
-- Legacy matching sends the raw credential to PostgreSQL as a query parameter,
-  as releases before hashed storage did. Settings that log parameters of slow
-  statements (`log_min_duration_statement` with `log_parameter_max_length` not
-  `0`) can write it to the database log.
+  hashed row or its legacy raw row.
+- A legacy row is hashed before it is exposed, so its `Reference()` is `sha256:`
+  plus the hash of the credential, the same as for a hashed row. A legacy
+  `restricted.` token is restricted even when old instances left
+  `is_restricted` false.
+- `GetByReference`, `UpdateByReference` and `DeleteByReference` also match legacy
+  rows by hashing them in SQL, so administrators can view and revoke them in
+  `/settings/sessions`. The update and delete each match the reference in a
+  single statement, so they still reach a session whose token the contract step
+  rewrites at the same moment. A reference read first tries the primary key;
+  updates and deletes by reference scan the tenant's sessions.
+- If a tenant holds both a hashed and a raw row for one credential, they count as
+  one session:
+  - lists and counts (`GetPaginated`, `CountFound`, `GetByUserID`, `GetAll`)
+    show the hashed row only;
+  - credential and reference reads return the hashed row;
+  - updates and revocations, by credential or by reference, change both rows.
+
+  The expand step never creates such pairs; do not add hashed shadow copies of
+  legacy rows yourself.
+- A credential shaped like a stored hash, starting with `sha256:`, or not valid
+  as PostgreSQL text is matched by hash only. A leaked hash or reference
+  therefore still does not authenticate.
+- Old instances cannot read sessions that new instances create. A user routed to
+  an old instance, or a user after a rollback, signs in again for those.
+- Matching legacy rows sends the raw credential to PostgreSQL as a query
+  parameter, as releases before hashed storage did. While the setting is on,
+  stop PostgreSQL from logging parameter values for the application's role (a
+  superuser runs this, and reverts it afterwards):
+
+  ```sql
+  ALTER ROLE app_role SET log_parameter_max_length = 0;
+  ALTER ROLE app_role SET log_parameter_max_length_on_error = 0;
+  ```
 
 Repository authentication methods (`GetByToken`, `GetByTokenAnyTenant`, and
 `GetByTokenAndAudience`) always hash the entire client credential, including

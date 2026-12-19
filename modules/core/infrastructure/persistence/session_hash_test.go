@@ -128,9 +128,26 @@ func storedSessionCount(t *testing.T, f *itf.TestEnvironment, tokens ...string) 
 	return count
 }
 
-func TestSessionLegacyRawTokenDualRead(t *testing.T) {
+func TestSessionLegacyTokensDisabledByDefault(t *testing.T) {
 	f, userID := setupLegacySessions(t)
 	repository := persistence.NewSessionRepository()
+	const legacy = "legacy-session-without-opt-in"
+	insertLegacySession(t, f, legacy, userID, "10.0.0.1")
+	_, err := repository.GetByToken(f.Ctx, legacy)
+	require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+	_, err = repository.GetByReference(f.Ctx, session.TokenReference(legacy))
+	require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+	require.ErrorIs(t, repository.DeleteByReference(f.Ctx, session.TokenReference(legacy)), persistence.ErrSessionNotFound)
+	// Lists still never expose the raw token.
+	listed, err := repository.GetByUserID(f.Ctx, userID)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Equal(t, session.TokenReference(legacy), listed[0].Reference())
+}
+
+func TestSessionLegacyRawTokenDualRead(t *testing.T) {
+	f, userID := setupLegacySessions(t)
+	repository := persistence.NewSessionRepository(persistence.WithLegacyTokens(true))
 	const (
 		legacy     = "legacy-browser-session-credential"
 		restricted = session.RestrictedTokenPrefix + "legacy"
@@ -181,6 +198,9 @@ func TestSessionLegacyRawTokenDualRead(t *testing.T) {
 		_, err = repository.GetByReference(otherTenant, session.TokenReference(token))
 		require.ErrorIs(t, err, persistence.ErrSessionNotFound)
 		require.NoError(t, repository.UpdateByReference(otherTenant, session.TokenReference(token), session.New(token, userID, f.Tenant.ID, "other-tenant", "test")))
+		unchanged, err := repository.GetByToken(f.Ctx, token)
+		require.NoError(t, err)
+		require.NotEqual(t, "other-tenant", unchanged.IP())
 		require.ErrorIs(t, repository.DeleteByReference(otherTenant, session.TokenReference(token)), persistence.ErrSessionNotFound)
 		require.Equal(t, 1, storedSessionCount(t, f, token))
 	}
@@ -250,10 +270,10 @@ func TestSessionLegacyRawTokenDualRead(t *testing.T) {
 }
 
 // A credential stored in both formats is only possible when a host writes shadow
-// rows; credential operations still resolve it to one session.
+// rows; every operation still treats it as one session.
 func TestSessionLegacyAndHashedRowsResolveToOneSession(t *testing.T) {
 	f, userID := setupLegacySessions(t)
-	repository := persistence.NewSessionRepository()
+	repository := persistence.NewSessionRepository(persistence.WithLegacyTokens(true))
 	const token = "credential-stored-in-both-formats"
 	insertLegacySession(t, f, token, userID, "legacy-row")
 	require.NoError(t, repository.Create(f.Ctx, session.New(token, userID, f.Tenant.ID, "hashed-row", "test", session.WithAudience("test"))))
@@ -280,6 +300,25 @@ func TestSessionLegacyAndHashedRowsResolveToOneSession(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, count)
 
+	// Unfiltered lists and counts hold the session once, from its hashed row.
+	all, err := repository.GetPaginated(f.Ctx, &session.FindParams{Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	require.Equal(t, "hashed-row", all[0].IP())
+	next, err := repository.GetPaginated(f.Ctx, &session.FindParams{Limit: 1, Offset: 1})
+	require.NoError(t, err)
+	require.Empty(t, next)
+	total, err := repository.CountFound(f.Ctx, &session.FindParams{})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	listed, err := repository.GetByUserID(f.Ctx, userID)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Equal(t, "hashed-row", listed[0].IP())
+	listed, err = repository.GetAll(f.Ctx)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+
 	// Updates and sign-out of other sessions treat both rows as the current session.
 	require.NoError(t, repository.Update(f.Ctx, session.New(token, userID, f.Tenant.ID, "updated", "test", session.WithAudience("test"))))
 	tx, err := composables.UseTx(f.Ctx)
@@ -294,4 +333,35 @@ func TestSessionLegacyAndHashedRowsResolveToOneSession(t *testing.T) {
 	// Revocation removes both formats, so no replica keeps the session alive.
 	require.NoError(t, repository.Delete(f.Ctx, token))
 	require.Zero(t, storedSessionCount(t, f, token, session.HashToken(token)))
+
+	// So does revocation by reference.
+	insertLegacySession(t, f, token, userID, "legacy-row")
+	require.NoError(t, repository.Create(f.Ctx, session.New(token, userID, f.Tenant.ID, "hashed-row", "test", session.WithAudience("test"))))
+	require.NoError(t, repository.UpdateByReference(f.Ctx, session.TokenReference(token), session.New(token, userID, f.Tenant.ID, "by-reference", "test", session.WithAudience("test"))))
+	require.NoError(t, tx.QueryRow(f.Ctx, `SELECT count(*) FROM sessions WHERE token = ANY($1) AND ip = 'by-reference'`, []string{token, session.HashToken(token)}).Scan(&updated))
+	require.Equal(t, 2, updated)
+	require.NoError(t, repository.DeleteByReference(f.Ctx, session.TokenReference(token)))
+	_, err = repository.GetByToken(f.Ctx, token)
+	require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+	require.Zero(t, storedSessionCount(t, f, token, session.HashToken(token)))
+}
+
+// Credentials PostgreSQL cannot hold as text still resolve by their hash.
+func TestSessionLegacyTokensSkipCredentialsUnfitForText(t *testing.T) {
+	f, userID := setupLegacySessions(t)
+	repository := persistence.NewSessionRepository(persistence.WithLegacyTokens(true))
+	for _, token := range []string{"nul\x00credential", "invalid-\xff-utf8"} {
+		require.NoError(t, repository.Create(f.Ctx, session.New(token, userID, f.Tenant.ID, "127.0.0.1", "test", session.WithAudience("test"))))
+		got, err := repository.GetByToken(f.Ctx, token)
+		require.NoError(t, err)
+		require.Equal(t, token, got.Token())
+		found, err := repository.GetPaginated(f.Ctx, &session.FindParams{Token: token})
+		require.NoError(t, err)
+		require.Len(t, found, 1)
+		require.NoError(t, repository.Update(f.Ctx, session.New(token, userID, f.Tenant.ID, "updated", "test", session.WithAudience("test"))))
+		deleted, err := repository.DeleteAllExceptToken(f.Ctx, userID, token)
+		require.NoError(t, err)
+		require.Zero(t, deleted)
+		require.NoError(t, repository.Delete(f.Ctx, token))
+	}
 }
