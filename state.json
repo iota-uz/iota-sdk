@@ -632,7 +632,7 @@
     "version": "0.69.0",
     "source": "867fa767be2f574d644ce972fbc7edfc60b60bf1",
     "sha": "205ee909b075e3b89a6779a03dc1e01a02920271",
-    "phase": "testing",
+    "phase": "failed",
     "run_id": "50477734157"
   },
   "ready": {
