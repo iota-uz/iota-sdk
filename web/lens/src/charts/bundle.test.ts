@@ -77,10 +77,12 @@ describe('chart bundle boundary', () => {
     // recalculation (#1061; the save form itself loads lazily), and 476,664
     // once the built-in ru and uz catalogues translated the report composition
     // and shared-report editors (#1060), and 482,422 once table columns
-    // carried a per-row ƒ, a secondary icon link and pinned summary rows. The
+    // carried a per-row ƒ, a secondary icon link and pinned summary rows, and
+    // 494,355 once the period picker gained typed-date masking, paste, step and
+    // shortcut handling and the ƒ panel its Formula/Values switch (#1597). The
     // cap still
     // catches accidental bloat — it is a tripwire for a chart library wandering
     // into the core entry, not a per-byte budget.
-    expect(staticChunks.reduce((size, chunk) => size + Buffer.byteLength(chunk), 0)).toBeLessThan(490_000)
+    expect(staticChunks.reduce((size, chunk) => size + Buffer.byteLength(chunk), 0)).toBeLessThan(500_000)
   })
 })
