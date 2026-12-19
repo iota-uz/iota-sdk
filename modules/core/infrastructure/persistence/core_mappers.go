@@ -362,13 +362,8 @@ func ToDomainSession(dbSession *models.Session) session.Session {
 	// A legacy row written before hashed storage holds the raw credential: hash it
 	// so the session is exposed only by reference, and classify it by the prefix
 	// that releases before is_restricted used to mark restricted sessions.
-	hash := dbSession.Token
-	restricted := dbSession.Restricted
-	if !isStoredHash(hash) {
-		restricted = restricted || session.IsRestrictedToken(hash)
-		hash = session.HashToken(hash)
-	}
-	reference := "sha256:" + hash
+	restricted := dbSession.Restricted || (!isStoredHash(dbSession.Token) && session.IsRestrictedToken(dbSession.Token))
+	reference := "sha256:" + storedReference(dbSession.Token)
 
 	opts := []session.Option{
 		session.WithCreatedAt(dbSession.CreatedAt),

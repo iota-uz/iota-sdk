@@ -49,7 +49,7 @@ const (
 	updateSessionStatusQuery  = `UPDATE sessions SET status = $1 WHERE user_id = $2 AND tenant_id = $3`
 	deleteUserSessionQuery    = `DELETE FROM sessions WHERE user_id = $1 AND tenant_id = $2`
 	deleteSessionQuery        = `DELETE FROM sessions WHERE token = ANY($1) AND tenant_id = $2`
-	deleteAllExceptTokenQuery = `DELETE FROM sessions WHERE user_id = $1 AND NOT (token = ANY($2)) AND tenant_id = $3`
+	deleteAllExceptTokenQuery = `DELETE FROM sessions WHERE user_id = $1 AND NOT (token = ANY($2)) AND tenant_id = $3 RETURNING token`
 )
 
 // Rows written by releases before hashed storage (v0.68.1 and earlier) keep the
@@ -131,14 +131,28 @@ func (g *SessionRepository) credentialPredicate(table, rawToken string, args []i
 
 // referencePredicate renders a condition on the token of table matching the
 // reference hash at argument position pos: the hashed row and, with legacy
-// tokens, every unhashed row whose SHA-256 matches. It is one condition, so a
-// mutation still finds a session whose token a contract step rewrites meanwhile.
+// tokens, every unhashed row whose SHA-256 matches and whose tenant holds no
+// hashed row of another user for it, so one authorization never reaches another
+// user's session. It is one condition, so a mutation still finds a session whose
+// token a contract step rewrites meanwhile.
 func (g *SessionRepository) referencePredicate(table string, pos int) string {
 	column := table + ".token"
 	if !g.legacyTokens {
 		return fmt.Sprintf("%s = $%d", column, pos)
 	}
-	return fmt.Sprintf("(%[1]s = $%[2]d OR (%[1]s !~ '^[0-9a-f]{64}$' AND %[3]s = $%[2]d))", column, pos, legacyTokenHash(column))
+	return fmt.Sprintf(
+		"(%[1]s = $%[2]d OR (%[1]s !~ '^[0-9a-f]{64}$' AND %[3]s = $%[2]d AND NOT EXISTS ("+
+			"SELECT 1 FROM sessions hashed WHERE hashed.token = $%[2]d AND hashed.tenant_id IS NOT DISTINCT FROM %[4]s.tenant_id AND hashed.user_id <> %[4]s.user_id)))",
+		column, pos, legacyTokenHash(column), table,
+	)
+}
+
+// storedReference returns the reference hash of a stored token, hashed or legacy.
+func storedReference(token string) string {
+	if isStoredHash(token) {
+		return token
+	}
+	return session.HashToken(token)
 }
 
 // listedPredicate hides, with legacy tokens, an unhashed row of table whose
@@ -251,8 +265,9 @@ func (g *SessionRepository) Count(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 
+	query := repo.Join(countSessionQuery, repo.JoinWhere(append([]string{"tenant_id = $1"}, g.listedPredicate("sessions")...)...))
 	var count int64
-	if err := tx.QueryRow(ctx, countSessionQuery+" WHERE tenant_id = $1", tenantID).Scan(&count); err != nil {
+	if err := tx.QueryRow(ctx, query, tenantID).Scan(&count); err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -582,12 +597,24 @@ func (g *SessionRepository) DeleteAllExceptToken(ctx context.Context, userID uin
 		return 0, err
 	}
 
-	result, err := tx.Exec(ctx, deleteAllExceptTokenQuery, userID, g.credentialTokens(exceptToken), tenantID)
+	rows, err := tx.Query(ctx, deleteAllExceptTokenQuery, userID, g.credentialTokens(exceptToken), tenantID)
 	if err != nil {
 		return 0, err
 	}
-
-	return int(result.RowsAffected()), nil
+	defer rows.Close()
+	// Count sessions, not rows: both stored formats of one session count once.
+	revoked := make(map[string]struct{})
+	for rows.Next() {
+		var token string
+		if err := rows.Scan(&token); err != nil {
+			return 0, err
+		}
+		revoked[storedReference(token)] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	return len(revoked), nil
 }
 
 func (g *SessionRepository) querySessions(ctx context.Context, query string, args ...interface{}) ([]session.Session, error) {

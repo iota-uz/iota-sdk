@@ -83,6 +83,11 @@ nor insert new ones. Use this path only if both of these hold:
   runner refuses must restore into a fresh database instead, and cannot upgrade in
   place this way.
 
+Enable the setting only where the database connection cannot be observed: on a
+local or private network, or through an encrypted tunnel. The SDK's own
+connection string sets `sslmode=disable`, and with the setting on, every
+credential lookup carries the raw credential.
+
 Hosts that issued their own raw credentials shaped like `^[0-9a-f]{64}$` or
 starting with `sha256:` cannot use this path either. Such legacy rows are never
 matched, because a credential of that shape is only ever looked up by hash.
@@ -92,7 +97,19 @@ before any new instance starts.
 
 **Steps:**
 
-1. **Expand**, before the first new instance starts:
+1. **Before you enable the setting**, stop PostgreSQL from logging parameter
+   values for the application's role. A superuser runs:
+
+   ```sql
+   ALTER ROLE app_role SET log_parameter_max_length = 0;
+   ALTER ROLE app_role SET log_parameter_max_length_on_error = 0;
+   ```
+
+   Role settings apply when a connection logs in, so connections opened earlier
+   keep logging. Restart the instances and reset server connections held by a
+   pooler such as PgBouncer before any instance runs with
+   `HTTP_SESSION_LEGACYTOKENS=true`.
+2. **Expand**, before the first new instance starts:
 
    ```sql
    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS is_restricted boolean NOT NULL DEFAULT false;
@@ -101,10 +118,12 @@ before any new instance starts.
    Then deploy the new version with `HTTP_SESSION_LEGACYTOKENS=true`. Old
    instances keep reading and writing raw tokens; new instances write hashed
    tokens and read both.
-2. **Contract**, once no old instance can start again. Keep the setting on while
+3. **Contract**, once no old instance can start again. Keep the setting on while
    this runs, and run it as one transaction. It drops raw rows whose hash is
    already stored, hashes the rest while keeping the `restricted.` classification,
-   adds the constraint, and records the SDK migration it replaces:
+   adds the constraint, and records the SDK migration it replaces. The token is
+   the table's primary key across tenants, so a raw row whose hash any tenant
+   already stores cannot be hashed and is dropped; its user signs in again.
 
    ```sql
    BEGIN;
@@ -122,8 +141,11 @@ before any new instance starts.
    COMMIT;
    ```
 
-3. **Turn the setting off**: deploy with `HTTP_SESSION_LEGACYTOKENS=false`, or
-   remove the variable.
+   If the host withheld `changes-1796700000.sql` from the migration directory,
+   restore the file before anything runs the migration runner again. The runner
+   refuses a database whose recorded ids its directory lacks.
+4. **Turn the setting off**: deploy with `HTTP_SESSION_LEGACYTOKENS=false`, or
+   remove the variable. Only then revert the role settings from step 1.
 
 **While the setting is on:**
 
@@ -142,10 +164,14 @@ before any new instance starts.
   updates and deletes by reference scan the tenant's sessions.
 - If a tenant holds both a hashed and a raw row for one credential, they count as
   one session:
-  - lists and counts (`GetPaginated`, `CountFound`, `GetByUserID`, `GetAll`)
-    show the hashed row only;
+  - lists and counts (`GetPaginated`, `CountFound`, `Count`, `GetByUserID`,
+    `GetAll`) show the hashed row only, and `DeleteAllExceptToken` reports
+    revoked sessions rather than rows;
   - credential and reference reads return the hashed row;
   - updates and revocations, by credential or by reference, change both rows.
+    A reference operation leaves the legacy row alone when it belongs to another
+    user than the hashed row, so authorization for one user never reaches another
+    user's session.
 
   The expand step never creates such pairs; do not add hashed shadow copies of
   legacy rows yourself.
@@ -155,14 +181,8 @@ before any new instance starts.
 - Old instances cannot read sessions that new instances create. A user routed to
   an old instance, or a user after a rollback, signs in again for those.
 - Matching legacy rows sends the raw credential to PostgreSQL as a query
-  parameter, as releases before hashed storage did. While the setting is on,
-  stop PostgreSQL from logging parameter values for the application's role (a
-  superuser runs this, and reverts it afterwards):
-
-  ```sql
-  ALTER ROLE app_role SET log_parameter_max_length = 0;
-  ALTER ROLE app_role SET log_parameter_max_length_on_error = 0;
-  ```
+  parameter, as releases before hashed storage did; see step 1 and the transport
+  requirement above.
 
 Repository authentication methods (`GetByToken`, `GetByTokenAnyTenant`, and
 `GetByTokenAndAudience`) always hash the entire client credential, including

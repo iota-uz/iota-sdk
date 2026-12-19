@@ -318,6 +318,9 @@ func TestSessionLegacyAndHashedRowsResolveToOneSession(t *testing.T) {
 	listed, err = repository.GetAll(f.Ctx)
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
+	tenantTotal, err := repository.Count(f.Ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, tenantTotal)
 
 	// Updates and sign-out of other sessions treat both rows as the current session.
 	require.NoError(t, repository.Update(f.Ctx, session.New(token, userID, f.Tenant.ID, "updated", "test", session.WithAudience("test"))))
@@ -329,6 +332,17 @@ func TestSessionLegacyAndHashedRowsResolveToOneSession(t *testing.T) {
 	deleted, err := repository.DeleteAllExceptToken(f.Ctx, userID, token)
 	require.NoError(t, err)
 	require.Zero(t, deleted)
+
+	// Signing out another session stored in both formats removes both rows and
+	// counts one session.
+	const other = "other-credential-in-both-formats"
+	insertLegacySession(t, f, other, userID, "legacy-row")
+	require.NoError(t, repository.Create(f.Ctx, session.New(other, userID, f.Tenant.ID, "hashed-row", "test", session.WithAudience("test"))))
+	deleted, err = repository.DeleteAllExceptToken(f.Ctx, userID, token)
+	require.NoError(t, err)
+	require.Equal(t, 1, deleted)
+	require.Zero(t, storedSessionCount(t, f, other, session.HashToken(other)))
+	require.Equal(t, 2, storedSessionCount(t, f, token, session.HashToken(token)))
 
 	// Revocation removes both formats, so no replica keeps the session alive.
 	require.NoError(t, repository.Delete(f.Ctx, token))
@@ -364,4 +378,32 @@ func TestSessionLegacyTokensSkipCredentialsUnfitForText(t *testing.T) {
 		require.Zero(t, deleted)
 		require.NoError(t, repository.Delete(f.Ctx, token))
 	}
+}
+
+// When one credential is stored for two users of a tenant, a management
+// operation authorized for the owner of the hashed row never reaches the other
+// user's legacy row.
+func TestSessionLegacyReferenceOperationsStayWithTheHashedRowOwner(t *testing.T) {
+	f, owner := setupLegacySessions(t)
+	repository := persistence.NewSessionRepository(persistence.WithLegacyTokens(true))
+	tx, err := composables.UseTx(f.Ctx)
+	require.NoError(t, err)
+	var otherUser uint
+	err = tx.QueryRow(f.Ctx, `INSERT INTO users (type,first_name,last_name,email,phone,password,tenant_id,ui_language,created_at,updated_at) VALUES ('system','Other','User','other-legacy@example.com',NULL,'unused',$1,'en',NOW(),NOW()) RETURNING id`, f.Tenant.ID).Scan(&otherUser)
+	require.NoError(t, err)
+	const token = "credential-reused-across-users"
+	insertLegacySession(t, f, token, otherUser, "other-user")
+	require.NoError(t, repository.Create(f.Ctx, session.New(token, owner, f.Tenant.ID, "owner", "test", session.WithAudience("test"))))
+
+	got, err := repository.GetByReference(f.Ctx, session.TokenReference(token))
+	require.NoError(t, err)
+	require.Equal(t, owner, got.UserID())
+	require.NoError(t, repository.UpdateByReference(f.Ctx, session.TokenReference(token), session.New(token, owner, f.Tenant.ID, "updated", "test", session.WithAudience("test"))))
+	require.NoError(t, repository.DeleteByReference(f.Ctx, session.TokenReference(token)))
+	require.Zero(t, storedSessionCount(t, f, session.HashToken(token)))
+	require.Equal(t, 1, storedSessionCount(t, f, token))
+	listed, err := repository.GetByUserID(f.Ctx, otherUser)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Equal(t, "other-user", listed[0].IP())
 }
