@@ -63,6 +63,14 @@ func (r *memUploadRepo) GetBySlug(_ context.Context, slug string) (upload.Upload
 	}
 	return u, nil
 }
+func (r *memUploadRepo) GetByLayoutPath(_ context.Context, layoutPath string) (upload.Upload, error) {
+	for _, u := range r.byID {
+		if upload.LayoutPath(u.Path()) == layoutPath {
+			return u, nil
+		}
+	}
+	return nil, persistence.ErrUploadNotFound
+}
 func (r *memUploadRepo) Exists(_ context.Context, id uint) (bool, error) {
 	_, ok := r.byID[id]
 	return ok, nil

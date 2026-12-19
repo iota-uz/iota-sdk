@@ -62,6 +62,14 @@ func (m *MockUploadRepository) GetBySlug(ctx context.Context, slug string) (uplo
 	return args.Get(0).(upload.Upload), args.Error(1)
 }
 
+func (m *MockUploadRepository) GetByLayoutPath(ctx context.Context, layoutPath string) (upload.Upload, error) {
+	args := m.Called(ctx, layoutPath)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(upload.Upload), args.Error(1)
+}
+
 func (m *MockUploadRepository) GetAll(ctx context.Context) ([]upload.Upload, error) {
 	args := m.Called(ctx)
 	return args.Get(0).([]upload.Upload), args.Error(1)
@@ -221,6 +229,16 @@ func (m *MockUpload) GeoPoint() geopoint.GeoPoint {
 	}
 	return args.Get(0).(geopoint.GeoPoint)
 }
+
+func (m *MockUpload) Visibility() upload.Visibility {
+	return upload.VisibilityPrivate
+}
+
+func (m *MockUpload) UploadedBy() (uint, bool) {
+	return 0, false
+}
+
+func (m *MockUpload) SetUploadedBy(uint) {}
 
 func (m *MockUpload) SetGeoPoint(point geopoint.GeoPoint) {
 	m.Called(point)
