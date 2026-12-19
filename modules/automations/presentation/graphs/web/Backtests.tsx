@@ -119,7 +119,7 @@ export default function BacktestsPage(): JSX.Element {
       </header>
       <Show when={error() && data()}>
         <p role="alert" class="flex flex-wrap items-center gap-2 text-sm text-300" data-testid="backtests-stale">
-          <Icon name="alert" class="text-yellow" />{t('List.Stale', { time: loadedAt() ? absoluteTime(loadedAt()!.toISOString(), app.lang) : '' })}
+          <Icon name="alert" class="text-yellow" />{t('List.Stale', { time: loadedAt() ? absoluteTime(loadedAt()!.toISOString(), app.lang, app.props.timeZone) : '' })}
           <Button variant="ghost" size="sm" onClick={() => void load()}>{t('Common.Retry')}</Button>
         </p>
       </Show>
@@ -321,7 +321,7 @@ function Overview(props: { data: BacktestsResult; flashing: (id: string) => bool
                         <Show when={b.by_agent}><Icon name="robot" size={12} /></Show>{b.created_by}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <time class="tabular-nums" datetime={b.created_at}>{absoluteTime(b.created_at, app.lang)}</time>
+                      <time class="tabular-nums" datetime={b.created_at}>{absoluteTime(b.created_at, app.lang, app.props.timeZone)}</time>
                     </span>
                   </div>
                   <div class="flex flex-col gap-1 md:w-64">
@@ -517,7 +517,7 @@ function DatasetPanel(props: {
     <span class="flex flex-wrap items-center gap-x-2 text-xs text-300">
       <span class="inline-flex items-center gap-1"><Icon name={SOURCE_ICON[ex.source] ?? 'dot'} size={12} />{t(`Backtests.Source.${ex.source}`)}</span>
       <span aria-hidden="true">·</span>
-      <time class="tabular-nums" datetime={ex.occurred_at} title={absoluteTime(ex.occurred_at, app.lang)}>{absoluteTime(ex.occurred_at, app.lang)}</time>
+      <time class="tabular-nums" datetime={ex.occurred_at} title={absoluteTime(ex.occurred_at, app.lang, app.props.timeZone)}>{absoluteTime(ex.occurred_at, app.lang, app.props.timeZone)}</time>
       <Show when={ex.snapshot_approximate}>
         <span aria-hidden="true">·</span>
         <span class="inline-flex items-center gap-1" data-testid="approximate"><Icon name="alert" size={12} class="text-yellow" />{t('Backtests.Examples.Approximate')}</span>
@@ -696,7 +696,7 @@ function ReportPanel(props: {
                   <p class="flex flex-wrap items-center gap-x-2 text-sm text-200">
                     <span>{r().backtest.decisions === 'live' ? t('Backtests.Decisions.Live') : t('Backtests.Decisions.Cached')}</span>
                     <span aria-hidden="true">·</span>
-                    <time class="tabular-nums" datetime={r().backtest.created_at}>{absoluteTime(r().backtest.created_at, app.lang)}</time>
+                    <time class="tabular-nums" datetime={r().backtest.created_at}>{absoluteTime(r().backtest.created_at, app.lang, app.props.timeZone)}</time>
                   </p>
                 </div>
                 <Show when={active(r().backtest.status)}>
@@ -944,7 +944,7 @@ function Cases(props: {
                             onClick={() => setOpen(open() === r.example.id ? undefined : r.example.id)} data-testid="case-toggle">
                             {exampleText(t, r.example)}
                           </button>
-                          <time class="block text-xs text-300 tabular-nums" datetime={r.example.occurred_at}>{absoluteTime(r.example.occurred_at, app.lang)}</time>
+                          <time class="block text-xs text-300 tabular-nums" datetime={r.example.occurred_at}>{absoluteTime(r.example.occurred_at, app.lang, app.props.timeZone)}</time>
                         </td>
                         <td class="px-4 py-3"><span class="inline-flex items-center gap-1 whitespace-nowrap"><Icon name={END_ICON[r.end] ?? 'dot'} class="text-300" />{t(`Backtests.End.${r.end}`)}</span></td>
                         <For each={shown()}>{(n) => <td class="px-4 py-3">{outcomeCell(r, n)}</td>}</For>

@@ -141,7 +141,7 @@ export function List(): JSX.Element {
       {(r) => (
         <a class="flex flex-col hover:underline" href={graphPath(app.props.basePath, item.id, { run: r().run_id })} data-testid="last-run">
           <span class={`flex items-center gap-1.5 ${TONE[runTone(r().status)]}`}><Icon name={runIcon(r().status)} />{t(runStatusKey(r().status))}</span>
-          <time class="text-xs text-300 tabular-nums" datetime={r().at}>{absoluteTime(r().at, app.lang)}</time>
+          <time class="text-xs text-300 tabular-nums" datetime={r().at}>{absoluteTime(r().at, app.lang, app.props.timeZone)}</time>
         </a>
       )}
     </Show>
@@ -156,7 +156,7 @@ export function List(): JSX.Element {
   const updated = (item: ListItem) => (
     <span class="flex flex-col text-sm">
       <span class="truncate">{item.updated_by}</span>
-      <time class="text-xs text-300 tabular-nums" datetime={item.updated_at}>{absoluteTime(item.updated_at, app.lang)}</time>
+      <time class="text-xs text-300 tabular-nums" datetime={item.updated_at}>{absoluteTime(item.updated_at, app.lang, app.props.timeZone)}</time>
     </span>
   )
   const name = (item: ListItem) => (
@@ -204,7 +204,7 @@ export function List(): JSX.Element {
       </Show>
       <Show when={error() && data()}>
         <p role="alert" class="flex flex-wrap items-center gap-2 text-sm text-300" data-testid="list-stale">
-          <Icon name="alert" class="text-yellow" />{t('List.Stale', { time: loadedAt() ? absoluteTime(loadedAt()!.toISOString(), app.lang) : '' })}
+          <Icon name="alert" class="text-yellow" />{t('List.Stale', { time: loadedAt() ? absoluteTime(loadedAt()!.toISOString(), app.lang, app.props.timeZone) : '' })}
           <Button variant="ghost" size="sm" onClick={() => void load()}>{t('Common.Retry')}</Button>
         </p>
       </Show>

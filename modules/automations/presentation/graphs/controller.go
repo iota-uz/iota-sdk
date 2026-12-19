@@ -215,6 +215,8 @@ type Config struct {
 	Options OptionSearcher
 	// Notifications is the section «Notifications» (#1351); nil: not offered.
 	Notifications *Notifications
+	// TimeZone is the IANA zone the screen shows timestamps in (Asia/Tashkent); empty: the browser's own.
+	TimeZone string
 }
 
 // OptionSearcher is the choices a connector offers for a param field that names a source
@@ -399,6 +401,7 @@ func (c *Controller) build(view View) func(context.Context, *http.Request) (clie
 		props.Agent = agent
 		props.State = c.cfg.Engine.Memory != nil
 		props.Backtests = c.cfg.Backtests != nil
+		props.TimeZone = c.cfg.TimeZone
 		title := intl.TWithDefault(ctx, "Automations.Title", "Automations")
 		return clienthost.RoutePayload{Title: title, Screen: screen.Render(props)}, nil
 	}

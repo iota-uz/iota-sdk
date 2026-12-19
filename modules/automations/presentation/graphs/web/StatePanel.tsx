@@ -216,8 +216,8 @@ export function StatePanel(props: { id: string; canEdit: boolean }): JSX.Element
                   <code class="break-all text-sm font-medium">{e.key}</code>
                   <code class="break-all text-xs text-300">{preview(e.value)}</code>
                   <span class="text-xs text-300">
-                    {e.expires_at ? t('State.ExpiresAt', { when: absoluteTime(e.expires_at, app.lang) }) : t('State.NoExpiry')}
-                    {' · '}{t('State.UpdatedAt', { when: absoluteTime(e.updated_at, app.lang) })}
+                    {e.expires_at ? t('State.ExpiresAt', { when: absoluteTime(e.expires_at, app.lang, app.props.timeZone) }) : t('State.NoExpiry')}
+                    {' · '}{t('State.UpdatedAt', { when: absoluteTime(e.updated_at, app.lang, app.props.timeZone) })}
                   </span>
                 </div>
                 <Show when={props.canEdit}>
