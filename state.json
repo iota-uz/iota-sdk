@@ -631,10 +631,10 @@
   ],
   "candidate": {
     "version": "0.69.0",
-    "source": "867fa767be2f574d644ce972fbc7edfc60b60bf1",
-    "sha": "205ee909b075e3b89a6779a03dc1e01a02920271",
-    "phase": "failed",
-    "run_id": "50477734157"
+    "source": "454d90d18d2b1e8ddf1e58e668c082df9930842e",
+    "sha": "ede1943f494b8357e36ac5111499ec7ac2797386",
+    "phase": "testing",
+    "run_id": "50489561428"
   },
   "ready": {
     "version": "0.68.1",
