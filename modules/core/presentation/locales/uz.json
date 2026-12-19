@@ -43,6 +43,7 @@
       "InvalidSelection": "Tanlangan kirish variantlaridan biri noto‘g‘ri yoki mavjud emas. O‘zgarishlar saqlanmadi."
     },
     "Notices": {
+      "ReadOnly": "Siz bu obyektni ko‘rishingiz mumkin, lekin uni o‘zgartirishga ruxsatingiz yo‘q.",
       "ReadOnlyTarget": "Bu obyektning kirish darajasi yuqoriroq. Uni ko‘rishingiz mumkin, ammo o‘zgartira olmaysiz."
     }
   },
@@ -466,6 +467,22 @@
   },
   "Delete": "O'chirish",
   "Edit": "Tahrirlash",
+  "AccessRequest": {
+    "Locked": "Ruxsat yo'q",
+    "Request": "Ruxsat so'rash",
+    "RequestAgain": "Qayta so'rash",
+    "Retry": "Qayta urinish",
+    "Pending": "So'rov yuborildi",
+    "PendingTitle": "So'rov ko'rib chiqilmoqda",
+    "PendingHint": "So'rov qaror kutmoqda.",
+    "Approved": "Ruxsat berildi",
+    "ApprovedHint": "Davom etish uchun sahifani yangilang.",
+    "Reload": "Yangilash",
+    "Rejected": "So'rov rad etildi",
+    "RejectedHint": "Ruxsat berilmadi.",
+    "Failed": "So'rovni yuborib bo'lmadi",
+    "FailedHint": "Ulanishni tekshirib, qayta urinib ko'ring."
+  },
   "ErrorPages": {
     "NotFound": {
       "Title": "404",
@@ -477,7 +494,14 @@
       "Message": "Kirish taqiqlangan",
       "_Description": "Sizda ushbu resursga kirish uchun ruxsat yo'q.",
       "Home": "Bosh sahifa",
-      "GoBack": "Orqaga"
+      "GoBack": "Orqaga",
+      "Eyebrow": "403-xato",
+      "Heading": "Bu sahifaga ruxsatingiz yo'q",
+      "FragmentHeading": "Bu bo'limga ruxsatingiz yo'q",
+      "Reason": "Hisobingizda bu amal uchun zarur huquq yo'q, shuning uchun mazmuni yashirilgan.",
+      "RequestTitle": "Ruxsat so'rashingiz mumkin",
+      "RequestHint": "So'rov bu huquqni bera oladigan xodimlarga yuboriladi. Uning holati shu yerda ko'rinadi.",
+      "NoRequestHint": "Agar ruxsat ishingiz uchun kerak bo'lsa, administratorga murojaat qiling."
     }
   },
   "Errors": {

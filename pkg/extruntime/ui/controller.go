@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
+
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -176,8 +178,11 @@ func (c *Controller) servePage(w http.ResponseWriter, r *http.Request) {
 	// The permission is checked here, whatever the navigation shows.
 	// A replacing page also needs what the native screen it replaces needs.
 	if !sub.Has(route.Page.Permission) || !sub.Has(route.ReplacedPermission) {
-		w.WriteHeader(http.StatusForbidden)
-		if err := error_pages.Forbidden().Render(ctx, w); err != nil {
+		denied := route.Page.Permission
+		if sub.Has(denied) {
+			denied = route.ReplacedPermission
+		}
+		if err := error_pages.WriteForbidden(w, r, accessrequest.Target{Action: denied}); err != nil {
 			_, _ = w.Write([]byte("<h1>403 Forbidden</h1>"))
 		}
 		return

@@ -13,9 +13,11 @@ import (
 	"github.com/iota-uz/go-i18n/v2/i18n"
 	"golang.org/x/text/language"
 
+	accesscomponents "github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/error_pages"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
@@ -278,15 +280,17 @@ func ProvideUser() mux.MiddlewareFunc {
 
 				// Set the user in context
 				ctx = context.WithValue(ctx, constants.UserKey, u)
-				if !routeAuthAllowsUser(ctx, r, u) {
-					renderRouteForbidden(w, r.WithContext(ctx))
-					return
-				}
 
-				// Check if we already have a tenant in context
+				// Check if we already have a tenant in context; the 403 below
+				// asks the host for request states, which may need it.
 				_, tenantErr := composables.UseTenantID(ctx)
 				if tenantErr != nil {
 					ctx = context.WithValue(ctx, constants.TenantIDKey, u.TenantID())
+				}
+
+				if !routeAuthAllowsUser(ctx, r, u) {
+					renderRouteForbidden(w, r.WithContext(ctx))
+					return
 				}
 
 				next.ServeHTTP(w, r.WithContext(ctx))
@@ -296,21 +300,53 @@ func ProvideUser() mux.MiddlewareFunc {
 }
 
 func renderRouteForbidden(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusForbidden)
-	if err := renderForbiddenPage(r.Context(), w); err != nil {
+	target := routeDeniedTarget(r.Context(), r)
+	if err := renderForbiddenPage(w, r, target); err != nil {
 		logForbiddenRenderError(r.Context(), err)
+		if w.Header().Get(accessrequest.DeniedHeader) == "" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+		}
 		_, _ = w.Write([]byte("<h1>403 Forbidden</h1>"))
 	}
 }
 
-func renderForbiddenPage(ctx context.Context, w http.ResponseWriter) (err error) {
+func renderForbiddenPage(w http.ResponseWriter, r *http.Request, target accessrequest.Target) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err = fmt.Errorf("render forbidden page panic: %v", recovered)
 		}
 	}()
-	return error_pages.Forbidden().Render(ctx, w)
+	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		err = error_pages.WriteForbidden(w, r, target)
+	})
+	if _, appErr := application.UseApp(r.Context()); appErr == nil && !error_pages.IsFragmentRequest(r) {
+		// The page renders inside the authenticated layout, like the 403 of a controller.
+		handler = ProvideDynamicLogo()(NavItems()(WithPageContext()(handler)))
+	}
+	handler.ServeHTTP(w, r)
+	return err
+}
+
+// routeDeniedTarget names the route permission the user of ctx lacks.
+func routeDeniedTarget(ctx context.Context, r *http.Request) accessrequest.Target {
+	policy, ok := routeAuthPolicy(ctx, r)
+	if !ok {
+		return accessrequest.Target{}
+	}
+	return policyDeniedTarget(ctx, policy)
+}
+
+// policyDeniedTarget names the permission of policy the 403 offers to
+// request. For a RequireAny policy it is the alternative the host offers to
+// the user (accessrequest.Choose), as on the sidebar item and the action of
+// the same route.
+func policyDeniedTarget(ctx context.Context, policy application.AuthPolicy) accessrequest.Target {
+	target, _ := accesscomponents.Denied(ctx, accesscomponents.ActionProps{
+		Permissions: policy.Permissions,
+		Any:         policy.Logic == application.PermissionLogicAny,
+	})
+	return target
 }
 
 func logForbiddenRenderError(ctx context.Context, err error) {

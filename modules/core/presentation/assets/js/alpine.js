@@ -3211,6 +3211,44 @@ document.addEventListener("htmx:responseError", htmxErrorToast.responseError);
 document.addEventListener("htmx:sendError", htmxErrorToast.sendError);
 document.addEventListener("htmx:timeout", htmxErrorToast.sendError);
 
+// The SDK 403 screen (X-Iota-Access-Denied: page | fragment) replaces what a
+// GET (boosted navigation or a region) targeted, so the user sees the reason
+// and the access request instead of an error toast. A denied mutation, boosted
+// forms included, keeps the page and the toast.
+document.addEventListener("htmx:beforeSwap", (event) => {
+  const detail = event.detail || {};
+  const xhr = detail.xhr;
+  if (!xhr || xhr.status !== 403) return;
+  const kind = xhr.getResponseHeader("X-Iota-Access-Denied");
+  const verb = detail.requestConfig && detail.requestConfig.verb;
+  if ((kind !== "page" && kind !== "fragment") || verb !== "get") return;
+  detail.shouldSwap = true;
+  detail.isError = false;
+});
+
+// History restore of a page htmx did not snapshot (the access request page
+// opts out) refetches it; htmx drops a 403 answer there without beforeSwap,
+// leaving the previous page under the restored URL. A full load of that URL
+// renders the SDK 403 screen it answered.
+document.addEventListener("htmx:historyCacheMissLoadError", (event) => {
+  const xhr = event.detail && event.detail.xhr;
+  if (!xhr || xhr.status !== 403) return;
+  const kind = xhr.getResponseHeader("X-Iota-Access-Denied");
+  if (kind !== "page" && kind !== "fragment") return;
+  window.location.reload();
+});
+
+// After a submission (HX-Trigger-After-Settle iota:access-request-changed with
+// the Target key) the other request controls of the same Target refresh.
+document.addEventListener("iota:access-request-changed", (event) => {
+  const key = event.detail && event.detail.key;
+  document.querySelectorAll("[data-access-request]").forEach((control) => {
+    if (!key || control.dataset.accessRequest === key) {
+      htmx.trigger(control, "iota:access-request-refresh");
+    }
+  });
+});
+
 // Refresh only the regions a host names. A response sends
 // `HX-Trigger: {"iota:refresh": {"targets": ["#orders-table"]}}` (see
 // htmx.RefreshTargets); each matching element re-runs its own request when it

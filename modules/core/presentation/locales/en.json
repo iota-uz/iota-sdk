@@ -43,6 +43,7 @@
       "InvalidSelection": "One of the selected access options is invalid or unavailable. Changes were not saved."
     },
     "Notices": {
+      "ReadOnly": "You can view this item, but you don't have permission to change it.",
       "ReadOnlyTarget": "This item has a higher access level. You can view it, but you cannot modify it."
     }
   },
@@ -466,6 +467,22 @@
   },
   "Delete": "Delete",
   "Edit": "Edit",
+  "AccessRequest": {
+    "Locked": "No access",
+    "Request": "Request access",
+    "RequestAgain": "Request again",
+    "Retry": "Try again",
+    "Pending": "Request sent",
+    "PendingTitle": "Request pending",
+    "PendingHint": "Your request is waiting for a decision.",
+    "Approved": "Access granted",
+    "ApprovedHint": "Reload the page to continue.",
+    "Reload": "Reload",
+    "Rejected": "Request declined",
+    "RejectedHint": "The access was not granted.",
+    "Failed": "Could not send the request",
+    "FailedHint": "Check your connection and try again."
+  },
   "ErrorPages": {
     "NotFound": {
       "Title": "404",
@@ -477,7 +494,14 @@
       "Message": "Access Denied",
       "_Description": "You don't have permission to access this resource.",
       "Home": "Home",
-      "GoBack": "Go back"
+      "GoBack": "Go back",
+      "Eyebrow": "Error 403",
+      "Heading": "You don't have access to this page",
+      "FragmentHeading": "You don't have access to this section",
+      "Reason": "Your account lacks the permission this action needs, so its content is hidden.",
+      "RequestTitle": "You can request access",
+      "RequestHint": "Your request goes to the people who can grant this permission. Its status appears here.",
+      "NoRequestHint": "If you need this access for your work, contact your administrator."
     }
   },
   "Errors": {
