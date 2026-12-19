@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Add automations.WithTimeZone so the /automations screens and the automation editor's run timestamps show an explicit IANA display time zone instead of the browser's."
+    }
+  ],
+  "source": "71d2058c5665f39063dc1c6651bc545ebeb2a618",
+  "version": "0.70.0"
+}
