@@ -175,6 +175,14 @@ func TestSessionLegacyRawTokenDualRead(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, session.TokenReference(token), byReference.Reference())
 		require.Equal(t, wantRestricted, byReference.IsRestricted())
+
+		// Reference operations stay inside the tenant.
+		otherTenant := composables.WithTenantID(f.Ctx, uuid.New())
+		_, err = repository.GetByReference(otherTenant, session.TokenReference(token))
+		require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+		require.NoError(t, repository.UpdateByReference(otherTenant, session.TokenReference(token), session.New(token, userID, f.Tenant.ID, "other-tenant", "test")))
+		require.ErrorIs(t, repository.DeleteByReference(otherTenant, session.TokenReference(token)), persistence.ErrSessionNotFound)
+		require.Equal(t, 1, storedSessionCount(t, f, token))
 	}
 
 	// Digests and references of legacy credentials never authenticate.
@@ -241,7 +249,9 @@ func TestSessionLegacyRawTokenDualRead(t *testing.T) {
 	require.Zero(t, storedSessionCount(t, f, legacy))
 }
 
-func TestSessionLegacyAndHashedRowsReadOnce(t *testing.T) {
+// A credential stored in both formats is only possible when a host writes shadow
+// rows; credential operations still resolve it to one session.
+func TestSessionLegacyAndHashedRowsResolveToOneSession(t *testing.T) {
 	f, userID := setupLegacySessions(t)
 	repository := persistence.NewSessionRepository()
 	const token = "credential-stored-in-both-formats"
@@ -269,6 +279,17 @@ func TestSessionLegacyAndHashedRowsReadOnce(t *testing.T) {
 	count, err := repository.CountFound(f.Ctx, &session.FindParams{Token: token})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, count)
+
+	// Updates and sign-out of other sessions treat both rows as the current session.
+	require.NoError(t, repository.Update(f.Ctx, session.New(token, userID, f.Tenant.ID, "updated", "test", session.WithAudience("test"))))
+	tx, err := composables.UseTx(f.Ctx)
+	require.NoError(t, err)
+	var updated int
+	require.NoError(t, tx.QueryRow(f.Ctx, `SELECT count(*) FROM sessions WHERE token = ANY($1) AND ip = 'updated'`, []string{token, session.HashToken(token)}).Scan(&updated))
+	require.Equal(t, 2, updated)
+	deleted, err := repository.DeleteAllExceptToken(f.Ctx, userID, token)
+	require.NoError(t, err)
+	require.Zero(t, deleted)
 
 	// Revocation removes both formats, so no replica keeps the session alive.
 	require.NoError(t, repository.Delete(f.Ctx, token))

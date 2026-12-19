@@ -64,36 +64,65 @@ access and retention requirements.
 ### Rolling upgrades from v0.68.1 and earlier
 
 The SQL session repository also reads legacy rows that still hold the raw
-credential, so a host can upgrade with overlapping old and new instances and roll
-back without signing users out. This works only while the table accepts both
-formats; the SDK migration above does not, so such a host replaces it with an
-expand-contract pair of its own:
+credential, so a host can upgrade with overlapping old and new instances, and roll
+back, without signing out the sessions created before the upgrade. This works
+only while the table accepts both formats. `changes-1796700000.sql` does not: it
+rewrites tokens in place and adds `sessions_token_hash_check`, after which old
+instances can neither find sessions nor insert new ones. A host on this path keeps
+that migration from running during the overlap and replaces it with two steps of
+its own, which together leave the schema `changes-1796700000.sql` produces:
 
-1. **Expand**: add `sessions.is_restricted` (default `false`) without rewriting
-   tokens or adding `sessions_token_hash_check`. Old instances keep reading and
-   writing raw tokens; new instances write hashed tokens.
-2. **Contract**, once no old instance can start again: delete raw rows whose hash
-   is already stored, hash the remaining raw rows with their `restricted.` prefix
-   recorded in `is_restricted`, then add the constraint.
+1. **Expand**, before the first new instance starts. Old instances keep reading
+   and writing raw tokens; new instances write hashed tokens.
 
-While both formats exist:
+   ```sql
+   ALTER TABLE sessions ADD COLUMN IF NOT EXISTS is_restricted boolean NOT NULL DEFAULT false;
+   ```
+
+2. **Contract**, once no old instance can start again. It drops raw rows whose
+   hash is already stored, hashes the rest, keeping the `restricted.`
+   classification, and adds the constraint.
+
+   ```sql
+   DELETE FROM sessions legacy
+   WHERE legacy.token !~ '^[0-9a-f]{64}$'
+     AND EXISTS (SELECT 1 FROM sessions hashed
+                 WHERE hashed.token = encode(sha256(convert_to(legacy.token, 'UTF8')), 'hex'));
+   UPDATE sessions
+   SET is_restricted = is_restricted OR token LIKE 'restricted.%',
+       token = encode(sha256(convert_to(token, 'UTF8')), 'hex')
+   WHERE token !~ '^[0-9a-f]{64}$';
+   ALTER TABLE sessions ADD CONSTRAINT sessions_token_hash_check CHECK (token ~ '^[0-9a-f]{64}$');
+   ```
+
+Between the two steps:
 
 - `GetByToken`, `GetByTokenAnyTenant`, `GetByTokenAndAudience`, `Update`,
   `Delete`, `DeleteAllExceptToken` and `FindParams.Token` match a credential's
-  hashed row or its legacy raw row. When both exist, reads return the hashed row
-  only, so lists and counts hold the session once. `Update` and `Delete` act on
-  both rows, so a revoked session stays revoked on old instances.
+  hashed row or its legacy raw row. Each session has one row, so lists and counts
+  hold it once. Do not add hashed shadow copies of legacy rows: unfiltered lists
+  (`GetPaginated`, `CountFound`, `GetByUserID`) would show both. If a tenant holds
+  both rows of a credential anyway, credential lookups read the hashed row, and
+  `Update` and `Delete` act on both, so a revoked session stays revoked on old
+  instances.
 - A credential shaped like a stored hash (`^[0-9a-f]{64}$`) or starting with
   `sha256:` never matches a legacy row, so a leaked hash or reference still does
-  not authenticate.
+  not authenticate. A host that issued 64-hex credentials itself cannot use this
+  path: such legacy rows are neither found nor told apart from hashes. SDK-issued
+  credentials are base64url and never have that shape.
 - List and management reads hash a legacy token before exposing it, so its
   `Reference()` is `sha256:` plus the hash of the credential, the same as for a
   hashed row. A legacy `restricted.` token is restricted even when old instances
   left `is_restricted` false.
-- `GetByReference`, `UpdateByReference` and `DeleteByReference` also hash legacy
-  rows in SQL, so administrators can view and revoke them in `/settings/sessions`.
+- `GetByReference`, `UpdateByReference` and `DeleteByReference` look a reference up
+  through the primary key and, on a miss, among the tenant's unhashed rows, so
+  administrators can view and revoke legacy sessions in `/settings/sessions`.
 - Old instances cannot read sessions that new instances create, so a user routed
-  to an old instance must sign in there again.
+  to an old instance, or a user after a rollback, signs in again for those.
+- Legacy matching sends the raw credential to PostgreSQL as a query parameter,
+  as releases before hashed storage did. Settings that log parameters of slow
+  statements (`log_min_duration_statement` with `log_parameter_max_length` not
+  `0`) can write it to the database log.
 
 Repository authentication methods (`GetByToken`, `GetByTokenAnyTenant`, and
 `GetByTokenAndAudience`) always hash the entire client credential, including

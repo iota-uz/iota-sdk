@@ -11,6 +11,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	"github.com/stretchr/testify/require"
@@ -135,5 +136,37 @@ func TestSessionCredentialAndReferenceCanHaveIdenticalText(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.Delete(f.Ctx, second))
 	_, err = store.GetByToken(f.Ctx, second)
+	require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+}
+
+// A restricted session written by a release before is_restricted stays
+// restricted when managed by reference.
+func TestSessionServiceRejectsLegacyRestrictedReferenceUpdates(t *testing.T) {
+	f := setupTestWithPermissions(t)
+	persistAuthTestUser(t, f)
+	store := itf.GetService[services.SessionService](f)
+	repository := persistence.NewSessionRepository()
+	tx, err := composables.UseTx(f.Ctx)
+	require.NoError(t, err)
+	const legacyToken = "restricted.legacy-security-test.binding"
+	_, err = tx.Exec(f.Ctx, `ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_token_hash_check`)
+	require.NoError(t, err)
+	_, err = tx.Exec(f.Ctx, `INSERT INTO sessions (token, user_id, expires_at, ip, user_agent, created_at, tenant_id, audience, status, is_restricted)
+		VALUES ($1, $2, NOW() + interval '1 minute', 'legacy', 'legacy', NOW(), $3, 'test', 'active', false)`, legacyToken, f.User.ID(), f.Tenant.ID)
+	require.NoError(t, err)
+	reference := session.TokenReference(legacyToken)
+	listed, err := store.GetByUserID(f.Ctx, f.User.ID())
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Equal(t, reference, listed[0].Reference())
+	require.True(t, listed[0].IsRestricted())
+	reconstructed := session.New(listed[0].Token(), f.User.ID(), f.Tenant.ID, "updated-ip", "test", session.WithExpiresAt(time.Now().Add(time.Hour)))
+	require.ErrorIs(t, store.UpdateByReference(f.Ctx, reference, reconstructed), session.ErrRestrictedSession)
+	persisted, err := repository.GetByToken(f.Ctx, legacyToken)
+	require.NoError(t, err)
+	require.Equal(t, "legacy", persisted.IP())
+	require.True(t, persisted.IsRestricted())
+	require.NoError(t, store.DeleteByReference(f.Ctx, reference))
+	_, err = repository.GetByToken(f.Ctx, legacyToken)
 	require.ErrorIs(t, err, persistence.ErrSessionNotFound)
 }
