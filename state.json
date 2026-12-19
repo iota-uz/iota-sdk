@@ -633,10 +633,10 @@
   ],
   "candidate": {
     "version": "0.69.0",
-    "source": "c85407247294a815a9d662fe62636d9f731a165b",
-    "sha": "fcbe05dcf70df2dfd436cedc3be5aaeadcde2f30",
-    "phase": "failed",
-    "run_id": "50494692712"
+    "source": "94da7487555e2067d106c2bf76700a6c2f2b7d0f",
+    "sha": "df25c46293b4637c8eb492ad42e7681b5093fbd2",
+    "phase": "testing",
+    "run_id": "50496243751"
   },
   "ready": {
     "version": "0.68.1",
