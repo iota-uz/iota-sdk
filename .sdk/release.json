@@ -1,0 +1,74 @@
+{
+  "changes": [
+    {
+      "bump": "patch",
+      "summary": "Cancel automation code runs and wait for WASM instances and background compiles before closing the runtime and cache."
+    },
+    {
+      "bump": "patch",
+      "summary": "Scope the automation palette shortcut to the focused editor, align task inbox widths with the automations list, and polish the empty BiChat screen and its composer accent."
+    },
+    {
+      "bump": "patch",
+      "summary": "Show exact local timestamps in DD.MM.YYYY HH:MM format on the Automations list, Backtests, and state panel."
+    },
+    {
+      "bump": "minor",
+      "summary": "Billing reads Payme, Click and Octo merchant credentials per company at run time through billing.CredentialsSource (credentials.NewSecretsSource over secrets.Reader/OpenBao, MemorySource for tests). By default no company has credentials; the single PAYMENTS_* account is served only with billing.WithEnvCredentials() (single-merchant deployments must pass it when upgrading). Transactions record their merchant binding (new columns on billing_transactions): retries, refunds, status checks and gateway callbacks use the credentials of the account a payment was opened under, and incoming Payme, Click and Octo requests are verified with the credentials of the transaction they name. Before an Octo prepare the bound payment is claimed on its own committed transaction (provider_operation unique per company and gateway, kept after settlement; lease with a token): a caller rollback or a lost result keeps the binding, a retry resumes it (same amount and currency) or returns the settled payment, concurrent attempts get ErrOperationInProgress, the result is saved under a row lock, and an Octo notification recovers a lost prepare only when Octo's authenticated status check confirms it; Payme GetStatement authenticates by company connection before reading the period (billing.ConnectionLister, credentials.ConnectionEnumerator, billing.MerchantDirectory over the maintained billing_merchant_accounts table), bounded to 30 authentications a minute, and refuses when neither is available; details JSON paths are bound SQL parameters; Octo request bodies are no longer logged. Breaking: PAYMENTS_* credentials need billing.WithEnvCredentials(), providers.{Payme,Click,Octo}Config take Credentials *billing.CredentialsResolver instead of key fields, billing.StatusChecker.CheckStatus takes the Transaction, and billing.Transaction gains Merchant/SetMerchant."
+    },
+    {
+      "bump": "minor",
+      "summary": "Separate session credential operations from explicit management-reference operations, including reference updates/revocation and session Reference()/HasCredential() metadata. Caller-supplied or migrated credentials starting with sha256: now retain correct update, logout, delete-other-session, and revocation behavior. Restricted-session tests assert classification from independently expected references."
+    },
+    {
+      "bump": "minor",
+      "summary": "Harden HTTP credential redaction for query-name variants and Location/Referer headers, propagate custom redaction keys to middleware spans, and preserve parsed request forms without consuming replay bodies. Persist restricted-session classification before hashing tokens and reject reference-based renewal from stored classification; custom session.Session implementations must add IsRestricted()."
+    },
+    {
+      "bump": "minor",
+      "summary": "Redact credential headers, URL query values, and JSON/form body fields by default in WithLogger and LogTransport, with additive RedactHeaders/RedactKeys extensions. Remove session token fragments from sign-in logs. Migration changes-1796700000.sql hashes existing sessions.token values with SHA-256 while preserving client cookies; stop old instances before migrating and deploy the new SDK together. Downgrading invalidates all sessions. Session list results now contain non-authenticating references; custom session.Repository implementations must add tenant-scoped GetByReference. See docs/http-logging-session-security.md."
+    },
+    {
+      "bump": "minor",
+      "summary": "Localize Lens currency symbols to the document locale and allow hosts to override the default currency labels."
+    },
+    {
+      "bump": "patch",
+      "summary": "Lens: period picker polish (clean input focus, paste a range, arrow-step date segments, Ctrl/⌘+Enter to apply, whole month/quarter picks, highlighted matching preset, step-arrow range tips, reason for unavailable days) and a Formula/Values switch in the ƒ panel with larger operand targets, abbreviated values and click-to-copy; the methodology version line is gone."
+    },
+    {
+      "bump": "patch",
+      "summary": "Use integer ticks for Lens count axes, size KPI strips per row, clean up header and map labels, and improve scaffold drawer focus and kanban scrolling."
+    },
+    {
+      "bump": "patch",
+      "summary": "Localize automation messaging steps and outcome labels and the BiChat untitled session label, and display equality filter chips as Field: Value."
+    },
+    {
+      "bump": "patch",
+      "summary": "Show unlinked notification channels as off and disabled, and guard collapsed sidebar menus against missing state."
+    },
+    {
+      "bump": "patch",
+      "summary": "Restore release verification: document the Session by-reference mutations in the business history matrix, raise the Lens core bundle cap for the period picker and formula switch, refresh the Lens Linux visual baselines for those intentional UI changes, and tolerate a one-pixel shell search-hint glyph shift in the task inbox screenshots."
+    },
+    {
+      "bump": "patch",
+      "summary": "Rename Runtime Settings to «Системные параметры» in Russian and clarify when changes take effect."
+    },
+    {
+      "bump": "minor",
+      "summary": "Hide table column drag handles until header hover (excluding Actions and \u003c=2-column tables, aligned beside right-aligned numeric headers), replace the mobile sort pill wall with a compact single-button dropdown and fix mobile card height/filler gaps on 390x844, replace overflow-x-hidden on sdk-touch-table-scroll with overflow-x-auto and subtle edge scroll shadows, remove empty toolbar strips when only the settings gear is rendered, fix Combobox/SearchSelect focus/close regressions, add canonical StatusBadge and Callout/Notice solid-ui exports, add visible inline hint support to form fields, localize the default Open help article label across supported locales, and format default filter chips as Field: Value."
+    },
+    {
+      "bump": "minor",
+      "summary": "Allow SDK consumers to display fractional vCPU capacity, disk mount paths, and a localized unavailable disk quota state in System Info."
+    },
+    {
+      "bump": "patch",
+      "summary": "Solid UI toasts stay opaque and themed on host stylesheets without the --clr-toast-* tokens: every toast colour falls back to the general surface, text and border tokens, and the action colour adapts to dark theme."
+    }
+  ],
+  "source": "454d90d18d2b1e8ddf1e58e668c082df9930842e",
+  "version": "0.69.0"
+}
