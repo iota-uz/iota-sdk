@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Session lookups, updates and revocations also match legacy unhashed session tokens written by v0.68.1 and earlier, so hosts can roll v0.69+ out alongside older replicas and roll back without signing users out; /settings/sessions lists such sessions once, by sha256 reference, and keeps restricted.* sessions restricted."
+}

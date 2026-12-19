@@ -61,6 +61,40 @@ must sign in again after a downgrade. Database backups and historical logs from
 before this upgrade can still contain old credentials and retain their existing
 access and retention requirements.
 
+### Rolling upgrades from v0.68.1 and earlier
+
+The SQL session repository also reads legacy rows that still hold the raw
+credential, so a host can upgrade with overlapping old and new instances and roll
+back without signing users out. This works only while the table accepts both
+formats; the SDK migration above does not, so such a host replaces it with an
+expand-contract pair of its own:
+
+1. **Expand**: add `sessions.is_restricted` (default `false`) without rewriting
+   tokens or adding `sessions_token_hash_check`. Old instances keep reading and
+   writing raw tokens; new instances write hashed tokens.
+2. **Contract**, once no old instance can start again: delete raw rows whose hash
+   is already stored, hash the remaining raw rows with their `restricted.` prefix
+   recorded in `is_restricted`, then add the constraint.
+
+While both formats exist:
+
+- `GetByToken`, `GetByTokenAnyTenant`, `GetByTokenAndAudience`, `Update`,
+  `Delete`, `DeleteAllExceptToken` and `FindParams.Token` match a credential's
+  hashed row or its legacy raw row. When both exist, reads return the hashed row
+  only, so lists and counts hold the session once. `Update` and `Delete` act on
+  both rows, so a revoked session stays revoked on old instances.
+- A credential shaped like a stored hash (`^[0-9a-f]{64}$`) or starting with
+  `sha256:` never matches a legacy row, so a leaked hash or reference still does
+  not authenticate.
+- List and management reads hash a legacy token before exposing it, so its
+  `Reference()` is `sha256:` plus the hash of the credential, the same as for a
+  hashed row. A legacy `restricted.` token is restricted even when old instances
+  left `is_restricted` false.
+- `GetByReference`, `UpdateByReference` and `DeleteByReference` also hash legacy
+  rows in SQL, so administrators can view and revoke them in `/settings/sessions`.
+- Old instances cannot read sessions that new instances create, so a user routed
+  to an old instance must sign in there again.
+
 Repository authentication methods (`GetByToken`, `GetByTokenAnyTenant`, and
 `GetByTokenAndAudience`) always hash the entire client credential, including
 credentials starting with `sha256:`. The resolved session retains that credential

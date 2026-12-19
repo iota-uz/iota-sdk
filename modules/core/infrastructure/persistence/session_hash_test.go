@@ -1,6 +1,7 @@
 package persistence_test
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/itf"
 	"github.com/stretchr/testify/require"
 )
 
@@ -89,4 +91,186 @@ func TestSessionHashMigration(t *testing.T) {
 	var count int
 	require.NoError(t, tx.QueryRow(f.Ctx, `SELECT count(*) FROM sessions`).Scan(&count))
 	require.Zero(t, count)
+}
+
+// insertLegacySession writes a row the way releases before hashed storage did:
+// the raw credential in sessions.token and is_restricted left at its default.
+func insertLegacySession(t *testing.T, f *itf.TestEnvironment, token string, userID uint, ip string) {
+	t.Helper()
+	tx, err := composables.UseTx(f.Ctx)
+	require.NoError(t, err)
+	_, err = tx.Exec(f.Ctx, `INSERT INTO sessions (token, user_id, expires_at, ip, user_agent, created_at, tenant_id, audience, status, is_restricted)
+		VALUES ($1, $2, NOW() + interval '1 hour', $3, 'legacy', NOW(), $4, 'test', 'active', false)`, token, userID, ip, f.Tenant.ID)
+	require.NoError(t, err)
+}
+
+// setupLegacySessions drops the hashed-token check, as during the expand phase
+// of a rolling upgrade, and returns a user to own sessions.
+func setupLegacySessions(t *testing.T) (*itf.TestEnvironment, uint) {
+	t.Helper()
+	f := setupTest(t)
+	tx, err := composables.UseTx(f.Ctx)
+	require.NoError(t, err)
+	_, err = tx.Exec(f.Ctx, `ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_token_hash_check`)
+	require.NoError(t, err)
+	var userID uint
+	err = tx.QueryRow(f.Ctx, `INSERT INTO users (type,first_name,last_name,email,phone,password,tenant_id,ui_language,created_at,updated_at) VALUES ('system','Legacy','User','legacy@example.com','','unused',$1,'en',NOW(),NOW()) RETURNING id`, f.Tenant.ID).Scan(&userID)
+	require.NoError(t, err)
+	return f, userID
+}
+
+func storedSessionCount(t *testing.T, f *itf.TestEnvironment, tokens ...string) int {
+	t.Helper()
+	tx, err := composables.UseTx(f.Ctx)
+	require.NoError(t, err)
+	var count int
+	require.NoError(t, tx.QueryRow(f.Ctx, `SELECT count(*) FROM sessions WHERE token = ANY($1)`, tokens).Scan(&count))
+	return count
+}
+
+func TestSessionLegacyRawTokenDualRead(t *testing.T) {
+	f, userID := setupLegacySessions(t)
+	repository := persistence.NewSessionRepository()
+	const (
+		legacy     = "legacy-browser-session-credential"
+		restricted = session.RestrictedTokenPrefix + "legacy"
+	)
+	insertLegacySession(t, f, legacy, userID, "10.0.0.1")
+	insertLegacySession(t, f, restricted, userID, "10.0.0.2")
+
+	for _, token := range []string{legacy, restricted} {
+		wantRestricted := token == restricted
+		got, err := repository.GetByToken(f.Ctx, token)
+		require.NoError(t, err)
+		require.Equal(t, token, got.Token())
+		require.Equal(t, wantRestricted, got.IsRestricted())
+		got, err = repository.GetByToken(composables.WithTx(context.Background(), f.Tx), token)
+		require.NoError(t, err, "lookup without tenant in context")
+		require.Equal(t, token, got.Token())
+		got, err = repository.GetByTokenAnyTenant(f.Ctx, token)
+		require.NoError(t, err)
+		require.Equal(t, token, got.Token())
+		require.Equal(t, wantRestricted, got.IsRestricted())
+		got, err = repository.GetByTokenAndAudience(f.Ctx, token, "test")
+		require.NoError(t, err)
+		require.Equal(t, token, got.Token())
+		require.Equal(t, wantRestricted, got.IsRestricted())
+		_, err = repository.GetByTokenAndAudience(f.Ctx, token, "other")
+		require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+		_, err = repository.GetByToken(composables.WithTenantID(f.Ctx, uuid.New()), token)
+		require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+
+		found, err := repository.GetPaginated(f.Ctx, &session.FindParams{Token: token})
+		require.NoError(t, err)
+		require.Len(t, found, 1)
+		require.Equal(t, session.TokenReference(token), found[0].Reference())
+		require.Equal(t, session.TokenReference(token), found[0].Token())
+		require.False(t, found[0].HasCredential())
+		require.Equal(t, wantRestricted, found[0].IsRestricted())
+		count, err := repository.CountFound(f.Ctx, &session.FindParams{Token: token})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, count)
+
+		byReference, err := repository.GetByReference(f.Ctx, session.TokenReference(token))
+		require.NoError(t, err)
+		require.Equal(t, session.TokenReference(token), byReference.Reference())
+		require.Equal(t, wantRestricted, byReference.IsRestricted())
+	}
+
+	// Digests and references of legacy credentials never authenticate.
+	for _, credential := range []string{session.HashToken(legacy), session.TokenReference(legacy)} {
+		_, err := repository.GetByToken(f.Ctx, credential)
+		require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+		_, err = repository.GetByTokenAnyTenant(f.Ctx, credential)
+		require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+		_, err = repository.GetByTokenAndAudience(f.Ctx, credential, "test")
+		require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+		found, err := repository.GetPaginated(f.Ctx, &session.FindParams{Token: credential})
+		require.NoError(t, err)
+		require.Empty(t, found)
+	}
+
+	all, err := repository.GetPaginated(f.Ctx, &session.FindParams{})
+	require.NoError(t, err)
+	require.Len(t, all, 2)
+	total, err := repository.CountFound(f.Ctx, &session.FindParams{})
+	require.NoError(t, err)
+	require.EqualValues(t, 2, total)
+	listed, err := repository.GetByUserID(f.Ctx, userID)
+	require.NoError(t, err)
+	require.Len(t, listed, 2)
+	for _, s := range append(all, listed...) {
+		require.NotContains(t, []string{legacy, restricted}, s.Token(), "raw legacy token leaked")
+		require.Contains(t, []string{session.TokenReference(legacy), session.TokenReference(restricted)}, s.Reference())
+	}
+
+	// Update by credential and by reference reach the legacy rows.
+	require.NoError(t, repository.Update(f.Ctx, session.New(legacy, userID, f.Tenant.ID, "updated", "test", session.WithAudience("test"))))
+	got, err := repository.GetByToken(f.Ctx, legacy)
+	require.NoError(t, err)
+	require.Equal(t, "updated", got.IP())
+	byReference, err := repository.GetByReference(f.Ctx, session.TokenReference(restricted))
+	require.NoError(t, err)
+	updated := session.New(restricted, userID, f.Tenant.ID, "by-reference", "test", session.WithAudience("test"))
+	require.NoError(t, repository.UpdateByReference(f.Ctx, byReference.Reference(), updated))
+	got, err = repository.GetByToken(f.Ctx, restricted)
+	require.NoError(t, err)
+	require.Equal(t, "by-reference", got.IP())
+	require.True(t, got.IsRestricted())
+
+	// Revoke the restricted legacy session by reference, as /settings/sessions does.
+	require.NoError(t, repository.DeleteByReference(f.Ctx, session.TokenReference(restricted)))
+	_, err = repository.GetByToken(f.Ctx, restricted)
+	require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+	require.Zero(t, storedSessionCount(t, f, restricted))
+
+	// Signing out other sessions keeps the current legacy one.
+	const current = "fresh-hashed-session-credential"
+	require.NoError(t, repository.Create(f.Ctx, session.New(current, userID, f.Tenant.ID, "127.0.0.1", "test", session.WithAudience("test"))))
+	deleted, err := repository.DeleteAllExceptToken(f.Ctx, userID, legacy)
+	require.NoError(t, err)
+	require.Equal(t, 1, deleted)
+	_, err = repository.GetByToken(f.Ctx, legacy)
+	require.NoError(t, err)
+	_, err = repository.GetByToken(f.Ctx, current)
+	require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+
+	require.NoError(t, repository.Delete(f.Ctx, legacy))
+	_, err = repository.GetByToken(f.Ctx, legacy)
+	require.ErrorIs(t, err, persistence.ErrSessionNotFound)
+	require.Zero(t, storedSessionCount(t, f, legacy))
+}
+
+func TestSessionLegacyAndHashedRowsReadOnce(t *testing.T) {
+	f, userID := setupLegacySessions(t)
+	repository := persistence.NewSessionRepository()
+	const token = "credential-stored-in-both-formats"
+	insertLegacySession(t, f, token, userID, "legacy-row")
+	require.NoError(t, repository.Create(f.Ctx, session.New(token, userID, f.Tenant.ID, "hashed-row", "test", session.WithAudience("test"))))
+	require.Equal(t, 2, storedSessionCount(t, f, token, session.HashToken(token)))
+
+	got, err := repository.GetByToken(f.Ctx, token)
+	require.NoError(t, err)
+	require.Equal(t, "hashed-row", got.IP())
+	got, err = repository.GetByTokenAnyTenant(f.Ctx, token)
+	require.NoError(t, err)
+	require.Equal(t, "hashed-row", got.IP())
+	got, err = repository.GetByTokenAndAudience(f.Ctx, token, "test")
+	require.NoError(t, err)
+	require.Equal(t, "hashed-row", got.IP())
+	got, err = repository.GetByReference(f.Ctx, session.TokenReference(token))
+	require.NoError(t, err)
+	require.Equal(t, "hashed-row", got.IP())
+
+	found, err := repository.GetPaginated(f.Ctx, &session.FindParams{Token: token})
+	require.NoError(t, err)
+	require.Len(t, found, 1)
+	require.Equal(t, "hashed-row", found[0].IP())
+	count, err := repository.CountFound(f.Ctx, &session.FindParams{Token: token})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+
+	// Revocation removes both formats, so no replica keeps the session alive.
+	require.NoError(t, repository.Delete(f.Ctx, token))
+	require.Zero(t, storedSessionCount(t, f, token, session.HashToken(token)))
 }

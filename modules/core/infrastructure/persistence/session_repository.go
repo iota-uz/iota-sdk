@@ -4,6 +4,7 @@ package persistence
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
@@ -43,12 +44,78 @@ const (
             user_agent = $3,
             audience = $4,
             status = $5
-        WHERE token = $6 AND tenant_id = $7`
+        WHERE tenant_id = $6 AND `
 	updateSessionStatusQuery  = `UPDATE sessions SET status = $1 WHERE user_id = $2 AND tenant_id = $3`
 	deleteUserSessionQuery    = `DELETE FROM sessions WHERE user_id = $1 AND tenant_id = $2`
-	deleteSessionQuery        = `DELETE FROM sessions WHERE token = $1 AND tenant_id = $2`
-	deleteAllExceptTokenQuery = `DELETE FROM sessions WHERE user_id = $1 AND token != $2 AND tenant_id = $3`
+	deleteSessionQuery        = `DELETE FROM sessions WHERE token = ANY($1) AND tenant_id = $2`
+	deleteByReferenceQuery    = `DELETE FROM sessions WHERE tenant_id = $2 AND `
+	deleteAllExceptTokenQuery = `DELETE FROM sessions WHERE user_id = $1 AND NOT (token = ANY($2)) AND tenant_id = $3`
 )
+
+// Rows written by releases before hashed storage (v0.68.1 and earlier) keep the
+// client credential itself in sessions.token. During a rolling upgrade or a
+// rollback both formats coexist, so credential lookups match either the hashed
+// row or the legacy raw row, and reference lookups hash legacy rows in SQL.
+
+// storedHashPattern is the shape of every token written by Create.
+const storedHashPattern = `^[0-9a-f]{64}$`
+
+// isStoredHash reports whether token has the shape of a stored SHA-256 digest.
+func isStoredHash(token string) bool {
+	if len(token) != 64 {
+		return false
+	}
+	for i := 0; i < len(token); i++ {
+		c := token[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// mayBeLegacyCredential reports whether rawToken may match a legacy unhashed row.
+// A credential shaped like a stored digest or a management reference never does,
+// so a leaked hash or reference cannot authenticate.
+func mayBeLegacyCredential(rawToken string) bool {
+	return !isStoredHash(rawToken) && !strings.HasPrefix(rawToken, "sha256:")
+}
+
+// credentialTokens lists the stored token values that may belong to rawToken:
+// its hash, and the raw value itself when it can be a legacy credential.
+func credentialTokens(rawToken string) []string {
+	hash := session.HashToken(rawToken)
+	if !mayBeLegacyCredential(rawToken) {
+		return []string{hash}
+	}
+	return []string{hash, rawToken}
+}
+
+// credentialPredicate renders a condition on column selecting the single row
+// stored for rawToken, appending its arguments to args. A legacy raw row is
+// matched only when no hashed row for the same credential exists, so a session
+// present in both formats is read once, from its hashed row.
+func credentialPredicate(column, rawToken string, args []interface{}) (string, []interface{}) {
+	args = append(args, session.HashToken(rawToken))
+	hashPos := len(args)
+	if !mayBeLegacyCredential(rawToken) {
+		return fmt.Sprintf("%s = $%d", column, hashPos), args
+	}
+	args = append(args, rawToken)
+	return fmt.Sprintf(
+		"(%[1]s = $%[2]d OR (%[1]s = $%[3]d AND NOT EXISTS (SELECT 1 FROM sessions hashed WHERE hashed.token = $%[2]d)))",
+		column, hashPos, len(args),
+	), args
+}
+
+// referencePredicate renders a condition on column matching the reference hash
+// at argument position pos, for hashed rows and for legacy raw rows alike.
+func referencePredicate(column string, pos int) string {
+	return fmt.Sprintf(
+		"(%[1]s = $%[2]d OR (%[1]s !~ '%[3]s' AND encode(sha256(convert_to(%[1]s, 'UTF8')), 'hex') = $%[2]d))",
+		column, pos, storedHashPattern,
+	)
+}
 
 type SessionRepository struct {
 	fieldMap        map[session.Field]string
@@ -104,8 +171,9 @@ func (g *SessionRepository) findWhere(ctx context.Context, params *session.FindP
 	where := []string{fmt.Sprintf("s.tenant_id = $%d", len(args))}
 
 	if params.Token != "" {
-		args = append(args, session.HashToken(params.Token))
-		where = append(where, fmt.Sprintf("s.token = $%d", len(args)))
+		var predicate string
+		predicate, args = credentialPredicate("s.token", params.Token, args)
+		where = append(where, predicate)
 	}
 
 	// Add search filter with JOIN if search query provided
@@ -179,7 +247,7 @@ func (g *SessionRepository) GetAll(ctx context.Context) ([]session.Session, erro
 
 func (g *SessionRepository) GetByToken(ctx context.Context, token string) (session.Session, error) {
 	rawToken := token
-	token = session.HashToken(token)
+	match, args := credentialPredicate("token", rawToken, nil)
 	// First try with tenant from context
 	tenantID, err := composables.UseTenantID(ctx)
 
@@ -192,7 +260,7 @@ func (g *SessionRepository) GetByToken(ctx context.Context, token string) (sessi
 		}
 
 		// Query without tenant filter during login
-		sessions, err := g.querySessions(ctx, repo.Join(selectSessionQuery, "WHERE token = $1"), token)
+		sessions, err := g.querySessions(ctx, repo.Join(selectSessionQuery, "WHERE", match), args...)
 		if err != nil {
 			return nil, errors.Wrap(err, "failed to get session by token")
 		}
@@ -203,7 +271,8 @@ func (g *SessionRepository) GetByToken(ctx context.Context, token string) (sessi
 	}
 
 	// Normal flow with tenant from context
-	sessions, err := g.querySessions(ctx, repo.Join(selectSessionQuery, "WHERE token = $1 AND tenant_id = $2"), token, tenantID)
+	args = append(args, tenantID)
+	sessions, err := g.querySessions(ctx, repo.Join(selectSessionQuery, "WHERE", match, fmt.Sprintf("AND tenant_id = $%d", len(args))), args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get session by token")
 	}
@@ -218,8 +287,8 @@ func (g *SessionRepository) GetByToken(ctx context.Context, token string) (sessi
 // Use GetByToken for ordinary tenant-scoped lookups.
 func (g *SessionRepository) GetByTokenAnyTenant(ctx context.Context, token string) (session.Session, error) {
 	rawToken := token
-	token = session.HashToken(token)
-	sessions, err := g.querySessions(ctx, repo.Join(selectSessionQuery, "WHERE token = $1"), token)
+	match, args := credentialPredicate("token", rawToken, nil)
+	sessions, err := g.querySessions(ctx, repo.Join(selectSessionQuery, "WHERE", match), args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get browser session by token")
 	}
@@ -231,7 +300,9 @@ func (g *SessionRepository) GetByTokenAnyTenant(ctx context.Context, token strin
 
 func (g *SessionRepository) GetByTokenAndAudience(ctx context.Context, token string, audience session.SessionAudience) (session.Session, error) {
 	rawToken := token
-	token = session.HashToken(token)
+	match, args := credentialPredicate("token", rawToken, nil)
+	args = append(args, audience)
+	audienceClause := fmt.Sprintf("AND audience = $%d", len(args))
 	// First try with tenant from context
 	tenantID, err := composables.UseTenantID(ctx)
 
@@ -244,7 +315,7 @@ func (g *SessionRepository) GetByTokenAndAudience(ctx context.Context, token str
 		}
 
 		// Query without tenant filter during login
-		sessions, err := g.querySessions(ctx, repo.Join(selectSessionQuery, "WHERE token = $1 AND audience = $2"), token, audience)
+		sessions, err := g.querySessions(ctx, repo.Join(selectSessionQuery, "WHERE", match, audienceClause), args...)
 		if err != nil {
 			return nil, errors.Wrap(err, "failed to get session by token and audience")
 		}
@@ -255,7 +326,8 @@ func (g *SessionRepository) GetByTokenAndAudience(ctx context.Context, token str
 	}
 
 	// Normal flow with tenant from context
-	sessions, err := g.querySessions(ctx, repo.Join(selectSessionQuery, "WHERE token = $1 AND tenant_id = $2 AND audience = $3"), token, tenantID, audience)
+	args = append(args, tenantID)
+	sessions, err := g.querySessions(ctx, repo.Join(selectSessionQuery, "WHERE", match, audienceClause, fmt.Sprintf("AND tenant_id = $%d", len(args))), args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get session by token and audience")
 	}
@@ -276,7 +348,12 @@ func (g *SessionRepository) GetByReference(ctx context.Context, reference string
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	sessions, err := g.querySessions(ctx, selectSessionQuery+" WHERE token = $1 AND tenant_id = $2", hash, tenantID)
+	// A session present in both formats is read from its hashed row.
+	sessions, err := g.querySessions(
+		ctx,
+		repo.Join(selectSessionQuery, "WHERE", referencePredicate("token", 1), "AND tenant_id = $2 ORDER BY token = $1 DESC LIMIT 1"),
+		hash, tenantID,
+	)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
@@ -319,7 +396,7 @@ func (g *SessionRepository) Update(ctx context.Context, data session.Session) er
 	if !data.HasCredential() {
 		return session.ErrCredentialUnavailable
 	}
-	return g.update(ctx, data, session.HashToken(data.Token()))
+	return g.update(ctx, data, "token = ANY($7)", credentialTokens(data.Token()))
 }
 
 func (g *SessionRepository) UpdateByReference(ctx context.Context, reference string, data session.Session) error {
@@ -330,12 +407,13 @@ func (g *SessionRepository) UpdateByReference(ctx context.Context, reference str
 	if _, err := composables.UseTenantID(ctx); err != nil {
 		return err
 	}
-	return g.update(ctx, data, hash)
+	return g.update(ctx, data, referencePredicate("token", 7), hash)
 }
 
-func (g *SessionRepository) update(ctx context.Context, data session.Session, hash string) error {
+// update writes data to the rows matched by match, whose single argument is
+// $7 and holds matchArg. Every stored format of the session is updated.
+func (g *SessionRepository) update(ctx context.Context, data session.Session, match string, matchArg interface{}) error {
 	dbSession := ToDBSession(data)
-	dbSession.Token = hash
 
 	// First try to get tenant from context
 	tenantID, err := composables.UseTenantID(ctx)
@@ -351,14 +429,14 @@ func (g *SessionRepository) update(ctx context.Context, data session.Session, ha
 	}
 	return g.execQuery(
 		ctx,
-		updateSessionQuery,
+		updateSessionQuery+match,
 		dbSession.ExpiresAt,
 		dbSession.IP,
 		dbSession.UserAgent,
 		dbSession.Audience,
 		dbSession.Status,
-		dbSession.Token,
 		dbSession.TenantID,
+		matchArg,
 	)
 }
 
@@ -367,7 +445,9 @@ func (g *SessionRepository) Delete(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
-	return g.execQuery(ctx, deleteSessionQuery, session.HashToken(token), sess.TenantID())
+	// Revoke every stored format of the credential, so no replica still reading
+	// the legacy row keeps the session alive.
+	return g.execQuery(ctx, deleteSessionQuery, credentialTokens(token), sess.TenantID())
 }
 
 func (g *SessionRepository) DeleteByReference(ctx context.Context, reference string) error {
@@ -379,7 +459,7 @@ func (g *SessionRepository) DeleteByReference(ctx context.Context, reference str
 	if err != nil {
 		return err
 	}
-	return g.execQuery(ctx, deleteSessionQuery, hash, sess.TenantID())
+	return g.execQuery(ctx, deleteByReferenceQuery+referencePredicate("token", 1), hash, sess.TenantID())
 }
 
 func (g *SessionRepository) UpdateStatus(ctx context.Context, id uint, status session.SessionStatus) error {
@@ -444,7 +524,7 @@ func (g *SessionRepository) DeleteAllExceptToken(ctx context.Context, userID uin
 		return 0, err
 	}
 
-	result, err := tx.Exec(ctx, deleteAllExceptTokenQuery, userID, session.HashToken(exceptToken), tenantID)
+	result, err := tx.Exec(ctx, deleteAllExceptTokenQuery, userID, credentialTokens(exceptToken), tenantID)
 	if err != nil {
 		return 0, err
 	}
