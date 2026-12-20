@@ -1,0 +1,18 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Add pkg/accessrequest and the shared access request control: SDK actions, locked sidebar items and the redesigned 403 page/fragment offer \"Request access\" through a host Handler, and render as before without one. CRUD lists and the core role and user editors no longer render the Create/Edit/Delete links, forms or dialogs of operations the user lacks permission for."
+    },
+    {
+      "bump": "patch",
+      "summary": "Simplify Spotlight matches and Help Center navigation, polish the account menu and profile, load sessions by recent activity, and remove document overflow from automation notifications."
+    },
+    {
+      "bump": "patch",
+      "summary": "Record SessionService.RecordActivity as a technical exception in the business history matrix and stabilize the realtime fan-out and nonce CSP tests."
+    }
+  ],
+  "source": "97665a63d1a76f14ef551b4027a3561d0b797a67",
+  "version": "0.72.0"
+}
