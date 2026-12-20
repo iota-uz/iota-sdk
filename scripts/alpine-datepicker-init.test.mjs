@@ -25,7 +25,7 @@ function setup(component) {
 }
 
 test("destroy before imports resolve does not call flatpickr", async () => {
-  const { c, calls, release } = setup({ $el: { isConnected: true }, $refs: { input: {} } });
+  const { c, calls, release } = setup({ $el: { isConnected: true }, $refs: { input: { isConnected: true } } });
   const p = c.init();
   c.destroy();
   release();
