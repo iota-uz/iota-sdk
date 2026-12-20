@@ -64,7 +64,7 @@ test('enforced CSP allows configured child frames and blocks other origins and c
 		}
 	}, { allowedFrameOrigin, otherFrameOrigin });
 
-	await expect(page.frameLocator('#same-origin').getByText('Access Denied')).toBeVisible();
+	await expect(page.frameLocator('#same-origin').getByRole('heading', { name: "You don't have access to this page" })).toBeVisible();
 	await expect(page.frameLocator('#allowed').getByRole('heading', { name: 'Allowed child' })).toBeVisible();
 	await expect(page.locator('html')).toHaveAttribute('data-blocked-frame', otherFrameOrigin);
 
