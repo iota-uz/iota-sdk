@@ -146,7 +146,9 @@
       "Email": "Elektron pochta manzili",
       "EmailPlaceholder": "Elektron pochta manzilini kiriting"
     },
-    "Sessions": {"SignedIn": "Kirish",
+    "Sessions": {
+      "LoadMore": "Yana seanslarni yuklash",
+      "SignedIn": "Kirish",
       "Title": "Faol sessiyalar",
       "DescText": "Turli qurilmalardagi faol sessiyalarni boshqarish",
       "CurrentDevice": "Joriy",

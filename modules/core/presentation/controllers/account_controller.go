@@ -3,10 +3,12 @@ package controllers
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -28,6 +30,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/htmx"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
+	"github.com/iota-uz/iota-sdk/pkg/repo"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/iota-uz/iota-sdk/pkg/serrors/serrorhttp"
 )
@@ -298,72 +301,181 @@ func (c *AccountController) Update(w http.ResponseWriter, r *http.Request) {
 	templ.Handler(account.ProfileSaved(c.profileProps(vm, nil))).ServeHTTP(w, r)
 }
 
-func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) {
-	logger := composables.UseLogger(r.Context())
+const accountSessionPageSize = 20
 
-	// Get current user
-	user, err := composables.UseUser(r.Context())
+func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) {
+	const op serrors.Op = "accountController.GetSessions"
+	ctx := r.Context()
+	user, err := composables.UseUser(ctx)
 	if err != nil {
-		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+		serrorhttp.WriteTextContext(ctx, w, err, http.StatusInternalServerError, nil)
 		return
 	}
-
-	currentSession, err := c.currentSession(r)
+	current, err := c.currentSession(r)
 	if err != nil {
-		logger.WithError(err).Error("failed to get current session")
+		composables.UseLogger(ctx).WithError(err).Error("failed to get current session")
 		http.Error(w, "Session not found", http.StatusUnauthorized)
 		return
 	}
-	currentToken := currentSession.Token()
 
-	// Fetch all sessions for the user
-	sessions, err := c.sessionService.GetByUserID(r.Context(), user.ID())
-	if err != nil {
-		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
-		return
+	var cursor *session.ActivityCursor
+	var fingerprint string
+	if before := r.URL.Query().Get("before"); before != "" {
+		cursor, fingerprint, err = parseAccountSessionCursor(before)
+		if err != nil {
+			http.Error(w, "Invalid session cursor", http.StatusBadRequest)
+			return
+		}
 	}
-
-	// The user's sessions are few and already loaded, so the chips filter
-	// them in memory.
 	registry := accountSessionFilterRegistry(r)
 	conditions := registry.Decode(r.URL.Query())
 	now := time.Now()
-	if loc, ok := composables.UseLocation(r.Context()); ok {
+	if loc, ok := composables.UseLocation(ctx); ok {
 		now = now.In(loc)
 	}
 
-	// Map sessions to ViewModels
-	sessionVMs := make([]*viewmodels.Session, 0, len(sessions))
-	hasOtherSessions := false
-	for _, s := range sessions {
-		isCurrent := s.Reference() == session.TokenReference(currentToken)
-		if !isCurrent {
-			hasOtherSessions = true
-		}
-		if !accountSessionMatches(conditions, s, isCurrent, now) {
-			continue
-		}
-		sessionVMs = append(sessionVMs, viewmodels.SessionToViewModelContext(r.Context(), s, currentToken))
-	}
-
-	// Render sessions page
 	props := &account.SessionsPageProps{
-		Sessions:         sessionVMs,
-		CurrentToken:     currentToken,
-		HasOtherSessions: hasOtherSessions,
-		Errors:           make(map[string]string),
 		Filters: filterbuilder.Props{
 			Registry: registry, Filters: conditions, ID: "account-session-filters", ShowResetAlways: true,
 		},
 	}
+	currentToken := current.Token()
+	owned := []repo.FieldFilter[session.Field]{{Column: session.UserID, Filter: repo.Eq(user.ID())}}
+	params := session.FindParams{
+		Limit: accountSessionPageSize + 1, ExcludeToken: currentToken, BeforeActivity: cursor,
+		SortBy: session.SortBy{Fields: []session.SortByField{{Field: session.LastActivity}, {Field: session.TokenDigest}}},
+	}
+	if cursor == nil && accountSessionMatches(conditions, current, true, now) {
+		props.Sessions = append(props.Sessions, viewmodels.SessionToViewModelContext(ctx, current, currentToken))
+		params.Limit--
+	}
 
-	// A chip change re-renders the list; a tab switch, a page load or a history
-	// restore (cache miss on Back) get the tab.
+	filters, showOthers := otherAccountSessionFilters(conditions, now)
+	if showOthers {
+		params.Filters = append(owned, filters...)
+		page, err := c.sessionService.GetActivityPage(ctx, &params, fingerprint)
+		if err != nil {
+			serrorhttp.WriteTextContext(ctx, w, serrors.Wrap(op, err), http.StatusInternalServerError, nil)
+			return
+		}
+		if page.Restart {
+			target := c.basePath + "/sessions"
+			if query := filterq.Encode(conditions).Encode(); query != "" {
+				target += "?" + query
+			}
+			if htmx.IsHxRequest(r) {
+				htmx.Redirect(w, target)
+			} else {
+				http.Redirect(w, r, target, http.StatusSeeOther)
+			}
+			return
+		}
+		sessions := page.Sessions
+		props.HasOtherSessions = len(sessions) > 0
+		hasMore := len(sessions) == params.Limit
+		if hasMore {
+			sessions = sessions[:len(sessions)-1]
+		}
+		for _, row := range sessions {
+			props.Sessions = append(props.Sessions, viewmodels.SessionToViewModelContext(ctx, row, currentToken))
+		}
+		if hasMore {
+			last := props.Sessions[len(props.Sessions)-1]
+			query := filterq.Encode(conditions)
+			query.Set("before", session.LastActivityAt(sessions[len(sessions)-1]).UTC().Format(time.RFC3339Nano)+"~"+last.TokenID+"~"+page.NextFingerprint)
+			props.NextURL = c.basePath + "/sessions?" + query.Encode()
+		}
+	}
 	if !htmx.WantsFullPage(r) && !isAccountTabSwitch(r) {
-		templ.Handler(account.SessionsListWithChips(props)).ServeHTTP(w, r)
+		if cursor != nil {
+			templ.Handler(account.SessionRows(props)).ServeHTTP(w, r)
+		} else {
+			templ.Handler(account.SessionsListWithChips(props)).ServeHTTP(w, r)
+		}
 		return
 	}
+	if !props.HasOtherSessions && (len(conditions) > 0 || cursor != nil) {
+		other, err := c.sessionService.GetPaginated(ctx, &session.FindParams{Limit: 1, ExcludeToken: currentToken, Filters: owned})
+		if err != nil {
+			serrorhttp.WriteTextContext(ctx, w, serrors.Wrap(op, err), http.StatusInternalServerError, nil)
+			return
+		}
+		props.HasOtherSessions = len(other) > 0
+	}
 	renderAccountTab(w, r, mappers.UserToViewModel(user), account.TabSessions, account.Sessions(props))
+}
+
+func parseAccountSessionCursor(value string) (*session.ActivityCursor, string, error) {
+	timestamp, rest, _ := strings.Cut(value, "~")
+	digest, fingerprint, _ := strings.Cut(rest, "~")
+	at, timeErr := time.Parse(time.RFC3339Nano, timestamp)
+	raw, digestErr := hex.DecodeString(digest)
+	prefix, fingerprintErr := hex.DecodeString(fingerprint)
+	if timeErr != nil || digestErr != nil || len(raw) != 32 || fingerprintErr != nil || (fingerprint != "" && len(prefix) != 32) {
+		return nil, "", errors.New("invalid session cursor")
+	}
+	return &session.ActivityCursor{At: at, Digest: strings.ToLower(digest)}, strings.ToLower(fingerprint), nil
+}
+
+func otherAccountSessionFilters(conditions filterq.FilterSet, now time.Time) ([]repo.FieldFilter[session.Field], bool) {
+	var filters []repo.FieldFilter[session.Field]
+	for _, condition := range conditions {
+		var column session.Field
+		switch condition.Field {
+		case accountSessionFilterCurrent:
+			if !condition.MatchBool(false) {
+				return nil, false
+			}
+			continue
+		case accountSessionFilterCreatedAt:
+			column = session.CreatedAt
+		case accountSessionFilterExpiresAt:
+			column = session.ExpiresAt
+		default:
+			continue
+		}
+		from, to, ok := accountSessionDateBounds(condition, now)
+		if !ok {
+			return nil, false
+		}
+		if from != nil {
+			filters = append(filters, repo.FieldFilter[session.Field]{Column: column, Filter: repo.Gte(*from)})
+		}
+		if to != nil {
+			filters = append(filters, repo.FieldFilter[session.Field]{Column: column, Filter: repo.Lt(*to)})
+		}
+	}
+	return filters, true
+}
+
+func accountSessionDateBounds(condition filterq.Condition, now time.Time) (*time.Time, *time.Time, bool) {
+	if condition.Op == filterq.OpBetween {
+		first, last, valid := condition.DateRange(now)
+		if !valid {
+			return nil, nil, false
+		}
+		end := last.AddDate(0, 0, 1)
+		return &first, &end, true
+	}
+	if len(condition.Values) != 1 {
+		return nil, nil, false
+	}
+	day, err := time.ParseInLocation(filterq.DateLayout, condition.Values[0], now.Location())
+	if err != nil {
+		return nil, nil, false
+	}
+	switch condition.Op {
+	case filterq.OpBefore:
+		return nil, &day, true
+	case filterq.OpOn:
+		end := day.AddDate(0, 0, 1)
+		return &day, &end, true
+	case filterq.OpAfter:
+		start := day.AddDate(0, 0, 1)
+		return &start, nil, true
+	case filterq.OpBetween, filterq.OpIs, filterq.OpIsNot, filterq.OpEq, filterq.OpGt, filterq.OpLt, filterq.OpEmpty:
+	}
+	return nil, nil, false
 }
 
 // Filter chip field keys of the account sessions list.

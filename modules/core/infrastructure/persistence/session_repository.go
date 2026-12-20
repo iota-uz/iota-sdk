@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -19,10 +20,12 @@ import (
 
 var (
 	ErrSessionNotFound = errors.New("session not found")
+	sessionTokenDigest = "CASE WHEN s.token ~ '^[0-9a-f]{64}$' THEN s.token ELSE " + legacyTokenHash("s.token") + " END"
 )
 
 const (
-	selectSessionQuery = `SELECT token, user_id, expires_at, ip, user_agent, created_at, tenant_id, audience, status, is_restricted FROM sessions`
+	selectSessionQuery = `SELECT token, user_id, expires_at, ip, user_agent, created_at, tenant_id, audience, status, is_restricted, COALESCE(last_activity_at, created_at) FROM sessions`
+	sessionActivity    = "COALESCE(s.last_activity_at, s.created_at)"
 	countSessionQuery  = `SELECT COUNT(*) as count FROM sessions`
 	insertSessionQuery = `
         INSERT INTO sessions (
@@ -183,10 +186,12 @@ func NewSessionRepository(opts ...SessionRepositoryOption) session.Repository {
 			session.Status:    "sessions.status",
 		},
 		aliasedFieldMap: map[session.Field]string{
-			session.ExpiresAt: "s.expires_at",
-			session.CreatedAt: "s.created_at",
-			session.UserID:    "s.user_id",
-			session.Status:    "s.status",
+			session.ExpiresAt:    "s.expires_at",
+			session.CreatedAt:    "s.created_at",
+			session.UserID:       "s.user_id",
+			session.Status:       "s.status",
+			session.LastActivity: sessionActivity,
+			session.TokenDigest:  sessionTokenDigest,
 		},
 	}
 	for _, opt := range opts {
@@ -201,8 +206,7 @@ func (g *SessionRepository) GetPaginated(ctx context.Context, params *session.Fi
 		return nil, err
 	}
 
-	selectQuery := "SELECT s.token, s.user_id, s.expires_at, s.ip, s.user_agent, s.created_at, s.tenant_id, s.audience, s.status, s.is_restricted FROM sessions s"
-
+	selectQuery := "SELECT s.token, s.user_id, s.expires_at, s.ip, s.user_agent, s.created_at, s.tenant_id, s.audience, s.status, s.is_restricted, " + sessionActivity + " FROM sessions s"
 	query := repo.Join(
 		selectQuery,
 		joinClause,
@@ -212,6 +216,70 @@ func (g *SessionRepository) GetPaginated(ctx context.Context, params *session.Fi
 	)
 
 	return g.querySessions(ctx, query, args...)
+}
+
+func (g *SessionRepository) GetActivityPage(ctx context.Context, params *session.FindParams, expectedPrefix string) (session.ActivityPage, error) {
+	var result session.ActivityPage
+	tx, err := composables.UseTx(ctx)
+	if err != nil {
+		return result, err
+	}
+	filter := *params
+	filter.BeforeActivity = nil
+	join, where, args, err := g.findWhere(ctx, &filter)
+	if err != nil {
+		return result, err
+	}
+
+	pageWhere := ""
+	previous := "''"
+	if cursor := params.BeforeActivity; cursor != nil {
+		at, digest := fmt.Sprintf("$%d", len(args)+1), fmt.Sprintf("$%d", len(args)+2)
+		args = append(args, cursor.At, cursor.Digest)
+		pageWhere = fmt.Sprintf(`WHERE ("LastActivityAt", digest) < (%s, %s)`, at, digest)
+		previous = activityPrefixSQL(at, digest)
+	}
+
+	// The page and both prefix fingerprints share one statement snapshot, including inside a caller's transaction.
+	query := fmt.Sprintf(`
+		WITH eligible AS NOT MATERIALIZED (
+			SELECT s.token AS "Token", s.user_id AS "UserID", s.expires_at AS "ExpiresAt",
+			       s.ip AS "IP", s.user_agent AS "UserAgent", s.created_at AS "CreatedAt",
+			       s.tenant_id AS "TenantID", s.audience AS "Audience", s.status AS "Status",
+			       s.is_restricted AS "Restricted", %s AS "LastActivityAt", %s AS digest
+			  FROM sessions s %s %s
+		), page AS (
+			SELECT * FROM eligible %s ORDER BY "LastActivityAt" DESC, digest DESC %s
+		), boundary AS (
+			SELECT "LastActivityAt", digest FROM page
+			 ORDER BY "LastActivityAt" DESC, digest DESC OFFSET %d LIMIT 1
+		)
+		SELECT COALESCE(jsonb_agg(to_jsonb(page) - 'digest' ORDER BY "LastActivityAt" DESC, digest DESC), '[]'),
+		       %s, CASE WHEN count(*) = %d THEN %s ELSE '' END
+		  FROM page`,
+		sessionActivity, sessionTokenDigest, join, repo.JoinWhere(where...), pageWhere, repo.FormatLimitOffset(params.Limit, 0),
+		max(params.Limit-2, 0), previous, params.Limit,
+		activityPrefixSQL(`(SELECT "LastActivityAt" FROM boundary)`, "(SELECT digest FROM boundary)"),
+	)
+	var rows []models.Session
+	var foundPrefix string
+	if err := tx.QueryRow(ctx, query, args...).Scan(&rows, &foundPrefix, &result.NextFingerprint); err != nil {
+		return result, err
+	}
+	if params.BeforeActivity != nil && foundPrefix != expectedPrefix {
+		result.Restart = true
+		return result, nil
+	}
+	for i := range rows {
+		result.Sessions = append(result.Sessions, ToDomainSession(&rows[i]))
+	}
+	return result, nil
+}
+
+// The fingerprint tracks membership regardless of order and excludes the cursor row, which may have been revoked.
+func activityPrefixSQL(at, digest string) string {
+	return fmt.Sprintf(`(SELECT encode(sha256(convert_to(COALESCE(string_agg(digest, '' ORDER BY digest), ''), 'UTF8')), 'hex')
+			FROM eligible WHERE ("LastActivityAt", digest) >= (%[1]s, %[2]s) AND digest <> %[2]s)`, at, digest)
 }
 
 // findWhere renders the tenant scope, token, search and filters of params
@@ -232,6 +300,14 @@ func (g *SessionRepository) findWhere(ctx context.Context, params *session.FindP
 		where = append(where, predicate)
 	}
 	where = append(where, g.listedPredicate("s")...)
+	if cursor := params.BeforeActivity; cursor != nil {
+		where = append(where, fmt.Sprintf("(%s, %s) < ($%d, $%d)", sessionActivity, sessionTokenDigest, len(args)+1, len(args)+2))
+		args = append(args, cursor.At, cursor.Digest)
+	}
+	if params.ExcludeToken != "" {
+		args = append(args, session.HashToken(params.ExcludeToken))
+		where = append(where, fmt.Sprintf("%s <> $%d", sessionTokenDigest, len(args)))
+	}
 
 	// Add search filter with JOIN if search query provided
 	var joinClause string
@@ -643,6 +719,7 @@ func (g *SessionRepository) querySessions(ctx context.Context, query string, arg
 			&sessionRow.Audience,
 			&sessionRow.Status,
 			&sessionRow.Restricted,
+			&sessionRow.LastActivityAt,
 		); err != nil {
 			return nil, err
 		}
@@ -654,6 +731,20 @@ func (g *SessionRepository) querySessions(ctx context.Context, query string, arg
 	}
 
 	return sessions, nil
+}
+
+func (g *SessionRepository) RecordActivity(ctx context.Context, tenantID uuid.UUID, token string, at, before time.Time) error {
+	pool, err := composables.UsePool(ctx)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	match, _, args := g.credentialPredicate("sessions", token, []interface{}{tenantID, at, before})
+	_, err = pool.Exec(ctx, `UPDATE sessions SET last_activity_at = $2
+		WHERE tenant_id = $1 AND status = 'active' AND expires_at > $2
+		  AND COALESCE(last_activity_at, created_at) <= $3 AND `+match, args...)
+	return err
 }
 
 func (g *SessionRepository) execQuery(ctx context.Context, query string, args ...interface{}) error {

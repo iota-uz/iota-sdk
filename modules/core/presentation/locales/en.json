@@ -146,7 +146,9 @@
       "Email": "Email Address",
       "EmailPlaceholder": "Enter email address"
     },
-    "Sessions": {"SignedIn": "Signed in",
+    "Sessions": {
+      "LoadMore": "Load more sessions",
+      "SignedIn": "Signed in",
       "Title": "Active Sessions",
       "DescText": "Manage your active sessions across devices",
       "CurrentDevice": "Current",

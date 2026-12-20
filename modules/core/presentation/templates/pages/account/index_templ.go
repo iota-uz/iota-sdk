@@ -328,7 +328,7 @@ func ProfileForm(props *ProfilePageProps) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<div class=\"sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-end gap-3 border-t border-subtle bg-surface-300 px-4 py-3 md:mx-0 md:rounded-lg md:border md:px-6\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<div class=\"-mx-4 flex flex-wrap items-center justify-end gap-3 border-t border-subtle bg-surface-300 px-4 py-3 md:mx-0 md:rounded-lg md:border md:px-6\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

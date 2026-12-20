@@ -3,6 +3,7 @@ package services
 
 import (
 	"context"
+	"time"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
@@ -57,6 +58,23 @@ func (s *SessionService) GetPaginated(
 	ctx context.Context, params *session.FindParams,
 ) ([]session.Session, error) {
 	return s.repo.GetPaginated(ctx, params)
+}
+
+func (s *SessionService) GetActivityPage(ctx context.Context, params *session.FindParams, expectedPrefix string) (session.ActivityPage, error) {
+	if pager, ok := s.repo.(session.ActivityPager); ok {
+		return pager.GetActivityPage(ctx, params, expectedPrefix)
+	}
+	rows, err := s.repo.GetPaginated(ctx, params)
+	return session.ActivityPage{Sessions: rows, NextFingerprint: "", Restart: false}, err
+}
+
+func (s *SessionService) RecordActivity(ctx context.Context, sess session.Session, now time.Time) error {
+	recorder, ok := s.repo.(session.ActivityRecorder)
+	before := now.Add(-time.Minute)
+	if !ok || !sess.HasCredential() || session.LastActivityAt(sess).After(before) {
+		return nil
+	}
+	return recorder.RecordActivity(ctx, sess.TenantID(), sess.Token(), now, before)
 }
 
 func (s *SessionService) Create(ctx context.Context, data *session.CreateDTO) error {
