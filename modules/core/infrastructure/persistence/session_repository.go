@@ -207,11 +207,6 @@ func (g *SessionRepository) GetPaginated(ctx context.Context, params *session.Fi
 	}
 
 	selectQuery := "SELECT s.token, s.user_id, s.expires_at, s.ip, s.user_agent, s.created_at, s.tenant_id, s.audience, s.status, s.is_restricted, " + sessionActivity + " FROM sessions s"
-	if cursor := params.BeforeActivity; cursor != nil {
-		where = append(where, fmt.Sprintf("(%s, %s) < ($%d, $%d)", sessionActivity, sessionTokenDigest, len(args)+1, len(args)+2))
-		args = append(args, cursor.At, cursor.Digest)
-	}
-
 	query := repo.Join(
 		selectQuery,
 		joinClause,
@@ -241,6 +236,10 @@ func (g *SessionRepository) findWhere(ctx context.Context, params *session.FindP
 		where = append(where, predicate)
 	}
 	where = append(where, g.listedPredicate("s")...)
+	if cursor := params.BeforeActivity; cursor != nil {
+		where = append(where, fmt.Sprintf("(%s, %s) < ($%d, $%d)", sessionActivity, sessionTokenDigest, len(args)+1, len(args)+2))
+		args = append(args, cursor.At, cursor.Digest)
+	}
 	if params.ExcludeToken != "" {
 		args = append(args, session.HashToken(params.ExcludeToken))
 		where = append(where, fmt.Sprintf("%s <> $%d", sessionTokenDigest, len(args)))
@@ -675,6 +674,8 @@ func (g *SessionRepository) RecordActivity(ctx context.Context, tenantID uuid.UU
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
 	match, _, args := g.credentialPredicate("sessions", token, []interface{}{tenantID, at, before})
 	_, err = pool.Exec(ctx, `UPDATE sessions SET last_activity_at = $2
 		WHERE tenant_id = $1 AND status = 'active' AND expires_at > $2

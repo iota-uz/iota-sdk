@@ -317,6 +317,15 @@ func TestAccountController_GetSessionsLoadsInActivityOrder(t *testing.T) {
 	next := list.Element("//li[@data-testid='account-sessions-load-more']").Attr("hx-get")
 	require.NotEmpty(t, next)
 
+	boundary, err := sessionService.GetByToken(ctx, "session-4")
+	require.NoError(t, err)
+	count, err := sessionService.CountFound(ctx, &session.FindParams{
+		Limit: 1, Offset: 1, ExcludeToken: currentToken,
+		BeforeActivity: &session.ActivityCursor{At: session.LastActivityAt(boundary), Digest: session.HashToken("session-4")},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 3, count)
+
 	// The cursor still handles a timestamp tie when its original row is revoked.
 	_, err = env.Pool.Exec(env.Ctx, "DELETE FROM sessions WHERE tenant_id = $1 AND token = $2", env.Tenant.ID, session.HashToken("session-4"))
 	require.NoError(t, err)
@@ -324,6 +333,14 @@ func TestAccountController_GetSessionsLoadsInActivityOrder(t *testing.T) {
 	require.Len(t, more.Elements(rows), 3)
 	require.Equal(t, "session-row-"+hashToken("session-5"), more.Element("("+rows+")[1]").Attr("id"))
 	more.Element("//li[@data-testid='account-sessions-load-more']").NotExists()
+
+	unseen, err := sessionService.GetByToken(ctx, "session-2")
+	require.NoError(t, err)
+	require.NoError(t, sessionService.RecordActivity(ctx, unseen, time.Now()))
+	restart := suite.GET(next).HTMX().Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK)
+	require.Equal(t, "/account/sessions", restart.Header("HX-Redirect"))
+	reloaded := suite.GET(restart.Header("HX-Redirect")).Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK).HTML()
+	require.Equal(t, "session-row-"+hashToken("session-2"), reloaded.Element("("+rows+")[2]").Attr("id"))
 }
 
 func TestAccountController_RevokeSession(t *testing.T) {

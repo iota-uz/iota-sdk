@@ -319,8 +319,9 @@ func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var cursor *session.ActivityCursor
+	startedAt := time.Now().UTC()
 	if before := r.URL.Query().Get("before"); before != "" {
-		cursor, err = parseAccountSessionCursor(before)
+		cursor, startedAt, err = parseAccountSessionCursor(before)
 		if err != nil {
 			http.Error(w, "Invalid session cursor", http.StatusBadRequest)
 			return
@@ -357,6 +358,29 @@ func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) 
 			serrorhttp.WriteTextContext(ctx, w, serrors.Wrap(op, err), http.StatusInternalServerError, nil)
 			return
 		}
+		if cursor != nil {
+			// Probe after the page read so activity that raced with that read also restarts the traversal.
+			changes := session.FindParams{Limit: 1, ExcludeToken: currentToken, Filters: append(params.Filters,
+				repo.FieldFilter[session.Field]{Column: session.LastActivity, Filter: repo.Gte(startedAt)},
+			)}
+			updated, err := c.sessionService.GetPaginated(ctx, &changes)
+			if err != nil {
+				serrorhttp.WriteTextContext(ctx, w, serrors.Wrap(op, err), http.StatusInternalServerError, nil)
+				return
+			}
+			if len(updated) > 0 {
+				target := c.basePath + "/sessions"
+				if query := filterq.Encode(conditions).Encode(); query != "" {
+					target += "?" + query
+				}
+				if htmx.IsHxRequest(r) {
+					htmx.Redirect(w, target)
+				} else {
+					http.Redirect(w, r, target, http.StatusSeeOther)
+				}
+				return
+			}
+		}
 		props.HasOtherSessions = len(sessions) > 0
 		hasMore := len(sessions) == params.Limit
 		if hasMore {
@@ -368,7 +392,7 @@ func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) 
 		if hasMore {
 			last := props.Sessions[len(props.Sessions)-1]
 			query := filterq.Encode(conditions)
-			query.Set("before", session.LastActivityAt(sessions[len(sessions)-1]).UTC().Format(time.RFC3339Nano)+"~"+last.TokenID)
+			query.Set("before", session.LastActivityAt(sessions[len(sessions)-1]).UTC().Format(time.RFC3339Nano)+"~"+last.TokenID+"~"+startedAt.Format(time.RFC3339Nano))
 			props.NextURL = c.basePath + "/sessions?" + query.Encode()
 		}
 	}
@@ -391,14 +415,16 @@ func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) 
 	renderAccountTab(w, r, mappers.UserToViewModel(user), account.TabSessions, account.Sessions(props))
 }
 
-func parseAccountSessionCursor(value string) (*session.ActivityCursor, error) {
-	timestamp, digest, _ := strings.Cut(value, "~")
+func parseAccountSessionCursor(value string) (*session.ActivityCursor, time.Time, error) {
+	timestamp, rest, _ := strings.Cut(value, "~")
+	digest, start, _ := strings.Cut(rest, "~")
 	at, timeErr := time.Parse(time.RFC3339Nano, timestamp)
+	startedAt, startErr := time.Parse(time.RFC3339Nano, start)
 	raw, digestErr := hex.DecodeString(digest)
-	if timeErr != nil || digestErr != nil || len(raw) != 32 {
-		return nil, errors.New("invalid session cursor")
+	if timeErr != nil || startErr != nil || digestErr != nil || len(raw) != 32 {
+		return nil, time.Time{}, errors.New("invalid session cursor")
 	}
-	return &session.ActivityCursor{At: at, Digest: strings.ToLower(digest)}, nil
+	return &session.ActivityCursor{At: at, Digest: strings.ToLower(digest)}, startedAt.UTC(), nil
 }
 
 func otherAccountSessionFilters(conditions filterq.FilterSet, now time.Time) ([]repo.FieldFilter[session.Field], bool) {
