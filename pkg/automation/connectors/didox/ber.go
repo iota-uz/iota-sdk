@@ -1,17 +1,24 @@
 package didox
 
-// boundedBER limits the size and depth of the element tree handed to the CMS normalizer.
+import "bytes"
+
+// boundedBER limits the element tree and the work of the CMS normalizer.
 func boundedBER(data []byte) bool {
-	budget := 4096
+	budget := berBudget{elements: 4096, scanBytes: max(4096, 4*len(data))}
 	next, ok := berElement(data, 0, &budget)
 	return ok && next == len(data)
 }
 
-func berElement(data []byte, depth int, budget *int) (int, bool) {
-	if *budget == 0 || depth >= 48 || len(data) < 2 || data[0] == 0 {
+type berBudget struct {
+	elements  int
+	scanBytes int
+}
+
+func berElement(data []byte, depth int, budget *berBudget) (int, bool) {
+	if budget.elements == 0 || depth >= 48 || len(data) < 2 || data[0] == 0 {
 		return 0, false
 	}
-	*budget -= 1
+	budget.elements--
 	constructed := data[0]&0x20 != 0
 	at := 1
 	if data[0]&0x1f == 0x1f {
@@ -42,6 +49,13 @@ func berElement(data []byte, depth int, budget *int) (int, bool) {
 				return 0, false
 			}
 			at += n
+			// pkcs7 searches the suffix for an end marker after every child.
+			rest := data[at:]
+			marker := bytes.Index(rest[:min(len(rest), budget.scanBytes)], []byte{0, 0})
+			if marker < 0 {
+				return 0, false
+			}
+			budget.scanBytes -= marker + 2
 		}
 		return 0, false
 	case length > 0x80:

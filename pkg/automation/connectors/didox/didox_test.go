@@ -443,13 +443,21 @@ func TestPDFDraftPreservesLargeJSONNumbers(t *testing.T) {
 
 func TestBERBudgetCountsConstructedChildren(t *testing.T) {
 	sequence := []byte{0x30, 0x06, 0x02, 0x01, 1, 0x02, 0x01, 2}
-	budget := 3
+	budget := berBudget{elements: 3}
 	size, ok := berElement(sequence, 0, &budget)
 	assert.True(t, ok)
 	assert.Len(t, sequence, size)
-	assert.Zero(t, budget)
-	budget = 2
+	assert.Zero(t, budget.elements)
+	budget.elements = 2
 	_, ok = berElement(sequence, 0, &budget)
+	assert.False(t, ok)
+}
+
+func TestBERBudgetLimitsIndefiniteLengthScanning(t *testing.T) {
+	sequence := []byte{0x30, 0x80, 0x02, 0x01, 1, 0x02, 0x01, 2, 0x00, 0x00}
+	require.True(t, boundedBER(sequence))
+	budget := berBudget{elements: 3, scanBytes: 6}
+	_, ok := berElement(sequence, 0, &budget)
 	assert.False(t, ok)
 }
 
