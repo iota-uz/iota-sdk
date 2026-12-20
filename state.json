@@ -644,10 +644,10 @@
   ],
   "candidate": {
     "version": "0.72.0",
-    "source": "dd37ddbbb9831c1c94a7f533b1cbb36cfdb085ea",
-    "sha": "ed0ab467b9197adda35ba760a378ae88031924d2",
-    "phase": "failed",
-    "run_id": "50633957983"
+    "source": "97665a63d1a76f14ef551b4027a3561d0b797a67",
+    "sha": "96a69da2daf3623a850610645dc97b44377dca94",
+    "phase": "testing",
+    "run_id": "50638615365"
   },
   "ready": {
     "version": "0.71.0",
