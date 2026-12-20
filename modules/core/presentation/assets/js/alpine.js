@@ -1328,7 +1328,7 @@ let datePicker = ({
       plugins.push(yearSelect())
     }
     // The component may be destroyed or detached while the imports were pending.
-    if (this._destroyed || !this.$el?.isConnected || !this.$refs?.input) {
+    if (this._destroyed || !this.$el?.isConnected || !this.$refs?.input || !this.$refs.input.isConnected) {
       return;
     }
     if (selected) {

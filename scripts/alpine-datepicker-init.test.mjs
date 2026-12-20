@@ -34,23 +34,37 @@ test("destroy before imports resolve does not call flatpickr", async () => {
 });
 
 test("disconnected element does not call flatpickr", async () => {
-  const { c, calls, release } = setup({ $el: { isConnected: false }, $refs: { input: {} } });
+  const $el = { isConnected: true };
+  const { c, calls, release } = setup({ $el, $refs: { input: { isConnected: true } } });
   const p = c.init();
+  $el.isConnected = false;
   release();
   await p;
   assert.equal(calls.length, 0);
 });
 
 test("missing input ref does not call flatpickr or throw", async () => {
-  const { c, calls, release } = setup({ $el: { isConnected: true }, $refs: {} });
+  const $refs = { input: { isConnected: true } };
+  const { c, calls, release } = setup({ $el: { isConnected: true }, $refs });
   const p = c.init();
+  delete $refs.input;
+  release();
+  await p;
+  assert.equal(calls.length, 0);
+});
+
+test("detached input element does not call flatpickr", async () => {
+  const input = { isConnected: true };
+  const { c, calls, release } = setup({ $el: { isConnected: true }, $refs: { input } });
+  const p = c.init();
+  input.isConnected = false;
   release();
   await p;
   assert.equal(calls.length, 0);
 });
 
 test("connected component with input initializes flatpickr", async () => {
-  const input = {};
+  const input = { isConnected: true };
   const { c, calls, release } = setup({ $el: { isConnected: true }, $refs: { input } });
   const p = c.init();
   release();
