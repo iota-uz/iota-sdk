@@ -3,6 +3,8 @@ package users
 import (
 	"context"
 	"fmt"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	corecomponents "github.com/iota-uz/iota-sdk/modules/core/presentation/templates/components"
 	"maps"
 	"net/http"
@@ -90,7 +92,7 @@ func BuildTableConfig(ctx context.Context, props *IndexPageProps, r *http.Reques
 		cfg.AddFiltersOOB(filterbuilder.BuilderOOB(filterProps))
 	}
 
-	if composables.CanUser(ctx, permissions.UserCreate) == nil {
+	if composables.CanUser(ctx, permissions.UserCreate) == nil || accessrequest.Enabled(ctx) {
 		cfg.AddActions(newUserButton())
 	}
 
@@ -103,12 +105,14 @@ func BuildTableConfig(ctx context.Context, props *IndexPageProps, r *http.Reques
 
 templ newUserButton() {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
-	@button.Primary(button.Props{
-		Size: button.SizeNormal,
-		Href: "/users/new",
-		Icon: icons.PlusCircle(icons.Props{Size: "18"}),
-	}) {
-		{ pageCtx.T("Users.List.New") }
+	@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserCreate}, Label: pageCtx.T("Users.List.New")}) {
+		@button.Primary(button.Props{
+			Size: button.SizeNormal,
+			Href: "/users/new",
+			Icon: icons.PlusCircle(icons.Props{Size: "18"}),
+		}) {
+			{ pageCtx.T("Users.List.New") }
+		}
 	}
 }
 
@@ -194,14 +198,19 @@ templ actionsCell(user *viewmodels.User) {
 		}) {
 			@icons.Eye(icons.Props{Size: "20"})
 		}
-		@button.Secondary(button.Props{
-			Fixed:    true,
-			Size:     button.SizeSM,
-			Disabled: !user.CanUpdate,
-			Class:    "btn-fixed",
-			Href:     fmt.Sprintf("/users/%s/edit", user.ID),
-		}) {
-			@icons.PencilSimple(icons.Props{Size: "20"})
+		// A user that cannot be changed offers no Edit link and no request
+		// for one; the Eye link above still opens it.
+		if user.CanUpdate {
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserUpdate}, Label: composables.UsePageCtx(ctx).T("Edit"), Compact: true}) {
+				@button.Secondary(button.Props{
+					Fixed: true,
+					Size:  button.SizeSM,
+					Class: "btn-fixed",
+					Href:  fmt.Sprintf("/users/%s/edit", user.ID),
+				}) {
+					@icons.PencilSimple(icons.Props{Size: "20"})
+				}
+			}
 		}
 	</div>
 }

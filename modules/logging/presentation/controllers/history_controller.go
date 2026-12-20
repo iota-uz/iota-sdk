@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
+
 	"github.com/a-h/templ"
 	"github.com/gorilla/mux"
 	icons "github.com/iota-uz/icons/phosphor"
@@ -70,8 +72,9 @@ func (c *HistoryController) Register(r *mux.Router) {
 
 func (c *HistoryController) Index(w http.ResponseWriter, r *http.Request) {
 	if err := composables.CanUser(r.Context(), permissions.ViewLogs); err != nil {
-		w.WriteHeader(http.StatusForbidden)
-		templ.Handler(error_pages.Forbidden()).ServeHTTP(w, r)
+		if err := error_pages.WriteForbidden(w, r, accessrequest.ForPermission(permissions.ViewLogs)); err != nil {
+			_, _ = w.Write([]byte("<h1>403 Forbidden</h1>"))
+		}
 		return
 	}
 	registry := c.filterRegistry(r)

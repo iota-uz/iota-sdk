@@ -32,6 +32,7 @@ import (
 	coreservices2fa "github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
 	"github.com/iota-uz/iota-sdk/modules/core/validators"
 	"github.com/iota-uz/iota-sdk/modules/logging/history"
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
@@ -360,6 +361,17 @@ func (c *component) Build(builder *composition.Builder) error {
 		}
 		return []mux.MiddlewareFunc{services.WithNotificationSummary(service)}, nil
 	})
+	// The host enables access requests by providing an accessrequest.Handler.
+	composition.ContributeMiddleware(builder, func(container *composition.Container) ([]mux.MiddlewareFunc, error) {
+		if !composition.Has[accessrequest.Handler](container) {
+			return nil, nil
+		}
+		handler, err := composition.Resolve[accessrequest.Handler](container)
+		if err != nil {
+			return nil, err
+		}
+		return []mux.MiddlewareFunc{accessrequest.Middleware(handler)}, nil
+	})
 	if !c.options.DisableNotificationWorker && (builder.Context().HasCapability(composition.CapabilityAPI) || builder.Context().HasCapability(composition.CapabilityWorker)) {
 		composition.ContributeHooks(builder, func(container *composition.Container) ([]composition.Hook, error) {
 			worker, err := composition.Resolve[*services.NotificationDispatchWorker](container)
@@ -435,7 +447,31 @@ func (c *component) Build(builder *composition.Builder) error {
 	// Realtime websocket broadcasts for user CRUD events — one subscription
 	// per event kind, torn down cleanly via the hook lifecycle.
 	if builder.Context().HasCapability(composition.CapabilityAPI) {
-		composition.ProvideFunc(builder, controllers.NewUserRealtimeUpdates)
+		composition.Provide[*controllers.UserRealtimeUpdates](builder, func(container *composition.Container) (*controllers.UserRealtimeUpdates, error) {
+			app, err := composition.Resolve[application.Application](container)
+			if err != nil {
+				return nil, err
+			}
+			logger, err := composition.Resolve[*logrus.Logger](container)
+			if err != nil {
+				return nil, err
+			}
+			policy, err := composition.Resolve[*services.PrivilegeGrantPolicy](container)
+			if err != nil {
+				return nil, err
+			}
+			// Realtime rows offer Edit only where the HTTP list does.
+			updates := controllers.NewUserRealtimeUpdates(app, logger).WithManagePolicy(policy)
+			// Realtime rows render the locked request controls of the HTTP list.
+			if composition.Has[accessrequest.Handler](container) {
+				handler, err := composition.Resolve[accessrequest.Handler](container)
+				if err != nil {
+					return nil, err
+				}
+				updates.WithAccessRequestHandler(handler)
+			}
+			return updates, nil
+		})
 		composition.ContributeEventHandlerFunc(builder, func(ru *controllers.UserRealtimeUpdates) any {
 			return ru.OnUserCreated
 		})
@@ -607,6 +643,7 @@ func (c *component) Build(builder *composition.Builder) error {
 				controllers.NewOnboardingController(app, userService, uploadService, browserSessions),
 				controllers.NewUploadController(uploadService, uploadsCfg),
 				controllers.NewUploadTusController(tusService),
+				controllers.NewAccessRequestController(),
 			}
 			if webPush != nil {
 				ctrls = append(ctrls, controllers.NewNotificationPushController(webPush))

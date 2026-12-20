@@ -2,6 +2,8 @@ package departments
 
 import (
 	"fmt"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
@@ -35,48 +37,50 @@ templ EditForm(props *EditFormProps) {
 		<div
 			class="h-16 md:h-20 shadow-t-lg border-t w-full flex items-center justify-end px-4 md:px-8 bg-surface-300 border-t-primary mt-auto gap-4"
 		>
-			if composables.CanUser(ctx, permissions.DepartmentDelete) == nil {
-				<form
-					id="delete-form"
-					hx-delete={ fmt.Sprintf("/departments/%s", props.Department.ID) }
-					hx-trigger="submit"
-					hx-indicator="#delete-department-btn"
-				>
-					@button.Danger(button.Props{
-						Disabled: !props.Department.CanDelete,
-						Size:     button.SizeMD,
-						Class:    "justify-center",
-						Attrs: templ.Attributes{
-							"type": "submit",
-							"id":   "delete-department-btn",
-						},
-					}) {
-						{ pageCtx.T("Delete") }
-					}
-				</form>
+			if props.Department.CanDelete {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.DepartmentDelete}, Label: pageCtx.T("Delete"), Compact: true}) {
+					<form
+						id="delete-form"
+						hx-delete={ fmt.Sprintf("/departments/%s", props.Department.ID) }
+						hx-trigger="submit"
+						hx-indicator="#delete-department-btn"
+					>
+						@button.Danger(button.Props{
+							Size:  button.SizeMD,
+							Class: "justify-center",
+							Attrs: templ.Attributes{
+								"type": "submit",
+								"id":   "delete-department-btn",
+							},
+						}) {
+							{ pageCtx.T("Delete") }
+						}
+					</form>
+				}
 			}
-			if composables.CanUser(ctx, permissions.DepartmentUpdate) == nil {
-				<form
-					id="save-form"
-					method="post"
-					hx-post={ fmt.Sprintf("/departments/%s", props.Department.ID) }
-					hx-indicator="#save-btn"
-					hx-target="#edit-content"
-					hx-swap="outerHTML"
-				>
-					@button.Primary(button.Props{
-						Disabled: !props.Department.CanUpdate,
-						Size:     button.SizeMD,
-						Class:    "bg-[#695eff] hover:bg-[#544bcc] text-white justify-center",
-						Attrs: templ.Attributes{
-							"name":  "_action",
-							"value": "save",
-							"id":    "save-btn",
-						},
-					}) {
-						{ pageCtx.T("Save") }
-					}
-				</form>
+			if props.Department.CanUpdate {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.DepartmentUpdate}, Label: pageCtx.T("Save"), Compact: true}) {
+					<form
+						id="save-form"
+						method="post"
+						hx-post={ fmt.Sprintf("/departments/%s", props.Department.ID) }
+						hx-indicator="#save-btn"
+						hx-target="#edit-content"
+						hx-swap="outerHTML"
+					>
+						@button.Primary(button.Props{
+							Size:  button.SizeMD,
+							Class: "bg-[#695eff] hover:bg-[#544bcc] text-white justify-center",
+							Attrs: templ.Attributes{
+								"name":  "_action",
+								"value": "save",
+								"id":    "save-btn",
+							},
+						}) {
+							{ pageCtx.T("Save") }
+						}
+					</form>
+				}
 			}
 		</div>
 	</div>

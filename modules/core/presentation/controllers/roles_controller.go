@@ -103,7 +103,7 @@ func (c *RolesController) List(
 	policy *services.PrivilegeGrantPolicy,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.RoleRead); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleRead)
 		return
 	}
 
@@ -184,7 +184,7 @@ func (c *RolesController) GetEdit(
 	policy *services.PrivilegeGrantPolicy,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.RoleRead); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleRead)
 		return
 	}
 
@@ -235,7 +235,7 @@ func (c *RolesController) Delete(
 	}
 
 	if err := composables.CanUser(r.Context(), permissions.RoleDelete); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleDelete)
 		return
 	}
 
@@ -267,7 +267,7 @@ func (c *RolesController) Update(
 	}
 
 	if err := composables.CanUser(r.Context(), permissions.RoleUpdate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleUpdate)
 		return
 	}
 
@@ -326,7 +326,7 @@ func (c *RolesController) GetNew(
 	logger *logrus.Entry,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.RoleCreate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleCreate)
 		return
 	}
 	props := &roles.CreateFormProps{
@@ -344,7 +344,7 @@ func (c *RolesController) Create(
 	roleService *services.RoleService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.RoleCreate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleCreate)
 		return
 	}
 	dto, err := composables.UseForm(&dtos.CreateRoleDTO{}, r)

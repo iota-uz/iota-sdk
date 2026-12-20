@@ -18,6 +18,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/users"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
+	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/di"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
@@ -33,6 +34,48 @@ import (
 type UserRealtimeUpdates struct {
 	app    application.Application
 	logger *logrus.Logger
+	access pkgaccess.Handler
+	manage UserManagePolicy
+}
+
+// UserManagePolicy decides whether actor may manage target: the rule the
+// HTTP users list applies to each row (services.PrivilegeGrantPolicy).
+type UserManagePolicy interface {
+	CanManageUser(actor user.User, target user.User) bool
+}
+
+// WithManagePolicy lets realtime rows apply, for each recipient, the rule
+// the HTTP list applies before it offers Edit or Delete: a row of the
+// recipient's own record, or of a user the recipient may not manage, offers
+// neither the operation nor a request for it. Without a policy realtime rows
+// offer neither for any user.
+func (ru *UserRealtimeUpdates) WithManagePolicy(p UserManagePolicy) *UserRealtimeUpdates {
+	ru.manage = p
+	return ru
+}
+
+// rowFor is the view model of target as recipient may act on it, built per
+// recipient so one recipient's answer never reaches another's row.
+func (ru *UserRealtimeUpdates) rowFor(recipient user.User, target user.User) *viewmodels.User {
+	row := mappers.UserToViewModel(target)
+	canManage := ru.manage != nil && recipient != nil && ru.manage.CanManageUser(recipient, target)
+	row.CanUpdate = row.CanUpdate && canManage
+	row.CanDelete = row.CanDelete && canManage
+	return row
+}
+
+// WithAccessRequestHandler lets realtime rows render the same locked request
+// controls as the HTTP list: each recipient's render gets h with its own
+// per-recipient state cache. A nil h renders rows without them.
+func (ru *UserRealtimeUpdates) WithAccessRequestHandler(h pkgaccess.Handler) *UserRealtimeUpdates {
+	ru.access = h
+	return ru
+}
+
+// recipientContext is connCtx (one recipient's context) with the host's
+// access request Handler and a state cache of its own.
+func (ru *UserRealtimeUpdates) recipientContext(connCtx context.Context) context.Context {
+	return pkgaccess.WithHandler(connCtx, ru.access)
 }
 
 // NewUserRealtimeUpdates is the reflection-injector-friendly constructor.
@@ -46,16 +89,15 @@ func NewUserRealtimeUpdates(app application.Application, logger *logrus.Logger) 
 // OnUserCreated renders the newly-created user as a table row and broadcasts
 // it to every authenticated websocket client.
 func (ru *UserRealtimeUpdates) OnUserCreated(event *user.CreatedEvent) {
-	component := users.UserCreatedEvent(mappers.UserToViewModel(event.Result), &base.TableRowProps{
-		Attrs: templ.Attributes{},
-	})
-
 	if err := ru.app.Websocket().ForEach(application.ChannelAuthenticated, func(connCtx context.Context, conn application.Connection) error {
 		if !application.CanReceiveTenantUpdates(conn.User(), event.Result.TenantID(), corepermissions.UserRead) {
 			return nil
 		}
+		component := users.UserCreatedEvent(ru.rowFor(conn.User(), event.Result), &base.TableRowProps{
+			Attrs: templ.Attributes{},
+		})
 		var buf bytes.Buffer
-		if err := component.Render(connCtx, &buf); err != nil {
+		if err := component.Render(ru.recipientContext(connCtx), &buf); err != nil {
 			ru.logger.WithError(err).Error("failed to render user created event for websocket")
 			return nil // Continue processing other connections
 		}
@@ -103,16 +145,15 @@ func (ru *UserRealtimeUpdates) OnUserDeleted(event *user.DeletedEvent) {
 // OnUserUpdated broadcasts the updated user row to every authenticated
 // websocket client so that open user listings reflect the change.
 func (ru *UserRealtimeUpdates) OnUserUpdated(event *user.UpdatedEvent) {
-	component := users.UserRow(mappers.UserToViewModel(event.Result), &base.TableRowProps{
-		Attrs: templ.Attributes{},
-	})
-
 	if err := ru.app.Websocket().ForEach(application.ChannelAuthenticated, func(connCtx context.Context, conn application.Connection) error {
 		if !application.CanReceiveTenantUpdates(conn.User(), event.Result.TenantID(), corepermissions.UserRead) {
 			return nil
 		}
+		component := users.UserRow(ru.rowFor(conn.User(), event.Result), &base.TableRowProps{
+			Attrs: templ.Attributes{},
+		})
 		var buf bytes.Buffer
-		if err := component.Render(connCtx, &buf); err != nil {
+		if err := component.Render(ru.recipientContext(connCtx), &buf); err != nil {
 			ru.logger.WithError(err).Error("failed to render user updated event for websocket")
 			return nil // Continue processing other connections
 		}

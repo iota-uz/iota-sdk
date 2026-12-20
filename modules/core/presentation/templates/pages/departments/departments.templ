@@ -2,6 +2,8 @@ package departments
 
 import (
 	"fmt"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"net/url"
 	"strconv"
 
@@ -154,7 +156,7 @@ templ DepartmentsContent(props *IndexPageProps) {
 				@sdkhelp.Link(sdkhelp.LinkProps{Path: "modules/core-administration.md"})
 			</div>
 			<div class="flex md:hidden gap-2">
-				if composables.CanUser(ctx, permissions.DepartmentCreate) == nil {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.DepartmentCreate}, Label: pageCtx.T("Departments.List.New"), Compact: false}) {
 					@button.Primary(button.Props{
 						Size: button.SizeNormal,
 						Icon: icons.PlusCircle(icons.Props{Size: "18"}),
@@ -192,7 +194,7 @@ templ DepartmentsContent(props *IndexPageProps) {
 					})
 				</div>
 				<div class="hidden md:flex gap-3">
-					if composables.CanUser(ctx, permissions.DepartmentCreate) == nil {
+					@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.DepartmentCreate}, Label: pageCtx.T("Departments.List.New"), Compact: true}) {
 						@button.Primary(button.Props{
 							Size: button.SizeNormal,
 							Icon: icons.PlusCircle(icons.Props{Size: "18"}),
