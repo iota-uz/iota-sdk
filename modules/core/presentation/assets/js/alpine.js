@@ -1288,6 +1288,7 @@ let datePicker = ({
   selected = [],
 } = {}) => ({
   fp: null,
+  _destroyed: false,
   selected: [],
   localeMap: {
     ru: {
@@ -1325,6 +1326,10 @@ let datePicker = ({
     } else if (selectorType === 'year') {
       let { default: yearSelect } = await import('./lib/flatpickr/plugins/year-select.js');
       plugins.push(yearSelect())
+    }
+    // The component may be destroyed or detached while the imports were pending.
+    if (this._destroyed || !this.$el?.isConnected || !this.$refs?.input) {
+      return;
     }
     if (selected) {
       this.selected = selected;
@@ -1380,6 +1385,7 @@ let datePicker = ({
     })
   },
   destroy() {
+    this._destroyed = true;
     if (this.fp) this.fp.destroy();
   }
 })
