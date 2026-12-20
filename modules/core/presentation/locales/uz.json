@@ -663,6 +663,9 @@
     "Warehouse": "Ombor",
     "Website": "Veb-sayt"
   },
+  "SystemInfo": {
+    "DiskQuotaUnavailable": "Disk kvotasi mavjud emas"
+  },
   "NavigationLinks": {
     "QuickLinks": "Tezkor havolalar",
     "Dashboard": "Boshqaruv paneli",

@@ -1,4 +1,4 @@
-# Страница «Настройки времени выполнения» (`/settings/runtime`)
+# Страница «Системные параметры» (`/settings/runtime`)
 
 Runtime settings (`pkg/runtimesettings`, #995) — типизированные настройки, которые код регистрирует
 через `composition.AddRuntimeSettings` / `ContributeRuntimeSettings`, а тенант переопределяет без

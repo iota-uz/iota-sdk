@@ -132,6 +132,7 @@ type UploadedImage struct {
 }
 
 type Session struct {
+	Restricted     bool
 	Token          string
 	TenantID       string // UUID stored as string
 	UserID         uint

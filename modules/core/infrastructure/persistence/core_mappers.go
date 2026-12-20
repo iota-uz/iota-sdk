@@ -342,7 +342,8 @@ func ToDBSession(s session.Session) *models.Session {
 	return &models.Session{
 		UserID:         s.UserID(),
 		TenantID:       s.TenantID().String(),
-		Token:          s.Token(),
+		Token:          session.StoredToken(s.Token()),
+		Restricted:     s.IsRestricted() || session.IsRestrictedToken(s.Token()),
 		IP:             s.IP(),
 		UserAgent:      s.UserAgent(),
 		CreatedAt:      s.CreatedAt(),
@@ -359,8 +360,16 @@ func ToDomainSession(dbSession *models.Session) session.Session {
 		tenantID = uuid.Nil
 	}
 
+	// A legacy row written before hashed storage holds the raw credential: hash it
+	// so the session is exposed only by reference, and classify it by the prefix
+	// that releases before is_restricted used to mark restricted sessions.
+	restricted := dbSession.Restricted || (!isStoredHash(dbSession.Token) && session.IsRestrictedToken(dbSession.Token))
+	reference := "sha256:" + storedReference(dbSession.Token)
+
 	opts := []session.Option{
 		session.WithCreatedAt(dbSession.CreatedAt),
+		session.WithRestricted(restricted),
+		session.WithReference(reference),
 		session.WithLastActivityAt(dbSession.LastActivityAt),
 		session.WithExpiresAt(dbSession.ExpiresAt),
 	}
@@ -374,7 +383,7 @@ func ToDomainSession(dbSession *models.Session) session.Session {
 	}
 
 	return session.New(
-		dbSession.Token,
+		reference,
 		dbSession.UserID,
 		tenantID,
 		dbSession.IP,

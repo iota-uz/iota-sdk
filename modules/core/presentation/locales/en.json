@@ -663,6 +663,9 @@
     "Warehouse": "Warehouse",
     "Website": "Website"
   },
+  "SystemInfo": {
+    "DiskQuotaUnavailable": "Disk quota unavailable"
+  },
   "NavigationLinks": {
     "QuickLinks": "Quick links",
     "Dashboard": "Dashboard",

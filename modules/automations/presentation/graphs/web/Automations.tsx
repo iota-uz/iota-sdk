@@ -1,4 +1,4 @@
-import { ErrorBoundary, Match, Switch, createSignal, lazy, onCleanup, onMount, Suspense, type Component, type JSX } from 'solid-js'
+import { ErrorBoundary, Match, Switch, createSignal, lazy, onMount, Suspense, type Component, type JSX } from 'solid-js'
 import { FetchRPCTransport, RPCClient, useClientHost, type SolidRouteProps } from '@iota-uz/sdk/solid'
 import { EditorSkeleton } from '@iota-uz/sdk/automation-editor'
 import { Button, Skeleton, ToastProvider, useToast } from '@iota-uz/sdk/solid-ui'
@@ -35,16 +35,12 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
       ? client.query(contract, params, signal)
       : client.mutate(contract, params, signal)
   }
-  const [now, setNow] = createSignal(new Date())
-  const timer = setInterval(() => setNow(new Date()), 60_000)
-  onCleanup(() => clearInterval(timer))
   const ctx: Ctx = {
     t: translator((k) => host.locale.t(k)),
     lang,
     call,
     props: init,
     toast,
-    now,
     navigate: (path) => window.location.assign(path),
   }
   return (

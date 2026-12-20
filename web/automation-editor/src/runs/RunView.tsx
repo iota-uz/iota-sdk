@@ -26,6 +26,8 @@ export interface RunViewProps {
   api: EditorApi
   catalog: EditorCatalog
   locale: EditorLocale
+  /** The IANA zone timestamps are shown in; absent → the browser's own. */
+  timeZone?: string
   now: number
   /** Runs read in this editor: a finished one is shown from here and not polled again. */
   cache: Map<string, RunData>
@@ -288,7 +290,7 @@ export function RunView(props: RunViewProps): JSX.Element {
         </Show>
         <span class="ae-tag">v{d().version}</span>
         <span class="ae-muted ae-runstrip__time">
-          <time datetime={d().created_at} title={absoluteTime(d().created_at, props.locale)}>{t().run.started(relativeTime(d().created_at, props.now, props.locale))}</time>
+          <time datetime={d().created_at} title={absoluteTime(d().created_at, props.locale, props.timeZone)}>{t().run.started(relativeTime(d().created_at, props.now, props.locale))}</time>
           <Show when={view() && findItem(view()!.graph, d().trigger)}> · {t().run.startedBy(nodeName(d().trigger))}</Show>
         </span>
         <span class="ae-runstrip__conn" role="status" aria-live="polite" data-testid="run-conn">
@@ -411,7 +413,7 @@ export function RunView(props: RunViewProps): JSX.Element {
                       }
                     }}
                   >
-                    <NodeDrawer graph={view()!.graph} catalog={props.catalog} run={d()} node={shownNode()!} state={overlay()?.states.get(shownNode()!)} locale={props.locale} onClose={closeNode} sheet={props.mobile} />
+                    <NodeDrawer graph={view()!.graph} catalog={props.catalog} run={d()} node={shownNode()!} state={overlay()?.states.get(shownNode()!)} locale={props.locale} {...(props.timeZone ? { timeZone: props.timeZone } : {})} onClose={closeNode} sheet={props.mobile} />
                   </div>
                 </Show>
               </div>

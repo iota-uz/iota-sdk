@@ -954,6 +954,7 @@ function EditorBody(props: EditorProps): JSX.Element {
               api={props.api}
               catalog={props.catalog}
               locale={props.locale}
+              {...(props.timeZone ? { timeZone: props.timeZone } : {})}
               automationId={props.automationId!}
               version={base()}
               graph={saved()}

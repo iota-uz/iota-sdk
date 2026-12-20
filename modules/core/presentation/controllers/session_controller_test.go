@@ -291,27 +291,38 @@ func TestAccountController_GetSessionsLoadsInActivityOrder(t *testing.T) {
 	cfg := itf.GetService[cookies.Config](env)
 	currentToken := itf.MockSession().Token()
 	_, err := env.Pool.Exec(env.Ctx, `
-		INSERT INTO sessions (token, user_id, tenant_id, ip, user_agent, expires_at, created_at, last_activity_at)
-		SELECT CASE WHEN n = 0 THEN $3 ELSE 'session-' || n END, $1, $2, '127.0.0.1', '', now() + interval '1 day',
-		       now() - interval '2 days' + n * interval '1 minute',
-		       CASE WHEN n = 1 THEN now() - interval '1 hour' END
-		FROM generate_series(0, 22) AS n`, env.User.ID(), env.Tenant.ID, currentToken)
+		INSERT INTO sessions (token, user_id, tenant_id, ip, user_agent, expires_at, created_at)
+		SELECT CASE WHEN n = 0 THEN $3 ELSE encode(sha256(convert_to('session-' || n, 'UTF8')), 'hex') END,
+		       $1, $2, '127.0.0.1', '', now() + interval '1 day',
+		       now() - interval '2 days' + (CASE WHEN n = 4 THEN 5 ELSE n END) * interval '1 minute'
+		FROM generate_series(0, 22) AS n`, env.User.ID(), env.Tenant.ID, session.HashToken(currentToken))
 	require.NoError(t, err)
+
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	sessionService := itf.GetService[services.SessionService](env)
+	ctx := composables.WithPool(env.Ctx, env.Pool)
+	active, err := sessionService.GetByToken(ctx, "session-1")
+	require.NoError(t, err)
+	require.NoError(t, sessionService.RecordActivity(ctx, active, at))
+	active, err = sessionService.GetByToken(ctx, "session-1")
+	require.NoError(t, err)
+	require.True(t, session.LastActivityAt(active).Equal(at))
 
 	const rows = "//li[@data-testid='account-session-row']"
 	list := suite.GET("/account/sessions").Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK).HTML()
 	require.Len(t, list.Elements(rows), 20)
 	require.Equal(t, "session-row-"+hashToken(currentToken), list.Element("("+rows+")[1]").Attr("id"))
 	require.Equal(t, "session-row-"+hashToken("session-1"), list.Element("("+rows+")[2]").Attr("id"))
+	require.Equal(t, "session-row-"+hashToken("session-4"), list.Element("("+rows+")[20]").Attr("id"))
 	next := list.Element("//li[@data-testid='account-sessions-load-more']").Attr("hx-get")
 	require.NotEmpty(t, next)
 
-	// The cursor still works when the final device in the previous batch was revoked.
-	_, err = env.Pool.Exec(env.Ctx, "DELETE FROM sessions WHERE tenant_id = $1 AND token = $2", env.Tenant.ID, "session-5")
+	// The cursor still handles a timestamp tie when its original row is revoked.
+	_, err = env.Pool.Exec(env.Ctx, "DELETE FROM sessions WHERE tenant_id = $1 AND token = $2", env.Tenant.ID, session.HashToken("session-4"))
 	require.NoError(t, err)
 	more := suite.GET(next).HTMX().Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK).HTML()
 	require.Len(t, more.Elements(rows), 3)
-	require.Equal(t, "session-row-"+hashToken("session-4"), more.Element("("+rows+")[1]").Attr("id"))
+	require.Equal(t, "session-row-"+hashToken("session-5"), more.Element("("+rows+")[1]").Attr("id"))
 	more.Element("//li[@data-testid='account-sessions-load-more']").NotExists()
 }
 
@@ -660,7 +671,7 @@ func TestSessionController_RevokeUserSession(t *testing.T) {
 		}
 
 		// Revoke the session
-		suite.DELETE(fmt.Sprintf("/sessions/%s", testToken)).
+		suite.DELETE(fmt.Sprintf("/sessions/%s", session.TokenReference(testToken))).
 			Assert(t).
 			ExpectStatus(http.StatusOK)
 
@@ -684,7 +695,7 @@ func TestSessionController_RevokeUserSession(t *testing.T) {
 
 		nonExistentToken := "non-existent-session-token"
 
-		suite.DELETE(fmt.Sprintf("/sessions/%s", nonExistentToken)).
+		suite.DELETE(fmt.Sprintf("/sessions/%s", session.TokenReference(nonExistentToken))).
 			Assert(t).
 			ExpectStatus(http.StatusNotFound) // Session not found
 	})
@@ -894,7 +905,7 @@ func TestSessionController_Permissions(t *testing.T) {
 		}
 
 		// Can revoke session
-		suite.DELETE(fmt.Sprintf("/sessions/%s", testToken)).
+		suite.DELETE(fmt.Sprintf("/sessions/%s", session.TokenReference(testToken))).
 			Assert(t).
 			ExpectStatus(http.StatusOK)
 	})

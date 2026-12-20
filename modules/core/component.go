@@ -14,6 +14,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/notification"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	twofactorentity "github.com/iota-uz/iota-sdk/modules/core/domain/entities/twofactor"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/handlers"
@@ -190,7 +191,9 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, persistence.NewRoleRepository)
 	composition.ProvideFunc(builder, persistence.NewTenantRepository)
 	composition.ProvideFunc(builder, persistence.NewPermissionRepository)
-	composition.ProvideFunc(builder, persistence.NewSessionRepository)
+	composition.ProvideFunc(builder, func(sessionCfg *httpsession.Config) session.Repository {
+		return persistence.NewSessionRepository(persistence.WithLegacyTokens(sessionCfg.LegacyTokens))
+	})
 	composition.ProvideFunc(builder, persistence.NewOTPRepository)
 	composition.ProvideFunc(builder, persistence.NewRecoveryCodeRepository)
 	composition.ProvideFunc(builder, persistence.NewGroupRepository)

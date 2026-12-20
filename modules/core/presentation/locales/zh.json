@@ -663,6 +663,9 @@
     "Warehouse": "仓库",
     "Website": "网站"
   },
+  "SystemInfo": {
+    "DiskQuotaUnavailable": "磁盘配额不可用"
+  },
   "NavigationLinks": {
     "QuickLinks": "快速链接",
     "Dashboard": "仪表板",

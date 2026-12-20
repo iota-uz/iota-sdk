@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/billing"
@@ -33,28 +35,81 @@ type RefundTransactionCommand struct {
 }
 
 type BillingService struct {
-	repo      billing.Repository
-	providers map[billing.Gateway]billing.Provider
-	publisher eventbus.EventBus
-	callback  billing.TransactionCallback
-	mu        sync.RWMutex
+	repo        billing.Repository
+	providers   map[billing.Gateway]billing.Provider
+	publisher   eventbus.EventBus
+	credentials *billing.CredentialsResolver
+	lease       time.Duration
+	callback    billing.TransactionCallback
+	mu          sync.RWMutex
+}
+
+// Option configures a BillingService.
+type Option func(*BillingService)
+
+// WithCredentials sets the resolver of the companies' merchant credentials: the gateway controllers verify
+// an incoming request with the credentials of the transaction it names, through it. Without one every
+// gateway callback is refused.
+func WithCredentials(resolver *billing.CredentialsResolver) Option {
+	return func(s *BillingService) {
+		s.credentials = resolver
+	}
+}
+
+// WithOperationLease sets how long an attempt of a provider operation holds it (default OperationLease).
+func WithOperationLease(lease time.Duration) Option {
+	return func(s *BillingService) {
+		if lease > 0 {
+			s.lease = lease
+		}
+	}
 }
 
 func NewBillingService(
 	repo billing.Repository,
 	providers []billing.Provider,
 	publisher eventbus.EventBus,
+	opts ...Option,
 ) *BillingService {
 	providerMap := make(map[billing.Gateway]billing.Provider)
 	for _, provider := range providers {
 		providerMap[provider.Gateway()] = provider
 	}
 
-	return &BillingService{
+	s := &BillingService{
 		repo:      repo,
 		providers: providerMap,
 		publisher: publisher,
+		lease:     OperationLease,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	return s
+}
+
+// Credentials is the resolver of merchant credentials; it answers ErrCredentialsNotConfigured when none
+// was set.
+func (s *BillingService) Credentials() *billing.CredentialsResolver {
+	return s.credentials
+}
+
+// MerchantAccounts lists the merchant accounts payments of gateway are recorded under; ok is false when the
+// repository cannot list them (it does not implement billing.MerchantDirectory).
+func (s *BillingService) MerchantAccounts(ctx context.Context, gateway billing.Gateway) ([]billing.MerchantAccount, bool, error) {
+	directory, ok := s.repo.(billing.MerchantDirectory)
+	if !ok {
+		return nil, false, nil
+	}
+	accounts, err := directory.MerchantAccounts(ctx, gateway)
+	return accounts, true, err
+}
+
+// Provider is the provider registered for gateway, nil when there is none.
+func (s *BillingService) Provider(gateway billing.Gateway) billing.Provider {
+	return s.providers[gateway]
 }
 
 func (s *BillingService) Count(ctx context.Context, params *billing.FindParams) (int64, error) {
@@ -77,13 +132,44 @@ func (s *BillingService) GetPaginated(ctx context.Context, params *billing.FindP
 	return s.repo.GetPaginated(ctx, params)
 }
 
+// OperationLease is how long an attempt of a provider operation holds it before another attempt may call
+// the provider again (after a lost result).
+const OperationLease = time.Minute
+
+// releaseTimeout bounds releasing a failed attempt's lease.
+const releaseTimeout = 5 * time.Second
+
+// Create opens a payment.
+//
+// A payment of a gateway provider is bound to the company's current merchant account
+// (billing.MerchantBinding). When its details key a remote provider call (billing.ProviderOperation: an Octo
+// prepare) and the repository is a billing.OperationStore, the operation is claimed before the provider is
+// called — the bound payment stored and committed on its own transaction, whatever transaction ctx
+// carries:
+//
+//   - a provider result lost afterwards (a failed save, a rolled-back caller transaction) leaves the claimed
+//     payment and its binding; a retry of the same operation id resumes it with the account it was bound
+//     to, never one the company rotated to in between, and with the same amount and currency
+//     (billing.ErrOperationMismatch otherwise);
+//   - a retry of an operation whose result is saved returns the stored payment and calls nothing;
+//   - a concurrent attempt gets billing.ErrOperationInProgress instead of calling the provider again;
+//   - the provider's result is saved under a row lock and does not overwrite an answer a notification
+//     recorded during the call.
+//
+// The tenant is cmd.TenantID, or the request's when that is empty.
 func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionCommand) (billing.Transaction, error) {
+	tenantID := cmd.TenantID
+	if tenantID == uuid.Nil {
+		if fromCtx, err := composables.UseTenantID(ctx); err == nil {
+			tenantID = fromCtx
+		}
+	}
 	entity := billing.New(
 		cmd.Quantity,
 		cmd.Currency,
 		cmd.Gateway,
 		cmd.Details,
-		billing.WithTenantID(cmd.TenantID),
+		billing.WithTenantID(tenantID),
 	)
 
 	provider := s.providers[entity.Gateway()]
@@ -93,12 +179,56 @@ func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionComma
 		return nil, err
 	}
 
+	var (
+		store billing.OperationStore
+		claim billing.OperationClaim
+	)
+	if operation, keyed := entity.Details().(billing.ProviderOperation); keyed && provider != nil {
+		st, ok := s.repo.(billing.OperationStore)
+		if !ok || s.credentials == nil {
+			return nil, billing.ErrOperationStoreRequired
+		}
+		store = st
+		_, key := operation.OperationKey()
+		claim, err = store.ClaimOperation(ctx, entity, key, s.lease, func(ctx context.Context) (billing.MerchantBinding, error) {
+			creds, err := s.credentials.ForNew(ctx, entity.TenantID(), entity.Gateway())
+			return creds.Binding, err
+		})
+		if err != nil {
+			return nil, err
+		}
+		if claim.Settled {
+			return claim.Transaction, nil
+		}
+		entity = claim.Transaction
+	}
+
 	var createdTransaction billing.Transaction
 	err = composables.InTx(ctx, func(txCtx context.Context) error {
+		if _, keyed := entity.Details().(billing.InvoiceKey); keyed && provider != nil {
+			resumed, found, err := s.unpaidInvoice(txCtx, entity)
+			if err != nil {
+				return err
+			}
+			if found {
+				entity = resumed
+			}
+		}
 		// If provider exists (Click, Payme, Octo, Stripe), use it
 		if provider != nil {
-			providedTransaction, err := provider.Create(txCtx, entity)
+			callCtx := txCtx
+			if store != nil {
+				// The call may not outlive the lease: past it another attempt may call the provider.
+				var cancel context.CancelFunc
+				callCtx, cancel = context.WithTimeout(txCtx, s.lease)
+				defer cancel()
+			}
+			providedTransaction, err := provider.Create(callCtx, entity)
 			if err != nil {
+				return err
+			}
+			if store != nil {
+				createdTransaction, err = store.SettleProviderResult(txCtx, providedTransaction, claim.Token)
 				return err
 			}
 			createdTransaction, err = s.repo.Save(txCtx, providedTransaction)
@@ -110,6 +240,17 @@ func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionComma
 		return err
 	})
 	if err != nil {
+		if store != nil {
+			// The attempt ended here; a retry need not wait for the lease. A result Octo did accept is
+			// recovered from its notification (OctoController) or by the retry under the same binding.
+			// The caller's context may be what ended the attempt (a deadline during the provider call); the
+			// release keeps its values but not its cancellation, bounded on its own.
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+			if releaseErr := store.ReleaseOperation(releaseCtx, claim.Transaction.ID(), claim.Token); releaseErr != nil {
+				err = errors.Join(err, releaseErr)
+			}
+			cancel()
+		}
 		return nil, err
 	}
 
@@ -117,6 +258,51 @@ func (s *BillingService) Create(ctx context.Context, cmd *CreateTransactionComma
 	s.publisher.Publish(createdEvent)
 
 	return createdTransaction, nil
+}
+
+// ErrInvoiceAmbiguous is returned when several unpaid invoices of a company carry the invoice id a Create
+// names, so it cannot tell which one it resumes.
+var ErrInvoiceAmbiguous = errors.New("several unpaid invoices carry this id")
+
+// unpaidInvoice is the company's stored invoice with entity's invoice id (billing.InvoiceKey) that is still
+// unpaid, locked: Create resumes it under its own merchant binding rather than opening a second invoice
+// under the company's current account. One the customer is paying is ErrOperationInProgress; another amount
+// or currency is ErrOperationMismatch. found is false when there is none.
+func (s *BillingService) unpaidInvoice(txCtx context.Context, entity billing.Transaction) (billing.Transaction, bool, error) {
+	path, value := entity.Details().(billing.InvoiceKey).InvoiceKey()
+	if value == "" {
+		return nil, false, nil
+	}
+	rows, err := s.repo.GetByDetailsFields(txCtx, entity.Gateway(), []billing.DetailsFieldFilter{
+		{Path: path, Operator: billing.OpEqual, Value: value},
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	var unpaid []billing.Transaction
+	for _, row := range rows {
+		if row.TenantID() == entity.TenantID() && row.Status().IsActive() {
+			unpaid = append(unpaid, row)
+		}
+	}
+	switch {
+	case len(unpaid) == 0:
+		return nil, false, nil
+	case len(unpaid) > 1:
+		return nil, false, fmt.Errorf("%w: %s %q", ErrInvoiceAmbiguous, entity.Gateway(), value)
+	}
+	stored, err := s.repo.GetByIDForUpdate(txCtx, unpaid[0].ID())
+	if err != nil {
+		return nil, false, err
+	}
+	switch {
+	case stored.Status() != billing.Created:
+		return nil, false, fmt.Errorf("%w: invoice %q is being paid", billing.ErrOperationInProgress, value)
+	case math.Abs(stored.Amount().Quantity()-entity.Amount().Quantity()) > refundTolerance ||
+		stored.Amount().Currency() != entity.Amount().Currency():
+		return nil, false, fmt.Errorf("%w: invoice %q", billing.ErrOperationMismatch, value)
+	}
+	return stored, true, nil
 }
 
 func (s *BillingService) Save(ctx context.Context, entity billing.Transaction) (billing.Transaction, error) {

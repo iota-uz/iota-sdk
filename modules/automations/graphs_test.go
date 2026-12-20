@@ -107,6 +107,12 @@ var allAutomations = []permission.Permission{
 // mounts its pages.
 func app(t *testing.T, perms ...permission.Permission) (*itf.Suite, *composition.Container) {
 	t.Helper()
+	return appWith(t, nil, perms...)
+}
+
+// appWith is app with more options of the automations component.
+func appWith(t *testing.T, opts []automations.Option, perms ...permission.Permission) (*itf.Suite, *composition.Container) {
+	t.Helper()
 	src, err := config.Build(static.New(map[string]any{"automation.connections.keys": "k1:" + strings.Repeat("ab", 32)}))
 	require.NoError(t, err)
 	components := []composition.Component{}
@@ -116,7 +122,7 @@ func app(t *testing.T, perms ...permission.Permission) (*itf.Suite, *composition
 		}
 	}
 	components = append(components,
-		automations.NewComponent(automations.WithConnectors(hooky{}), automations.WithoutBackground()),
+		automations.NewComponent(append([]automations.Option{automations.WithConnectors(hooky{}), automations.WithoutBackground()}, opts...)...),
 		wiring.NewComponent(wiring.Options{Natives: modules.Natives()}),
 	)
 	s := itf.NewSuiteBuilder(t).WithComponents(components...).WithSource(src).AsUser(perms...).Build()
@@ -207,6 +213,17 @@ func TestAutomationsPages(t *testing.T) {
 	reader.GET("/automations/new").Expect(t).Status(http.StatusForbidden)
 	other, _ := app(t, corePerms.UserRead)
 	other.GET("/automations").Expect(t).Status(http.StatusForbidden).NotContains(`iota-client-route-mount`)
+}
+
+// The display time zone a host application configures (WithTimeZone) reaches the screen's props; without
+// it the props carry none and the screen shows the browser's own zone.
+func TestAutomationsPagesTimeZone(t *testing.T) {
+	s, _ := appWith(t, []automations.Option{automations.WithTimeZone("Asia/Tashkent")}, allAutomations...)
+	s.GET("/automations").Expect(t).Status(http.StatusOK).Contains(`"timeZone":"Asia/Tashkent"`)
+	s.GET("/automations/" + uuid.NewString()).Expect(t).Status(http.StatusOK).Contains(`"timeZone":"Asia/Tashkent"`)
+
+	plain, _ := app(t, allAutomations...)
+	plain.GET("/automations").Expect(t).Status(http.StatusOK).NotContains(`"timeZone"`)
 }
 
 // Create (v1), enable without Code nodes, start manually: the run is the list's last run. A save that

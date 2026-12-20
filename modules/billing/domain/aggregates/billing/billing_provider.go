@@ -38,9 +38,11 @@ type StatusCheckResult struct {
 }
 
 // StatusChecker is an optional interface that providers can implement
-// to support checking the current status of a payment.
+// to support checking the current status of a payment. The transaction names
+// the payment and the merchant account it is bound to; the provider asks that
+// account, not the company's current one.
 type StatusChecker interface {
-	CheckStatus(ctx context.Context, shopTransactionID string) (*StatusCheckResult, error)
+	CheckStatus(ctx context.Context, t Transaction) (*StatusCheckResult, error)
 }
 
 type PayoutDocument struct {

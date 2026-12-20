@@ -1989,6 +1989,47 @@
     @apply lens:cursor-default lens:opacity-40;
   }
 
+  /* Where a step lands, said before it is pressed. The aria-label already
+     carried it; a sighted reader had to click to find out. A short delay keeps
+     it from flashing while the pointer only crosses the arrows. */
+  .lens-filter-step[data-tip] {
+    @apply lens:relative;
+  }
+
+  .lens-filter-step[data-tip]::after {
+    @apply lens:pointer-events-none lens:absolute lens:whitespace-nowrap lens:rounded-card lens:border lens:border-solid lens:border-border lens:bg-card lens:px-2 lens:py-1 lens:text-xs lens:font-medium lens:text-text;
+    content: attr(data-tip);
+    top: calc(100% + 6px);
+    left: 50%;
+    z-index: var(--lens-z-tooltip);
+    box-shadow: var(--lens-shadow-popover);
+    font-variant-numeric: tabular-nums lining-nums;
+    opacity: 0;
+    transform: translate(-50%, -2px);
+    transition: opacity var(--lens-dur-fast) var(--lens-ease-standard),
+      transform var(--lens-dur-fast) var(--lens-ease-standard);
+  }
+
+  .lens-filter-step[data-tip]:hover::after,
+  .lens-filter-step[data-tip]:focus-visible::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition-delay: 300ms;
+  }
+
+  /* The back arrow opens the scope row, usually flush with the page's left
+     edge: centred, its tip would run under the host's sidebar. It hangs to
+     the right instead. */
+  .lens-filter-step[data-tip]:first-child::after {
+    left: 0;
+    transform: translate(0, -2px);
+  }
+
+  .lens-filter-step[data-tip]:first-child:hover::after,
+  .lens-filter-step[data-tip]:first-child:focus-visible::after {
+    transform: translate(0, 0);
+  }
+
   .lens-filter-trigger-label {
     font-variant-numeric: tabular-nums lining-nums;
   }
@@ -2103,6 +2144,17 @@
     box-shadow: inset 3px 0 0 var(--lens-accent-600);
   }
 
+  /* The draft in the grid or the fields equals this preset: an outline, not
+     the applied fill — it says «this is what you drew», not «this is on». */
+  .lens-filter-preset[data-match] {
+    @apply lens:text-strong;
+    box-shadow: inset 0 0 0 1px var(--lens-accent-300);
+  }
+
+  .lens-filter-preset[data-match] .lens-filter-preset-icon {
+    color: var(--lens-accent-600);
+  }
+
   .lens-filter-preset[aria-pressed='true'] .lens-filter-preset-icon {
     color: var(--lens-accent-600);
   }
@@ -2155,13 +2207,33 @@
      a date can be typed — which is what they are. */
   .lens-filter-range-field .lens-filter-range-input {
     @apply lens:border lens:border-solid lens:border-border lens:bg-card;
-    min-height: var(--lens-control-h-md);
-    padding: var(--lens-space-1) var(--lens-space-2);
+    min-height: var(--lens-control-h-lg);
+    padding: 0 var(--lens-space-3);
     border-radius: var(--lens-radius-control);
+    cursor: text;
+    transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
   }
 
   .lens-filter-range-field .lens-filter-range-input:hover {
     @apply lens:border-strong;
+  }
+
+  /* Focus is drawn by the field box, not by the bare <input> inside it. The
+     shared ring on the input drew a second rectangle two pixels inside the
+     box's own border — a box in a box, which is what made the typed range look
+     broken. The box draws the shared ring itself, laid over its own border
+     (offset -1px) so the field keeps one edge, accent-coloured, with a soft
+     halo outside it — the way every text field a reader has used marks "you
+     are typing here". */
+  .lens-filter-range-field .lens-filter-range-input:focus-within {
+    border-color: var(--lens-focus-ring-color);
+    box-shadow: 0 0 0 4px var(--lens-range-wash);
+    outline: var(--lens-focus-ring-width) solid var(--lens-focus-ring-color);
+    outline-offset: -1px;
+  }
+
+  .lens-filter-range-field .lens-filter-range-input:focus-within .lens-filter-range-icon {
+    color: var(--lens-focus-ring-color);
   }
 
   /* Same tracking as the weekday headers and the rail's group captions: the
@@ -2183,8 +2255,9 @@
     @apply lens:flex-none lens:text-faint;
   }
 
-  .lens-filter-range-input[data-invalid] {
-    box-shadow: 0 0 0 1px var(--lens-neg), 0 0 0 3px var(--lens-neg-soft);
+  .lens-filter-range-field .lens-filter-range-input[data-invalid] {
+    border-color: var(--lens-neg);
+    box-shadow: 0 0 0 3px var(--lens-neg-soft);
   }
 
   .lens-filter-range-input[data-invalid] .lens-filter-input,
@@ -2205,7 +2278,14 @@
 
   .lens-filter-input {
     @apply lens:w-full lens:border-0 lens:bg-transparent lens:p-0 lens:font-sans lens:text-md lens:font-medium lens:text-strong;
+    min-height: calc(var(--lens-control-h-lg) - 2px);
+    outline: none;
+    letter-spacing: 0.02em;
     font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .lens-filter-input::selection {
+    background: var(--lens-range-wash);
   }
 
   .lens-filter-input::placeholder {
@@ -2345,6 +2425,10 @@
 
   .lens-filter-summary[data-complete] {
     @apply lens:font-medium lens:text-text;
+  }
+
+  .lens-filter-summary[data-unavailable] {
+    color: var(--lens-warn);
   }
 
   /* The footer buttons are dialog actions, not tray segments: they carry their
@@ -2526,7 +2610,7 @@
     pointer-events: none;
   }
 
-  .lens-calendar-day:hover:not(:disabled):not([data-state]) {
+  .lens-calendar-day:hover:not([aria-disabled]):not([data-state]) {
     @apply lens:bg-inset;
     border-radius: var(--lens-radius-sm);
   }
@@ -2538,6 +2622,12 @@
   .lens-calendar-day[data-state='inRange'] {
     background: var(--lens-range-wash);
     color: var(--lens-text-strong);
+  }
+
+  /* An in-range day still answers the pointer: it is where a click re-starts
+     the range, and a band that ignores the hover reads as inert. */
+  .lens-calendar-day[data-state='inRange']:hover {
+    background: color-mix(in srgb, var(--lens-accent-500) 24%, transparent);
   }
 
   .lens-calendar-day[data-state='preview'] {
@@ -2619,8 +2709,11 @@
     background: var(--lens-text-on-accent);
   }
 
-  .lens-calendar-day:disabled {
+  /* Out of the document's bounds. aria-disabled rather than disabled: a
+     disabled button swallows the hover that explains why it is grey. */
+  .lens-calendar-day[aria-disabled='true'] {
     @apply lens:text-faint;
+    cursor: not-allowed;
     opacity: 0.4;
   }
 
@@ -2675,6 +2768,16 @@
   .lens-calendar-jump-cell:disabled {
     @apply lens:text-faint;
     opacity: 0.4;
+  }
+
+  /* The months panel: each row is a quarter, led by the quarter itself. */
+  .lens-calendar-jump[data-view='months'] .lens-calendar-jump-grid {
+    grid-template-columns: 0.8fr repeat(3, 1fr);
+    max-width: 380px;
+  }
+
+  .lens-calendar-jump-quarter {
+    @apply lens:text-sm lens:text-muted;
   }
 
   .lens-visually-hidden {
@@ -3064,6 +3167,41 @@
     @apply lens:m-0 lens:text-xs lens:font-semibold lens:text-muted;
   }
 
+  /* The title and the symbols/values switch share one line: the switch says
+     how the formula below it is being read, so it sits above it, not after
+     the variable list a reader may never scroll to. */
+  .lens-formula-head {
+    @apply lens:flex lens:items-center lens:justify-between;
+    gap: var(--lens-space-2);
+    min-height: 24px;
+  }
+
+  /* A two-option segmented switch, small enough to stay a remark on the
+     panel rather than compete with the formula it changes. */
+  .lens-formula-mode {
+    @apply lens:inline-flex lens:flex-none lens:items-center lens:bg-inset;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--lens-radius-control);
+  }
+
+  .lens-formula-mode-option {
+    @apply lens:cursor-pointer lens:border-0 lens:bg-transparent lens:font-sans lens:text-xs lens:font-medium lens:text-muted lens:transition-colors;
+    min-height: 20px;
+    padding: 0 var(--lens-space-2);
+    border-radius: calc(var(--lens-radius-control) - 2px);
+  }
+
+  .lens-formula-mode-option:hover {
+    @apply lens:text-strong;
+  }
+
+  .lens-formula-mode-option[aria-pressed='true'] {
+    @apply lens:font-semibold lens:text-strong;
+    background: var(--lens-bg-card);
+    box-shadow: var(--lens-shadow-card), 0 0 0 1px var(--lens-border);
+  }
+
   .lens-formula {
     @apply lens:relative lens:min-w-0;
   }
@@ -3074,6 +3212,24 @@
 
   .lens-formula-math .katex-display {
     @apply lens:my-1;
+  }
+
+  /* One equation is one line. Left to wrap, a substituted line broke at an
+     operator and read as two statements; a line too wide for the panel is
+     scaled to fit instead (FormulaView, minFitScale). */
+  .lens-formula-typeset .katex-display > .katex,
+  .lens-formula-typeset .katex-html {
+    white-space: nowrap;
+  }
+
+  /* The fallback for a line that still does not fit at the smallest scale:
+     it may scroll, but without a scrollbar track drawn under every formula. */
+  .lens-formula-math {
+    scrollbar-width: none;
+  }
+
+  .lens-formula-math::-webkit-scrollbar {
+    display: none;
   }
 
   .lens-formula-shimmer {
@@ -3089,14 +3245,33 @@
   /* A tagged symbol: dotted underline says "ask me", the focus ring is the same
      one every other control in the runtime draws. */
   .lens-formula-var {
-    @apply lens:cursor-help lens:rounded-sm;
+    @apply lens:relative lens:cursor-help lens:rounded-sm;
 
     text-decoration: underline dotted;
     text-underline-offset: 0.2em;
+    transition: background-color 120ms ease-out;
   }
 
-  .lens-formula-var:hover {
+  /* The target is wider than the glyphs. A symbol is a letter or two at
+     formula size, often a subscript inside a fraction — a target a reader had
+     to aim at rather than point to. The pad reaches into the formula's own
+     whitespace on every side, without moving a glyph. */
+  .lens-formula-var::before {
+    content: '';
+    position: absolute;
+    inset: -0.4em -0.3em;
+  }
+
+  .lens-formula-var:hover,
+  .lens-formula-var-active {
     background: color-mix(in srgb, var(--lens-accent-500) 14%, transparent);
+  }
+
+  /* A substituted operand: the number this calculation used, in the accent ink
+     so the values read as the inputs and the operators as the formula. */
+  .lens-formula-var[data-filled] {
+    color: var(--lens-accent-700);
+    text-decoration-color: color-mix(in srgb, var(--lens-accent-500) 45%, transparent);
   }
 
   .lens-formula-var:focus-visible {
@@ -3122,6 +3297,20 @@
     @apply lens:max-w-60 lens:text-muted;
   }
 
+  .lens-formula-tip-hint {
+    @apply lens:text-faint;
+    margin-top: 2px;
+  }
+
+  .lens-formula-tip-hint[data-copied] {
+    color: var(--lens-pos);
+  }
+
+  /* An operand with a value copies it in full on click. */
+  .lens-formula-var[data-copyable] {
+    cursor: copy;
+  }
+
   /* A value the data cannot state reads as a remark, not as a figure. */
   .lens-formula-tip-value[data-missing],
   .lens-formula-variable-value[data-missing] {
@@ -3144,8 +3333,19 @@
     @apply lens:m-0 lens:flex lens:flex-col lens:gap-1.5;
   }
 
+  /* Each row carries a little padding of its own (paid back by the negative
+     margin, so the list does not move) so the row marked from the formula has
+     room to be marked. */
   .lens-formula-variable {
     @apply lens:grid lens:grid-cols-[1fr_auto] lens:gap-x-3 lens:text-xs;
+    margin: -3px -6px;
+    padding: 3px 6px;
+    border-radius: var(--lens-radius-sm);
+    transition: background-color 120ms ease-out;
+  }
+
+  .lens-formula-variable[data-active] {
+    background: color-mix(in srgb, var(--lens-accent-500) 10%, transparent);
   }
 
   .lens-formula-variable dt {
@@ -3162,10 +3362,6 @@
 
   .lens-formula-variable-source {
     @apply lens:col-span-2 lens:text-muted;
-  }
-
-  .lens-formula-version {
-    @apply lens:m-0 lens:text-xs lens:text-muted;
   }
 
   /* Print and PDF: the methodology block is an ordinary, unbreakable figure. */
@@ -7119,6 +7315,9 @@
      - .lens-drawer, .lens-filter-popover: surfaces that take focus
        programmatically when they open. Ringing the whole card reads as chrome,
        not as focus; the controls inside them ring normally.
+     - .lens-filter-input: the period's typed dates. Their field box draws the
+       focus (`:focus-within`), so a ring on the bare input inside it would be
+       a second rectangle inside the first.
      - .lens-explore-level: a region marked after a programmatic focus move,
        with its own softer treatment above.
      Inset variants (chart host, table scroll, overflow pill) keep the tokens
@@ -7128,7 +7327,7 @@
      specific member (`[tabindex]`, a class-level match), which would outrank
      those single-class exception rules regardless of source order — hence the
      explicit `:not()` rather than a bet on cascade position. */
-  .lens-root :is(button, a, input, select, textarea, summary, [role='option'], [tabindex]):not(.lens-drawer, .lens-filter-popover, .lens-explore-level, .lens-report-dialog):focus-visible {
+  .lens-root :is(button, a, input, select, textarea, summary, [role='option'], [tabindex]):not(.lens-drawer, .lens-filter-popover, .lens-filter-input, .lens-explore-level, .lens-report-dialog):focus-visible {
     outline: var(--lens-focus-ring-width) solid var(--lens-focus-ring-color);
     outline-offset: var(--lens-focus-ring-offset);
   }

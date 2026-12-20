@@ -288,6 +288,8 @@ func TestFetchHeadersOverTheLimitAreTooLarge(t *testing.T) {
 		var proto atomic.Int32
 		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			proto.Store(int32(r.ProtoMajor))
+			// HTTP/2 snapshots the headers when stripping Content-Length from 1xx responses.
+			w.Header().Set("Content-Length", "2")
 			switch r.URL.Path {
 			case "/many":
 				for i := 0; i < 40; i++ {

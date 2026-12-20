@@ -537,7 +537,7 @@ func (c *AccountController) RevokeSession(w http.ResponseWriter, r *http.Request
 	for _, s := range sessions {
 		sessionVM := viewmodels.SessionToViewModelContext(r.Context(), s, currentToken)
 		if sessionVM.TokenID == tokenHash {
-			sessionToRevoke = s.Token()
+			sessionToRevoke = s.Reference()
 			break
 		}
 	}
@@ -549,7 +549,7 @@ func (c *AccountController) RevokeSession(w http.ResponseWriter, r *http.Request
 	}
 
 	// Prevent revoking current session
-	if sessionToRevoke == currentToken {
+	if sessionToRevoke == session.TokenReference(currentToken) {
 		logger.Error("cannot revoke current session")
 		errorPayload, err := json.Marshal(map[string]string{
 			"message": pageCtx.T("Account.Sessions.CannotRevokeCurrent"),
@@ -564,7 +564,7 @@ func (c *AccountController) RevokeSession(w http.ResponseWriter, r *http.Request
 	}
 
 	// Revoke the session
-	if err := c.sessionService.TerminateSession(r.Context(), sessionToRevoke); err != nil {
+	if err := c.sessionService.DeleteByReference(r.Context(), sessionToRevoke); err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
