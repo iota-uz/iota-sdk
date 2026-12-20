@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Record SessionService.RecordActivity as a technical exception in the business history matrix and stabilize the realtime fan-out and nonce CSP tests."}
