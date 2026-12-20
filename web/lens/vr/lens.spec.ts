@@ -2,6 +2,7 @@ import { expectChartsReady, expectFontsReady } from '@iota-uz/sdk/testing'
 import { expect, test, type Page } from '@playwright/test'
 
 const storyIds = [
+  'dashboard-polish--count-and-kpis',
   'scoped-filters--light',
   'scoped-filters--dark',
   'scoped-filters--conflict-light',
@@ -749,11 +750,59 @@ test('VR manifest covers every Ladle story', async ({ request }) => {
     ...keyframeCovered,
     ...measuredStories,
     'parity--metric-group-responsive',
+    'dashboard-polish--count-and-kpis',
     // Captured at 390px by the save-form reach test.
     'investigation--save-form--narrow',
   ])
 
   expect(storyIds.filter((storyId) => !covered.has(storyId))).toEqual([])
+})
+
+for (const width of [1366, 390]) {
+  for (const theme of ['light', 'dark']) {
+    test(`dashboard polish at ${width}px in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await page.addInitScript((dark) => {
+        if (dark) document.addEventListener('readystatechange', () => document.documentElement.classList.add('dark'), { once: true })
+      }, theme === 'dark')
+      await openStory(page, 'dashboard-polish--count-and-kpis', 1)
+      await expect(page.locator('.lens-root').first()).toHaveAttribute('data-theme', theme)
+      const subtitle = page.locator('.lens-dashboard-subtitle')
+      await expect(subtitle).toBeVisible()
+      expect(await subtitle.evaluate((node) => getComputedStyle(node, '::before').content)).toBe('none')
+      const strips = page.locator('.lens-metric-row-columns')
+      await expect(strips).toHaveCount(2)
+      for (let index = 0; index < 2; index += 1) {
+        const grid = strips.nth(index)
+        const columns = await grid.evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').map(Number.parseFloat))
+        expect(columns).toHaveLength(width === 390 ? 1 : 5 + index)
+        expect(Math.max(...columns) - Math.min(...columns)).toBeLessThan(1)
+        expect(await grid.locator('.lens-stat-metric-value').evaluateAll((nodes) => nodes.every((node) => {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          return node.scrollWidth <= node.clientWidth + 1 && range.getBoundingClientRect().right <= node.getBoundingClientRect().right + 1
+        }))).toBe(true)
+      }
+      await screenshot(page, `dashboard-polish-${width}-${theme}`)
+
+      await openStory(page, 'choropleth-map--dense-region-labels', 1)
+      await expect(page.locator('.lens-root').first()).toHaveAttribute('data-theme', theme)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      // The small city polygon sits inside its surrounding region in this fixture.
+      await page.locator('canvas').hover({ position: { x: width === 390 ? 258 : 315, y: 152 } })
+      await expect(page.locator('.lens-echarts-tooltip')).toContainText('город Ташкент')
+      await screenshot(page, `dense-map-${width}-${theme}`, { pointer: 'keep', maxDiffPixels: 10 })
+    })
+  }
+}
+
+test('dashboard subtitle punctuation follows its visible neighbors across a wrap', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 844 })
+  await openStory(page, 'dashboard-header--header-with-subtitle', 0)
+  const subtitle = page.locator('.lens-dashboard-subtitle')
+  await expect(subtitle).toHaveAttribute('data-separated', '')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(subtitle).not.toHaveAttribute('data-separated', '')
 })
 
 for (const [storyId, canvasCount, maxDiffPixels] of staticStories) {
@@ -1150,6 +1199,10 @@ test('explore perspective switching keyframes', async ({ page }) => {
 })
 
 test('nested tabs: keyboard navigation and inner-tab persistence', async ({ page }) => {
+  // The relationship connector's ⇄ glyph comes from a fallback font and its
+  // raster is bistable run to run (87px observed in CI run 50494692712) with
+  // identical geometry; tolerate that glyph only, not layout or focus-ring drift.
+  const glyphJitter = 150
   await openStory(page, 'metric-composition--full', 0)
 
   // The outer tablist starts on "Association"; ArrowRight moves focus to
@@ -1158,7 +1211,7 @@ test('nested tabs: keyboard navigation and inner-tab persistence', async ({ page
   await page.getByRole('tab', { name: 'Association' }).focus()
   await page.keyboard.press('ArrowRight')
   await expect(page.getByRole('tab', { name: 'Composition', selected: false })).toBeFocused()
-  await screenshot(page, 'metric-composition-outer-tab-focus-visible')
+  await screenshot(page, 'metric-composition-outer-tab-focus-visible', { maxDiffPixels: glyphJitter })
   await page.keyboard.press('Enter')
   await expect(page.getByRole('tab', { name: 'Composition', selected: true })).toBeFocused()
 
@@ -1170,7 +1223,7 @@ test('nested tabs: keyboard navigation and inner-tab persistence', async ({ page
   await page.keyboard.press('ArrowRight')
   await expect(innerTabs.getByRole('tab', { name: 'Movement', selected: false })).toBeFocused()
   await expect(page.getByRole('tab', { name: 'Composition', selected: true })).toBeVisible()
-  await screenshot(page, 'metric-composition-inner-tab-focus-visible')
+  await screenshot(page, 'metric-composition-inner-tab-focus-visible', { maxDiffPixels: glyphJitter })
   await page.keyboard.press('Space')
   await expect(innerTabs.getByRole('tab', { name: 'Movement', selected: true })).toBeFocused()
 
@@ -1180,7 +1233,7 @@ test('nested tabs: keyboard navigation and inner-tab persistence', async ({ page
   await page.getByRole('tab', { name: 'Composition' }).click()
   await expect(page.getByRole('tablist').nth(1).getByRole('tab', { name: 'Movement', selected: true })).toBeVisible()
   await expect(page.getByText(/800,000/).first()).toBeVisible()
-  await screenshot(page, 'metric-composition-inner-tab-persisted')
+  await screenshot(page, 'metric-composition-inner-tab-persisted', { maxDiffPixels: glyphJitter })
 })
 
 // Falsely green if clicks are dispatched through JS or scrolling is assigned directly: both bypass hit testing.

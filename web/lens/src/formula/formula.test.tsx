@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Formula, Frame, Panel } from '../contract'
 import { FormulaView } from './FormulaView'
 import { PanelFormula } from './PanelFormula'
-import { formulaValueLine, resolveFormulaVariables } from './values'
+import { formulaMode, setFormulaMode } from './mode'
+import { formulaValueLine, latexText, parseLocalizedNumber, resolveFormulaVariables, substituteFormulaValues } from './values'
 
 const formula: Formula = {
   latex: String.raw`\frac{\htmlData{var=N}{N}}{E}`,
@@ -66,6 +67,43 @@ describe('formula values', () => {
     const [view] = resolveFormulaVariables(gated, panel, row, 'en')
     expect(view?.value).toBeUndefined()
     expect(view?.availability).toBe('config_required')
+  })
+})
+
+describe('substituted formula', () => {
+  const latex = String.raw`\htmlData{var=RP}{RP}-\htmlData{var=RC}{RC}-\frac{\htmlData{var=FE}{F_{\mathrm{e}}}}{2}`
+
+  it('swaps each tagged symbol that has a value and keeps the tag', () => {
+    const out = substituteFormulaValues(latex, [
+      { key: 'RP', label: 'Premium', value: '4,2 млрд сум' },
+      { key: 'RC', label: 'Ceded', value: '-1 100' },
+      { key: 'FE', label: 'Expense' },
+    ], '3,1 млрд сум')
+    expect(out).toBe(String.raw`\htmlData{var=RP,filled=true}{\text{4,2~млрд~сум}}-`
+      + String.raw`\htmlData{var=RC,filled=true}{\left(\text{-1~100}\right)}-`
+      + String.raw`\frac{\htmlData{var=FE}{F_{\mathrm{e}}}}{2}=\textbf{3,1~млрд~сум}`)
+  })
+
+  it('reads a server-formatted operand back into a number to abbreviate and copy it', () => {
+    expect(parseLocalizedNumber('3 457 697 705,10', 'ru')).toBe(3457697705.1)
+    expect(parseLocalizedNumber('-1,234.5', 'en')).toBe(-1234.5)
+    expect(parseLocalizedNumber('12,5 %', 'ru')).toBeUndefined()
+    expect(parseLocalizedNumber('нет данных', 'ru')).toBeUndefined()
+    const supplied: Formula = { latex: 'a', variables: [{ key: 'N', label: 'Net', value: '3 457 697 705,10' }] }
+    const [view] = resolveFormulaVariables(supplied, panel, undefined, 'ru')
+    expect(view?.raw).toBe('3457697705.1')
+    expect(view?.short).toMatch(/^3,46\s?млрд$/)
+    expect(view?.value).toBe('3 457 697 705,10')
+  })
+
+  it('escapes what TeX would read as markup', () => {
+    expect(latexText('12,5 %')).toBe(String.raw`\text{12,5~\%}`)
+    expect(latexText('a_b{c}$')).toBe(String.raw`\text{a\_b\{c\}\$}`)
+  })
+
+  it('leaves a source it cannot read safely untouched', () => {
+    const broken = String.raw`\htmlData{var=RP}{RP`
+    expect(substituteFormulaValues(broken, [{ key: 'RP', label: 'Premium', value: '1' }])).toBe(broken)
   })
 })
 
@@ -137,6 +175,68 @@ describe('FormulaView', () => {
   })
 })
 
+describe('formula view switch', () => {
+  it('re-typesets the formula with its values and remembers the choice', async () => {
+    setFormulaMode('symbols')
+    render(() => <PanelFormula frame={frame} panel={panel} />)
+    fireEvent.click(screen.getByTestId('lens-formula-button'))
+    const group = await screen.findByRole('group', { name: 'Formula view' })
+    const values = screen.getByRole('button', { name: 'Values' })
+    expect(screen.getByRole('button', { name: 'Formula' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(values)
+    expect(values).toHaveAttribute('aria-pressed', 'true')
+    expect(formulaMode()).toBe('values')
+    expect(globalThis.localStorage.getItem('lens.formula.mode')).toBe('values')
+    await waitFor(() => expect(document.querySelector('.lens-formula[data-mode="values"] [data-var="N"][data-filled]')).not.toBeNull())
+    expect(document.querySelector('[data-var="N"][data-filled]')).toHaveTextContent('300')
+    // The panel stays open: choosing a view is working with it.
+    expect(group.closest('[data-detailed]')).not.toBeNull()
+    setFormulaMode('symbols')
+  })
+
+  it('abbreviates large operands in the substituted line and copies the full value on click', async () => {
+    const big: Frame = { columns: [{ name: 'roe', type: 'number' }, { name: 'net', type: 'number' }], rows: [[12.5, 3457697705.1]] }
+    const vars = resolveFormulaVariables(formula, panel, big, 'en')
+    expect(vars[0]?.short).toBe('3.46B')
+    expect(vars[0]?.raw).toBe('3457697705.1')
+    expect(substituteFormulaValues(formula.latex, vars)).toContain(String.raw`\text{3.46B}`)
+
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { container } = render(() => <FormulaView formula={formula} mode="values" variables={vars} />)
+    await waitFor(() => expect(container.querySelector('[data-var="N"][data-copyable]')).not.toBeNull())
+    const operand = container.querySelector<HTMLElement>('[data-var="N"]')!
+    fireEvent.click(operand)
+    expect(writeText).toHaveBeenCalledWith('3457697705.1')
+    const tip = await waitFor(() => {
+      const element = container.querySelector('[role="tooltip"]')
+      expect(element).not.toBeNull()
+      return element!
+    })
+    expect(tip).toHaveTextContent('3,457,697,705.1')
+    expect(tip).toHaveTextContent('Copied')
+  })
+
+  it('offers no switch when nothing could be substituted', async () => {
+    render(() => <PanelFormula frame={undefined} panel={panel} />)
+    fireEvent.click(screen.getByTestId('lens-formula-button'))
+    await screen.findByRole('region', { name: 'How it is calculated' })
+    expect(screen.queryByTestId('lens-formula-mode')).toBeNull()
+  })
+
+  it('marks a symbol while its variable row is hovered', async () => {
+    render(() => <PanelFormula frame={frame} panel={panel} />)
+    fireEvent.click(screen.getByTestId('lens-formula-button'))
+    await waitFor(() => expect(document.querySelector('.lens-formula-var[data-var="N"]')).not.toBeNull())
+    const row = screen.getByText('Net profit').closest('.lens-formula-variable')!
+    fireEvent.mouseEnter(row)
+    expect(row).toHaveAttribute('data-active', 'true')
+    await waitFor(() => expect(document.querySelector('[data-var="N"]')).toHaveClass('lens-formula-var-active'))
+    fireEvent.mouseLeave(row)
+    await waitFor(() => expect(document.querySelector('[data-var="N"]')).not.toHaveClass('lens-formula-var-active'))
+  })
+})
+
 describe('PanelFormula', () => {
   it('renders no ƒ without a formula', () => {
     render(() => <PanelFormula frame={frame} panel={{ ...panel, formula: undefined } as Panel} />)
@@ -157,7 +257,7 @@ describe('PanelFormula', () => {
     const bubble = await screen.findByRole('region', { name: 'How it is calculated' })
     expect(bubble).not.toHaveAttribute('data-detailed')
     expect(screen.getByText('Equity').nextElementSibling).toHaveTextContent('no data')
-    expect(screen.getByText('Methodology v2 · 2026-01-01')).toBeInTheDocument()
+    expect(screen.queryByText(/Methodology v/)).toBeNull()
     expect(screen.queryByTestId('lens-formula-hint')).toBeNull()
     expect(button).toHaveAttribute('aria-expanded', 'true')
     expect(button).toHaveAttribute('aria-controls', bubble.id)

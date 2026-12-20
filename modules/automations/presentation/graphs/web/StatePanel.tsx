@@ -2,7 +2,7 @@ import { For, Show, createSignal, onCleanup, onMount, type JSX } from 'solid-js'
 import { Button, Input, Skeleton, Textarea } from '@iota-uz/sdk/solid-ui'
 import type { RPC } from './Automations.solid.generated'
 import { useApp } from './context'
-import { absoluteTime, errorCode, errorText, relativeTime } from './model'
+import { absoluteTime, errorCode, errorText } from './model'
 
 type Entry = RPC['automations.state_list']['result']['items'][number]
 
@@ -216,8 +216,8 @@ export function StatePanel(props: { id: string; canEdit: boolean }): JSX.Element
                   <code class="break-all text-sm font-medium">{e.key}</code>
                   <code class="break-all text-xs text-300">{preview(e.value)}</code>
                   <span class="text-xs text-300">
-                    {e.expires_at ? t('State.ExpiresAt', { when: absoluteTime(e.expires_at, app.lang) }) : t('State.NoExpiry')}
-                    {' · '}{t('State.UpdatedAt', { when: relativeTime(e.updated_at, app.now(), app.lang) })}
+                    {e.expires_at ? t('State.ExpiresAt', { when: absoluteTime(e.expires_at, app.lang, app.props.timeZone) }) : t('State.NoExpiry')}
+                    {' · '}{t('State.UpdatedAt', { when: absoluteTime(e.updated_at, app.lang, app.props.timeZone) })}
                   </span>
                 </div>
                 <Show when={props.canEdit}>

@@ -288,6 +288,8 @@ export interface EditorProps {
   settingsSlot?: JSX.Element
   crumb?: JSX.Element; actions?: JSX.Element; banner?: JSX.Element
   locale: EditorLocale
+  /** The IANA zone (Asia/Tashkent) run timestamps are shown in; absent → the browser's own. */
+  timeZone?: string
   /** The selected step, for a host that keeps it in the URL (D1); omitted → the editor's own state. */
   selected?: string | null
   onSelect?(id: string | null): void

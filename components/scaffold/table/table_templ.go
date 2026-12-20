@@ -2060,7 +2060,7 @@ func tableSection(config *TableConfig, filterAction string) templ.Component {
 		if config.ContentID != "" {
 			var templ_7745c5c3_Var71 = []any{
 				templ.Classes(
-					"flex-1 max-w-full",
+					"flex-1 min-w-0 max-w-full",
 					templ.KV("h-full min-h-0", config.FullHeight),
 				),
 			}
@@ -2107,7 +2107,7 @@ func tableSection(config *TableConfig, filterAction string) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 115, "<div class=\"flex-1 max-w-full\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 115, "<div class=\"flex-1 min-w-0 max-w-full\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

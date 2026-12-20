@@ -32,7 +32,7 @@ export function translator(t: (key: string) => string): Translator {
 /** The editor's locale of the user's language. */
 export function editorLocale(lang: string): EditorLocale {
   const l = lang.toLowerCase()
-  if (l === 'uz-cyrl' || l.startsWith('uz-cyrl')) return 'uz-Cyrl'
+  if (l === 'oz' || l.startsWith('uz-cyrl')) return 'uz-Cyrl'
   if (l.startsWith('uz')) return 'uz'
   if (l.startsWith('ru')) return 'ru'
   return 'en'
@@ -43,7 +43,7 @@ export function intlTag(lang: string): string {
   switch (editorLocale(lang)) {
     case 'ru': return 'ru-RU'
     case 'uz': return 'uz-Latn-UZ'
-    case 'uz-Cyrl': return 'uz-Cyrl-UZ'
+    case 'uz-Cyrl': return 'uz-Cyrl'
     default: return 'en-US'
   }
 }
@@ -119,30 +119,28 @@ export function triggerIcon(k: TriggerKind): IconName {
   }
 }
 
-/** «5 minutes ago» in the user's language; absolute date after a week. */
-export function relativeTime(iso: string, now: Date, lang: string): string {
+/**
+ * A timestamp as DD.MM.YYYY HH:MM in the host's display zone (an IANA name, the screen's props.timeZone);
+ * no zone, or one the browser does not know, is the browser's own.
+ */
+export function absoluteTime(iso: string, lang: string, timeZone?: string): string {
+  if (!iso || iso.startsWith('0001-01-01')) return '—'
   const at = new Date(iso)
-  if (Number.isNaN(at.getTime())) return ''
-  const diff = Math.round((at.getTime() - now.getTime()) / 1000)
-  const abs = Math.abs(diff)
-  const tag = intlTag(lang)
-  let rtf: Intl.RelativeTimeFormat
-  try { rtf = new Intl.RelativeTimeFormat(tag, { numeric: 'auto' }) } catch { rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' }) }
-  if (abs < 45) return rtf.format(0, 'second')
-  if (abs < 45 * 60) return rtf.format(Math.round(diff / 60), 'minute')
-  if (abs < 22 * 3600) return rtf.format(Math.round(diff / 3600), 'hour')
-  if (abs < 7 * 86400) return rtf.format(Math.round(diff / 86400), 'day')
-  return absoluteTime(iso, lang)
-}
+  if (Number.isNaN(at.getTime())) return '—'
 
-export function absoluteTime(iso: string, lang: string): string {
-  const at = new Date(iso)
-  if (Number.isNaN(at.getTime())) return ''
-  try {
-    return new Intl.DateTimeFormat(intlTag(lang), { dateStyle: 'medium', timeStyle: 'short' }).format(at)
-  } catch {
-    return at.toISOString()
+  const options: Intl.DateTimeFormatOptions = {
+    calendar: 'gregory', numberingSystem: 'latn', hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   }
+  let format: Intl.DateTimeFormat
+  try {
+    format = new Intl.DateTimeFormat(intlTag(lang), timeZone ? { ...options, timeZone } : options)
+  } catch {
+    format = new Intl.DateTimeFormat(intlTag(lang), options)
+  }
+  const parts = format.formatToParts(at)
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value
+  return `${part('day')}.${part('month')}.${part('year').padStart(4, '0')} ${part('hour')}:${part('minute')}`
 }
 
 /** The list's filters as the URL keeps them (D1): ?q=…&status=…. */

@@ -81,6 +81,8 @@ const context = {
     basePath: '/automations', integrationsPath: '/settings/integrations', view,
     ...(params.get('id') ? { id: params.get('id')! } : {}), ...(params.get('run') ? { run: params.get('run')! } : {}),
     can, agent, state: params.get('state') !== 'off', backtests: !params.has('nobacktests'),
+    // ?tz=Asia/Tashkent: the display zone a host configures (automations.WithTimeZone).
+    ...(params.get('tz') ? { timeZone: params.get('tz')! } : {}),
   },
 }
 document.getElementById('iota-client-context')!.textContent = JSON.stringify(context)

@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { EditorCatalog } from '@iota-uz/sdk/automation-editor'
 import {
-  counted, editorLocale, errorText, graphPath, graphStatus, graphStatusText, highlight, inputFields, inputValue, manualTriggers, readFilters,
-  readRunsView, relativeTime, runDataOf, runStatusKey, runSummaryOf, translator, writeFilters, writeRunsView,
+  absoluteTime, counted, editorLocale, errorText, graphPath, graphStatus, graphStatusText, highlight, inputFields, inputValue, intlTag, manualTriggers,
+  readFilters, readRunsView, runDataOf, runStatusKey, runSummaryOf, translator, writeFilters, writeRunsView,
   type Translator,
 } from './model'
 
@@ -95,17 +95,46 @@ describe('manual start input (AL9)', () => {
 })
 
 describe('small helpers', () => {
-  it('maps languages, paths, statuses and times', () => {
+  it('maps languages, paths and statuses', () => {
     expect(editorLocale('uz-Cyrl')).toBe('uz-Cyrl')
+    expect(intlTag('oz')).toBe('uz-Cyrl')
     expect(editorLocale('ru')).toBe('ru')
     expect(editorLocale('pt-BR')).toBe('en')
     expect(graphPath('/automations/', 'a b', { tab: 'runs' })).toBe('/automations/a%20b?tab=runs')
     expect(graphPath('/automations', 'id', { run: 'r' })).toBe('/automations/id/runs/r')
     expect(graphPath('/automations', 'id', { run: 'r', node: 'email', tab: 'runs' })).toBe('/automations/id/runs/r?node=email')
     expect(runStatusKey('filter_failed')).toBe('Run.FilterFailed')
-    const now = new Date('2026-11-24T10:00:00Z')
-    expect(relativeTime('2026-11-24T09:55:00Z', now, 'en')).toBe('5 minutes ago')
-    expect(relativeTime('2026-11-24T09:59:50Z', now, 'en')).toBe('now')
+  })
+})
+
+describe('absoluteTime', () => {
+  it.each(['en', 'ru', 'uz', 'oz'])('uses the same local 24-hour format for %s', (lang) => {
+    expect(absoluteTime('2026-01-05T00:04:00', lang)).toBe('05.01.2026 00:04')
+    expect(absoluteTime('2026-09-07T16:05:00', lang)).toBe('07.09.2026 16:05')
+  })
+
+  it.each(['', 'invalid', '0001-01-01', '0001-01-01T00:00:00Z'])('shows a dash for %j', (value) => {
+    expect(absoluteTime(value, 'en')).toBe('—')
+    expect(absoluteTime(value, 'en', 'Asia/Tashkent')).toBe('—')
+  })
+})
+
+// The host's display zone (props.timeZone) wins over the browser's: a browser in UTC shows Tashkent's
+// wall clock, past midnight on the next day.
+describe('absoluteTime in a display time zone', () => {
+  let tz: string | undefined
+  beforeAll(() => { tz = process.env.TZ; process.env.TZ = 'UTC' })
+  afterAll(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz })
+
+  it.each(['en', 'ru', 'uz', 'oz', 'uz-Cyrl'])('shows the configured zone for %s', (lang) => {
+    expect(new Date('2026-12-14T21:10:00Z').getTimezoneOffset()).toBe(0)
+    expect(absoluteTime('2026-12-14T21:10:00Z', lang, 'Asia/Tashkent')).toBe('15.12.2026 02:10')
+  })
+
+  it('keeps the browser zone without one, or with one the browser does not know', () => {
+    expect(absoluteTime('2026-12-14T21:10:00Z', 'ru')).toBe('14.12.2026 21:10')
+    expect(absoluteTime('2026-12-14T21:10:00Z', 'ru', '')).toBe('14.12.2026 21:10')
+    expect(absoluteTime('2026-12-14T21:10:00Z', 'ru', 'Mars/Olympus')).toBe('14.12.2026 21:10')
   })
 })
 

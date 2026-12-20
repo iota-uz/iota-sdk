@@ -38,6 +38,8 @@ type Props struct {
 	State bool `json:"state"`
 	// Backtests: the section «Backtests» is offered (the composition runs the backtest service).
 	Backtests bool `json:"backtests"`
+	// TimeZone is the IANA zone the screen shows timestamps in (Asia/Tashkent); empty: the browser's own.
+	TimeZone string `json:"timeZone,omitempty"`
 }
 
 // Can is what the caller may do.

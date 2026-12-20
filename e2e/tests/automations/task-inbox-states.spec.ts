@@ -166,6 +166,9 @@ test.describe('automations: my tasks screen states', () => {
 						fullPage: true,
 						// The bell's unread dot differs between runs.
 						mask: [s.page.getByTestId('notification-bell')],
+						// The shell's search hint (⌘K) is text in a fallback-font glyph run that CI
+						// runners place a pixel apart between images; allow that, not layout drift.
+						maxDiffPixels: 40,
 					});
 					await expectNoA11yViolations(s.page, { include: ['#automations-tasks'] });
 				}

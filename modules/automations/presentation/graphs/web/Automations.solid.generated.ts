@@ -3,7 +3,7 @@ import type { Component } from 'solid-js'
 import type { RPCMethodContract, SolidRouteProps } from '@iota-uz/sdk/solid'
 import Screen from "./Automations"
 
-export type Props = { "basePath": string; "integrationsPath": string; "view": "backtests" | "editor" | "list" | "new" | "notifications" | "run"; "id"?: string; "run"?: string; "can": { "author": boolean; "enable": boolean; "operate": boolean; "connections_manage"?: boolean }; "agent": boolean; "state": boolean; "backtests": boolean }
+export type Props = { "basePath": string; "integrationsPath": string; "view": "backtests" | "editor" | "list" | "new" | "notifications" | "run"; "id"?: string; "run"?: string; "can": { "author": boolean; "enable": boolean; "operate": boolean; "connections_manage"?: boolean }; "agent": boolean; "state": boolean; "backtests": boolean; "timeZone"?: string }
 
 export interface RPC {
   "automations.list": { params: { "query"?: string; "status"?: "attention" | "disabled" | "enabled"; "cursor"?: string; "limit"?: number }; result: { "items": Array<{ "id": string; "name": string; "description": string | null; "enabled": boolean; "enabled_version": number | null; "latest_version": number; "pending_version": boolean; "saved_by_agent": boolean; "triggers": Array<{ "kind": "event" | "inbound" | "manual" | "schedule"; "title": string }>; "last_run": { "run_id": string; "status": "blocked" | "cancelled" | "done" | "failed" | "filter_failed" | "queued" | "running" | "waiting"; "at": string } | null; "attention": number; "updated_at": string; "updated_by": string }>; "next_cursor": string | null; "can": { "author": boolean; "enable": boolean; "operate": boolean; "connections_manage"?: boolean } } }

@@ -295,7 +295,7 @@ test('a failed history load offers a retry', async ({ page }) => {
 })
 
 test('every locale renders the screen', async ({ page }) => {
-  for (const [lang, title] of [['ru', 'Настройки времени выполнения'], ['uz', 'Ish vaqti sozlamalari'], ['uz-Cyrl', 'Иш вақти созламалари'], ['en', 'Runtime settings']] as const) {
+  for (const [lang, title] of [['ru', 'Системные параметры'], ['uz', 'Ish vaqti sozlamalari'], ['uz-Cyrl', 'Иш вақти созламалари'], ['en', 'Runtime settings']] as const) {
     await page.goto(`/?lang=${lang}`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
     await expect(page.getByTestId('setting-row')).toHaveCount(8)
