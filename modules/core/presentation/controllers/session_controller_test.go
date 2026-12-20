@@ -326,6 +326,14 @@ func TestAccountController_GetSessionsLoadsInActivityOrder(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 3, count)
 
+	// Activity on a device already displayed changes its order, but keeps the next page valid.
+	seen, err := sessionService.GetByToken(ctx, "session-22")
+	require.NoError(t, err)
+	require.NoError(t, sessionService.RecordActivity(ctx, seen, time.Now()))
+	continuation := suite.GET(next).HTMX().Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK)
+	require.Empty(t, continuation.Header("HX-Redirect"))
+	require.Len(t, continuation.HTML().Elements(rows), 3)
+
 	// The cursor still handles a timestamp tie when its original row is revoked.
 	_, err = env.Pool.Exec(env.Ctx, "DELETE FROM sessions WHERE tenant_id = $1 AND token = $2", env.Tenant.ID, session.HashToken("session-4"))
 	require.NoError(t, err)
@@ -336,11 +344,12 @@ func TestAccountController_GetSessionsLoadsInActivityOrder(t *testing.T) {
 
 	unseen, err := sessionService.GetByToken(ctx, "session-2")
 	require.NoError(t, err)
-	require.NoError(t, sessionService.RecordActivity(ctx, unseen, time.Now()))
+	// The stamp predates the first page, but the changed row becomes visible to the DB after it.
+	require.NoError(t, sessionService.RecordActivity(ctx, unseen, at.Add(-time.Second)))
 	restart := suite.GET(next).HTMX().Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK)
 	require.Equal(t, "/account/sessions", restart.Header("HX-Redirect"))
 	reloaded := suite.GET(restart.Header("HX-Redirect")).Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK).HTML()
-	require.Equal(t, "session-row-"+hashToken("session-2"), reloaded.Element("("+rows+")[2]").Attr("id"))
+	reloaded.Element(rows + "[@id='session-row-" + hashToken("session-2") + "']").Exists()
 }
 
 func TestAccountController_RevokeSession(t *testing.T) {

@@ -27,6 +27,18 @@ type ActivityCursor struct {
 	Digest string
 }
 
+type ActivityPage struct {
+	Sessions        []Session
+	NextFingerprint string
+	Restart         bool
+}
+
+// ActivityPager verifies the displayed prefix and reads the next page from the same snapshot.
+// Pages are sorted by activity and digest descending. Limit includes one lookahead row.
+type ActivityPager interface {
+	GetActivityPage(ctx context.Context, params *FindParams, expectedPrefix string) (ActivityPage, error)
+}
+
 type SortByField = repo.SortByField[Field]
 type SortBy = repo.SortBy[Field]
 

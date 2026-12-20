@@ -218,6 +218,70 @@ func (g *SessionRepository) GetPaginated(ctx context.Context, params *session.Fi
 	return g.querySessions(ctx, query, args...)
 }
 
+func (g *SessionRepository) GetActivityPage(ctx context.Context, params *session.FindParams, expectedPrefix string) (session.ActivityPage, error) {
+	var result session.ActivityPage
+	tx, err := composables.UseTx(ctx)
+	if err != nil {
+		return result, err
+	}
+	filter := *params
+	filter.BeforeActivity = nil
+	join, where, args, err := g.findWhere(ctx, &filter)
+	if err != nil {
+		return result, err
+	}
+
+	pageWhere := ""
+	previous := "''"
+	if cursor := params.BeforeActivity; cursor != nil {
+		at, digest := fmt.Sprintf("$%d", len(args)+1), fmt.Sprintf("$%d", len(args)+2)
+		args = append(args, cursor.At, cursor.Digest)
+		pageWhere = fmt.Sprintf(`WHERE ("LastActivityAt", digest) < (%s, %s)`, at, digest)
+		previous = activityPrefixSQL(at, digest)
+	}
+
+	// The page and both prefix fingerprints share one statement snapshot, including inside a caller's transaction.
+	query := fmt.Sprintf(`
+		WITH eligible AS NOT MATERIALIZED (
+			SELECT s.token AS "Token", s.user_id AS "UserID", s.expires_at AS "ExpiresAt",
+			       s.ip AS "IP", s.user_agent AS "UserAgent", s.created_at AS "CreatedAt",
+			       s.tenant_id AS "TenantID", s.audience AS "Audience", s.status AS "Status",
+			       s.is_restricted AS "Restricted", %s AS "LastActivityAt", %s AS digest
+			  FROM sessions s %s %s
+		), page AS (
+			SELECT * FROM eligible %s ORDER BY "LastActivityAt" DESC, digest DESC %s
+		), boundary AS (
+			SELECT "LastActivityAt", digest FROM page
+			 ORDER BY "LastActivityAt" DESC, digest DESC OFFSET %d LIMIT 1
+		)
+		SELECT COALESCE(jsonb_agg(to_jsonb(page) - 'digest' ORDER BY "LastActivityAt" DESC, digest DESC), '[]'),
+		       %s, CASE WHEN count(*) = %d THEN %s ELSE '' END
+		  FROM page`,
+		sessionActivity, sessionTokenDigest, join, repo.JoinWhere(where...), pageWhere, repo.FormatLimitOffset(params.Limit, 0),
+		max(params.Limit-2, 0), previous, params.Limit,
+		activityPrefixSQL(`(SELECT "LastActivityAt" FROM boundary)`, "(SELECT digest FROM boundary)"),
+	)
+	var rows []models.Session
+	var foundPrefix string
+	if err := tx.QueryRow(ctx, query, args...).Scan(&rows, &foundPrefix, &result.NextFingerprint); err != nil {
+		return result, err
+	}
+	if params.BeforeActivity != nil && foundPrefix != expectedPrefix {
+		result.Restart = true
+		return result, nil
+	}
+	for i := range rows {
+		result.Sessions = append(result.Sessions, ToDomainSession(&rows[i]))
+	}
+	return result, nil
+}
+
+// The fingerprint tracks membership regardless of order and excludes the cursor row, which may have been revoked.
+func activityPrefixSQL(at, digest string) string {
+	return fmt.Sprintf(`(SELECT encode(sha256(convert_to(COALESCE(string_agg(digest, '' ORDER BY digest), ''), 'UTF8')), 'hex')
+			FROM eligible WHERE ("LastActivityAt", digest) >= (%[1]s, %[2]s) AND digest <> %[2]s)`, at, digest)
+}
+
 // findWhere renders the tenant scope, token, search and filters of params
 // against the "s" alias, shared by GetPaginated and CountFound so the list and
 // its total describe the same sessions.

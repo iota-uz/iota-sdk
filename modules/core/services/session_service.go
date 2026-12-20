@@ -60,6 +60,14 @@ func (s *SessionService) GetPaginated(
 	return s.repo.GetPaginated(ctx, params)
 }
 
+func (s *SessionService) GetActivityPage(ctx context.Context, params *session.FindParams, expectedPrefix string) (session.ActivityPage, error) {
+	if pager, ok := s.repo.(session.ActivityPager); ok {
+		return pager.GetActivityPage(ctx, params, expectedPrefix)
+	}
+	rows, err := s.repo.GetPaginated(ctx, params)
+	return session.ActivityPage{Sessions: rows, NextFingerprint: "", Restart: false}, err
+}
+
 func (s *SessionService) RecordActivity(ctx context.Context, sess session.Session, now time.Time) error {
 	recorder, ok := s.repo.(session.ActivityRecorder)
 	before := now.Add(-time.Minute)
