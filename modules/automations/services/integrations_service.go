@@ -770,8 +770,10 @@ func (s *IntegrationsService) update(ctx context.Context, a Actor, in UpdateInpu
 			if err != nil {
 				return ConnectionEntry{}, &InvalidInputError{Fields: map[string]string{"credentials": "invalid"}}
 			}
-			if changed && next.Status != connectors.StatusDisabled {
+			if changed {
 				next.Identity = connectors.Identity{}
+			}
+			if changed && next.Status != connectors.StatusDisabled {
 				switch {
 				case mayCheck:
 					next.Status, next.StatusReason = connectors.StatusConnected, ""
@@ -909,7 +911,7 @@ func (s *IntegrationsService) checkManaged(ctx context.Context, tenant, id uuid.
 		return TestResult{NeedsReauth: cur.Status == connectors.StatusNeedsReauth, Reason: reason}, nil
 	}
 	if err != nil {
-		return TestResult{Reason: classify(err.Error())}, nil
+		return TestResult{Reason: classifyProviderError(err)}, nil
 	}
 	cur, creds, err := s.store.Get(ctx, tenant, id)
 	if err != nil {

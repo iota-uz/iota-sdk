@@ -3,11 +3,12 @@ package automations
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/iota-uz/iota-sdk/modules/automations/presentation/didoxform"
@@ -22,6 +23,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/didox"
 	"github.com/iota-uz/iota-sdk/pkg/automation/subjects"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
+	"github.com/iota-uz/iota-sdk/pkg/extruntime/listenconn"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/spi"
 )
 
@@ -42,7 +44,7 @@ func (c *component) newDidox(container *composition.Container, cfg settingsCfg) 
 		Platform: cfg.didox, Connections: state, Sealer: state,
 		AuthorizationPath: c.didoxPath() + "/authorize", Development: cfg.development,
 		Uploads:       didoxUploads{container: container, privateRoot: cfg.uploads.PrivatePath()},
-		DocumentLocks: didoxDocumentLock{container},
+		DocumentLocks: didoxDocumentLock{container: container, slots: make(chan struct{}, 4)},
 	})
 }
 
@@ -146,26 +148,47 @@ func (s didoxState) Unseal(purpose, content string) ([]byte, error) {
 	return sealer.Unseal(purpose, content)
 }
 
-type didoxDocumentLock struct{ container *composition.Container }
+type didoxDocumentLock struct {
+	container *composition.Container
+	slots     chan struct{}
+}
 
 func (l didoxDocumentLock) WithDocumentLock(ctx context.Context, s didox.Session, id string, fn func() error) error {
+	select {
+	case l.slots <- struct{}{}:
+		defer func() { <-l.slots }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	db, err := composition.Resolve[*pgxpool.Pool](l.container)
 	if err != nil {
 		return err
 	}
-	// Serialize signatures of the same document across API instances. A second
-	// submit can retry immediately rather than holding a database connection.
-	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		var locked bool
-		key := "didox-sign:" + s.TenantID.String() + ":" + s.ConnectionID.String() + ":" + id
-		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, key).Scan(&locked); err != nil {
-			return err
+	// The submission uses the main pool to load and refresh credentials.
+	conn, err := listenconn.Connect(ctx, db)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := conn.Close(closeCtx); err != nil {
+			slog.WarnContext(ctx, "Could not close Didox document lock connection", "error", err)
 		}
-		if !locked {
-			return &catalog.CallError{Code: catalog.CallOutcomeUnknown, Message: "A Didox decision is being submitted"}
-		}
-		return fn()
-	})
+	}()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	var locked bool
+	key := "didox-sign:" + s.TenantID.String() + ":" + s.ConnectionID.String() + ":" + id
+	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, key).Scan(&locked); err != nil {
+		return err
+	}
+	if !locked {
+		return &catalog.CallError{Code: catalog.CallOutcomeUnknown, Message: "A Didox decision is being submitted"}
+	}
+	return fn()
 }
 
 type didoxUploads struct {
@@ -184,12 +207,15 @@ func (u didoxUploads) SavePDF(ctx context.Context, tenant uuid.UUID, name string
 	}
 	store := services.NewPrivateAttachments(svc, pool, u.privateRoot, services.DidoxDocumentsNamespace, "didoxdocument")
 	stored, err := store.Save(ctx, tenant, name, data)
+	if errors.Is(err, services.ErrPrivateAttachmentConflict) {
+		return uuid.Nil, &catalog.CallError{Code: catalog.CallRejected, Message: "The PDF already exists outside Didox private storage"}
+	}
 	if err != nil {
 		return uuid.Nil, err
 	}
-	id, err := strconv.ParseUint(stored, 10, 32)
+	id, err := strconv.ParseUint(stored, 10, 63)
 	if err != nil || id == 0 {
 		return uuid.Nil, errors.New("invalid core upload ID")
 	}
-	return services.DidoxUploadID(uint32(id)), nil
+	return services.DidoxUploadID(id), nil
 }

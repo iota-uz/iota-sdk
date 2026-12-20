@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -206,6 +207,10 @@ func TestPollBaselinesAndPublishesTransitionsOnce(t *testing.T) {
 				codes = []int{3, 4}
 			}
 			items = append(items, row("signed", "002", codes[0], now+int64(phase.Load())), row("rejected", "005", codes[1], now+int64(phase.Load())))
+			if phase.Load() > 0 {
+				items = append(items, row("fast-signed", "005", 3, now+1), row("fast-rejected", "002", 4, now+1),
+					row("fast-cancelled", "007", 5, now+1), row("historical", "005", 3, now-1))
+			}
 		}
 		_, _ = fmt.Fprintf(w, `{"data":[%s],"total":%d}`, strings.Join(items, ","), len(items))
 	})
@@ -222,21 +227,26 @@ func TestPollBaselinesAndPublishesTransitionsOnce(t *testing.T) {
 	require.Empty(t, first)
 	phase.Add(1)
 	next, cur := call(cur)
-	require.Len(t, next, 4)
-	want := map[string]string{EventReceived: "new-incoming", EventSigned: "signed", EventRejected: "rejected", EventCancelled: "cancel"}
+	require.Len(t, next, 7)
+	want := map[string]string{
+		"new-incoming": EventReceived, "signed": EventSigned, "rejected": EventRejected, "cancel": EventCancelled,
+		"fast-signed": EventSigned, "fast-rejected": EventRejected, "fast-cancelled": EventCancelled,
+	}
 	for _, ev := range next {
 		var payload DocumentEventPayload
 		require.NoError(t, json.Unmarshal(ev.Payload, &payload))
-		assert.Equal(t, want[ev.Event], payload.Document.ID)
+		assert.Equal(t, want[payload.Document.ID], ev.Event)
+		delete(want, payload.Document.ID)
 		assert.Equal(t, s.ConnectionID.String()+":"+payload.Document.ID, ev.Subject.Key)
 		assert.Equal(t, s.ConnectionID.String(), payload.Connection)
 		assert.Equal(t, fmt.Sprintf("%s:%d:%d", payload.Document.ID, payload.Document.StatusCode, payload.Document.UpdatedAt.Unix()), ev.DedupKey)
-		if ev.Event == EventReceived {
+		if ev.Event == EventReceived || strings.HasPrefix(payload.Document.ID, "fast-") {
 			assert.Nil(t, payload.PrevStatus)
 		} else {
 			assert.NotNil(t, payload.PrevStatus)
 		}
 	}
+	assert.Empty(t, want)
 	repeated, _ := call(cur)
 	assert.Empty(t, repeated)
 }
@@ -322,8 +332,10 @@ func TestDraftNodesAndPDFUseDidoxWireFormat(t *testing.T) {
 			}
 			_, _ = fmt.Fprintf(w, `{"_id":%q,"created_date":"2026-12-07 09:15:00","pending_document":{"document_json":{"document":{"documentno":"25"},"buyertin":"111111111"}}}`, documentID)
 		case "/v1/documents/" + documentID:
-			assert.Equal(t, "1", r.URL.Query().Get("owner"))
-			_, _ = fmt.Fprintf(w, `{"data":{"document":{"doc_id":%q,"doctype":"000","doc_status":%d,"owner":1},"json":{}}}`, documentID, current.Load())
+			if owner := r.URL.Query().Get("owner"); owner != "" {
+				assert.Equal(t, "1", owner)
+			}
+			_, _ = fmt.Fprintf(w, `{"data":{"document":{"doc_id":%q,"doctype":"000","doc_status":%d,"owner":1},"json":{"code":9007199254740993}}}`, documentID, current.Load())
 		case "/v1/documents/view/" + documentID + "/pdf/uz":
 			_, _ = w.Write(pdf)
 		default:
@@ -347,6 +359,9 @@ func TestDraftNodesAndPDFUseDidoxWireFormat(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "done", created.Outcome)
 	assert.Equal(t, documentID, created.Output["document"].(map[string]any)["id"])
+	fetched, err := call(2, map[string]any{"document_id": documentID})
+	require.NoError(t, err)
+	assert.Equal(t, json.Number("9007199254740993"), fetched.Output["data"].(map[string]any)["code"])
 	fields["document_id"] = documentID
 	updated, err := call(1, fields)
 	require.NoError(t, err)
@@ -360,9 +375,30 @@ func TestDraftNodesAndPDFUseDidoxWireFormat(t *testing.T) {
 	output, err := call(3, map[string]any{"document_id": documentID, "locale": "uz"})
 	require.NoError(t, err)
 	assert.Equal(t, uploads.id.String(), output.Output["upload_id"])
-	assert.InDelta(t, len(pdf), output.Output["size"], 0)
+	assert.Equal(t, json.Number(strconv.Itoa(len(pdf))), output.Output["size"])
 	assert.Equal(t, session.TenantID, uploads.tenant)
 	assert.Equal(t, pdf, uploads.body)
+}
+
+func TestSubmitRequiresCurrentRevisionToRecordCompletedDecision(t *testing.T) {
+	c, store, session, now := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/v1/documents/"+documentID, r.URL.Path)
+		assert.Equal(t, http.MethodGet, r.Method)
+		_, _ = fmt.Fprintf(w, `{"data":{"document":{"doc_id":%q,"doctype":"005","doc_status":3,"owner":0},"json":{"amount":20}}}`, documentID)
+	})
+	store.creds[userKey] = "cached"
+	store.creds[expiresAt] = now.Add(tokenTTL).Format(time.RFC3339)
+	_, err := c.submitSignature(t.Context(), session, documentID, SignatureInput{Action: "accept", Revision: "old"})
+	var failure *catalog.CallError
+	require.ErrorAs(t, err, &failure)
+	assert.Equal(t, DocumentChangedMessage, failure.Message)
+
+	doc, err := c.requestDocument(t.Context(), session, documentID, 0)
+	require.NoError(t, err)
+	out, err := c.submitSignature(t.Context(), session, documentID, SignatureInput{Action: "accept", Revision: doc.Revision(), Reconcile: true})
+	require.NoError(t, err)
+	assert.True(t, out.Reconciled)
+	assert.Equal(t, StatusSigned, out.Document.Status)
 }
 
 func TestPollRetainsAwaitingPartnerAcrossDays(t *testing.T) {

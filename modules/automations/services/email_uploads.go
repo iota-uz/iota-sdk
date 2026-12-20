@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -39,20 +40,28 @@ var attachmentNamespaces = []string{EmailAttachmentsNamespace, TelegramAttachmen
 // permission and serves the file as a download (presentation/attachments).
 func AttachmentPath(id string) string { return "/automations/attachments/" + id }
 
-// Didox PDFs use a UUID reference, while core uploads have a 32-bit primary key.
-// The last 32 bits of this application-defined UUID carry the existing upload ID.
+// Didox PDF references embed the core upload ID in a UUIDv8. The original
+// encoding stores the low word at the end. Extended IDs use a different marker
+// and store the high word at the beginning.
 var didoxUploadPrefix = uuid.MustParse("16ce9e79-de67-82bb-8c1d-e3c900000000")
 
-func DidoxUploadID(id uint32) uuid.UUID {
+func DidoxUploadID(id uint64) uuid.UUID {
 	ref := didoxUploadPrefix
-	binary.BigEndian.PutUint32(ref[12:], id)
+	if high := uint32(id >> 32); high != 0 {
+		ref[11] = 0xc8
+		binary.BigEndian.PutUint32(ref[:4], high)
+	}
+	binary.BigEndian.PutUint32(ref[12:], uint32(id))
 	return ref
 }
 
 func ParseDidoxUploadID(raw string) (uint, bool) {
 	ref, err := uuid.Parse(raw)
-	id := binary.BigEndian.Uint32(ref[12:])
-	return uint(id), err == nil && id != 0 && DidoxUploadID(id) == ref
+	id := uint64(binary.BigEndian.Uint32(ref[12:]))
+	if ref[11] == 0xc8 {
+		id |= uint64(binary.BigEndian.Uint32(ref[:4])) << 32
+	}
+	return uint(id), err == nil && id != 0 && id <= math.MaxInt64 && uint64(uint(id)) == id && DidoxUploadID(id) == ref
 }
 
 // EmailAttachmentPath is AttachmentPath.
@@ -63,21 +72,32 @@ func EmailAttachmentPath(id string) string { return AttachmentPath(id) }
 // in public: it is readable at its own address, and no more is shown here). Another feature's private files are
 // never served.
 func AttachmentServable(stored string) bool {
+	namespace, private := attachmentNamespace(stored)
+	if !private {
+		return true
+	}
+	for _, ns := range attachmentNamespaces {
+		if namespace == ns {
+			return true
+		}
+	}
+	return false
+}
+
+func IsDidoxAttachment(stored string) bool {
+	namespace, private := attachmentNamespace(stored)
+	return private && namespace == DidoxDocumentsNamespace
+}
+
+func attachmentNamespace(stored string) (string, bool) {
 	p := path.Clean("/"+filepath.ToSlash(upload.LayoutPath(stored))) + "/"
 	private := "/" + uploadsconfig.PrivateDirectory + "/"
 	// The private directory is the first one on the path (the uploads' own root is above it): what follows
 	// it must be one of the namespaces, so a private directory nested in another feature's namespace (or a
 	// namespace of the same name below it) is not taken for it.
 	_, rest, inPrivate := strings.Cut(p, private)
-	if !inPrivate {
-		return true
-	}
-	for _, ns := range attachmentNamespaces {
-		if strings.HasPrefix(rest, ns+"/") {
-			return true
-		}
-	}
-	return false
+	namespace, _, _ := strings.Cut(rest, "/")
+	return namespace, inPrivate
 }
 
 // EmailAttachmentServable is AttachmentServable.
@@ -98,18 +118,21 @@ type EmailUploadService = AttachmentUploadService
 // The upload repository reads its database scope from the context, which a poll or a webhook does not carry:
 // it binds the pool and the tenant itself on every call.
 type PrivateAttachments struct {
-	svc  AttachmentUploadService
-	pool *pgxpool.Pool
-	root string
-	slug string
+	svc                   AttachmentUploadService
+	pool                  *pgxpool.Pool
+	root                  string
+	slug                  string
+	requireDidoxNamespace bool
 }
+
+var ErrPrivateAttachmentConflict = errors.New("an upload with the same bytes exists outside the private namespace")
 
 // NewPrivateAttachments is the store of one namespace (EmailAttachmentsNamespace, TelegramAttachmentsNamespace)
 // below privateRoot (uploadsconfig.Config.PrivatePath()); slugPrefix names the feature in the uploads' slugs. A slug
 // is slugPrefix and 40 hex digits and must pass upload.ValidateSlug, so slugPrefix is at most 88 ASCII letters,
 // digits, '-' and '_': with a '.', ':' or a separator every Save is refused with invalid_slug.
 func NewPrivateAttachments(svc AttachmentUploadService, pool *pgxpool.Pool, privateRoot, namespace, slugPrefix string) PrivateAttachments {
-	return PrivateAttachments{svc: svc, pool: pool, root: filepath.Join(privateRoot, namespace), slug: slugPrefix}
+	return PrivateAttachments{svc: svc, pool: pool, root: filepath.Join(privateRoot, namespace), slug: slugPrefix, requireDidoxNamespace: namespace == DidoxDocumentsNamespace}
 }
 
 // Scope is a context the SDK's upload service runs in for the tenant.
@@ -147,8 +170,13 @@ func (u PrivateAttachments) Save(ctx context.Context, tenantID uuid.UUID, name s
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23505" /* unique_violation */ {
 			md := md5.Sum(data)
-			if existing, gerr := u.svc.GetByHash(ctx, hex.EncodeToString(md[:])); gerr == nil && existing.TenantID() == tenantID && AttachmentServable(existing.Path()) {
-				return strconv.FormatUint(uint64(existing.ID()), 10), nil
+			if existing, gerr := u.svc.GetByHash(ctx, hex.EncodeToString(md[:])); gerr == nil && existing.TenantID() == tenantID {
+				if u.requireDidoxNamespace && !IsDidoxAttachment(existing.Path()) {
+					return "", ErrPrivateAttachmentConflict
+				}
+				if AttachmentServable(existing.Path()) {
+					return strconv.FormatUint(uint64(existing.ID()), 10), nil
+				}
 			}
 		}
 		return "", err

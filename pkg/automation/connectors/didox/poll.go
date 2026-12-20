@@ -63,6 +63,7 @@ func (c *Connector) Interval(connectors.Connection) time.Duration {
 type cursor struct {
 	Day       string                 `json:"day"`
 	Company   string                 `json:"company"`
+	Baseline  int64                  `json:"baseline"`
 	Documents map[string]observation `json:"documents"`
 }
 
@@ -88,14 +89,19 @@ func (c *Connector) Poll(ctx context.Context, conn connectors.Connection, creds 
 	day := c.config.Now().In(didoxTime)
 	start := day
 	initial := prev.Day == "" || prev.Company != p.company()
+	baseline := day.Unix()
 	if !initial {
 		start, err = time.ParseInLocation(time.DateOnly, prev.Day, didoxTime)
 		if err != nil {
 			return nil, raw, err
 		}
+		baseline = prev.Baseline
+		if baseline == 0 {
+			baseline = start.Unix()
+		}
 	}
 	from := start.AddDate(0, 0, -1).Format(time.DateOnly)
-	next := cursor{Day: day.Format(time.DateOnly), Company: p.company(), Documents: make(map[string]observation)}
+	next := cursor{Day: day.Format(time.DateOnly), Company: p.company(), Baseline: baseline, Documents: make(map[string]observation)}
 	keepFrom := parseDidoxTime(day.AddDate(0, 0, -1).Format(time.DateOnly)).Unix()
 	for id, seen := range prev.Documents {
 		if !initial && (seen.Updated >= keepFrom || pendingObservation(seen.Code)) {
@@ -122,7 +128,7 @@ func (c *Connector) Poll(ctx context.Context, conn connectors.Connection, creds 
 			} else {
 				delete(next.Documents, doc.ID)
 			}
-			if initial {
+			if initial || (!known && unix < baseline) {
 				continue
 			}
 			key, prior := transition(doc, seen, known)
@@ -154,23 +160,24 @@ func DocumentSubject(connection, id string) engine.SubjectRef {
 }
 
 func transition(doc DocumentRef, seen observation, known bool) (string, *Status) {
-	if !known {
-		if doc.Direction == "incoming" && doc.Status == StatusAwaitingUs {
-			return EventReceived, nil
-		}
-		return "", nil
+	if !known && doc.Direction == "incoming" && doc.Status == StatusAwaitingUs {
+		return EventReceived, nil
 	}
-	prior := normalizeStatus(doc.DocType, seen.Code)
-	if prior == doc.Status {
-		return "", nil
+	var prior *Status
+	if known {
+		status := normalizeStatus(doc.DocType, seen.Code)
+		if status == doc.Status {
+			return "", nil
+		}
+		prior = &status
 	}
 	switch {
 	case doc.Status == StatusCancelled:
-		return EventCancelled, &prior
+		return EventCancelled, prior
 	case doc.Direction == "outgoing" && doc.Status == StatusSigned:
-		return EventSigned, &prior
+		return EventSigned, prior
 	case doc.Direction == "outgoing" && doc.Status == StatusRejected:
-		return EventRejected, &prior
+		return EventRejected, prior
 	default:
 		return "", nil
 	}

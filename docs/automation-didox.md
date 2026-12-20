@@ -46,7 +46,7 @@ administrator signs in again to resume polling.
 | `didox.create_draft` | `doctype`, `payload` (CEL object) | Draft reference. A lost response gives `outcome_unknown`. |
 | `didox.update_draft` | `document_id`, `doctype`, `payload` (CEL object) | Updated draft reference. The document must still be a draft of the chosen type. |
 | `didox.get_document` | `document_id` | Document reference, normalized status and Didox document JSON. |
-| `didox.get_pdf` | `document_id`, optional `locale` | A private SDK upload reference and its size. A tenant user with Automations Read can download it under `/automations/attachments/{upload_id}`. |
+| `didox.get_pdf` | `document_id`, optional `locale` | A private SDK upload reference and its size. A tenant user with Automations Read can download it under `/automations/attachments/{upload_id}`. If the same content is already stored outside the Didox namespace, the node returns `rejected`. |
 | `didox.sign` | `document_id`, `actions`, `assignees`, optional `due_in` | A task with one outcome for each selected action, plus `timeout` when configured. The signed decision fields appear under `output.decisions[].fields`. |
 
 Draft creation supports `000` (custom PDF), `002` (invoice), `005`
@@ -78,7 +78,8 @@ The first poll records the current document states. Later polls publish
 `didox.document_received`, `didox.document_signed`,
 `didox.document_rejected`, and `didox.document_cancelled`.
 Each event carries the connection ID and document reference. Transition events
-also carry the previous status.
+carry the previous status when a poll observed it. If a document reaches a
+terminal status between polls, the event can have a null previous status.
 
 The connector can fetch and cache the Didox banks, measures and regions catalogs
 for a day per language through `Connector.ReferenceData`.

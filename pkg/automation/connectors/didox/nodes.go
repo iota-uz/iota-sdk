@@ -3,6 +3,7 @@ package didox
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/google/uuid"
 
@@ -114,6 +115,10 @@ func (n callNode) Execute(ctx context.Context, in catalog.CallInput) (catalog.Ca
 		}
 		upload, err := n.c.config.Uploads.SavePDF(ctx, session.TenantID, id+".pdf", file)
 		if err != nil {
+			var providerErr *catalog.CallError
+			if errors.As(err, &providerErr) && providerErr.Code == catalog.CallRejected {
+				return catalog.CallResult{}, providerErr
+			}
 			return catalog.CallResult{}, callError(catalog.CallUnavailable, "Could not save the Didox PDF")
 		}
 		result = PDFOutput{UploadID: upload, Size: int64(len(file))}
@@ -123,7 +128,7 @@ func (n callNode) Execute(ctx context.Context, in catalog.CallInput) (catalog.Ca
 		return catalog.CallResult{}, err
 	}
 	var output map[string]any
-	err = json.Unmarshal(encoded, &output)
+	err = expr.UnmarshalJSON(encoded, &output)
 	return catalog.CallResult{Outcome: "done", Output: output}, err
 }
 

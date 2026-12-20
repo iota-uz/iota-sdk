@@ -261,11 +261,11 @@ func (c *Connector) submitSignature(ctx context.Context, s Session, id string, i
 	if err != nil {
 		return SignFields{}, err
 	}
+	if doc.Revision() != in.Revision {
+		return SignFields{}, callError(catalog.CallInvalidRequest, DocumentChangedMessage)
+	}
 	ready, completed := actionStatus(in.Action, doc.Ref)
 	if completed {
-		if in.Reconcile && doc.Revision() != in.Revision {
-			return SignFields{}, callError(catalog.CallInvalidRequest, DocumentChangedMessage)
-		}
 		return SignFields{Action: in.Action, Document: doc.Ref, Reconciled: true}, nil
 	}
 	if !ready || in.Reconcile {
@@ -280,9 +280,6 @@ func (c *Connector) submitSignature(ctx context.Context, s Session, id string, i
 		return SignFields{}, err
 	}
 	out := SignFields{Action: in.Action, Document: doc.Ref, Comment: in.Comment, SignerCN: signer.cn, SignerTIN: signer.tin}
-	if doc.Revision() != in.Revision {
-		return SignFields{}, callError(catalog.CallInvalidRequest, DocumentChangedMessage)
-	}
 	if in.Action == "accept" && len(doc.toSign) == 0 {
 		return SignFields{}, callError(catalog.CallUnavailable, "Didox did not return the partner’s signature")
 	}

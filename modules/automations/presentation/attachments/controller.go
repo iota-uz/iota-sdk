@@ -89,7 +89,7 @@ func (c *Controller) Download(w http.ResponseWriter, r *http.Request) {
 	rawID := mux.Vars(r)["id"]
 	id, isDidox := services.ParseDidoxUploadID(rawID)
 	if !isDidox {
-		numeric, err := strconv.ParseUint(rawID, 10, 32)
+		numeric, err := strconv.ParseUint(rawID, 10, strconv.IntSize)
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -109,7 +109,7 @@ func (c *Controller) Download(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	if entity.TenantID() != tenantID || !inNamespace(entity.Path()) {
+	if entity.TenantID() != tenantID || !inNamespace(entity.Path()) || (isDidox && !services.IsDidoxAttachment(entity.Path())) {
 		http.NotFound(w, r)
 		return
 	}
