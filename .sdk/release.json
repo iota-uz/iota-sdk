@@ -1,0 +1,14 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Add the Didox automation connector for electronic document drafts, private PDFs, polling triggers and interactive E-IMZO signing."
+    },
+    {
+      "bump": "minor",
+      "summary": "Add compile-time module profiles, Vite feature pruning and optional signed Ed25519 deployment licenses."
+    }
+  ],
+  "source": "096725060fbb24e132addd83ae1db79653c3c8d0",
+  "version": "0.74.0"
+}
