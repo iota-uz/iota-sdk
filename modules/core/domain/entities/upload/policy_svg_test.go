@@ -3,6 +3,7 @@ package upload
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -45,6 +46,15 @@ func utf16WithBOM(s string) []byte {
 	return b.Bytes()
 }
 
+// manyAttrs is n distinct attributes, a0="0" a1="1" ...
+func manyAttrs(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, ` a%d="%d"`, i, i)
+	}
+	return b.String()
+}
+
 func svgDoc(body string) string {
 	return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">` + body + `</svg>`
 }
@@ -69,6 +79,7 @@ func TestValidateSVG(t *testing.T) {
 		{"utf-8 bom", append([]byte{0xEF, 0xBB, 0xBF}, cleanIconSVG...), ""},
 		{"utf-16 with bom", utf16WithBOM(strings.Replace(cleanIconSVG, `encoding="UTF-8"`, `encoding="UTF-16"`, 1)), ""},
 		{"set of an ordinary attribute", []byte(svgDoc(`<set attributeName="fill" to="red"/>`)), ""},
+		{"same local name in two namespaces", []byte(svgDoc(`<use href="#a" xlink:href="#a"/>`)), ""},
 
 		// Script.
 		{"script element", []byte(svgDoc(`<script>alert(1)</script>`)), RejectSVGUnsafe},
@@ -137,6 +148,9 @@ func TestValidateSVG(t *testing.T) {
 		// Animation of links and handlers.
 		{"set href", []byte(svgDoc(`<use href="#a"><set attributeName="href" to="#b"/></use>`)), RejectSVGUnsafe},
 		{"animate xlink:href", []byte(svgDoc(`<use href="#a"><animate attributeName="xlink:href" values="#b;#c"/></use>`)), RejectSVGUnsafe},
+		{"unsafe copy of a repeated attribute first", []byte(svgDoc(`<use href="https://evil.example/x.svg#a" href="#a"/>`)), RejectSVGUnsafe},
+		{"unsafe copy of a repeated attribute last", []byte(svgDoc(`<use href="#a" href="https://evil.example/x.svg#a"/>`)), RejectSVGUnsafe},
+		{"unsafe attribute after a harmless repeat", []byte(svgDoc(`<use href="#a" href="#a" fill="url(https://evil.example/x.svg#p)"/>`)), RejectSVGUnsafe},
 		{"set an event handler", []byte(svgDoc(`<rect><set attributeName="onmouseover" to="alert(1)"/></rect>`)), RejectSVGUnsafe},
 
 		// Not an SVG document.
@@ -147,11 +161,16 @@ func TestValidateSVG(t *testing.T) {
 		{"undeclared entity", []byte(svgDoc(`<text>&nbsp;</text>`)), RejectSVGMalformed},
 		{"latin-1 bytes", []byte(svgDoc("<text>\xe9</text>")), RejectSVGMalformed},
 		{"declared us-ascii", []byte(`<?xml version="1.0" encoding="US-ASCII"?>` + svgDoc(``)), RejectSVGMalformed},
+		{"repeated attribute", []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" width="20"/>`), RejectSVGMalformed},
+		{"repeated harmless style", []byte(svgDoc(`<rect style="fill: red" style="opacity: 0.5"/>`)), RejectSVGMalformed},
+		{"repeated attribute through two prefixes", []byte(svgDoc(`<use xmlns:a="http://www.w3.org/1999/xlink" xlink:href="#a" a:href="#b"/>`)), RejectSVGMalformed},
+		{"repeated namespace declaration", []byte(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="urn:a" xmlns:x="urn:a"/>`), RejectSVGMalformed},
 		{"declared foreign encoding", []byte(`<?xml version="1.0" encoding="ISO-8859-1"?>` + svgDoc(``)), RejectSVGMalformed},
 
 		// Resource bounds.
 		{"too deep", []byte(svgDoc(strings.Repeat("<g>", svgMaxDepth+1) + strings.Repeat("</g>", svgMaxDepth+1))), RejectSVGTooLarge},
 		{"too many tokens", []byte(svgDoc(strings.Repeat("<g/>", svgMaxTokens))), RejectSVGTooLarge},
+		{"many attributes on one element", []byte(svgDoc(`<rect` + manyAttrs(50_000) + `/>`)), ""},
 		{"too large", []byte(svgDoc(`<!--` + strings.Repeat("x", SVGMaxBytes) + `-->`)), RejectSVGTooLarge},
 		{"escaped url in fill", []byte(svgDoc(`<rect fill="u\72l(https://evil.example/p.svg#g)"/>`)), RejectSVGUnsafe},
 		{"escaped url in cursor", []byte(svgDoc(`<rect cursor="u\72l(https://evil.example/c.png),auto"/>`)), RejectSVGUnsafe},
