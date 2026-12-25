@@ -73,8 +73,12 @@ func (c *UploadController) Register(r *mux.Router) {
 	neuteredFS := multifs.NewNeuteredFileSystem(newPublicUploadsFS(fullPath))
 	publicFiles := publicUploadHeaders(http.StripPrefix(prefix, http.FileServer(neuteredFS)))
 	r.PathPrefix(prefix).Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if namesPrivateDirectory(strings.TrimPrefix(r.URL.Path, prefix)) {
+		name := strings.TrimPrefix(r.URL.Path, prefix)
+		if namesPrivateDirectory(name) {
 			http.NotFound(w, r)
+			return
+		}
+		if c.redirectRelocated(w, r, name) {
 			return
 		}
 		publicFiles.ServeHTTP(w, r)
@@ -210,13 +214,14 @@ func requestedUploadProfile(hint, fieldName string, avatarRoute bool) upload.Pro
 	return upload.ProfilePublic
 }
 
-// Download streams one upload of the current tenant to a signed-in user. It
-// serves exactly the uploads the public file handler would expose (inside the
-// uploads root, outside its private namespace) from either storage backend,
-// so S3-backed uploads stay off the anonymous file handler.
+// Download streams one upload of the current tenant to a signed-in user who
+// may read it (UploadService.CanRead). It serves only uploads inside the
+// uploads root and outside its private namespace, from either storage
+// backend, so S3-backed uploads stay off the anonymous file handler.
 func (c *UploadController) Download(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if _, err := composables.UseUser(ctx); err != nil {
+	currentUser, err := composables.UseUser(ctx)
+	if err != nil {
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return
 	}
@@ -242,6 +247,16 @@ func (c *UploadController) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !c.isPublicUploadPath(entity.Path()) {
+		http.NotFound(w, r)
+		return
+	}
+	// Refused access looks exactly like a missing upload.
+	allowed, err := c.uploadService.CanRead(ctx, currentUser, entity)
+	if err != nil {
+		serrorhttp.WriteTextContext(ctx, w, err, http.StatusInternalServerError, nil)
+		return
+	}
+	if !allowed {
 		http.NotFound(w, r)
 		return
 	}
@@ -282,6 +297,39 @@ func (c *UploadController) Download(w http.ResponseWriter, r *http.Request) {
 	if _, err := io.Copy(w, body); err != nil {
 		composables.UseLogger(ctx).WithError(err).Warn("upload download interrupted")
 	}
+}
+
+// redirectRelocated answers a legacy "/<uploads root>/<file>" URL of an upload
+// that now lives in S3: a public upload moves permanently to its public URL,
+// a private one to the signed-in download route, where access is checked.
+// Uploads still on the filesystem are served from disk as before.
+func (c *UploadController) redirectRelocated(w http.ResponseWriter, r *http.Request, name string) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	if c.uploadService == nil || !c.uploadService.S3Configured() {
+		return false
+	}
+	root := strings.Trim(filepath.ToSlash(filepath.Clean(c.cfg.Path)), "/")
+	entity, err := c.uploadService.GetByLayoutPath(r.Context(), root+"/"+name)
+	if err != nil {
+		if !errors.Is(err, persistence.ErrUploadNotFound) {
+			composables.UseLogger(r.Context()).WithError(err).Warn("legacy upload lookup failed")
+		}
+		return false
+	}
+	if !upload.IsS3Path(entity.Path()) {
+		return false
+	}
+	if entity.Visibility() == upload.VisibilityPublic {
+		if public, ok := upload.PublicURL(entity.Path()); ok {
+			http.Redirect(w, r, public.String(), http.StatusMovedPermanently)
+			return true
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, upload.DownloadPath(entity.ID()), http.StatusFound)
+	return true
 }
 
 func (c *UploadController) isPublicUploadPath(storedPath string) bool {

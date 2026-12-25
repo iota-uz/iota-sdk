@@ -876,6 +876,10 @@
       "UploadManage": {
         "Label": "Fayllarni boshqarish",
         "_Description": "Fayl yuklashni to'liq boshqarish"
+      },
+      "UploadReadAll": {
+        "Label": "Barcha yuklamalarni o'qish",
+        "_Description": "Qaysi modulga tegishli bo'lishidan qat'i nazar, har qanday yopiq faylni o'qish"
       }
     },
     "Finance": {
@@ -1089,6 +1093,7 @@
     "Upload": {
       "Create": "Yuklash yaratish",
       "Read": "Yuklashlarni ko'rish",
+      "ReadAll": "Barcha yuklamalarni o'qish",
       "Update": "Yuklashni tahrirlash",
       "Delete": "Yuklashni o'chirish"
     },

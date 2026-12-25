@@ -290,6 +290,8 @@ The sidebar shows navigation items only to users who have at least one role; use
 | `UPLOAD_S3_SECURE` | Use HTTPS when the endpoint has no scheme (default `false`) |
 | `UPLOAD_S3_FORCE_PATH_STYLE` | Path-style bucket addressing for MinIO (default `true`) |
 | `UPLOAD_S3_PRESIGN_TTL_SECONDS` | Lifetime of presigned download URLs (default `300`) |
+| `UPLOAD_S3_PUBLIC_BUCKET` | Bucket with anonymous read for published uploads; empty disables publishing |
+| `UPLOAD_S3_PUBLIC_BASE_URL` | Base of stable public URLs, e.g. a CDN host; required with the public bucket |
 
 Uploads are read from the backend named by their stored path: `s3://<bucket>/<key>`
 paths come from S3 and every other path from the local filesystem, so both
@@ -301,6 +303,48 @@ after their own permission check.
 Stored S3 paths embed the bucket name, and only the configured bucket is
 readable: changing `UPLOAD_S3_BUCKET` makes existing `s3://` uploads
 unreadable until the original value is restored.
+
+### Access to uploads
+
+An upload is `private` (default) or `public`. `GET /uploads/{id}` serves a
+private upload only when `UploadService.CanRead` allows it. Modules that
+reference uploads from their entities register an
+`services.UploadAccessPolicy` with `UploadService.RegisterAccessPolicy`; each
+policy answers `AccessAllow`, `AccessDeny` or `AccessAbstain`:
+
+- any `AccessDeny` → 404;
+- otherwise any `AccessAllow` → the file is served;
+- when every policy abstains, only the user who stored the upload
+  (`uploads.uploaded_by`, recorded for new uploads) and holders of
+  `Upload.ReadAll` read it.
+
+A refused download answers 404, the same as a missing upload. Consumers that
+start serving uploads from S3 register their policies first: existing rows
+have no uploader, so without a policy only `Upload.ReadAll` reads them.
+
+`UploadService.SetVisibility(ctx, id, upload.VisibilityPublic)` moves the
+object into the public bucket; `URL()` then returns
+`<UPLOAD_S3_PUBLIC_BASE_URL>/<key>`, where the key keeps the filesystem layout
+(`static/<file>`). Making it private again moves the object back, so the public
+URL stops serving it. `id` and `hash` never change. Hash deduplication stays
+within one visibility: a new upload whose content is already public fails with
+`upload.ErrVisibilityConflict` instead of returning the public upload.
+
+### Moving filesystem uploads to S3
+
+`UploadService.Relocate(ctx, id)` copies a filesystem upload into the private
+bucket under the same layout key, checks the md5 of the stored object against
+`hash` and only then updates `path`. It is idempotent, leaves the source file on
+disk and fails with `upload.ErrHashMismatch`, `upload.ErrSourceMissing` or
+`upload.ErrS3NotConfigured` without changing the row. Batching, checkpoints and
+reports belong to the consumer.
+
+`UploadService.GetByLayoutPath(ctx, "static/<file>")` finds an upload by its
+filesystem layout before and after relocation. With S3 configured, the public
+file handler uses it for legacy `/<UPLOADS_PATH>/<file>` URLs of relocated
+uploads: a public upload answers `301` to its public URL, a private one `302`
+to `/uploads/{id}`, where access is checked. Uploads still on disk are served
+from disk as before.
 
 Upgrading: the core upload storage now depends on `*uploadsconfig.StorageConfig`
 as well as `*uploadsconfig.Config`. Compositions built with a config Source get

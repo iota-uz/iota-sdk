@@ -193,6 +193,14 @@ var (
 		permission.ActionUpdate,
 		permission.ModifierAll,
 	)
+	// UploadReadAll reads every private upload of the tenant, whichever module owns it.
+	UploadReadAll = permission.MustCreate(
+		uuid.MustParse("6f1c2a7e-3b5d-4e8f-9a0b-1c2d3e4f5a6b"),
+		"Upload.ReadAll",
+		ResourceUpload,
+		permission.Action("read_all"),
+		permission.ModifierAll,
+	)
 	UploadDelete = permission.MustCreate(
 		uuid.MustParse("d4e5f6a7-b8c9-0123-defa-456789012345"),
 		"Upload.Delete",
@@ -299,6 +307,7 @@ var Permissions = []permission.Permission{
 	GroupAssignSystem,
 	UploadCreate,
 	UploadRead,
+	UploadReadAll,
 	UploadUpdate,
 	UploadDelete,
 	SessionRead,

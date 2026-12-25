@@ -39,6 +39,20 @@ func WithDomain(domain string) Option {
 	}
 }
 
+// WithVisibility sets the upload visibility; the default is VisibilityPrivate.
+func WithVisibility(v Visibility) Option {
+	return func(u *upload) {
+		u.visibility = v
+	}
+}
+
+// WithUploadedBy records the user who stored the upload.
+func WithUploadedBy(userID uint) Option {
+	return func(u *upload) {
+		u.uploadedBy = userID
+	}
+}
+
 // WithScheme sets the HTTP scheme ("http" or "https") for URL generation.
 func WithScheme(scheme string) Option {
 	return func(u *upload) {
@@ -83,6 +97,9 @@ type Upload interface {
 	URL() *url.URL
 	Mimetype() *mimetype.MIME
 	GeoPoint() geopoint.GeoPoint
+	Visibility() Visibility
+	// UploadedBy returns the user who stored the upload, when known.
+	UploadedBy() (uint, bool)
 	CreatedAt() time.Time
 	UpdatedAt() time.Time
 
@@ -92,6 +109,7 @@ type Upload interface {
 	SetSize(size Size)
 	SetGeoPoint(point geopoint.GeoPoint)
 	SetID(id uint)
+	SetUploadedBy(userID uint)
 }
 
 // ---- Upload Implementation ----
@@ -127,6 +145,8 @@ func New(
 		uploadsPath: "static",
 		domain:      "",
 		scheme:      "",
+		visibility:  VisibilityPrivate,
+		uploadedBy:  0,
 	}
 	for _, opt := range opts {
 		opt(u)
@@ -163,6 +183,8 @@ func NewWithID(
 		uploadsPath: "static",
 		domain:      "",
 		scheme:      "",
+		visibility:  VisibilityPrivate,
+		uploadedBy:  0,
 	}
 	for _, opt := range opts {
 		opt(u)
@@ -186,6 +208,20 @@ type upload struct {
 	uploadsPath string // base directory for stored files (e.g. "static")
 	domain      string // HTTP domain for URL construction
 	scheme      string // HTTP scheme for URL construction ("http"/"https")
+	visibility  Visibility
+	uploadedBy  uint
+}
+
+func (u *upload) Visibility() Visibility {
+	return u.visibility
+}
+
+func (u *upload) UploadedBy() (uint, bool) {
+	return u.uploadedBy, u.uploadedBy != 0
+}
+
+func (u *upload) SetUploadedBy(userID uint) {
+	u.uploadedBy = userID
 }
 
 func (u *upload) ID() uint {
@@ -255,10 +291,14 @@ func (u *upload) SetID(id uint) {
 }
 
 // URL points S3 objects at the authenticated download route because the
-// public file handler never serves them. Without a configured domain it is
-// host-relative ("/static/<file>"): an invented host such as "localhost"
-// would send browsers away from the application that serves the file.
+// public file handler never serves them; a public upload gets its stable
+// public URL instead. Without a configured domain it is host-relative
+// ("/static/<file>"): an invented host such as "localhost" would send
+// browsers away from the application that serves the file.
 func (u *upload) URL() *url.URL {
+	if public, ok := u.publicURL(); ok {
+		return public
+	}
 	urlPath := u.path
 	if IsS3Path(u.path) {
 		urlPath = DownloadPath(u.id)
@@ -291,12 +331,22 @@ func (u *upload) PreviewURL() string {
 		return "/assets/" + assets.HashFS.HashName("images/excel-logo.svg")
 	}
 
+	if public, ok := u.publicURL(); ok {
+		return public.String()
+	}
 	if IsS3Path(u.path) {
 		return DownloadPath(u.id)
 	}
 	// An absolute uploads root would otherwise give "//root/file", a
 	// protocol-relative URL naming another host.
 	return "/" + strings.TrimLeft(u.path, "/")
+}
+
+func (u *upload) publicURL() (*url.URL, bool) {
+	if u.visibility != VisibilityPublic {
+		return nil, false
+	}
+	return PublicURL(u.path)
 }
 
 func (u *upload) IsImage() bool {

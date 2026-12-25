@@ -256,6 +256,12 @@
         "TTL": {
           "Seconds": 300
         }
+      },
+      "Public": {
+        "Bucket": "",
+        "Base": {
+          "URL": ""
+        }
       }
     }
   }
