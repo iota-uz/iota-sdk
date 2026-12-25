@@ -630,6 +630,13 @@
       "phase": "ready",
       "run_id": "50638615365"
     },
+    "0.72.1": {
+      "version": "0.72.1",
+      "source": "cfdfacf9f08f891502e003f1af240de49b877eed",
+      "sha": "b0ae12a58020812a55cbf5c71da359b64addb490",
+      "phase": "ready",
+      "run_id": "51753478456"
+    },
     "0.8.0": {
       "version": "0.8.0",
       "source": "580b5e520bfcbc80ef563ddf75e7aa10c3962339",
@@ -648,18 +655,11 @@
   "requests": [
     1612
   ],
-  "candidate": {
+  "ready": {
     "version": "0.72.1",
     "source": "cfdfacf9f08f891502e003f1af240de49b877eed",
     "sha": "b0ae12a58020812a55cbf5c71da359b64addb490",
-    "phase": "publishing",
-    "run_id": "51753478456"
-  },
-  "ready": {
-    "version": "0.72.0",
-    "source": "97665a63d1a76f14ef551b4027a3561d0b797a67",
-    "sha": "96a69da2daf3623a850610645dc97b44377dca94",
     "phase": "ready",
-    "run_id": "50638615365"
+    "run_id": "51753478456"
   }
 }
