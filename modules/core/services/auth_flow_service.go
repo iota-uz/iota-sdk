@@ -74,6 +74,8 @@ type AuthFlowService struct {
 	browserSessions   *BrowserSessionService
 }
 
+// NewAuthFlowServiceWithBrowserSessions requires SetEnrollmentMethods for
+// mandatory first-time 2FA setup when constructed outside Core.
 func NewAuthFlowServiceWithBrowserSessions(
 	authService *AuthService,
 	sessionService *SessionService,
@@ -87,6 +89,9 @@ func NewAuthFlowServiceWithBrowserSessions(
 	return service
 }
 
+// NewAuthFlowService starts with no enrollment methods. Manual integrations
+// must call SetEnrollmentMethods with the same methods as their setup service
+// before installing a policy requiring first-time 2FA. Core does this via DI.
 func NewAuthFlowService(
 	authService *AuthService,
 	sessionService *SessionService,

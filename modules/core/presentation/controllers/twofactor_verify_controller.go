@@ -2,6 +2,7 @@
 package controllers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -202,7 +203,7 @@ func (c *TwoFactorVerifyController) PostVerify(w http.ResponseWriter, r *http.Re
 	}
 
 	// Verify the code
-	err = c.twoFactorService.Verify(r.Context(), sess.UserID(), code)
+	updatedSession, err := c.verifyAndActivate(r.Context(), sess, code, false)
 	if err != nil {
 		logger.Error("failed to verify 2FA code", "error", err)
 		var errorMsg string
@@ -213,26 +214,6 @@ func (c *TwoFactorVerifyController) PostVerify(w http.ResponseWriter, r *http.Re
 		}
 		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), errorMsg)))
 		http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
-		return
-	}
-
-	// Update session to Active status with full session duration
-	// Pending sessions have 10-minute TTL, active sessions get full duration
-	updatedSession := session.New(
-		sess.Token(),
-		sess.UserID(),
-		sess.TenantID(),
-		sess.IP(),
-		sess.UserAgent(),
-		session.WithStatus(session.StatusActive),
-		session.WithAudience(sess.Audience()),
-		session.WithExpiresAt(time.Now().Add(c.sessionCfg.Duration)),
-		session.WithCreatedAt(sess.CreatedAt()),
-	)
-
-	if err := c.sessionService.Update(r.Context(), updatedSession); err != nil {
-		logger.Error("failed to update session to active", "error", err)
-		http.Error(w, "failed to activate session", http.StatusInternalServerError)
 		return
 	}
 
@@ -329,31 +310,11 @@ func (c *TwoFactorVerifyController) PostRecovery(w http.ResponseWriter, r *http.
 	}
 
 	// Verify the recovery code
-	err = c.twoFactorService.VerifyRecovery(r.Context(), sess.UserID(), code)
+	updatedSession, err := c.verifyAndActivate(r.Context(), sess, code, true)
 	if err != nil {
 		logger.Error("failed to verify recovery code", "error", err)
 		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.InvalidRecoveryCode")))
 		http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify/recovery?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
-		return
-	}
-
-	// Update session to Active status with full session duration
-	// Pending sessions have 10-minute TTL, active sessions get full duration
-	updatedSession := session.New(
-		sess.Token(),
-		sess.UserID(),
-		sess.TenantID(),
-		sess.IP(),
-		sess.UserAgent(),
-		session.WithStatus(session.StatusActive),
-		session.WithAudience(sess.Audience()),
-		session.WithExpiresAt(time.Now().Add(c.sessionCfg.Duration)),
-		session.WithCreatedAt(sess.CreatedAt()),
-	)
-
-	if err := c.sessionService.Update(r.Context(), updatedSession); err != nil {
-		logger.Error("failed to update session to active", "error", err)
-		http.Error(w, "failed to activate session", http.StatusInternalServerError)
 		return
 	}
 
@@ -440,4 +401,25 @@ func (c *TwoFactorVerifyController) PostResend(w http.ResponseWriter, r *http.Re
 
 	shared.SetFlash(w, "success", []byte(intl.MustT(r.Context(), successMsg)))
 	http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
+}
+
+func (c *TwoFactorVerifyController) verifyAndActivate(ctx context.Context, sess session.Session, code string, recovery bool) (session.Session, error) {
+	// Update session to Active status with full session duration
+	// Pending sessions have 10-minute TTL, active sessions get full duration
+	updatedSession := session.New(
+		sess.Token(),
+		sess.UserID(),
+		sess.TenantID(),
+		sess.IP(),
+		sess.UserAgent(),
+		session.WithStatus(session.StatusActive),
+		session.WithAudience(sess.Audience()),
+		session.WithExpiresAt(time.Now().Add(c.sessionCfg.Duration)),
+		session.WithCreatedAt(sess.CreatedAt()),
+	)
+
+	err := c.twoFactorService.VerifyLogin(ctx, sess.UserID(), code, recovery, func(tx context.Context) error {
+		return c.sessionService.Update(tx, updatedSession)
+	})
+	return updatedSession, err
 }

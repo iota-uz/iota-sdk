@@ -51,6 +51,7 @@ type TwoFactorService struct {
 
 // setupChallengeData holds temporary data for a setup challenge
 type setupChallengeData struct {
+	RecoveryID  uint
 	Owner       enrollment
 	Method      pkgtf.Method
 	Secret      string // For TOTP
@@ -135,7 +136,7 @@ func (s *TwoFactorService) BeginSetup(ctx context.Context, userID uint, method p
 	return s.beginSetup(ctx, userID, method, nil)
 }
 
-func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method pkgtf.Method, previous *enrollment) (*SetupChallenge, error) {
+func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method pkgtf.Method, previous *setupChallengeData) (*SetupChallenge, error) {
 	const op serrors.Op = "TwoFactorService.BeginSetup"
 
 	// Get user
@@ -148,8 +149,12 @@ func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method p
 	if !s.Available(u, method) || u.Has2FAEnabled() != (previous != nil) {
 		return nil, serrors.Wrap(op, pkgtf.ErrMethodNotSupported)
 	}
-	if previous != nil && (*previous != owner || method == owner.Method) {
+	if previous != nil && (previous.Owner != owner || method == owner.Method) {
 		return nil, serrors.Wrap(op, pkgtf.ErrMethodNotSupported)
+	}
+	var recoveryID uint
+	if previous != nil {
+		recoveryID = previous.RecoveryID
 	}
 	expiresAt := time.Now().Add(s.setupExpiry)
 
@@ -182,6 +187,7 @@ func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method p
 		// Store challenge data
 		challengeID := s.remember(&setupChallengeData{
 			Owner:       owner,
+			RecoveryID:  recoveryID,
 			Method:      method,
 			Secret:      secret,
 			ExpiresAt:   expiresAt,
@@ -212,6 +218,7 @@ func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method p
 		// Store challenge data
 		challengeID := s.remember(&setupChallengeData{
 			Owner:       owner,
+			RecoveryID:  recoveryID,
 			Method:      method,
 			ExpiresAt:   expiresAt,
 			Destination: phone.Value(),
@@ -240,6 +247,7 @@ func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method p
 		// Store challenge data
 		challengeID := s.remember(&setupChallengeData{
 			Owner:       owner,
+			RecoveryID:  recoveryID,
 			Method:      method,
 			ExpiresAt:   expiresAt,
 			Destination: email,
@@ -347,6 +355,12 @@ func (s *TwoFactorService) ConfirmSetup(ctx context.Context, userID uint, challe
 
 		if binding(txCtx, u) != challengeData.Owner || !s.Available(u, challengeData.Method) || contact(u, challengeData.Method) != challengeData.Destination {
 			return composables.ErrForbidden
+		}
+		// A lost or expired setup challenge must leave the recovery credential usable.
+		if challengeData.RecoveryID != 0 {
+			if err := s.recoveryCodeRepo.MarkUsed(txCtx, challengeData.RecoveryID); err != nil {
+				return serrors.Wrap(op, err)
+			}
 		}
 		enabledAt := time.Now()
 		if err := s.userRepo.Update2FASettings(txCtx, userID, user.Update2FADTO{

@@ -92,7 +92,12 @@ func TestAccountSecurity_Lifecycle(t *testing.T) {
 	require.Error(t, svc.VerifyRecovery(ctx, id, setup.RecoveryCodes[0]))
 	grant, err := svc.Manage(ctx, id, factors.ChangeMethod, fresh.Codes[0], true)
 	require.NoError(t, err)
-	require.Error(t, svc.VerifyRecovery(ctx, id, fresh.Codes[0]))
+	statusBefore, err := svc.GetStatus(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, 2, statusBefore.RemainingRecoveryCodes)
+	// Restart after losing the first grant.
+	grant, err = svc.Manage(ctx, id, factors.ChangeMethod, fresh.Codes[0], true)
+	require.NoError(t, err)
 	_, err = svc.BeginChange(other, id, grant.Proof, tf.MethodEmail)
 	require.Error(t, err)
 	next, err := svc.BeginChange(ctx, id, grant.Proof, tf.MethodEmail)
@@ -194,4 +199,24 @@ func TestAccountSecurity_EnrollmentAndMutationGuards(t *testing.T) {
 		require.Error(t, err)
 		require.Nil(t, result)
 	})
+}
+
+func TestAccountSecurity_RotationBeforeActivation(t *testing.T) {
+	f := setupCoreHistory(t)
+	u := f.newUser(t)
+	id := u.ID()
+	ctx := itf.TestExecution(composables.WithSession(f.env.Ctx, session.New("pending", id, u.TenantID(), "127.0.0.1", "test", session.WithStatus(session.StatusPending2FA))))
+	const secret = "JBSWY3DPEHPK3PXP"
+	require.NoError(t, f.userRepo.Update2FASettings(ctx, id, user.Update2FADTO{Method: tf.MethodTOTP, TOTPSecretEncrypted: secret, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
+	// Another request replaces the verified factor before activation obtains the lock.
+	m := factors.Management{Lock: func(tx context.Context, id uint) error {
+		return f.userRepo.Update2FASettings(tx, id, user.Update2FADTO{Method: tf.MethodEmail, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}})
+	}}
+	svc, err := factors.NewTwoFactorService(persistence.NewOTPRepository(), persistence.NewRecoveryCodeRepository(), f.userRepo,
+		factors.WithManagement(m), factors.WithSecretEncryptor(tf.NewNoopEncryptor()), factors.WithOTPSender(new(factorOutbox)))
+	require.NoError(t, err)
+	code, err := totp.GenerateCode(secret, time.Now())
+	require.NoError(t, err)
+	err = svc.VerifyLogin(ctx, id, code, false, func(context.Context) error { t.Fatal("retired factor activated a session"); return nil })
+	require.ErrorIs(t, err, composables.ErrForbidden)
 }

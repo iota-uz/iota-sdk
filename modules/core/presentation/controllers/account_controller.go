@@ -220,15 +220,15 @@ func (c *AccountController) GetPassword(w http.ResponseWriter, r *http.Request, 
 	}
 	status, err := s.GetStatus(r.Context(), u.ID())
 	if err != nil {
-		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+		composables.UseLogger(r.Context()).WithError(err).Error("failed to load two-factor status")
+		renderAccountTab(w, r, mappers.UserToViewModel(u), account.TabPassword, account.PasswordForm(account.PasswordPath, map[string]string{}))
 		return
 	}
 	required, err := s.Required(r.Context(), u)
 	if err != nil {
-		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
-		return
+		composables.UseLogger(r.Context()).WithError(err).Error("failed to check enrollment retention")
+		required = true
 	}
-
 	renderAccountTab(w, r, mappers.UserToViewModel(u), account.TabPassword, account.Security(account.SecurityProps{
 		Enabled: status.Enabled, Required: required, Available: s.CanChange(u), Method: string(status.Method), Destination: maskedContact(u, status.Method), Remaining: status.RemainingRecoveryCodes, Since: status.EnabledAt.Format("02.01.2006"),
 	}))

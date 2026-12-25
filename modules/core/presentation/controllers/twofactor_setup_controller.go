@@ -212,6 +212,7 @@ func (c *TwoFactorSetupController) GetMethodChoice(w http.ResponseWriter, r *htt
 	}
 
 	p := methodChoices(c.twoFactorService, u, nextURL, "")
+	p.RequirePassword = sess.IsActive()
 	msg, _ := composables.UseFlash(w, r, "error")
 	p.Error = string(msg)
 	if err := twofactorsetup.MethodChoice(p).Render(r.Context(), w); err != nil {
@@ -271,6 +272,13 @@ func (c *TwoFactorSetupController) PostMethodChoice(w http.ResponseWriter, r *ht
 		}
 		challenge, err = c.twoFactorService.BeginChange(r.Context(), u.ID(), dto.Proof, methodType)
 	} else {
+		if password := r.PostForm.Get("CurrentPassword"); sess.IsActive() && (password == "" || !u.CheckPassword(password)) {
+			p := methodChoices(c.twoFactorService, u, nextURL, "")
+			p.RequirePassword = true
+			p.Error = intl.MustT(r.Context(), "Account.ChangePassword.Errors.CurrentIncorrect")
+			templ.Handler(twofactorsetup.MethodChoice(p)).ServeHTTP(w, r)
+			return
+		}
 		challenge, err = c.twoFactorService.BeginSetup(r.Context(), u.ID(), methodType)
 	}
 	if err != nil {

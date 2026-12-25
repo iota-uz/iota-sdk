@@ -1,7 +1,9 @@
 package controllers_test
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/url"
 	"testing"
@@ -163,8 +165,10 @@ func TestTwoFactorVerify_NoStaleFlash(t *testing.T) {
 	repo := persistence.NewUserRepository(persistence.NewUploadRepository())
 	const secret = "JBSWY3DPEHPK3PXP"
 	require.NoError(t, repo.Update2FASettings(env.Ctx, env.User.ID(), user.Update2FADTO{Method: tf.MethodTOTP, TOTPSecretEncrypted: secret, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
+	locked := false
 	svc, err := twofactor.NewTwoFactorService(persistence.NewOTPRepository(), persistence.NewRecoveryCodeRepository(), repo,
-		twofactor.WithSecretEncryptor(tf.NewNoopEncryptor()), twofactor.WithOTPSender(tf.NewNoopSender()), twofactor.WithRecoveryCodeCount(1))
+		twofactor.WithSecretEncryptor(tf.NewNoopEncryptor()), twofactor.WithOTPSender(tf.NewNoopSender()), twofactor.WithRecoveryCodeCount(1),
+		twofactor.WithManagement(twofactor.Management{Lock: func(context.Context, uint) error { locked = true; return nil }}))
 	require.NoError(t, err)
 	codes, err := svc.RegenerateRecoveryCodes(env.Ctx, env.User.ID())
 	require.NoError(t, err)
@@ -176,13 +180,62 @@ func TestTwoFactorVerify_NoStaleFlash(t *testing.T) {
 	require.NoError(t, err)
 	for _, tc := range []struct{ name, path, code string }{{"verify", "", otp}, {"recovery", "/recovery", codes[0]}} {
 		t.Run(tc.name, func(t *testing.T) {
+			locked = false
 			token := "pending-" + tc.name
 			require.NoError(t, sessions.Create(env.Ctx, &session.CreateDTO{UserID: env.User.ID(), TenantID: env.Tenant.ID, IP: "127.0.0.1", UserAgent: "test", Token: token, Status: session.StatusPending2FA}))
 			res := suite.POST("/login/2fa/verify"+tc.path).Cookie(cfg.SID, token).Form(url.Values{"Code": {tc.code}, "NextURL": {"/account"}}).Expect(t).Status(http.StatusFound)
 			res.RedirectTo("/account")
+			require.True(t, locked)
 			for _, cookie := range res.Cookies() {
 				require.NotEqual(t, "success", cookie.Name)
 			}
 		})
 	}
+}
+
+func TestTwoFactorSetup_FreshPassword(t *testing.T) {
+	suite := itf.NewSuiteBuilder(t).WithComponents(modules.Components()...).AsUser().Build()
+	env := suite.Env()
+	persistTestUser(t, env)
+	u, err := env.User.SetPassword("TestPass123!")
+	require.NoError(t, err)
+	_, err = env.Pool.Exec(env.Ctx, "UPDATE users SET password=$1 WHERE id=$2 AND tenant_id=$3", u.Password(), u.ID(), env.Tenant.ID)
+	require.NoError(t, err)
+	svc := itf.GetService[twofactor.TwoFactorService](env)
+	twofactor.WithMethods(tf.MethodTOTP)(svc)
+	sessions := itf.GetService[services.SessionService](env)
+	suite.Register(controllers.NewTwoFactorSetupController(svc, sessions, itf.GetService[services.UserService](env),
+		itf.GetService[httpconfig.Config](env), itf.GetService[httpsession.Config](env), itf.GetService[services.BrowserSessionService](env)))
+	cfg := itf.GetService[cookies.Config](env)
+	const path = "/login/2fa/setup"
+	createTestSession(t, env, "active-setup")
+	body := suite.GET(path+"?next=/account/password").Cookie(cfg.SID, "active-setup").Expect(t).Status(200).Body()
+	for _, pw := range []string{"", "wrong"} {
+		res := suite.POST(path).Cookie(cfg.SID, "active-setup").Form(url.Values{"Method": {"totp"}, "CurrentPassword": {pw}}).Expect(t)
+		require.NotContains(t, res.Header("Location"), "challengeId")
+		require.Contains(t, res.Status(http.StatusOK).Body(), "The current password is incorrect.")
+	}
+	require.Contains(t, body, `name="CurrentPassword"`)
+	start := func(token, pw string) {
+		res := suite.POST(path).Cookie(cfg.SID, token).Form(url.Values{"Method": {"totp"}, "CurrentPassword": {pw}}).Expect(t).Status(302)
+		require.Contains(t, res.Header("Location"), "challengeId")
+	}
+	start("active-setup", "TestPass123!")
+	require.NoError(t, sessions.Create(env.Ctx, &session.CreateDTO{UserID: u.ID(), TenantID: env.Tenant.ID, IP: "127.0.0.1", UserAgent: "test", Token: "pending-setup", Status: session.StatusPending2FA}))
+	start("pending-setup", "")
+}
+
+func TestAccountController_PolicyFailure(t *testing.T) {
+	suite := itf.NewSuiteBuilder(t).WithComponents(modules.Components()...).AsUser().Build()
+	env := suite.Env()
+	persistTestUser(t, env)
+	suite.Register(newAccountController(suite))
+	repo := persistence.NewUserRepository(persistence.NewUploadRepository())
+	require.NoError(t, repo.Update2FASettings(env.Ctx, env.User.ID(), user.Update2FADTO{Method: tf.MethodTOTP, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
+	createTestSession(t, env, "policy-error")
+	svc := itf.GetService[twofactor.TwoFactorService](env)
+	twofactor.WithManagement(twofactor.Management{Required: func(context.Context, user.User) (bool, error) { return false, errors.New("policy unavailable") }})(svc)
+	body := suite.GET(account.PasswordPath).Cookie(itf.GetService[cookies.Config](env).SID, "policy-error").Expect(t).Status(200).Body()
+	require.Contains(t, body, `data-testid="change-password-form"`)
+	require.NotContains(t, body, `action="/account/2fa/disable"`)
 }

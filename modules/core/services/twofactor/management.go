@@ -170,7 +170,7 @@ func (s *TwoFactorService) BeginChange(ctx context.Context, id uint, proof strin
 	if grant == nil {
 		return nil, tf.ErrInvalidCode
 	}
-	return s.beginSetup(ctx, id, m, &grant.Owner)
+	return s.beginSetup(ctx, id, m, grant)
 }
 
 type Action string
@@ -226,19 +226,22 @@ func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, c
 		}
 	}
 	owner := binding(ctx, u)
-	verify := s.Verify
-	if recovery {
-		verify = s.VerifyRecovery
+	var recoveryID uint
+	if recovery && action == ChangeMethod {
+		recoveryID, err = s.recoveryCodeService.match(ctx, id, code)
+		if err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
 	}
 	// Keep recovery-code consumption atomic with disablement or reissue.
-	if !recovery || action == ChangeMethod {
-		if err := verify(ctx, id, code); err != nil {
+	if !recovery {
+		if err := s.Verify(ctx, id, code); err != nil {
 			return nil, serrors.Wrap(op, err)
 		}
 	}
 	result := new(ActionResult)
 	if action == ChangeMethod {
-		result.Proof = s.remember(&setupChallengeData{Owner: owner, ExpiresAt: time.Now().Add(5 * time.Minute)})
+		result.Proof = s.remember(&setupChallengeData{Owner: owner, RecoveryID: recoveryID, ExpiresAt: time.Now().Add(5 * time.Minute)})
 		return result, nil
 	}
 	err = composables.InTx(ctx, func(tx context.Context) error {
@@ -259,7 +262,7 @@ func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, c
 			}
 		}
 		if recovery {
-			if err := verify(tx, id, code); err != nil {
+			if err := s.VerifyRecovery(tx, id, code); err != nil {
 				return err
 			}
 		}
@@ -273,4 +276,41 @@ func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, c
 		return nil, serrors.Wrap(op, err)
 	}
 	return result, nil
+}
+
+// VerifyLogin fences activation against factor changes while keeping expensive
+// proof validation outside the user lock.
+func (s *TwoFactorService) VerifyLogin(ctx context.Context, id uint, code string, recovery bool, activate func(context.Context) error) error {
+	u, err := s.userRepo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !u.Has2FAEnabled() {
+		return composables.ErrForbidden
+	}
+	owner := binding(ctx, u)
+	var recoveryID uint
+	if recovery {
+		recoveryID, err = s.recoveryCodeService.match(ctx, id, code)
+	} else {
+		err = s.Verify(ctx, id, code)
+	}
+	if err != nil {
+		return err
+	}
+	return composables.InTx(ctx, func(tx context.Context) error {
+		latest, err := s.lockedUser(tx, id)
+		if err != nil {
+			return err
+		}
+		if binding(tx, latest) != owner {
+			return composables.ErrForbidden
+		}
+		if recovery {
+			if err := s.recoveryCodeRepo.MarkUsed(tx, recoveryID); err != nil {
+				return err
+			}
+		}
+		return activate(tx)
+	})
 }
