@@ -119,6 +119,57 @@ func TracedMiddleware(name string, options ...LoggerOptions) mux.MiddlewareFunc 
 	}
 }
 
+// splitHeaderList splits a header value on commas that are outside quoted strings.
+func splitHeaderList(v string) []string {
+	var parts []string
+	var cur strings.Builder
+	inQuote, escaped := false, false
+	for _, c := range v {
+		switch {
+		case escaped:
+			escaped = false
+		case inQuote && c == '\\':
+			escaped = true
+		case c == '"':
+			inQuote = !inQuote
+		case c == ',' && !inQuote:
+			parts = append(parts, strings.TrimSpace(cur.String()))
+			cur.Reset()
+			continue
+		}
+		cur.WriteRune(c)
+	}
+	return append(parts, strings.TrimSpace(cur.String()))
+}
+
+// normalizeDuplicatedContentType collapses a Content-Type that repeats one byte-identical value
+// ("application/json, application/json", or several header lines) into a single value, so a
+// duplicated header is not mistaken for an unparsable one. Parameter values are case-sensitive
+// (e.g. multipart boundaries), so any differing values are left untouched.
+func normalizeDuplicatedContentType(h http.Header) string {
+	values := h.Values("Content-Type")
+	if len(values) == 0 {
+		return ""
+	}
+	var unique string
+	for _, v := range values {
+		for _, part := range splitHeaderList(v) {
+			if part == "" {
+				continue
+			}
+			if unique != "" && unique != part {
+				return h.Get("Content-Type")
+			}
+			unique = part
+		}
+	}
+	if unique == "" {
+		return h.Get("Content-Type")
+	}
+	h.Set("Content-Type", unique)
+	return unique
+}
+
 func shouldLogBody(contentType string) bool {
 	contentType = strings.ToLower(contentType)
 	return strings.Contains(contentType, "application/json") ||
@@ -149,7 +200,7 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 					"request-headers": formatHeaders(r.Header, opts.RedactHeaders...),
 				}).Info("request started")
 
-				reqContentType := r.Header.Get("Content-Type")
+				reqContentType := normalizeDuplicatedContentType(r.Header)
 				logReqBody := opts.LogRequestBody && shouldLogBody(reqContentType)
 				isMutatingMethod := r.Method == http.MethodPost ||
 					r.Method == http.MethodPut ||
@@ -164,11 +215,18 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 						return
 					}
 					r.Body = io.NopCloser(bytes.NewBuffer(bodyBuf.Bytes()))
-					requestBody, err := parseBodyForLog(bodyBuf.String(), reqContentType, redactKeys...)
-					if err != nil {
-						fieldsLogger.Error("failed to parse request-body")
-						http.Error(w, "failed to parse request-body", http.StatusBadRequest)
-						return
+					var requestBody interface{} = redactedValue
+					if _, _, ctErr := mime.ParseMediaType(reqContentType); ctErr == nil {
+						parsedBody, err := parseBodyForLog(bodyBuf.String(), reqContentType, redactKeys...)
+						if err != nil {
+							fieldsLogger.Error("failed to parse request-body")
+							http.Error(w, "failed to parse request-body", http.StatusBadRequest)
+							return
+						}
+						requestBody = parsedBody
+					} else {
+						// An unparsable content type must not refuse the request: log it redacted and pass through.
+						fieldsLogger.WithError(ctErr).Warn("unparsable request content-type; request-body not parsed")
 					}
 					if mediaType, _, _ := mime.ParseMediaType(reqContentType); mediaType == "application/x-www-form-urlencoded" {
 						err := r.ParseForm()

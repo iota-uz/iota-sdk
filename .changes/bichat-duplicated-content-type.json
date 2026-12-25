@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Fix BiChat RPC refused with 400: chat UI sends a single Content-Type and WithLogger tolerates duplicated or unparsable Content-Type values."}
