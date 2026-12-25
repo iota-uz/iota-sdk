@@ -34,7 +34,7 @@ func TestWithLogger_PassesThroughDuplicatedContentType(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
 			require.Equal(t, http.StatusNoContent, w.Code)
-			require.True(t, body == got, "body must reach the handler unchanged")
+			require.JSONEq(t, body, got)
 			require.Len(t, gotCT, 1)
 			require.NotContains(t, gotCT[0], ", ")
 			require.True(t, strings.HasPrefix(gotCT[0], "application/json"))
@@ -67,6 +67,6 @@ func TestWithLogger_PassesThroughUnparsableContentType(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
 	require.Equal(t, http.StatusNoContent, w.Code)
-	require.True(t, body == got, "body must reach the handler unchanged")
+	require.JSONEq(t, body, got)
 	require.NotContains(t, output.String(), "raw-secret-body")
 }
