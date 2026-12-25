@@ -23,9 +23,11 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/account"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
+	"github.com/iota-uz/iota-sdk/pkg/di"
 	"github.com/iota-uz/iota-sdk/pkg/filterq"
 	"github.com/iota-uz/iota-sdk/pkg/htmx"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
@@ -81,7 +83,7 @@ func (c *AccountController) Descriptor() application.ControllerDescriptor {
 		application.NavNode{
 			ID:       "core.account.password",
 			Parent:   "core.account",
-			TitleKey: "Account.ChangePassword.Title",
+			TitleKey: "Account.Security.Title",
 			Path:     c.basePath + "/password",
 			Surfaces: spotlightOnlySurface(),
 		},
@@ -107,8 +109,13 @@ func (c *AccountController) Register(r *mux.Router) {
 	getRouter := r.PathPrefix(c.basePath).Subrouter()
 	getRouter.Use(commonMiddleware...)
 	getRouter.HandleFunc("", c.Get).Methods(http.MethodGet)
-	getRouter.HandleFunc("/password", c.GetPassword).Methods(http.MethodGet)
+	getRouter.HandleFunc("/password", di.H(c.GetPassword)).Methods(http.MethodGet)
 	getRouter.HandleFunc("/sessions", c.GetSessions).Methods(http.MethodGet)
+
+	factorRouter := r.PathPrefix(c.basePath + "/2fa").Subrouter()
+	factorRouter.Use(commonMiddleware...)
+	factorRouter.Use(factorRequests())
+	factorRouter.HandleFunc("/{action:change|disable|codes}", di.H(c.manageFactor)).Methods(http.MethodPost)
 
 	setRouter := r.PathPrefix(c.basePath).Subrouter()
 	setRouter.Use(commonMiddleware...)
@@ -204,14 +211,27 @@ func (c *AccountController) Get(w http.ResponseWriter, r *http.Request) {
 	renderAccountTab(w, r, props.User, account.TabProfile, account.ProfileForm(props))
 }
 
-// GetPassword serves the «Password» tab.
-func (c *AccountController) GetPassword(w http.ResponseWriter, r *http.Request) {
-	u, err := composables.UseUser(r.Context())
+// GetPassword keeps the existing password URL for the security tab.
+func (c *AccountController) GetPassword(w http.ResponseWriter, r *http.Request, s *twofactor.TwoFactorService) {
+	u, err := c.userService.SessionUser(r.Context())
 	if err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
-	renderAccountTab(w, r, mappers.UserToViewModel(u), account.TabPassword, account.PasswordForm(account.PasswordPath, map[string]string{}))
+	status, err := s.GetStatus(r.Context(), u.ID())
+	if err != nil {
+		composables.UseLogger(r.Context()).WithError(err).Error("failed to load two-factor status")
+		renderAccountTab(w, r, mappers.UserToViewModel(u), account.TabPassword, account.PasswordForm(account.PasswordPath, map[string]string{}))
+		return
+	}
+	required, err := s.Required(r.Context(), u)
+	if err != nil {
+		composables.UseLogger(r.Context()).WithError(err).Error("failed to check enrollment retention")
+		required = true
+	}
+	renderAccountTab(w, r, mappers.UserToViewModel(u), account.TabPassword, account.Security(account.SecurityProps{
+		Enabled: status.Enabled, Required: required, Available: s.CanChange(u), Method: string(status.Method), Destination: maskedContact(u, status.Method), Remaining: status.RemainingRecoveryCodes, Since: status.EnabledAt.Format("02.01.2006"),
+	}))
 }
 
 // isAccountTabSwitch reports whether the request is a tab switch: htmx aims it

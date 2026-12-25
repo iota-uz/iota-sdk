@@ -17,6 +17,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
+	"github.com/iota-uz/iota-sdk/pkg/twofactor"
 )
 
 var (
@@ -54,6 +55,19 @@ func (s *UserService) Count(ctx context.Context, params *user.FindParams) (int64
 
 func (s *UserService) GetAll(ctx context.Context) ([]user.User, error) {
 	return s.repo.GetAll(ctx)
+}
+
+// SessionUser looks up only the owner of the current session, including pending sign-ins.
+func (s *UserService) SessionUser(ctx context.Context) (user.User, error) {
+	sess, err := composables.UseSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tenant, err := composables.UseTenantID(ctx)
+	if err != nil || tenant != sess.TenantID() {
+		return nil, composables.ErrForbidden
+	}
+	return s.repo.GetByID(ctx, sess.UserID())
 }
 
 func (s *UserService) GetByID(ctx context.Context, id uint) (user.User, error) {
@@ -192,6 +206,17 @@ func (s *UserService) performAdminUpdate(ctx context.Context, data user.User) (u
 	return updated, nil
 }
 
+// Both update paths use the contact from the row read under the user lock.
+func preserveFactorContact(data, current user.User) user.User {
+	if current.TwoFactorMethod() == twofactor.MethodSMS {
+		return data.SetPhone(current.Phone())
+	}
+	if current.TwoFactorMethod() == twofactor.MethodEmail {
+		return data.SetEmail(current.Email())
+	}
+	return data
+}
+
 func (s *UserService) UpdateSelf(ctx context.Context, data user.User) (user.User, error) {
 	currentUser, err := composables.UseUser(ctx)
 	if err != nil {
@@ -212,6 +237,7 @@ func (s *UserService) UpdateSelf(ctx context.Context, data user.User) (user.User
 		if err != nil {
 			return err
 		}
+		data = preserveFactorContact(data, latest)
 		data = data.
 			SetRoles(latest.Roles()).
 			SetPermissions(latest.Permissions()).

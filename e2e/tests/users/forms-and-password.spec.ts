@@ -134,6 +134,7 @@ test.describe('user form scalability and self-service password change', () => {
 			await login(page, email, oldPassword);
 			await login(otherPage, email, oldPassword);
 			await page.goto('/account/password');
+			await page.getByTestId('account-change-password').click();
 			await expect(page.getByTestId('change-password-form')).toBeVisible();
 
 			await page.getByTestId('current-password').fill(oldPassword);
@@ -169,7 +170,9 @@ test.describe('user form scalability and self-service password change', () => {
 			]);
 
 			await page.goto('/account');
-			await page.locator('[name="MiddleName"]').fill('Profile edit');
+			const middleName = page.locator('[name="MiddleName"]');
+			await page.locator('details', { has: middleName }).locator('summary').click();
+			await middleName.fill('Profile edit');
 			const profileResponse = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/account');
 			await page.locator('form[hx-post="/account"] [type="submit"]').click();
 			expect((await profileResponse).ok()).toBeTruthy();

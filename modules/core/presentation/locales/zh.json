@@ -48,7 +48,50 @@
     }
   },
   "Account": {
-    "Tabs": {"Label": "账户分区", "Profile": "个人资料", "Notifications": "通知", "Password": "密码", "Sessions": "会话"}, "Profile": {"Photo": {"Title": "头像", "DescText": "在应用中显示在您的姓名旁边。"}, "Personal": {"Title": "个人信息", "DescText": "同事看到的您的姓名。"}, "Contact": {"Title": "联系方式", "DescText": "联系您的方式。", "Locked": "如需更改邮箱或电话，请联系管理员。"}, "Preferences": {"Title": "偏好设置", "DescText": "界面语言。"}, "Unsaved": "有未保存的更改。", "FixErrors": "请修正标出的字段后再次保存。", "Saved": "个人资料已保存"},
+    "Security": {
+      "Title": "安全",
+      "Off": "仅使用密码保护登录",
+      "On": "使用密码和验证码保护登录",
+      "Intro": "启用双重验证后，仅凭密码无法登录。",
+      "LoginCode": "登录验证码",
+      "Options": "使用身份验证器、短信或电子邮件。",
+      "Later": "设置后可用。",
+      "Since": "启用双重验证的日期",
+      "Offline": "无需联网即可使用。",
+      "Remaining": "剩余恢复码",
+      "Required": "组织要求使用双重验证，无法关闭。",
+      "Then": "然后",
+      "Or": "或",
+      "SignOut": "更改密码后需要重新登录。",
+      "change": "更改验证方式",
+      "Connect": "启用",
+      "Unavailable": "此账户不可用",
+      "Codes": "恢复码",
+      "DisableTitle": "关闭双重验证",
+      "DisableHint": "只需密码即可登录。请用当前验证码确认。",
+      "disable": "关闭",
+      "Method": "方式",
+      "Code": "验证码",
+      "Current": "当前使用中",
+      "Manual": "手动输入密钥",
+      "NewCodes": "新恢复码",
+      "Download": "下载",
+      "Exit": "退出登录",
+      "ReplaceHint": "确认后原有恢复码将失效。",
+      "totp": "身份验证器",
+      "sms": "短信",
+      "email": "电子邮件",
+      "Copied": "已复制恢复码",
+      "Reissue": "生成新恢复码"
+    },
+    "Tabs": {
+      "Label": "账户分区",
+      "Profile": "个人信息",
+      "Notifications": "通知",
+      "Password": "密码",
+      "Sessions": "设备和会话"
+    },
+    "Profile": {"Photo": {"Title": "头像", "DescText": "在应用中显示在您的姓名旁边。"}, "Personal": {"Title": "个人信息", "DescText": "同事看到的您的姓名。"}, "Contact": {"Title": "联系方式", "DescText": "联系您的方式。", "Locked": "如需更改邮箱或电话，请联系管理员。"}, "Preferences": {"Title": "偏好设置", "DescText": "界面语言。"}, "Unsaved": "有未保存的更改。", "FixErrors": "请修正标出的字段后再次保存。", "Saved": "个人资料已保存"},
       "Notifications": {"NoChannels": "没有可用的通知渠道。", "Accounts": {"Title": "已连接的账户", "DescText": "在应用之外接收通知的账户。"},
         "Retry": "重试",
         "Title": "通知",
@@ -1550,6 +1593,22 @@
       "Unblocked": {
         "Title": "已解封用户",
         "Summary": "用户已被解除封禁"
+      },
+      "TwoFactorEnabled": {
+        "Title": "已启用双重验证",
+        "Summary": "已启用双重验证"
+      },
+      "TwoFactorChanged": {
+        "Title": "已更改验证方式",
+        "Summary": "已更改验证方式"
+      },
+      "TwoFactorDisabled": {
+        "Title": "已关闭双重验证",
+        "Summary": "已关闭双重验证"
+      },
+      "TwoFactorCodesReissued": {
+        "Title": "已重新生成恢复码",
+        "Summary": "已重新生成恢复码"
       },
       "PasswordChanged": {
         "Title": "已修改密码",

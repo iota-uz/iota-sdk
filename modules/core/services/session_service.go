@@ -132,17 +132,22 @@ func (s *SessionService) update(ctx context.Context, data session.Session, find 
 		if existing.IsRestricted() {
 			return session.ErrRestrictedSession
 		}
+		if existing.IsPending() && data.IsActive() && existing.IsExpired() {
+			return composables.ErrForbidden
+		}
 		if err := save(txCtx); err != nil {
 			return err
 		}
 		updatedEvent.Result, err = find(txCtx)
+		if err == nil && data.Status() == session.StatusActive && updatedEvent.Result.IsPending() {
+			return composables.ErrForbidden
+		}
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	s.publisher.Publish(updatedEvent)
-	return nil
+	return composables.AfterCommit(ctx, func() { s.publisher.Publish(updatedEvent) })
 }
 
 // Delete revokes a client credential, including credentials containing the reference prefix.
