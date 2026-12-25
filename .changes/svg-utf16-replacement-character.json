@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"upload.CheckSVG accepts a UTF-16 SVG that contains a literal U+FFFD (REPLACEMENT CHARACTER): surrogate pairing is checked on the UTF-16 code units, so only an unpaired surrogate is refused as malformed."}

@@ -45,6 +45,33 @@ func utf16WithBOM(s string) []byte {
 	return b.Bytes()
 }
 
+func utf16BEWithBOM(s string) []byte {
+	var b bytes.Buffer
+	b.Write([]byte{0xFE, 0xFF})
+	for _, u := range utf16.Encode([]rune(s)) {
+		_ = binary.Write(&b, binary.BigEndian, u)
+	}
+	return b.Bytes()
+}
+
+// utf16WithUnit is a UTF-16LE document with the first '*' in s replaced by the
+// raw code unit u, for unpaired surrogates utf16.Encode cannot produce.
+func utf16WithUnit(s string, u uint16) []byte {
+	units := utf16.Encode([]rune(s))
+	for i, c := range units {
+		if c == '*' {
+			units[i] = u
+			break
+		}
+	}
+	var b bytes.Buffer
+	b.Write([]byte{0xFF, 0xFE})
+	for _, c := range units {
+		_ = binary.Write(&b, binary.LittleEndian, c)
+	}
+	return b.Bytes()
+}
+
 func svgDoc(body string) string {
 	return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">` + body + `</svg>`
 }
@@ -69,6 +96,9 @@ func TestValidateSVG(t *testing.T) {
 		{"utf-8 bom", append([]byte{0xEF, 0xBB, 0xBF}, cleanIconSVG...), ""},
 		{"utf-16 with bom", utf16WithBOM(strings.Replace(cleanIconSVG, `encoding="UTF-8"`, `encoding="UTF-16"`, 1)), ""},
 		{"set of an ordinary attribute", []byte(svgDoc(`<set attributeName="fill" to="red"/>`)), ""},
+		{"utf-16le with a replacement character", utf16WithBOM(svgDoc("<title>a\uFFFDb</title>")), ""},
+		{"utf-16be with a replacement character", utf16BEWithBOM(svgDoc("<title>a\uFFFDb</title>")), ""},
+		{"utf-16 with a surrogate pair", utf16WithBOM(svgDoc("<title>a\U0001F600b</title>")), ""},
 
 		// Script.
 		{"script element", []byte(svgDoc(`<script>alert(1)</script>`)), RejectSVGUnsafe},
@@ -147,6 +177,9 @@ func TestValidateSVG(t *testing.T) {
 		{"undeclared entity", []byte(svgDoc(`<text>&nbsp;</text>`)), RejectSVGMalformed},
 		{"latin-1 bytes", []byte(svgDoc("<text>\xe9</text>")), RejectSVGMalformed},
 		{"declared us-ascii", []byte(`<?xml version="1.0" encoding="US-ASCII"?>` + svgDoc(``)), RejectSVGMalformed},
+		{"utf-16 unpaired high surrogate", utf16WithUnit(svgDoc("<title>a*b</title>"), 0xD800), RejectSVGMalformed},
+		{"utf-16 lone low surrogate", utf16WithUnit(svgDoc("<title>a*b</title>"), 0xDC00), RejectSVGMalformed},
+		{"utf-16 high surrogate at the end", utf16WithUnit(svgDoc("")+"*", 0xDBFF), RejectSVGMalformed},
 		{"declared foreign encoding", []byte(`<?xml version="1.0" encoding="ISO-8859-1"?>` + svgDoc(``)), RejectSVGMalformed},
 
 		// Resource bounds.

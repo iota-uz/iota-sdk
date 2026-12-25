@@ -286,13 +286,15 @@ func svgToUTF8(data []byte) ([]byte, bool, *svgViolation) {
 				units[i] = uint16(body[2*i])<<8 | uint16(body[2*i+1])
 			}
 		}
+		// Pairing is checked on the code units: utf16.Decode turns an unpaired
+		// surrogate into U+FFFD, which is also a legal character on its own.
+		if !validUTF16(units) {
+			return nil, false, svgMalformed("invalid UTF-16")
+		}
 		runes := utf16.Decode(units)
 		var b bytes.Buffer
 		b.Grow(len(runes))
 		for _, r := range runes {
-			if r == utf8.RuneError {
-				return nil, false, svgMalformed("invalid UTF-16")
-			}
 			b.WriteRune(r)
 		}
 		return b.Bytes(), true, nil
@@ -301,6 +303,22 @@ func svgToUTF8(data []byte) ([]byte, bool, *svgViolation) {
 		return nil, false, svgMalformed("not UTF-8 or UTF-16 with a byte order mark")
 	}
 	return data, false, nil
+}
+
+// validUTF16 reports whether every surrogate in units is a high surrogate
+// followed by a low one.
+func validUTF16(units []uint16) bool {
+	for i := 0; i < len(units); i++ {
+		u := rune(units[i])
+		if !utf16.IsSurrogate(u) {
+			continue
+		}
+		if u >= 0xDC00 || i+1 >= len(units) || units[i+1] < 0xDC00 || units[i+1] > 0xDFFF {
+			return false
+		}
+		i++
+	}
+	return true
 }
 
 func checkSVGElement(el xml.StartElement) *svgViolation {
