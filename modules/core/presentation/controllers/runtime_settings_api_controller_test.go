@@ -18,6 +18,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
+	"github.com/iota-uz/iota-sdk/pkg/entitlements"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	"github.com/iota-uz/iota-sdk/pkg/rbac"
 	"github.com/iota-uz/iota-sdk/pkg/runtimesettings"
@@ -31,11 +32,12 @@ import (
 const timeoutMinimumMessageID = "TestRuntimeSettings.TimeoutMinimum"
 
 type runtimeSettingsTestComponent struct {
-	defs []runtimesettings.Definition
+	feature composition.FeatureKey
+	defs    []runtimesettings.Definition
 }
 
 func (c runtimeSettingsTestComponent) Descriptor() composition.Descriptor {
-	return composition.Descriptor{Name: "test-runtime-settings"}
+	return composition.Descriptor{Name: "test-runtime-settings", Feature: c.feature}
 }
 
 func (c runtimeSettingsTestComponent) LocaleFS() []*embed.FS {
@@ -488,4 +490,37 @@ func TestRuntimeSettingsPage_GroupDeepLinkRendersTheTabbedScreen(t *testing.T) {
 
 	resp := suite.GET("/settings/runtime?group=insurance").Expect(t).Status(http.StatusOK)
 	resp.Contains("Setting groups").Contains("All groups").NotContains("Reason required")
+}
+
+func TestRuntimeSettingsStoredOverrideCannotRestoreExcludedFeature(t *testing.T) {
+	suite, fullStore := setupRuntimeSettingsAPITest(t, coreperms.RuntimeSettingsRead)
+	env := suite.Environment()
+	ctx := composables.WithTenantID(t.Context(), env.TenantID())
+	const key = "osago24.uzum_payouts"
+
+	_, err := env.Pool.Exec(ctx, `INSERT INTO public.runtime_settings (tenant_id, key, value_json) VALUES ($1, $2, 'true')`, env.TenantID(), key)
+	require.NoError(t, err)
+	current, err := fullStore.GetBool(ctx, key)
+	require.NoError(t, err)
+	require.True(t, current)
+
+	profile, err := entitlements.NewBuildProfile("starter", map[composition.FeatureKey]bool{"osago24": false})
+	require.NoError(t, err)
+	def, ok := fullStore.Registry().Get(key)
+	require.True(t, ok)
+	engine := composition.NewEngine()
+	require.NoError(t, engine.Register(runtimeSettingsTestComponent{
+		feature: "osago24",
+		defs:    []runtimesettings.Definition{def},
+	}))
+	build := composition.NewBuildContext(nil, composition.WithEntitlementPolicy(composition.NewEntitlementPolicy(profile, nil)))
+	container, err := engine.Compile(build)
+	require.NoError(t, err)
+	store := runtimesettings.NewStore(container.RuntimeSettingsRegistry(), env.Pool)
+
+	_, err = store.GetBool(ctx, key)
+	require.ErrorIs(t, err, runtimesettings.ErrKeyNotRegistered)
+	overrides, err := store.ListOverrides(ctx)
+	require.NoError(t, err)
+	require.Empty(t, overrides)
 }

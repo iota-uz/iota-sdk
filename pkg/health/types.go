@@ -7,11 +7,14 @@ import "time"
 type Status string
 
 const (
-	StatusHealthy  Status = "healthy"
-	StatusDegraded Status = "degraded"
-	StatusDown     Status = "down"
-	StatusDisabled Status = "disabled"
-	StatusUnknown  Status = "unknown"
+	StatusHealthy           Status = "healthy"
+	StatusDegraded          Status = "degraded"
+	StatusDown              Status = "down"
+	StatusDisabled          Status = "disabled"
+	StatusUnknown           Status = "unknown"
+	StatusPermittedByPolicy Status = "permitted_by_policy"
+	StatusDisabledByBuild   Status = "disabled_by_build"
+	StatusDisabledByLicense Status = "disabled_by_license"
 )
 
 // Capability describes an optional feature and its runtime health state.

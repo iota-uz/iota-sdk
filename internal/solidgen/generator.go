@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -20,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/iota-uz/iota-sdk/pkg/clienthost/solid"
+	"github.com/iota-uz/iota-sdk/pkg/entitlements"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -32,6 +34,7 @@ type Config struct {
 	ModuleRoot string
 	Catalog    string
 	Check      bool
+	Profile    *entitlements.BuildProfile
 }
 
 type Result struct {
@@ -42,11 +45,13 @@ type Result struct {
 type candidate struct {
 	goFile      string
 	line        int
+	column      int
 	source      string
 	generated   string
 	component   types.Type
 	packagePath string
 	methods     []method
+	feature     entitlements.FeatureKey
 }
 
 type method struct {
@@ -71,13 +76,14 @@ func Run(cfg Config) (Result, error) {
 	if !filepath.IsAbs(catalog) {
 		catalog = filepath.Join(root, catalog)
 	}
-	candidates, err := discover(root)
+	candidates, err := discover(root, cfg.Profile != nil)
 	if err != nil {
 		return Result{}, err
 	}
 	outputs := make(map[string][]byte, len(candidates)+1)
 	ids := make(map[string]string, len(candidates))
 	enumScopes := make(map[*types.Package]*types.Scope)
+	included := make([]candidate, 0, len(candidates))
 	for _, feature := range candidates {
 		id := solid.FeatureID(feature.packagePath, feature.source)
 		if previous, exists := ids[id]; exists {
@@ -89,8 +95,18 @@ func Run(cfg Config) (Result, error) {
 			return Result{}, fmt.Errorf("%s:%d: %w", feature.goFile, feature.line, err)
 		}
 		outputs[feature.generated] = []byte(contents)
+		if cfg.Profile != nil && feature.feature != "" {
+			enabled, declared := cfg.Profile.Lookup(feature.feature)
+			if !declared {
+				return Result{}, fmt.Errorf("%s:%d: feature %q is missing from build profile %q", feature.goFile, feature.line, feature.feature, cfg.Profile.Name())
+			}
+			if !enabled {
+				continue
+			}
+		}
+		included = append(included, feature)
 	}
-	catalogContents, err := emitCatalog(catalog, candidates)
+	catalogContents, err := emitCatalog(catalog, included)
 	if err != nil {
 		return Result{}, err
 	}
@@ -107,10 +123,10 @@ func Run(cfg Config) (Result, error) {
 		files = append(files, filepath.ToSlash(relative))
 	}
 	sort.Strings(files)
-	return Result{Features: len(candidates), Files: files}, nil
+	return Result{Features: len(included), Files: files}, nil
 }
 
-func discover(root string) ([]candidate, error) {
+func discover(root string, sealed bool) ([]candidate, error) {
 	byDirectory := make(map[string][]candidate)
 	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -145,7 +161,7 @@ func discover(root string) ([]candidate, error) {
 	sort.Strings(directories)
 	result := make([]candidate, 0)
 	for _, directory := range directories {
-		resolved, err := resolvePackage(directory, byDirectory[directory])
+		resolved, err := resolvePackage(directory, byDirectory[directory], sealed)
 		if err != nil {
 			return nil, err
 		}
@@ -216,13 +232,13 @@ func scanFile(file string) ([]candidate, error) {
 			scanErr = fmt.Errorf("%s:%d: solid.Import source is invalid: %w", file, position.Line, unquoteErr)
 			return false
 		}
-		position := set.Position(call.Pos())
+		position := set.PositionFor(call.Pos(), false)
 		clean := path.Clean(source)
 		if strings.TrimSpace(source) != source || !strings.HasPrefix(source, "./") || path.Ext(source) != ".tsx" || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || source != "./"+clean {
 			scanErr = fmt.Errorf("%s:%d: solid.Import source %q must be a clean relative ./path.tsx inside the declaring Go package", file, position.Line, source)
 			return false
 		}
-		result = append(result, candidate{goFile: file, line: position.Line, source: source})
+		result = append(result, candidate{goFile: file, line: position.Line, column: position.Column, source: source})
 		return true
 	})
 	if scanErr != nil {
@@ -231,7 +247,7 @@ func scanFile(file string) ([]candidate, error) {
 	return result, nil
 }
 
-func resolvePackage(directory string, candidates []candidate) ([]candidate, error) {
+func resolvePackage(directory string, candidates []candidate, sealed bool) ([]candidate, error) {
 	loaded, err := packages.Load(&packages.Config{
 		Dir:  directory,
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
@@ -276,7 +292,11 @@ func resolvePackage(directory string, candidates []candidate) ([]candidate, erro
 			aliases := aliasesByFile[file]
 			ast.Inspect(syntax, func(current ast.Node) bool {
 				call, ok := current.(*ast.CallExpr)
-				if !ok || pkg.Fset.Position(call.Pos()).Line != candidate.line || genericCallName(call.Fun, aliases) != "Import" {
+				if !ok || genericCallName(call.Fun, aliases) != "Import" {
+					return true
+				}
+				position := pkg.Fset.PositionFor(call.Pos(), false)
+				if position.Line != candidate.line || position.Column != candidate.column {
 					return true
 				}
 				typeExpressions := genericTypeArguments(call.Fun)
@@ -284,11 +304,11 @@ func resolvePackage(directory string, candidates []candidate) ([]candidate, erro
 					return false
 				}
 				candidate.component = pkg.TypesInfo.TypeOf(typeExpressions[0])
-				candidate.methods, err = resolveMethods(pkg, call, aliases)
-				if err != nil {
-					return false
+				candidate.feature, err = resolveFeature(pkg, call, sealed)
+				if err == nil {
+					candidate.methods, err = resolveMethods(pkg, call, aliases)
 				}
-				matched = true
+				matched = err == nil
 				return false
 			})
 			if err != nil {
@@ -300,6 +320,52 @@ func resolvePackage(directory string, candidates []candidate) ([]candidate, erro
 		}
 	}
 	return candidates, nil
+}
+
+func resolveFeature(pkg *packages.Package, importCall *ast.CallExpr, sealed bool) (entitlements.FeatureKey, error) {
+	var feature entitlements.FeatureKey
+	for _, argument := range importCall.Args[1:] {
+		switch option := solidOptionName(pkg.TypesInfo, argument); option {
+		case "WithFeature":
+			if feature != "" {
+				return "", errors.New("solid.Import can declare WithFeature only once")
+			}
+			call := argument.(*ast.CallExpr)
+			if len(call.Args) != 1 {
+				return "", errors.New("solid.WithFeature requires one feature key")
+			}
+			value := pkg.TypesInfo.Types[call.Args[0]].Value
+			if value == nil || value.Kind() != constant.String {
+				return "", errors.New("solid.WithFeature requires a constant feature key")
+			}
+			feature = entitlements.FeatureKey(constant.StringVal(value))
+			if !feature.Valid() {
+				return "", fmt.Errorf("solid.WithFeature: invalid feature key %q", feature)
+			}
+		case "WithRPC":
+		default:
+			if sealed {
+				return "", errors.New("a build profile requires direct solid.WithFeature or solid.WithRPC options")
+			}
+		}
+	}
+	return feature, nil
+}
+
+func solidOptionName(info *types.Info, argument ast.Expr) string {
+	call, ok := argument.(*ast.CallExpr)
+	if !ok {
+		return ""
+	}
+	function, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return ""
+	}
+	object, ok := info.Uses[function.Sel].(*types.Func)
+	if !ok || object.Pkg() == nil || object.Pkg().Path() != solidImportPath {
+		return ""
+	}
+	return object.Name()
 }
 
 func resolveMethods(pkg *packages.Package, importCall *ast.CallExpr, aliases map[string]struct{}) ([]method, error) {
