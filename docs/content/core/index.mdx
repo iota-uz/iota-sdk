@@ -273,6 +273,47 @@ Configure during registration via **`core.ModuleOptions`** (passed to `core.NewC
 
 The sidebar shows navigation items only to users who have at least one role; users with no roles see no sidebar nav items. The Settings link defaults to `/settings/logo`.
 
+### Profile contacts and two-factor delivery
+
+Use `core.ModuleOptions.ContactEligibility` when the application stores
+placeholder contacts. The predicate receives `MethodEmail` with the email
+address or `MethodSMS` with the phone number as digits. Core treats a rejected
+contact as unavailable in the profile and 2FA. Saving other profile fields
+preserves the stored contact. A TOTP label falls back to the user's ID if the
+email is unavailable, and an enrolled user whose OTP contact becomes
+unavailable can sign in with a recovery code.
+
+Pass an application sender through `TwoFactorOTPSender` and select the methods
+available for enrollment through `TwoFactorMethods`. Both password sign-in
+with required enrollment and the Core setup routes use this list. The options
+also work with voluntary enrollment.
+
+```go
+import (
+    "strings"
+
+    "github.com/iota-uz/iota-sdk/modules/core"
+    "github.com/iota-uz/iota-sdk/pkg/twofactor"
+)
+
+// Include this component in the application's composition in place of its
+// default Core component. appSMSSender implements twofactor.OTPSender.
+coreComponent := core.NewComponent(&core.ModuleOptions{
+    ContactEligibility: func(method twofactor.Method, address string) bool {
+        return method != twofactor.MethodEmail || !strings.HasSuffix(address, "@internal.example")
+    },
+    TwoFactorMethods:    []twofactor.Method{twofactor.MethodSMS},
+    TwoFactorOTPSender: appSMSSender,
+})
+```
+
+The custom sender handles all OTP channels in use, including delivery to
+already enrolled users. Use `twofactor.NewCompositeSender` when separate
+providers handle SMS and email. A nil method list uses the deployment
+configuration and an empty list disables new enrollment. Eligibility and
+sender options default to Core's existing behavior when left unset. Core
+requires an active history writer for enrollment.
+
 ### Environment Variables
 
 | Variable | Purpose |

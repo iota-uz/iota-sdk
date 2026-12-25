@@ -14,6 +14,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/account"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/di"
@@ -24,10 +25,16 @@ import (
 
 // AccountNotificationsController is the «Notifications» section of the
 // profile: the person's channels and linked accounts (Telegram).
-type AccountNotificationsController struct{}
+type AccountNotificationsController struct {
+	contactEligibility twofactor.ContactEligibility
+}
 
 func NewAccountNotificationsController() application.Controller {
-	return &AccountNotificationsController{}
+	return NewAccountNotificationsControllerWithContactEligibility(nil)
+}
+
+func NewAccountNotificationsControllerWithContactEligibility(eligible twofactor.ContactEligibility) application.Controller {
+	return &AccountNotificationsController{contactEligibility: eligible}
 }
 
 func (c *AccountNotificationsController) Descriptor() application.ControllerDescriptor {
@@ -119,7 +126,7 @@ func (c *AccountNotificationsController) render(w http.ResponseWriter, r *http.R
 			RenderForbidden(w, r)
 			return
 		}
-		renderAccountTab(w, r, mappers.UserToViewModel(u), account.TabNotifications, account.Notifications(props))
+		renderAccountTab(w, r, mappers.UserToViewModel(u), account.TabNotifications, account.Notifications(props), c.contactEligibility)
 		return
 	}
 	component := account.Notifications(props)

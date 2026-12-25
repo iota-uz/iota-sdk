@@ -33,8 +33,12 @@ func WithManagement(m Management) ServiceOption {
 type EnrollmentMethods []tf.Method
 
 func (methods EnrollmentMethods) CanEnroll(u user.User) bool {
+	return methods.CanEnrollWith(u, nil)
+}
+
+func (methods EnrollmentMethods) CanEnrollWith(u user.User, eligible ContactEligibility) bool {
 	for _, m := range methods {
-		if eligible(u, m) {
+		if eligible.allowsMethod(u, m) {
 			return true
 		}
 	}
@@ -64,11 +68,38 @@ func (s *TwoFactorService) Available(u user.User, m tf.Method) bool {
 	if s.methods != nil && !s.methods[m] {
 		return false
 	}
-	return eligible(u, m)
+	return s.contactEligibility.allowsMethod(u, m)
 }
 
-func eligible(u user.User, m tf.Method) bool {
-	return m == tf.MethodTOTP || contact(u, m) != ""
+// ContactEligibility reports whether a stored or proposed email or phone is
+// usable. The method identifies the contact kind. Nil accepts nonempty values.
+type ContactEligibility func(method tf.Method, address string) bool
+
+func (eligible ContactEligibility) allowsMethod(u user.User, method tf.Method) bool {
+	return method == tf.MethodTOTP || eligible.Contact(u, method) != ""
+}
+
+func (eligible ContactEligibility) Allows(method tf.Method, address string) bool {
+	return address != "" && (eligible == nil || eligible(method, address))
+}
+
+func (eligible ContactEligibility) Contact(u user.User, method tf.Method) string {
+	address := contact(u, method)
+	if eligible.Allows(method, address) {
+		return address
+	}
+	return ""
+}
+
+func (s *TwoFactorService) Contact(u user.User, method tf.Method) string {
+	return s.contactEligibility.Contact(u, method)
+}
+
+// PrimaryAvailable checks the enrolled contact independently of which methods
+// are open for new enrollments.
+func (s *TwoFactorService) PrimaryAvailable(u user.User) bool {
+	method := u.TwoFactorMethod()
+	return (method != tf.MethodSMS && method != tf.MethodEmail) || s.Contact(u, method) != ""
 }
 
 func (s *TwoFactorService) CanChange(u user.User) bool {
@@ -154,6 +185,15 @@ func (s *TwoFactorService) ChallengeFor(ctx context.Context, id string, method t
 	s.challengesMu.RUnlock()
 	if c == nil || c.Method != method || c.Owner.ID != sess.UserID() || c.Owner.Tenant != sess.TenantID() || c.Owner.Session != sessionDigest(ctx) {
 		return nil, tf.ErrInvalidCode
+	}
+	if s.contactEligibility != nil && method != tf.MethodTOTP {
+		u, err := s.userRepo.GetByID(ctx, sess.UserID())
+		if err != nil {
+			return nil, err
+		}
+		if !s.currentChallenge(ctx, u, c) {
+			return nil, tf.ErrInvalidCode
+		}
 	}
 	return s.GetSetupChallenge(id)
 }
@@ -306,7 +346,7 @@ func (s *TwoFactorService) VerifyLogin(ctx context.Context, id uint, code string
 		if err != nil {
 			return err
 		}
-		if binding(tx, latest) != owner {
+		if binding(tx, latest) != owner || (!recovery && !s.PrimaryAvailable(latest)) {
 			return composables.ErrForbidden
 		}
 		if recovery {

@@ -63,6 +63,14 @@ import (
 var LocaleFiles embed.FS
 
 type ModuleOptions struct {
+	// ContactEligibility filters contacts in the account profile and two-factor flows.
+	ContactEligibility coreservices2fa.ContactEligibility
+	// TwoFactorMethods overrides the methods available for new enrollment.
+	// Nil uses the configured defaults. An empty slice disables new enrollment.
+	TwoFactorMethods coreservices2fa.EnrollmentMethods
+	// TwoFactorOTPSender replaces the OTP sender for all enabled OTP channels.
+	TwoFactorOTPSender pkgtwofactor.OTPSender
+
 	// DisableNotificationWorker leaves durable jobs for a dedicated worker process.
 	// It also keeps core's fallback outbox dispatcher stopped.
 	DisableNotificationWorker bool
@@ -424,8 +432,8 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, services.NewRoleQueryService)
 	composition.ProvideFunc(builder, services.NewExcelExportService)
 	composition.ProvideFunc(builder, newCoreAuthService)
-	composition.ProvideFunc(builder, coreEnrollmentMethods)
-	composition.ProvideFunc(builder, newCoreAuthFlowService)
+	composition.ProvideFunc(builder, c.coreEnrollmentMethods)
+	composition.ProvideFunc(builder, c.newCoreAuthFlowService)
 	composition.ProvideFunc(builder, services.NewCurrencyService)
 	composition.ProvideFunc(builder, services.NewRoleService)
 	composition.ProvideFunc(builder, services.NewPermissionService)
@@ -434,7 +442,7 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, services.NewUserPositionService)
 	composition.ProvideFunc(builder, services.NewOrgQueryService)
 	composition.ProvideFunc(builder, services.NewTwoFactorManagement)
-	composition.ProvideFunc(builder, newCoreTwoFactorService)
+	composition.ProvideFunc(builder, c.newCoreTwoFactorService)
 
 	// ----- Event handlers -----
 	// Revoke active sessions whenever a user's password changes so that
@@ -636,8 +644,8 @@ func (c *component) Build(builder *composition.Builder) error {
 				controllers.NewLoginControllerWithBrowserSessions(authService, authFlowService, browserSessions, httpCfg, cookiesCfg, headersCfg, googleCfg, opts.LoginControllerOptions),
 				controllers.NewTwoFactorSetupController(twoFactorService, sessionService, userService, httpCfg, sessionCfg, browserSessions),
 				controllers.NewTwoFactorVerifyController(twoFactorService, sessionService, userService, httpCfg, sessionCfg, browserSessions),
-				controllers.NewAccountController(app, userService, tenantService, uploadService, sessionService, cookiesCfg),
-				controllers.NewAccountNotificationsController(),
+				controllers.NewAccountControllerWithContactEligibility(app, userService, tenantService, uploadService, sessionService, cookiesCfg, opts.ContactEligibility),
+				controllers.NewAccountNotificationsControllerWithContactEligibility(opts.ContactEligibility),
 				controllers.NewLogoutController(httpCfg, browserSessions),
 				controllers.NewOnboardingController(app, userService, uploadService, browserSessions),
 				controllers.NewUploadController(uploadService, uploadsCfg),
@@ -747,22 +755,26 @@ func newCoreUserService(
 	return services.NewUserService(repo, validators.NewUserValidator(repo), bus, sessionService, policy, historyWriter)
 }
 
-func newCoreAuthFlowService(
+func (c *component) newCoreAuthFlowService(
 	auth *services.AuthService, sessions *services.SessionService,
 	httpCfg *httpconfig.Config, cookieCfg *cookies.Config, appCfg *appconfig.Config,
 	browser *services.BrowserSessionService, methods coreservices2fa.EnrollmentMethods,
 ) *services.AuthFlowService {
 	flow := services.NewAuthFlowServiceWithBrowserSessions(auth, sessions, httpCfg, cookieCfg, appCfg, browser)
 	flow.SetEnrollmentMethods(methods)
+	flow.SetEnrollmentContactEligibility(c.options.ContactEligibility)
 	return flow
 }
 
-func coreEnrollmentMethods(
+func (c *component) coreEnrollmentMethods(
 	appCfg *appconfig.Config, cfg *twofactorconfig.Config,
 	smtp *smtpconfig.Config, twilio *twilioconfig.Config, writer history.Writer,
 ) coreservices2fa.EnrollmentMethods {
 	if writer == history.Disabled() {
 		return coreservices2fa.EnrollmentMethods{}
+	}
+	if c.options.TwoFactorMethods != nil {
+		return slices.Clone(c.options.TwoFactorMethods)
 	}
 	if appCfg.EnableTestEndpoints {
 		return coreservices2fa.EnrollmentMethods{pkgtwofactor.MethodTOTP, pkgtwofactor.MethodSMS, pkgtwofactor.MethodEmail}
@@ -787,7 +799,7 @@ func coreEnrollmentMethods(
 
 // newCoreTwoFactorService bootstraps the 2FA service from typed configs.
 // All values flow through the DI graph; no calls to configuration.Use().
-func newCoreTwoFactorService(
+func (c *component) newCoreTwoFactorService(
 	management coreservices2fa.Management,
 	methods coreservices2fa.EnrollmentMethods,
 	otpRepo twofactorentity.OTPRepository,
@@ -808,7 +820,7 @@ func newCoreTwoFactorService(
 	}
 	if !appCfg.EnableTestEndpoints &&
 		appCfg.IsProduction() &&
-		twoFactorCfg.Enabled &&
+		(twoFactorCfg.Enabled || slices.Contains(methods, pkgtwofactor.MethodTOTP)) &&
 		twoFactorCfg.EncryptionKey == "" {
 		return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("TOTP encryption key is required in production"))
 	}
@@ -825,6 +837,8 @@ func newCoreTwoFactorService(
 
 	var otpSender pkgtwofactor.OTPSender
 	switch {
+	case c.options.TwoFactorOTPSender != nil:
+		otpSender = c.options.TwoFactorOTPSender
 	case appCfg.EnableTestEndpoints:
 		otpSender = pkgtwofactor.NewNoopSender()
 	case appCfg.Env().IsDeployed():
@@ -862,6 +876,7 @@ func newCoreTwoFactorService(
 		userRepo,
 		coreservices2fa.WithManagement(management),
 		coreservices2fa.WithMethods(methods...),
+		coreservices2fa.WithContactEligibility(c.options.ContactEligibility),
 		coreservices2fa.WithIssuer(twoFactorCfg.TOTPIssuer),
 		coreservices2fa.WithOTPLength(twoFactorCfg.OTP.CodeLength),
 		coreservices2fa.WithOTPExpiry(time.Duration(twoFactorCfg.OTP.TTLSeconds)*time.Second),

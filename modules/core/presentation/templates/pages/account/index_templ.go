@@ -183,8 +183,8 @@ func ProfileForm(props *ProfilePageProps) templ.Component {
 		pageCtx := composables.UsePageCtx(ctx)
 		current, _ := composables.UseUser(ctx)
 		isUpdatable := composables.CanUser(ctx, permissions.UserUpdate) == nil
-		isEmailDisabled := props.StoredEmail != "" && (!isUpdatable || current != nil && current.TwoFactorMethod() == "email")
-		isPhoneDisabled := props.StoredPhone != "" && (!isUpdatable || current != nil && current.TwoFactorMethod() == "sms")
+		isEmailDisabled := (props.StoredEmail != "" && !isUpdatable) || (current != nil && current.TwoFactorMethod() == "email")
+		isPhoneDisabled := (props.StoredPhone != "" && !isUpdatable) || (current != nil && current.TwoFactorMethod() == "sms")
 		uploads := []*viewmodels.Upload{}
 		if props.User.Avatar != nil {
 			uploads = []*viewmodels.Upload{props.User.Avatar}

@@ -20,8 +20,9 @@ import (
 // TwoFactorService orchestrates two-factor authentication operations
 // It acts as a facade over TOTP, OTP, and Recovery code services
 type TwoFactorService struct {
-	management Management
-	methods    map[pkgtf.Method]bool
+	management         Management
+	contactEligibility ContactEligibility
+	methods            map[pkgtf.Method]bool
 	// Repositories
 	otpRepo          twofactor.OTPRepository
 	recoveryCodeRepo twofactor.RecoveryCodeRepository
@@ -169,10 +170,7 @@ func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method p
 		}
 
 		// Generate QR code URL
-		accountName := contact(u, pkgtf.MethodEmail)
-		if accountName == "" {
-			accountName = fmt.Sprintf("user-%d", userID)
-		}
+		accountName := s.accountName(u)
 		qrURL, err := s.totpService.GenerateQRCodeURL(accountName, secret)
 		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate QR URL: %w", err))
@@ -202,62 +200,25 @@ func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method p
 			ExpiresAt:   expiresAt,
 		}
 
-	case pkgtf.MethodSMS:
-		// Get user's phone number
-		phone := u.Phone()
-		if phone == nil || phone.Value() == "" {
-			return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("user has no phone number configured"))
-		}
-
-		// Generate and send OTP
-		_, otpExpiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelSMS, phone.Value(), otpKey(ctx, userID, "setup", phone.Value()))
+	case pkgtf.MethodSMS, pkgtf.MethodEmail:
+		destination := contact(u, method)
+		_, otpExpiresAt, err := s.otpService.generate(ctx, userID, pkgtf.OTPChannel(method), destination, otpKey(ctx, userID, "setup", destination))
 		if err != nil {
-			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate SMS OTP: %w", err))
+			return nil, serrors.Wrap(op, err)
 		}
 
-		// Store challenge data
 		challengeID := s.remember(&setupChallengeData{
 			Owner:       owner,
 			RecoveryID:  recoveryID,
 			Method:      method,
 			ExpiresAt:   expiresAt,
-			Destination: phone.Value(),
+			Destination: destination,
 		})
-
 		challenge = &SetupChallenge{
 			ChallengeID: challengeID,
 			Method:      method,
 			ExpiresAt:   otpExpiresAt,
-			Destination: phone.Value(),
-		}
-
-	case pkgtf.MethodEmail:
-		// Get user's email
-		email := contact(u, pkgtf.MethodEmail)
-		if email == "" {
-			return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("user has no email configured"))
-		}
-
-		// Generate and send OTP
-		_, otpExpiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelEmail, email, otpKey(ctx, userID, "setup", email))
-		if err != nil {
-			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate email OTP: %w", err))
-		}
-
-		// Store challenge data
-		challengeID := s.remember(&setupChallengeData{
-			Owner:       owner,
-			RecoveryID:  recoveryID,
-			Method:      method,
-			ExpiresAt:   expiresAt,
-			Destination: email,
-		})
-
-		challenge = &SetupChallenge{
-			ChallengeID: challengeID,
-			Method:      method,
-			ExpiresAt:   otpExpiresAt,
-			Destination: email,
+			Destination: destination,
 		}
 
 	case pkgtf.MethodBackupCodes:
@@ -333,8 +294,13 @@ func (s *TwoFactorService) ConfirmSetupAndActivate(ctx context.Context, userID u
 		encryptedSecret = encrypted
 
 	case pkgtf.MethodSMS, pkgtf.MethodEmail:
-		// Validate OTP code
-		var err error
+		u, err := s.userRepo.GetByID(ctx, userID)
+		if err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
+		if !s.currentChallenge(ctx, u, challengeData) {
+			return nil, composables.ErrForbidden
+		}
 		otpID, err = s.otpService.match(ctx, userID, otpKey(ctx, userID, "setup", challengeData.Destination), code)
 		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to validate OTP: %w", err))
@@ -362,7 +328,7 @@ func (s *TwoFactorService) ConfirmSetupAndActivate(ctx context.Context, userID u
 			return serrors.New(serrors.NotFound, "").WithOp(op).WithCause(fmt.Errorf("failed to get user: %w", err))
 		}
 
-		if binding(txCtx, u) != challengeData.Owner || !s.Available(u, challengeData.Method) || contact(u, challengeData.Method) != challengeData.Destination {
+		if !s.currentChallenge(txCtx, u, challengeData) {
 			return composables.ErrForbidden
 		}
 		if otpID != 0 {
@@ -457,48 +423,21 @@ func (s *TwoFactorService) BeginVerification(ctx context.Context, userID uint) (
 			Method:      method,
 		}
 
-	case pkgtf.MethodSMS:
-		// Get user's phone number
-		phoneVO := u.Phone()
-		if phoneVO == nil {
-			return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("user has no phone number configured"))
+	case pkgtf.MethodSMS, pkgtf.MethodEmail:
+		destination := s.Contact(u, method)
+		if destination == "" {
+			return nil, serrors.Wrap(op, pkgtf.ErrMethodNotSupported)
 		}
-		phone := phoneVO.Value()
-		if phone == "" {
-			return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("user has no phone number configured"))
-		}
-
-		// Generate and send OTP
-		_, expiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelSMS, phone, otpKey(ctx, userID, "verify", phone))
+		_, expiresAt, err := s.otpService.generate(ctx, userID, pkgtf.OTPChannel(method), destination, otpKey(ctx, userID, "verify", destination))
 		if err != nil {
-			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate SMS OTP: %w", err))
+			return nil, serrors.Wrap(op, err)
 		}
 
 		challenge = &VerifyChallenge{
-			ChallengeID: uuid.New().String(),
+			ChallengeID: uuid.NewString(),
 			Method:      method,
 			ExpiresAt:   &expiresAt,
-			Destination: phone,
-		}
-
-	case pkgtf.MethodEmail:
-		// Get user's email
-		email := contact(u, pkgtf.MethodEmail)
-		if email == "" {
-			return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("user has no email configured"))
-		}
-
-		// Generate and send OTP
-		_, expiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelEmail, email, otpKey(ctx, userID, "verify", email))
-		if err != nil {
-			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate email OTP: %w", err))
-		}
-
-		challenge = &VerifyChallenge{
-			ChallengeID: uuid.New().String(),
-			Method:      method,
-			ExpiresAt:   &expiresAt,
-			Destination: email,
+			Destination: destination,
 		}
 
 	case pkgtf.MethodBackupCodes:
@@ -554,24 +493,12 @@ func (s *TwoFactorService) Verify(ctx context.Context, userID uint, code string)
 			return serrors.Wrap(op, pkgtf.ErrInvalidCode)
 		}
 
-	case pkgtf.MethodSMS:
-		// Validate SMS OTP
-		phoneVO := u.Phone()
-		if phoneVO == nil {
-			return serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("user has no phone number configured"))
+	case pkgtf.MethodSMS, pkgtf.MethodEmail:
+		destination := s.Contact(u, method)
+		if destination == "" {
+			return serrors.Wrap(op, pkgtf.ErrMethodNotSupported)
 		}
-		phone := phoneVO.Value()
-		if phone == "" {
-			return serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("user has no phone number configured"))
-		}
-		if err := s.otpService.validate(ctx, userID, otpKey(ctx, userID, "verify", phone), code); err != nil {
-			return serrors.Wrap(op, err)
-		}
-
-	case pkgtf.MethodEmail:
-		// Validate email OTP
-		email := contact(u, pkgtf.MethodEmail)
-		if err := s.otpService.validate(ctx, userID, otpKey(ctx, userID, "verify", email), code); err != nil {
+		if err := s.otpService.validate(ctx, userID, otpKey(ctx, userID, "verify", destination), code); err != nil {
 			return serrors.Wrap(op, err)
 		}
 
@@ -772,13 +699,38 @@ func (s *TwoFactorService) ResendSetupOTP(ctx context.Context, challengeID strin
 		return time.Time{}, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(fmt.Errorf("unknown method: %s", challengeData.Method))
 	}
 
-	// Resend OTP
+	u, err := s.userRepo.GetByID(ctx, challengeData.Owner.ID)
+	if err != nil {
+		return time.Time{}, serrors.Wrap(op, err)
+	}
+	if !s.currentChallenge(ctx, u, challengeData) {
+		return time.Time{}, composables.ErrForbidden
+	}
+
 	_, expiresAt, err := s.otpService.generate(ctx, challengeData.Owner.ID, channel, challengeData.Destination, otpKey(ctx, challengeData.Owner.ID, "setup", challengeData.Destination))
 	if err != nil {
 		return time.Time{}, serrors.Wrap(op, fmt.Errorf("failed to resend OTP: %w", err))
 	}
 
 	return expiresAt, nil
+}
+
+func (s *TwoFactorService) accountName(u user.User) string {
+	if email := s.Contact(u, pkgtf.MethodEmail); email != "" {
+		return email
+	}
+	return accountIdentifier(u.ID())
+}
+
+func accountIdentifier(userID uint) string {
+	return fmt.Sprintf("user-%d", userID)
+}
+
+func (s *TwoFactorService) currentChallenge(ctx context.Context, u user.User, challenge *setupChallengeData) bool {
+	if binding(ctx, u) != challenge.Owner || !s.Available(u, challenge.Method) {
+		return false
+	}
+	return s.Contact(u, challenge.Method) == challenge.Destination
 }
 
 // GetSetupChallenge retrieves the challenge data for a setup flow.
@@ -820,6 +772,10 @@ func (s *TwoFactorService) GetSetupChallenge(challengeID string) (*SetupChalleng
 		// Regenerate QR code PNG for display
 		secret := challengeData.Secret
 		accountName := challengeData.AccountName
+		fallback := accountIdentifier(challengeData.Owner.ID)
+		if accountName != fallback && !s.contactEligibility.Allows(pkgtf.MethodEmail, accountName) {
+			accountName = fallback
+		}
 
 		qrPNG, err := s.totpService.GenerateQRCodePNG(accountName, secret, s.qrCodeSize)
 		if err != nil {
@@ -840,6 +796,9 @@ func (s *TwoFactorService) GetSetupChallenge(challengeID string) (*SetupChalleng
 		}, nil
 
 	case pkgtf.MethodSMS, pkgtf.MethodEmail:
+		if !s.contactEligibility.Allows(challengeData.Method, challengeData.Destination) {
+			return nil, serrors.Wrap(op, pkgtf.ErrMethodNotSupported)
+		}
 		// Return OTP challenge data with destination
 		return &SetupChallenge{
 			ChallengeID: challengeID,

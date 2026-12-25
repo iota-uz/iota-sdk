@@ -17,9 +17,11 @@ import (
 	"github.com/iota-uz/iota-sdk/components/scaffold/filterbuilder"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/phone"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/mappers"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/account"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
@@ -35,16 +37,18 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/repo"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/iota-uz/iota-sdk/pkg/serrors/serrorhttp"
+	tf "github.com/iota-uz/iota-sdk/pkg/twofactor"
 )
 
 type AccountController struct {
-	app            application.Application
-	userService    *services.UserService
-	tenantService  *services.TenantService
-	uploadService  *services.UploadService
-	sessionService *services.SessionService
-	cfg            *cookies.Config
-	basePath       string
+	app                application.Application
+	userService        *services.UserService
+	tenantService      *services.TenantService
+	uploadService      *services.UploadService
+	sessionService     *services.SessionService
+	cfg                *cookies.Config
+	basePath           string
+	contactEligibility twofactor.ContactEligibility
 }
 
 func NewAccountController(
@@ -55,14 +59,27 @@ func NewAccountController(
 	sessionService *services.SessionService,
 	cfg *cookies.Config,
 ) application.Controller {
+	return NewAccountControllerWithContactEligibility(app, userService, tenantService, uploadService, sessionService, cfg, nil)
+}
+
+func NewAccountControllerWithContactEligibility(
+	app application.Application,
+	userService *services.UserService,
+	tenantService *services.TenantService,
+	uploadService *services.UploadService,
+	sessionService *services.SessionService,
+	cfg *cookies.Config,
+	eligible twofactor.ContactEligibility,
+) application.Controller {
 	return &AccountController{
-		app:            app,
-		userService:    userService,
-		tenantService:  tenantService,
-		uploadService:  uploadService,
-		sessionService: sessionService,
-		cfg:            cfg,
-		basePath:       "/account",
+		app:                app,
+		userService:        userService,
+		tenantService:      tenantService,
+		uploadService:      uploadService,
+		sessionService:     sessionService,
+		cfg:                cfg,
+		basePath:           "/account",
+		contactEligibility: eligible,
 	}
 }
 
@@ -183,6 +200,12 @@ func (c *AccountController) profileProps(u *viewmodels.User, errors map[string]s
 	if errors == nil {
 		errors = map[string]string{}
 	}
+	if !c.contactEligibility.Allows(tf.MethodEmail, u.Email) {
+		u.Email = ""
+	}
+	if c.contactEligibility != nil && !c.contactEligibility.Allows(tf.MethodSMS, phone.Strip(u.Phone)) {
+		u.Phone = ""
+	}
 	return &account.ProfilePageProps{
 		PostPath: c.basePath,
 		User:     u,
@@ -208,7 +231,7 @@ func (c *AccountController) Get(w http.ResponseWriter, r *http.Request) {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
-	renderAccountTab(w, r, props.User, account.TabProfile, account.ProfileForm(props))
+	renderAccountTab(w, r, props.User, account.TabProfile, account.ProfileForm(props), c.contactEligibility)
 }
 
 // GetPassword keeps the existing password URL for the security tab.
@@ -221,7 +244,7 @@ func (c *AccountController) GetPassword(w http.ResponseWriter, r *http.Request, 
 	status, err := s.GetStatus(r.Context(), u.ID())
 	if err != nil {
 		composables.UseLogger(r.Context()).WithError(err).Error("failed to load two-factor status")
-		renderAccountTab(w, r, mappers.UserToViewModel(u), account.TabPassword, account.PasswordForm(account.PasswordPath, map[string]string{}))
+		renderAccountTab(w, r, mappers.UserToViewModel(u), account.TabPassword, account.PasswordForm(account.PasswordPath, map[string]string{}), c.contactEligibility)
 		return
 	}
 	required, err := s.Required(r.Context(), u)
@@ -230,8 +253,8 @@ func (c *AccountController) GetPassword(w http.ResponseWriter, r *http.Request, 
 		required = true
 	}
 	renderAccountTab(w, r, mappers.UserToViewModel(u), account.TabPassword, account.Security(account.SecurityProps{
-		Enabled: status.Enabled, Required: required, Available: s.CanChange(u), Method: string(status.Method), Destination: maskedContact(u, status.Method), Remaining: status.RemainingRecoveryCodes, Since: status.EnabledAt.Format("02.01.2006"),
-	}))
+		Enabled: status.Enabled, Required: required, Available: s.CanChange(u), Method: string(status.Method), Destination: maskedDestination(s.Contact(u, status.Method), status.Method), Remaining: status.RemainingRecoveryCodes, Since: status.EnabledAt.Format("02.01.2006"),
+	}), c.contactEligibility)
 }
 
 // isAccountTabSwitch reports whether the request is a tab switch: htmx aims it
@@ -243,12 +266,13 @@ func isAccountTabSwitch(r *http.Request) bool {
 
 // renderAccountTab answers with the tab alone on a tab switch and with the
 // whole account page otherwise.
-func renderAccountTab(w http.ResponseWriter, r *http.Request, u *viewmodels.User, tab account.Tab, content templ.Component) {
+func renderAccountTab(w http.ResponseWriter, r *http.Request, u *viewmodels.User, tab account.Tab, content templ.Component, eligible twofactor.ContactEligibility) {
 	if isAccountTabSwitch(r) {
 		templ.Handler(account.TabContent(tab, content)).ServeHTTP(w, r)
 		return
 	}
-	templ.Handler(account.Page(account.ShellProps{User: u, Active: tab}, content)).ServeHTTP(w, r)
+	ctx := layouts.WithContactEligibility(r.Context(), eligible)
+	templ.Handler(account.Page(account.ShellProps{User: u, Active: tab}, content)).ServeHTTP(w, r.WithContext(ctx))
 }
 
 func (c *AccountController) Update(w http.ResponseWriter, r *http.Request) {
@@ -263,6 +287,12 @@ func (c *AccountController) Update(w http.ResponseWriter, r *http.Request) {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
+	if !c.contactEligibility.Allows(tf.MethodEmail, dto.Email) {
+		dto.Email = ""
+	}
+	if number := phone.Strip(dto.Phone); number != "" && !c.contactEligibility.Allows(tf.MethodSMS, number) {
+		dto.Phone = ""
+	}
 	if errors, ok := dto.Ok(r.Context()); !ok {
 		logger.WithField("errors", errors).Debug("validation failed")
 		// Keep what the person typed next to the errors.
@@ -270,8 +300,8 @@ func (c *AccountController) Update(w http.ResponseWriter, r *http.Request) {
 		vm.FirstName, vm.LastName, vm.MiddleName = dto.FirstName, dto.LastName, dto.MiddleName
 		vm.Email, vm.Phone, vm.Language = dto.Email, dto.Phone, dto.Language
 		props := c.profileProps(vm, errors)
-		saved := mappers.UserToViewModel(u)
-		props.StoredEmail, props.StoredPhone = saved.Email, saved.Phone
+		props.StoredEmail = c.contactEligibility.Contact(u, tf.MethodEmail)
+		props.StoredPhone = c.contactEligibility.Contact(u, tf.MethodSMS)
 		templ.Handler(account.ProfileForm(props)).ServeHTTP(w, r)
 		return
 	}
@@ -282,13 +312,13 @@ func (c *AccountController) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if cannot := composables.CanUser(r.Context(), permissions.UserUpdate); cannot != nil {
-		if u.Email() != nil && u.Email().Value() != "" && u.Email().Value() != entity.Email().Value() {
+		if saved := c.contactEligibility.Contact(u, tf.MethodEmail); saved != "" && saved != entity.Email().Value() {
 			logger.Error("normal user can not change non empty email")
 			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			return
 		}
 
-		if u.Phone() != nil && u.Phone().Value() != "" && u.Phone().Value() != entity.Phone().Value() {
+		if saved := c.contactEligibility.Contact(u, tf.MethodSMS); saved != "" && saved != entity.Phone().Value() {
 			logger.Error("normal user can not change non empty phone")
 			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			return
@@ -419,7 +449,7 @@ func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) 
 		}
 		props.HasOtherSessions = len(other) > 0
 	}
-	renderAccountTab(w, r, mappers.UserToViewModel(user), account.TabSessions, account.Sessions(props))
+	renderAccountTab(w, r, mappers.UserToViewModel(user), account.TabSessions, account.Sessions(props), c.contactEligibility)
 }
 
 func parseAccountSessionCursor(value string) (*session.ActivityCursor, string, error) {

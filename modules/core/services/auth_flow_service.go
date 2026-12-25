@@ -64,14 +64,15 @@ func (e *UserVisibleError) Unwrap() error {
 }
 
 type AuthFlowService struct {
-	authService       *AuthService
-	sessionService    *SessionService
-	twoFactorPolicy   pkgtwofactor.TwoFactorPolicy
-	enrollmentMethods twofactor.EnrollmentMethods
-	httpCfg           *httpconfig.Config
-	cookiesCfg        *cookies.Config
-	appCfg            *appconfig.Config
-	browserSessions   *BrowserSessionService
+	authService        *AuthService
+	sessionService     *SessionService
+	twoFactorPolicy    pkgtwofactor.TwoFactorPolicy
+	enrollmentMethods  twofactor.EnrollmentMethods
+	contactEligibility twofactor.ContactEligibility
+	httpCfg            *httpconfig.Config
+	cookiesCfg         *cookies.Config
+	appCfg             *appconfig.Config
+	browserSessions    *BrowserSessionService
 }
 
 // NewAuthFlowServiceWithBrowserSessions requires SetEnrollmentMethods for
@@ -110,6 +111,11 @@ func NewAuthFlowService(
 
 func (s *AuthFlowService) SetEnrollmentMethods(methods twofactor.EnrollmentMethods) {
 	s.enrollmentMethods = methods
+}
+
+// SetEnrollmentContactEligibility applies the setup service's predicate to mandatory enrollment.
+func (s *AuthFlowService) SetEnrollmentContactEligibility(eligible twofactor.ContactEligibility) {
+	s.contactEligibility = eligible
 }
 
 func (s *AuthFlowService) SetTwoFactorPolicy(policy pkgtwofactor.TwoFactorPolicy) {
@@ -195,7 +201,7 @@ func (s *AuthFlowService) FinalizeAuthentication(
 		return nil, serrors.Wrap(op, err)
 	}
 
-	if requires2FA && !auth.User.Has2FAEnabled() && !s.enrollmentMethods.CanEnroll(auth.User) {
+	if requires2FA && !auth.User.Has2FAEnabled() && !s.enrollmentMethods.CanEnrollWith(auth.User, s.contactEligibility) {
 		return nil, serrors.New(serrors.PermissionDenied, "two-factor enrollment unavailable").WithOp(op)
 	}
 	sess := auth.Session

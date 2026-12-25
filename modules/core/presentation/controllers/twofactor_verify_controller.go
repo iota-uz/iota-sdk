@@ -146,6 +146,10 @@ func (c *TwoFactorVerifyController) GetVerify(w http.ResponseWriter, r *http.Req
 		http.Redirect(w, r, "/login/2fa/setup?next="+url.QueryEscape(nextURL), http.StatusFound)
 		return
 	}
+	if !c.twoFactorService.PrimaryAvailable(u) {
+		http.Redirect(w, r, "/login/2fa/verify/recovery?next="+url.QueryEscape(nextURL), http.StatusFound)
+		return
+	}
 	if len(errorMessage) == 0 && len(successMessage) == 0 {
 		if _, err := c.twoFactorService.BeginVerification(r.Context(), sess.UserID()); err != nil {
 			errorMessage = []byte(intl.MustT(r.Context(), "TwoFactor.Setup.ResendFailed"))
@@ -157,7 +161,7 @@ func (c *TwoFactorVerifyController) GetVerify(w http.ResponseWriter, r *http.Req
 		Method:         string(method),
 		Digits:         c.twoFactorService.CodeLength(method),
 		NextURL:        nextURL,
-		Destination:    maskedContact(u, method),
+		Destination:    maskedDestination(c.twoFactorService.Contact(u, method), method),
 		ErrorMessage:   string(errorMessage),
 		SuccessMessage: string(successMessage),
 	}).Render(r.Context(), w); err != nil {

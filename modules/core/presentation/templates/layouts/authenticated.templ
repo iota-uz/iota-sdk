@@ -11,12 +11,10 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/notification"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
-	"github.com/iota-uz/iota-sdk/modules/core/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
 	"github.com/iota-uz/iota-sdk/pkg/lens/action"
-	"github.com/iota-uz/iota-sdk/pkg/shellcontext"
 	"github.com/iota-uz/iota-sdk/pkg/shellext"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 	"net/url"
@@ -35,7 +33,7 @@ var (
 
 templ Avatar() {
 	{{
-		u := mappers.UserToViewModel(composables.MustUseUser(ctx))
+		u := accountView(ctx, composables.MustUseUser(ctx))
 		var url string
 		if u.Avatar != nil {
 			url = u.Avatar.URL
@@ -174,7 +172,7 @@ templ Navbar(pageCtx types.PageContext, navbarLeft templ.Component) {
 							for _, browserSession := range browserSessions {
 								if browserSession.Active {
 									{{
-										account := mappers.UserToViewModel(browserSession.User)
+										account := accountView(ctx, browserSession.User)
 										avatarURL := ""
 										if account.Avatar != nil {
 											avatarURL = account.Avatar.URL
@@ -199,7 +197,7 @@ templ Navbar(pageCtx types.PageContext, navbarLeft templ.Component) {
 								for _, browserSession := range browserSessions {
 									if browserSession.Session.IsActive() && !browserSession.Active {
 										{{
-											account := mappers.UserToViewModel(browserSession.User)
+											account := accountView(ctx, browserSession.User)
 											avatarURL := ""
 											if account.Avatar != nil {
 												avatarURL = account.Avatar.URL
@@ -320,7 +318,7 @@ templ Authenticated(props AuthenticatedProps) {
 	}}
 	@Base(&props.BaseProps) {
 		@toast.Container()
-		@shellcontext.Component()
+		@shellView(ctx)
 		@shellext.Component()
 		@MobileSidebar(sidebarProps)
 		<div

@@ -279,8 +279,9 @@ func TestTwoFactorVerify_FlashIsolation(t *testing.T) {
 	require.NoError(t, repo.Update2FASettings(env.Ctx, env.User.ID(), user.Update2FADTO{Method: tf.MethodEmail, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
 	sender := new(verificationSender)
 	svc, err := twofactor.NewTwoFactorService(persistence.NewOTPRepository(), persistence.NewRecoveryCodeRepository(), repo,
-		twofactor.WithSecretEncryptor(tf.NewNoopEncryptor()), twofactor.WithOTPSender(sender))
+		twofactor.WithSecretEncryptor(tf.NewNoopEncryptor()), twofactor.WithOTPSender(tf.NewNoopSender()))
 	require.NoError(t, err)
+	twofactor.WithOTPSender(sender)(svc)
 	sessions := itf.GetService[services.SessionService](env)
 	suite.Register(controllers.NewTwoFactorVerifyController(svc, sessions, itf.GetService[services.UserService](env),
 		itf.GetService[httpconfig.Config](env), itf.GetService[httpsession.Config](env), itf.GetService[services.BrowserSessionService](env)))
