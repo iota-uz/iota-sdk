@@ -176,7 +176,7 @@ func (c *GroupsController) Groups(
 	policy *services.PrivilegeGrantPolicy,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.GroupRead); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.GroupRead)
 		return
 	}
 	params := composables.UsePaginated(r)
@@ -291,7 +291,7 @@ func (c *GroupsController) GetEdit(
 	policy *services.PrivilegeGrantPolicy,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.GroupRead); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.GroupRead)
 		return
 	}
 	idStr := mux.Vars(r)["id"]
@@ -367,7 +367,7 @@ func (c *GroupsController) GetNew(
 	roleService *services.RoleService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.GroupCreate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.GroupCreate)
 		return
 	}
 	roles, err := roleService.GetAll(r.Context())
@@ -393,7 +393,7 @@ func (c *GroupsController) Create(
 	roleService *services.RoleService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.GroupCreate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.GroupCreate)
 		return
 	}
 	dto, err := composables.UseForm(&dtos.CreateGroupDTO{}, r)
@@ -476,7 +476,7 @@ func (c *GroupsController) Update(
 	roleService *services.RoleService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.GroupUpdate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.GroupUpdate)
 		return
 	}
 	idStr := mux.Vars(r)["id"]
@@ -561,7 +561,7 @@ func (c *GroupsController) Delete(
 	groupService *services.GroupService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.GroupDelete); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.GroupDelete)
 		return
 	}
 	idStr := mux.Vars(r)["id"]

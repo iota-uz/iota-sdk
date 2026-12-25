@@ -4,7 +4,7 @@ package showcase
 
 import "github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/showcase/components"
 
-templ FormContent() {
+templ FormContent(filters components.FilterBuilderExample) {
 	<div class="flex flex-col gap-5 p-5">
 		@ComponentShowcase(ShowcaseProps{
 			Title: "Text Input",
@@ -55,6 +55,12 @@ templ FormContent() {
 			@components.AdvancedDatePicker()
 		}
 		@ComponentShowcase(ShowcaseProps{
+			Title: "Filter Builder",
+			Code:  FilterBuilderComponentSource,
+		}) {
+			@components.FilterBuilder(filters)
+		}
+		@ComponentShowcase(ShowcaseProps{
 			Title: "Slider Input",
 			Code:  SliderComponentSource,
 		}) {
@@ -63,11 +69,11 @@ templ FormContent() {
 	</div>
 }
 
-templ FormPage(props IndexPageProps) {
+templ FormPage(props IndexPageProps, filters components.FilterBuilderExample) {
 	@Layout(LayoutProps{
 		Title:        "Form Components",
 		SidebarProps: props.SidebarProps,
 	}) {
-		@FormContent()
+		@FormContent(filters)
 	}
 }

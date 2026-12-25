@@ -168,20 +168,21 @@ func appendStatusFilter(findParams *query.FindParams, fs filterq.FilterSet) {
 	}
 }
 
-// appendDateRangeFilter translates a date chip on fieldKey into inclusive
-// [from, to] bounds on column. DateRange resolves to inclusive date-only bounds
-// (both at midnight); extend the upper bound to the next day's midnight so the
-// "to" day is included in full, matching the inclusive-day semantics of the
-// sidebar/dropdown filter this replaces. Shared by createdAt and updatedAt.
+// appendDateRangeFilter translates a date chip on fieldKey into bounds on
+// column that include both of its days in full. Shared by createdAt and
+// updatedAt.
 func appendDateRangeFilter(findParams *query.FindParams, fs filterq.FilterSet, now time.Time, fieldKey string, column query.Field) {
 	for _, cond := range fs.Field(fieldKey) {
-		from, to, ok := cond.DateRange(now)
+		if cond.Op != filterq.OpBetween {
+			continue
+		}
+		from, until, ok := cond.DayBounds(now)
 		if !ok {
 			continue
 		}
 		findParams.Filters = append(findParams.Filters,
-			query.Filter{Column: column, Filter: repo.Gte(from)},
-			query.Filter{Column: column, Filter: repo.Lt(to.AddDate(0, 0, 1))},
+			query.Filter{Column: column, Filter: repo.Gte(*from)},
+			query.Filter{Column: column, Filter: repo.Lt(*until)},
 		)
 	}
 }

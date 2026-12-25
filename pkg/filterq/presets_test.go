@@ -197,3 +197,128 @@ func TestQuarterPresets(t *testing.T) {
 		}
 	}
 }
+
+func TestPresetBoundaries(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		preset   filterq.DatePreset
+		now      string
+		from, to string
+	}{
+		{"today", filterq.PresetToday, "2026-12-25", "2026-12-25", "2026-12-25"},
+		{"yesterday across year", filterq.PresetYesterday, "2026-01-01", "2025-12-31", "2025-12-31"},
+		{"yesterday is leap day", filterq.PresetYesterday, "2024-03-01", "2024-02-29", "2024-02-29"},
+		{"yesterday in a common year", filterq.PresetYesterday, "2026-03-01", "2026-02-28", "2026-02-28"},
+		{"this week mid-week", filterq.PresetThisWeek, "2026-12-25", "2026-12-21", "2026-12-27"},
+		{"this week on Monday", filterq.PresetThisWeek, "2026-12-21", "2026-12-21", "2026-12-27"},
+		{"this week on Sunday", filterq.PresetThisWeek, "2026-12-27", "2026-12-21", "2026-12-27"},
+		{"this week across year", filterq.PresetThisWeek, "2026-01-01", "2025-12-29", "2026-01-04"},
+		{"this week over leap day", filterq.PresetThisWeek, "2024-02-28", "2024-02-26", "2024-03-03"},
+		{"last week on Monday", filterq.PresetLastWeek, "2026-12-21", "2026-12-14", "2026-12-20"},
+		{"last week on Sunday", filterq.PresetLastWeek, "2026-12-27", "2026-12-14", "2026-12-20"},
+		{"last week across year", filterq.PresetLastWeek, "2026-01-05", "2025-12-29", "2026-01-04"},
+		{"this month on last day", filterq.PresetThisMonth, "2026-12-31", "2026-12-01", "2026-12-31"},
+		{"last month is leap February", filterq.PresetLastMonth, "2024-03-31", "2024-02-01", "2024-02-29"},
+		{"this quarter on first day", filterq.PresetThisQuarter, "2026-10-01", "2026-10-01", "2026-12-31"},
+		{"this quarter on last day", filterq.PresetThisQuarter, "2026-09-30", "2026-07-01", "2026-09-30"},
+		{"first quarter of a leap year", filterq.PresetThisQuarter, "2024-02-29", "2024-01-01", "2024-03-31"},
+		{"last quarter across year", filterq.PresetLastQuarter, "2026-03-31", "2025-10-01", "2025-12-31"},
+		{"last quarter after 31st", filterq.PresetLastQuarter, "2026-05-31", "2026-01-01", "2026-03-31"},
+		{"year to date ends today", filterq.PresetYearToDate, "2026-12-25", "2026-01-01", "2026-12-25"},
+		{"year to date on January 1", filterq.PresetYearToDate, "2026-01-01", "2026-01-01", "2026-01-01"},
+		{"year to date on leap day", filterq.PresetYearToDate, "2024-02-29", "2024-01-01", "2024-02-29"},
+		{"this year ends on December 31", filterq.PresetThisYear, "2026-01-01", "2026-01-01", "2026-12-31"},
+		{"last year on leap day", filterq.PresetLastYear, "2024-02-29", "2023-01-01", "2023-12-31"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			now, err := time.Parse(filterq.DateLayout, tc.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The last minute of the day must resolve like its first one.
+			for _, at := range []time.Time{now, now.Add(24*time.Hour - time.Second)} {
+				from, to := tc.preset.Range(at)
+				if got := from.Format(filterq.DateLayout) + ".." + to.Format(filterq.DateLayout); got != tc.from+".."+tc.to {
+					t.Errorf("at %v: %s, want %s..%s", at, got, tc.from, tc.to)
+				}
+			}
+		})
+	}
+}
+
+// One instant is two different days, weeks, months, quarters and years in two zones.
+func TestPresetsFollowTheTimeZone(t *testing.T) {
+	t.Parallel()
+	zone := func(name string) *time.Location {
+		loc, err := time.LoadLocation(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return loc
+	}
+	tashkent, newYork := zone("Asia/Tashkent"), zone("America/New_York")
+	newYear := time.Date(2025, 12, 31, 20, 0, 0, 0, time.UTC) // January 1, 01:00 in Tashkent
+	monday := time.Date(2026, 6, 7, 20, 0, 0, 0, time.UTC)    // Monday, 01:00 in Tashkent
+	dst := time.Date(2026, 3, 9, 3, 30, 0, 0, time.UTC)       // Sunday 23:30 in New York, a 23-hour day
+	cases := []struct {
+		name     string
+		preset   filterq.DatePreset
+		now      time.Time
+		from, to string
+	}{
+		{"today UTC", filterq.PresetToday, newYear, "2025-12-31", "2025-12-31"},
+		{"today Tashkent", filterq.PresetToday, newYear.In(tashkent), "2026-01-01", "2026-01-01"},
+		{"month UTC", filterq.PresetThisMonth, newYear, "2025-12-01", "2025-12-31"},
+		{"month Tashkent", filterq.PresetThisMonth, newYear.In(tashkent), "2026-01-01", "2026-01-31"},
+		{"quarter UTC", filterq.PresetThisQuarter, newYear, "2025-10-01", "2025-12-31"},
+		{"quarter Tashkent", filterq.PresetThisQuarter, newYear.In(tashkent), "2026-01-01", "2026-03-31"},
+		{"year UTC", filterq.PresetThisYear, newYear, "2025-01-01", "2025-12-31"},
+		{"year Tashkent", filterq.PresetThisYear, newYear.In(tashkent), "2026-01-01", "2026-12-31"},
+		{"week UTC", filterq.PresetThisWeek, monday, "2026-06-01", "2026-06-07"},
+		{"week Tashkent", filterq.PresetThisWeek, monday.In(tashkent), "2026-06-08", "2026-06-14"},
+		{"week over a DST change", filterq.PresetThisWeek, dst.In(newYork), "2026-03-02", "2026-03-08"},
+		{"yesterday over a DST change", filterq.PresetYesterday, dst.In(newYork), "2026-03-07", "2026-03-07"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			from, to := tc.preset.Range(tc.now)
+			if got := from.Format(filterq.DateLayout) + ".." + to.Format(filterq.DateLayout); got != tc.from+".."+tc.to {
+				t.Errorf("%s, want %s..%s", got, tc.from, tc.to)
+			}
+			for _, bound := range []time.Time{from, to} {
+				if h, m, s := bound.Clock(); h+m+s != 0 || bound.Location() != tc.now.Location() {
+					t.Errorf("bound %v is not midnight in %v", bound, tc.now.Location())
+				}
+			}
+		})
+	}
+}
+
+func TestAllPresetsRoundTripExceptAllTime(t *testing.T) {
+	t.Parallel()
+	schema := filterq.Schema{Fields: []filterq.Field{{
+		Key: "d", Type: filterq.FieldTypeDate, Operators: filterq.DefaultOperators(filterq.FieldTypeDate),
+	}}}
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	for _, p := range filterq.AllPresets() {
+		c := filterq.Condition{Field: "d", Op: filterq.OpBetween, Values: []string{p.Value()}}
+		decoded := filterq.Decode(filterq.Encode(filterq.FilterSet{c}), schema)
+		if p == filterq.PresetAllTime {
+			if len(decoded) != 0 || p.Valid() {
+				t.Errorf("all time must never be a condition, got %v", decoded)
+			}
+			continue
+		}
+		if len(decoded) != 1 || decoded[0].Values[0] != "preset:"+string(p) {
+			t.Errorf("%s did not stay symbolic: %v", p, decoded)
+			continue
+		}
+		if from, to, ok := decoded[0].DateRange(now); !ok || from.IsZero() || to.Before(from) {
+			t.Errorf("%s resolves to %v..%v ok=%v", p, from, to, ok)
+		}
+	}
+}

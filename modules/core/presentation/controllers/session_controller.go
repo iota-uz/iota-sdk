@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/a-h/templ"
 	"github.com/gorilla/mux"
@@ -82,6 +81,7 @@ func (c *SessionController) List(
 	conditions := registry.Decode(query)
 
 	// Build session find params
+	now := composables.Now(r.Context())
 	findParams := &session.FindParams{
 		Limit:  params.Limit,
 		Offset: params.Offset,
@@ -91,9 +91,9 @@ func (c *SessionController) List(
 			// nothing instead of failing the query.
 			sessionFilterUser:    {Column: session.UserID, Expr: func(column string) string { return column + "::text" }},
 			sessionFilterStatus:  {Column: session.Status},
-			sessionFilterCreated: {Column: session.CreatedAt},
-			sessionFilterExpires: {Column: session.ExpiresAt},
-		}, time.Now()),
+			sessionFilterCreated: {Column: session.CreatedAt, Timestamp: true},
+			sessionFilterExpires: {Column: session.ExpiresAt, Timestamp: true},
+		}, now),
 		SortBy: session.SortBy{
 			Fields: []session.SortByField{
 				{
@@ -154,7 +154,7 @@ func (c *SessionController) List(
 		BasePath:    c.basePath,
 		Query:       query,
 		Filters: filterbuilder.Props{
-			Registry: registry, Filters: conditions, ID: "session-filters", ShowResetAlways: true,
+			Registry: registry, Filters: conditions, ID: "session-filters", ShowResetAlways: true, Now: now,
 		},
 	}
 

@@ -43,6 +43,7 @@
       "InvalidSelection": "Uma das opções de acesso selecionadas é inválida ou indisponível. As alterações não foram salvas."
     },
     "Notices": {
+      "ReadOnly": "Você pode visualizar este item, mas não tem permissão para alterá-lo.",
       "ReadOnlyTarget": "Este item possui um nível de acesso superior. Você pode visualizá-lo, mas não pode modificá-lo."
     }
   },
@@ -146,7 +147,9 @@
       "Email": "Endereço de e-mail",
       "EmailPlaceholder": "Insira o endereço de e-mail"
     },
-    "Sessions": {"SignedIn": "Entrou em",
+    "Sessions": {
+      "LoadMore": "Carregar mais sessões",
+      "SignedIn": "Entrou em",
       "Title": "Sessões ativas",
       "DescText": "Gerencie suas sessões ativas em diferentes dispositivos",
       "CurrentDevice": "Atual",
@@ -466,6 +469,22 @@
   },
   "Delete": "Excluir",
   "Edit": "Editar",
+  "AccessRequest": {
+    "Locked": "Sem acesso",
+    "Request": "Solicitar acesso",
+    "RequestAgain": "Solicitar novamente",
+    "Retry": "Tentar novamente",
+    "Pending": "Solicitação enviada",
+    "PendingTitle": "Solicitação pendente",
+    "PendingHint": "Sua solicitação aguarda uma decisão.",
+    "Approved": "Acesso concedido",
+    "ApprovedHint": "Recarregue a página para continuar.",
+    "Reload": "Recarregar",
+    "Rejected": "Solicitação recusada",
+    "RejectedHint": "O acesso não foi concedido.",
+    "Failed": "Não foi possível enviar a solicitação",
+    "FailedHint": "Verifique sua conexão e tente novamente."
+  },
   "ErrorPages": {
     "NotFound": {
       "Title": "404",
@@ -477,7 +496,14 @@
       "Message": "Acesso negado",
       "_Description": "Você não tem permissão para acessar este recurso.",
       "Home": "Início",
-      "GoBack": "Voltar"
+      "GoBack": "Voltar",
+      "Eyebrow": "Erro 403",
+      "Heading": "Você não tem acesso a esta página",
+      "FragmentHeading": "Você não tem acesso a esta seção",
+      "Reason": "Sua conta não tem a permissão necessária para esta ação, por isso o conteúdo está oculto.",
+      "RequestTitle": "Você pode solicitar acesso",
+      "RequestHint": "A solicitação vai para as pessoas que podem conceder esta permissão. O status aparece aqui.",
+      "NoRequestHint": "Se você precisa deste acesso para trabalhar, fale com o administrador."
     }
   },
   "Errors": {
@@ -1218,6 +1244,15 @@
       "SelectValues": "Selecionar valores...",
       "NothingFound": "Nada encontrado",
       "Remove": "Remover filtro",
+      "ReadyPeriods": "Períodos prontos",
+      "NoFilter": "sem filtro",
+      "DateFrom": "Data inicial",
+      "DateTo": "Data final",
+      "DatePlaceholder": "dd/mm/aaaa",
+      "PreviousMonth": "Mês anterior",
+      "NextMonth": "Próximo mês",
+      "AppliesAtOnce": "A escolha é aplicada na hora.",
+      "AllTimeHint": "“Todo o período” remove o filtro.",
       "Operators": {
         "Is": "é",
         "IsNot": "não é",
@@ -1231,6 +1266,12 @@
         "Empty": "está vazio"
       },
       "Presets": {
+        "Today": "Hoje",
+        "Yesterday": "Ontem",
+        "ThisWeek": "Esta semana",
+        "LastWeek": "Semana passada",
+        "YearToDate": "Desde o início do ano",
+        "AllTime": "Todo o período",
         "ThisMonth": "Este mês",
         "LastMonth": "Mês passado",
         "Last30Days": "Últimos 30 dias",

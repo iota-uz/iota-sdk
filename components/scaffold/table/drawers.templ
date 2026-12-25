@@ -3,7 +3,9 @@ package table
 import (
 	"fmt"
 	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/components/base/dialog"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 )
 
 type DefaultDrawerProps struct {
@@ -46,6 +48,12 @@ type DetailAction struct {
 	Method  string // GET, DELETE, etc.
 	Class   string // btn-primary, btn-danger, etc.
 	Confirm string // Confirmation message for dangerous actions
+	// Permissions, when set, guard the action with accessrequest.Action: a
+	// user without them never gets its URL; with a host access request
+	// Handler they see the label with a request button instead.
+	Permissions []permission.Permission
+	// Any accepts one of Permissions instead of all of them.
+	Any bool
 }
 
 templ DefaultDrawer(props DefaultDrawerProps) {
@@ -109,23 +117,17 @@ templ DetailsDrawer(props DetailsDrawerProps) {
 				if len(props.Actions) > 0 {
 					<div class="mt-6 flex gap-3 justify-end">
 						for _, action := range props.Actions {
-							if action.Method == "DELETE" {
-								<button
-									type="button"
-									class={ "btn " + action.Class }
-									hx-delete={ action.URL }
-									if action.Confirm != "" {
-										hx-confirm={ action.Confirm }
-									}
-									hx-target={ "closest [id^='" + props.ID + "']" }
-									hx-swap="outerHTML"
-								>
-									{ action.Label }
-								</button>
+							if len(action.Permissions) > 0 {
+								@accessrequest.Action(accessrequest.ActionProps{
+									Permissions: action.Permissions,
+									Any:         action.Any,
+									Label:       action.Label,
+									Compact:     true,
+								}) {
+									@detailActionButton(props.ID, action)
+								}
 							} else {
-								<a href={ templ.SafeURL(action.URL) } class={ "btn " + action.Class }>
-									{ action.Label }
-								</a>
+								@detailActionButton(props.ID, action)
 							}
 						}
 					</div>
@@ -133,6 +135,27 @@ templ DetailsDrawer(props DetailsDrawerProps) {
 			</div>
 		}
 	</div>
+}
+
+templ detailActionButton(drawerID string, action DetailAction) {
+	if action.Method == "DELETE" {
+		<button
+			type="button"
+			class={ "btn " + action.Class }
+			hx-delete={ action.URL }
+			if action.Confirm != "" {
+				hx-confirm={ action.Confirm }
+			}
+			hx-target={ "closest [id^='" + drawerID + "']" }
+			hx-swap="outerHTML"
+		>
+			{ action.Label }
+		</button>
+	} else {
+		<a href={ templ.SafeURL(action.URL) } class={ "btn " + action.Class }>
+			{ action.Label }
+		</a>
+	}
 }
 
 templ renderDetailFieldValue(field DetailFieldValue) {

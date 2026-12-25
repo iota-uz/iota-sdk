@@ -2,6 +2,7 @@ package account
 
 import (
 	"fmt"
+
 	icons "github.com/iota-uz/icons/phosphor"
 	"github.com/iota-uz/iota-sdk/components/base/badge"
 	"github.com/iota-uz/iota-sdk/components/base/button"
@@ -13,13 +14,11 @@ import (
 )
 
 type SessionsPageProps struct {
-	// Sessions are the sessions matching the chips.
-	Sessions     []*viewmodels.Session
-	CurrentToken string
+	Sessions []*viewmodels.Session
+	NextURL  string
 	// HasOtherSessions is true when the user has a session besides the
 	// current one, whatever the chips show.
 	HasOtherSessions bool
-	Errors           map[string]string
 	// Filters is the filter chip bar; a nil Registry hides it.
 	Filters filterbuilder.Props
 }
@@ -90,10 +89,31 @@ templ SessionsList(props *SessionsPageProps) {
 		pageCtx := composables.UsePageCtx(ctx)
 	}}
 	<ul class="flex flex-col divide-y divide-subtle border-t border-subtle" role="list" id="sessions-table-body" aria-label={ pageCtx.T("Account.Sessions.Title") }>
-		for _, session := range props.Sessions {
-			@SessionRow(session)
-		}
+		@SessionRows(props)
 	</ul>
+}
+
+templ SessionRows(props *SessionsPageProps) {
+	for _, session := range props.Sessions {
+		@SessionRow(session)
+	}
+	if props.NextURL != "" {
+		{{ pageCtx := composables.UsePageCtx(ctx) }}
+		<li
+			class="group flex justify-center px-4 py-3"
+			hx-get={ props.NextURL }
+			hx-trigger="intersect once, click"
+			hx-swap="outerHTML"
+			hx-sync="#account-sessions-results:drop"
+			hx-disabled-elt="find button"
+			data-testid="account-sessions-load-more"
+		>
+			<button type="button" class="btn btn-secondary btn-sm">
+				<span class="group-[.htmx-request]:hidden">{ pageCtx.T("Account.Sessions.LoadMore") }</span>
+				<span class="hidden group-[.htmx-request]:inline" role="status">{ pageCtx.T("Common.Loading") }</span>
+			</button>
+		</li>
+	}
 }
 
 templ EmptyState() {
@@ -177,6 +197,7 @@ templ Sessions(props *SessionsPageProps) {
 				hx-trigger="filter-changed"
 				hx-target="#account-sessions-results"
 				hx-swap="outerHTML"
+				hx-sync="#account-sessions-results:replace"
 				hx-push-url="true"
 			>
 				@filterbuilder.Builder(props.Filters)

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"time"
 
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
@@ -46,13 +45,14 @@ func (c *NotificationController) Index(r *http.Request, w http.ResponseWriter, s
 	}
 	registry := notificationFilterRegistry(r)
 	conditions := registry.Decode(legacyUnreadQuery(r.URL.Query()))
+	now := composables.Now(r.Context())
 	params := notification.FindParams{
 		Limit: 21, Cursor: cursor,
 		Filters: filterq.RepoFilters(conditions, registry.Schema(), map[string]filterq.RepoField[notification.Field]{
 			notificationFilterUnread:    {Column: notification.FieldReadAt, Expr: func(col string) string { return col + " IS NULL" }},
 			notificationFilterLevel:     {Column: notification.FieldLevel},
-			notificationFilterCreatedAt: {Column: notification.FieldCreatedAt},
-		}, time.Now()),
+			notificationFilterCreatedAt: {Column: notification.FieldCreatedAt, Timestamp: true},
+		}, now),
 	}
 	items, err := service.List(r.Context(), params)
 	if err != nil {
@@ -66,7 +66,7 @@ func (c *NotificationController) Index(r *http.Request, w http.ResponseWriter, s
 	}
 	props := &notifications.Props{
 		Notifications: items, UnreadCount: count, Cursor: cursor, HasMore: len(items) > 20,
-		Filters: filterbuilder.Props{Registry: registry, Filters: conditions, ID: "notification-filters", ShowResetAlways: true},
+		Filters: filterbuilder.Props{Registry: registry, Filters: conditions, ID: "notification-filters", ShowResetAlways: true, Now: now},
 	}
 	if props.HasMore {
 		props.Notifications = items[:20]

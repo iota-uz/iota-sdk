@@ -6,13 +6,14 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/repo"
 )
 
-// RepoField maps a filter field to a repository column for RepoFilters. Type
-// and Blank mean the same as in Column; the SQL expression comes from the
-// repository's own column mapping.
+// RepoField maps a filter field to a repository column for RepoFilters. Type,
+// Blank and Timestamp mean the same as in Column; the SQL expression comes from
+// the repository's own column mapping.
 type RepoField[F any] struct {
-	Column F
-	Type   string
-	Blank  bool
+	Column    F
+	Type      string
+	Blank     bool
+	Timestamp bool
 	// Expr optionally rewrites the repository column into the compared
 	// expression, e.g. minor units to major ("col / 100.0") or a flag
 	// ("col <> 0").
@@ -35,7 +36,7 @@ func RepoFilters[F any](fs FilterSet, schema Schema, fields map[string]RepoField
 		if !ok {
 			continue
 		}
-		filter := &conditionFilter{typ: field.Type, col: Column{Type: f.Type, Blank: f.Blank}, expr: f.Expr, c: c, now: now}
+		filter := &conditionFilter{typ: field.Type, col: Column{Type: f.Type, Blank: f.Blank, Timestamp: f.Timestamp}, expr: f.Expr, c: c, now: now}
 		if _, _, ok := filter.render("x", 0); !ok {
 			continue
 		}

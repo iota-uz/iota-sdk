@@ -44,5 +44,6 @@ func StoredToken(token string) string { return HashToken(token) }
 // WithToken restores the credential supplied by a successful authentication lookup.
 func WithToken(s Session, token string) Session {
 	return New(token, s.UserID(), s.TenantID(), s.IP(), s.UserAgent(),
-		WithRestricted(s.IsRestricted()), WithExpiresAt(s.ExpiresAt()), WithCreatedAt(s.CreatedAt()), WithAudience(s.Audience()), WithStatus(s.Status()))
+		WithRestricted(s.IsRestricted()), WithExpiresAt(s.ExpiresAt()), WithCreatedAt(s.CreatedAt()),
+		WithLastActivityAt(LastActivityAt(s)), WithAudience(s.Audience()), WithStatus(s.Status()))
 }

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
+
 	"github.com/a-h/templ"
 	"github.com/gorilla/mux"
 	icons "github.com/iota-uz/icons/phosphor"
@@ -70,8 +72,9 @@ func (c *HistoryController) Register(r *mux.Router) {
 
 func (c *HistoryController) Index(w http.ResponseWriter, r *http.Request) {
 	if err := composables.CanUser(r.Context(), permissions.ViewLogs); err != nil {
-		w.WriteHeader(http.StatusForbidden)
-		templ.Handler(error_pages.Forbidden()).ServeHTTP(w, r)
+		if err := error_pages.WriteForbidden(w, r, accessrequest.ForPermission(permissions.ViewLogs)); err != nil {
+			_, _ = w.Write([]byte("<h1>403 Forbidden</h1>"))
+		}
 		return
 	}
 	registry := c.filterRegistry(r)
@@ -81,7 +84,7 @@ func (c *HistoryController) Index(w http.ResponseWriter, r *http.Request) {
 		EventsURL: c.basePath + "/events?" + r.URL.RawQuery,
 		Filters:   filters,
 		Scope:     c.scopeTitle(r, filters),
-		Builder:   filterbuilder.Props{Registry: registry, Filters: filters.Conditions, ID: "history-filters", Class: nil, ShowResetAlways: false},
+		Builder:   filterbuilder.Props{Registry: registry, Filters: filters.Conditions, ID: "history-filters", Class: nil, ShowResetAlways: false, Now: historyNow(r)},
 	}
 	templ.Handler(historypage.Index(props), templ.WithStreaming()).ServeHTTP(w, r)
 }
@@ -90,8 +93,8 @@ func (c *HistoryController) Index(w http.ResponseWriter, r *http.Request) {
 func (c *HistoryController) Events(w http.ResponseWriter, r *http.Request) {
 	filters := historypage.ParseFilters(r.URL.Query(), c.filterRegistry(r).Schema())
 	props := &historypage.EventsProps{BasePath: c.basePath, RetryURL: r.URL.RequestURI(), Filters: filters}
-	loc, _ := composables.UseLocation(r.Context())
-	result, err := c.service.History(r.Context(), filters.Query(loc, time.Now()))
+	now := historyNow(r)
+	result, err := c.service.History(r.Context(), filters.Query(now.Location(), now))
 	props.Groups = historypage.Group(result.Items)
 	if result.NextCursor != nil {
 		next := r.URL.Query()
@@ -110,6 +113,15 @@ func (c *HistoryController) Events(w http.ResponseWriter, r *http.Request) {
 		props.State = historypage.StateEmpty
 	}
 	templ.Handler(historypage.Events(props)).ServeHTTP(w, r)
+}
+
+// historyNow is the clock of both the chips and the timeline: periods are days in the application
+// time zone, or in UTC when the application has none.
+func historyNow(r *http.Request) time.Time {
+	if loc, ok := composables.UseLocation(r.Context()); ok {
+		return time.Now().In(loc)
+	}
+	return time.Now().UTC()
 }
 
 // filterRegistry lists the chip builder's fields. A page pinned to one object has no resource field.

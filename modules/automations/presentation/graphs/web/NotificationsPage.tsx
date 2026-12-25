@@ -243,7 +243,7 @@ export default function NotificationsPage(): JSX.Element {
   )
 
   return (
-    <div class="flex min-w-0 flex-col gap-4 p-4 md:p-6" data-testid="notifications-page">
+    <div class="relative flex min-w-0 flex-col gap-4 p-4 md:p-6" data-testid="notifications-page">
       <header class="flex min-w-0 flex-col gap-1">
         <nav aria-label={t('Notifications.Path')} class="min-w-0 truncate text-sm text-200">
           <a href={app.props.basePath} class="hover:underline" data-testid="crumb">{t('Title')}</a>

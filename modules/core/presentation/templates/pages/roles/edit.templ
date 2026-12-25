@@ -3,11 +3,13 @@ package roles
 import (
 	"fmt"
 	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/base/card"
 	"github.com/iota-uz/iota-sdk/components/base/dialog"
 	"github.com/iota-uz/iota-sdk/components/base/input"
 	"github.com/iota-uz/iota-sdk/components/base/tab"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
@@ -20,23 +22,53 @@ type EditFormProps struct {
 	Errors                 map[string]string
 }
 
+// EditForm is the role editor, the fragment a validation response swaps in.
+// Only a signed-in user who may update roles gets the save form, and only for
+// a role that can be changed; any other user gets the same fields as a
+// read-only view, with no form or URL that would update the role. The delete
+// form and its confirmation belong to the fragment too, rendered under the
+// same rule for Role.Delete, so a response renders the Delete button together
+// with its confirmation.
 templ EditForm(props *EditFormProps) {
+	<div id="role-editor">
+		if canSaveRole(ctx, props.Role) {
+			<form
+				id="save-form"
+				class="flex flex-col justify-between h-[calc(100vh-4rem)]"
+				method="post"
+				hx-post={ fmt.Sprintf("/roles/%s", props.Role.ID) }
+				hx-indicator="#save-btn"
+				hx-target="#role-editor"
+				hx-swap="outerHTML"
+			>
+				@composables.CSRFTokenField()
+				@editFormBody(props, true)
+			</form>
+		} else {
+			<div id="save-form" class="flex flex-col justify-between h-[calc(100vh-4rem)]" data-test-id="role-read-only">
+				@editFormBody(props, false)
+			</div>
+		}
+		if canDeleteRole(ctx, props.Role) {
+			@deleteRole(props)
+		}
+	</div>
+}
+
+templ editFormBody(props *EditFormProps, canSave bool) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
-	<form
-		id="save-form"
-		class="flex flex-col justify-between h-[calc(100vh-4rem)]"
-		method="post"
-		hx-post={ fmt.Sprintf("/roles/%s", props.Role.ID) }
-		hx-indicator="#save-btn"
-		hx-swap="outerHTML"
-	>
-		@composables.CSRFTokenField()
-		<div class="flex-1 overflow-y-auto flex flex-col gap-5 p-4 md:p-6">
-			if !props.Role.CanUpdate {
-				<div role="status" aria-live="polite" data-test-id="authorization-read-only-notice" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-					{ pageCtx.T("Authorization.Notices.ReadOnlyTarget") }
-				</div>
-			}
+	<div class="flex-1 overflow-y-auto flex flex-col gap-5 p-4 md:p-6">
+		if !props.Role.CanUpdate {
+			<div role="status" aria-live="polite" data-test-id="authorization-read-only-notice" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+				{ pageCtx.T("Authorization.Notices.ReadOnlyTarget") }
+			</div>
+		} else if !canSave {
+			<div role="status" aria-live="polite" data-test-id="authorization-read-only-notice" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+				{ pageCtx.T("Authorization.Notices.ReadOnly") }
+			</div>
+		}
+		// Without Role.Update the fields are shown disabled: nothing to save.
+		<fieldset class="min-w-0" disabled?={ !canSave }>
 			@card.Card(card.Props{
 				Class: "space-y-3",
 			}) {
@@ -62,60 +94,64 @@ templ EditForm(props *EditFormProps) {
 					Error: props.Errors["Description"],
 				})
 			}
-			if len(props.ModulePermissionGroups) > 0 {
-				{{
+		</fieldset>
+		if len(props.ModulePermissionGroups) > 0 {
+			{{
 					// Get first module as default
 					defaultModule := props.ModulePermissionGroups[0].Module
-				}}
-				@tab.Root(tab.Props{
-					DefaultValue: defaultModule,
-					Class:        "space-y-4",
+			}}
+			@tab.Root(tab.Props{
+				DefaultValue: defaultModule,
+				Class:        "space-y-4",
+			}) {
+				@tab.List(tab.ListProps{
+					Class: "px-0",
 				}) {
-					@tab.List(tab.ListProps{
-						Class: "px-0",
-					}) {
-						for _, moduleGroup := range props.ModulePermissionGroups {
-							@tab.Button(moduleGroup.Module) {
-								{ ModuleLabel(pageCtx, moduleGroup.Module) }
-							}
-						}
-					}
 					for _, moduleGroup := range props.ModulePermissionGroups {
-						@tab.Content(moduleGroup.Module) {
-							<div class="space-y-3 pt-4" data-test-id={ fmt.Sprintf("module-content-%s", moduleGroup.Module) }>
-								for _, resourceGroup := range moduleGroup.ResourceGroups {
-									@card.Card(card.Props{
-										Class: "space-y-3",
-									}) {
-										<div class="space-y-3">
-											<h3 class="text-lg font-medium text-gray-900">
-												{ ResourceLabel(pageCtx, resourceGroup.Resource) }
-											</h3>
-											for setIndex, permissionSet := range resourceGroup.PermissionSets {
-												@PermissionSet(PermissionSetProps{
-													PageContext:  pageCtx,
-													Set:          permissionSet,
-													ResourceName: resourceGroup.Resource,
-													SetIndex:     setIndex,
-												})
-											}
-										</div>
-									}
-								}
-							</div>
+						@tab.Button(moduleGroup.Module) {
+							{ ModuleLabel(pageCtx, moduleGroup.Module) }
 						}
 					}
 				}
+				for _, moduleGroup := range props.ModulePermissionGroups {
+					@tab.Content(moduleGroup.Module) {
+						<fieldset class="space-y-3 pt-4 min-w-0" disabled?={ !canSave } data-test-id={ fmt.Sprintf("module-content-%s", moduleGroup.Module) }>
+							for _, resourceGroup := range moduleGroup.ResourceGroups {
+								@card.Card(card.Props{
+									Class: "space-y-3",
+								}) {
+									<div class="space-y-3">
+										<h3 class="text-lg font-medium text-gray-900">
+											{ ResourceLabel(pageCtx, resourceGroup.Resource) }
+										</h3>
+										for setIndex, permissionSet := range resourceGroup.PermissionSets {
+											@PermissionSet(PermissionSetProps{
+												PageContext:  pageCtx,
+												Set:          permissionSet,
+												ResourceName: resourceGroup.Resource,
+												SetIndex:     setIndex,
+											})
+										}
+									</div>
+								}
+							}
+						</fieldset>
+					}
+				}
 			}
-		</div>
-		<div
-			x-data
-			class="h-16 md:h-20 shadow-t-lg border-t w-full flex items-center justify-end px-4 md:px-8 bg-surface-300 border-t-primary mt-auto gap-4"
-		>
-			if composables.CanUser(ctx, permissions.RoleDelete) == nil {
+		}
+	</div>
+	<div
+		x-data
+		class="h-16 md:h-20 shadow-t-lg border-t w-full flex items-center justify-end px-4 md:px-8 bg-surface-300 border-t-primary mt-auto gap-4"
+	>
+		// A role that cannot be changed (a system role, or one the user may
+		// not manage) offers neither the operation nor a request for it:
+		// granting the permission would not make it possible.
+		if props.Role.CanDelete {
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.RoleDelete}, Label: pageCtx.T("Delete"), Compact: true}) {
 				@button.Danger(button.Props{
-					Disabled: !props.Role.CanDelete,
-					Size:     button.SizeMD,
+					Size: button.SizeMD,
 					Attrs: templ.Attributes{
 						"type":         "button",
 						"@click":       "$dispatch('open-delete-role-confirmation')",
@@ -126,10 +162,11 @@ templ EditForm(props *EditFormProps) {
 					{ pageCtx.T("Delete") }
 				}
 			}
-			if composables.CanUser(ctx, permissions.RoleUpdate) == nil {
+		}
+		if props.Role.CanUpdate {
+			@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.RoleUpdate}, Label: pageCtx.T("Save"), Compact: true}) {
 				@button.Primary(button.Props{
-					Disabled: !props.Role.CanUpdate,
-					Size:     button.SizeMD,
+					Size: button.SizeMD,
 					Attrs: templ.Attributes{
 						"type":         "submit",
 						"id":           "save-btn",
@@ -139,8 +176,8 @@ templ EditForm(props *EditFormProps) {
 					{ pageCtx.T("Save") }
 				}
 			}
-		</div>
-	</form>
+		}
+	</div>
 }
 
 templ Edit(props *EditFormProps) {
@@ -149,34 +186,40 @@ templ Edit(props *EditFormProps) {
 		BaseProps: layouts.BaseProps{Title: pageCtx.T("Roles.Meta.Edit.Title")},
 	}) {
 		@EditForm(props)
-		<form
-			id="delete-form"
-			hx-delete={ fmt.Sprintf("/roles/%s", props.Role.ID) }
-			hx-trigger="submit"
-			hx-target="closest .content"
-			hx-swap="innerHTML"
-			hx-indicator="#delete-role-btn"
-			hx-disabled-elt="#delete-role-btn"
-			class="hidden"
-		>
-			@composables.CSRFTokenField()
-		</form>
-		@dialog.Confirmation(&dialog.Props{
-			Heading:     pageCtx.T("Roles.Single.Delete"),
-			Text:        pageCtx.T("Roles.Single.DeleteConfirmation"),
-			Icon:        icons.Trash(icons.Props{Size: "20"}),
-			Action:      "open-delete-role-confirmation",
-			CancelText:  pageCtx.T("Cancel"),
-			ConfirmText: pageCtx.T("Delete"),
-			Attrs: templ.Attributes{
-				"@closing": `({target}) => {
+	}
+}
+
+// deleteRole is the delete form and its confirmation; EditForm renders it
+// only for a user who may delete roles, outside the save form.
+templ deleteRole(props *EditFormProps) {
+	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	<form
+		id="delete-form"
+		hx-delete={ fmt.Sprintf("/roles/%s", props.Role.ID) }
+		hx-trigger="submit"
+		hx-target="closest .content"
+		hx-swap="innerHTML"
+		hx-indicator="#delete-role-btn"
+		hx-disabled-elt="#delete-role-btn"
+		class="hidden"
+	>
+		@composables.CSRFTokenField()
+	</form>
+	@dialog.Confirmation(&dialog.Props{
+		Heading:     pageCtx.T("Roles.Single.Delete"),
+		Text:        pageCtx.T("Roles.Single.DeleteConfirmation"),
+		Icon:        icons.Trash(icons.Props{Size: "20"}),
+		Action:      "open-delete-role-confirmation",
+		CancelText:  pageCtx.T("Cancel"),
+		ConfirmText: pageCtx.T("Delete"),
+		Attrs: templ.Attributes{
+			"@closing": `({target}) => {
 					if (target.returnValue === "confirm") {
 						let deleteForm = document.getElementById("delete-form");
 						htmx.trigger(deleteForm, "submit");
 					}
 				}`,
-				"data-test-id": "delete-confirmation-dialog",
-			},
-		})
-	}
+			"data-test-id": "delete-confirmation-dialog",
+		},
+	})
 }
