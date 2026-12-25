@@ -92,6 +92,7 @@ func TestAccountSecurity_Lifecycle(t *testing.T) {
 	require.Error(t, svc.VerifyRecovery(ctx, id, setup.RecoveryCodes[0]))
 	grant, err := svc.Manage(ctx, id, factors.ChangeMethod, fresh.Codes[0], true)
 	require.NoError(t, err)
+	require.NotEmpty(t, grant.Proof)
 	statusBefore, err := svc.GetStatus(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, 2, statusBefore.RemainingRecoveryCodes)
