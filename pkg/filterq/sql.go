@@ -137,7 +137,7 @@ func referencePredicate(col Column, c Condition, p *Params) (string, bool) {
 
 func datePredicate(expr string, c Condition, now time.Time, p *Params) (string, bool) {
 	if c.Op == OpBetween {
-		from, to, ok := c.DateRange(now)
+		from, to, ok := c.dates(now)
 		if !ok {
 			return "", false
 		}
@@ -164,33 +164,18 @@ func datePredicate(expr string, c Condition, now time.Time, p *Params) (string, 
 // timestampPredicate compares a moment with the bounds of whole days in now's
 // location.
 func timestampPredicate(expr string, c Condition, now time.Time, p *Params) (string, bool) {
-	since := func(t time.Time) string { return expr + " >= " + p.Add(t) + "::timestamptz" }
-	until := func(t time.Time) string { return expr + " < " + p.Add(t) + "::timestamptz" }
-	if c.Op == OpBetween {
-		from, to, ok := c.DateRange(now)
-		if !ok {
-			return "", false
-		}
-		return since(from) + " AND " + until(NextDay(to)), true
-	}
-	if len(c.Values) != 1 {
+	from, until, ok := c.DayBounds(now)
+	if !ok {
 		return "", false
 	}
-	day, err := ParseDay(c.Values[0], now.Location())
-	if err != nil {
-		return "", false
+	var parts []string
+	if from != nil {
+		parts = append(parts, expr+" >= "+p.Add(*from)+"::timestamptz")
 	}
-	switch c.Op {
-	case OpOn:
-		return since(day) + " AND " + until(NextDay(day)), true
-	case OpBefore:
-		return until(day), true
-	case OpAfter:
-		return since(NextDay(day)), true
-	case OpIs, OpIsNot, OpBetween, OpEq, OpGt, OpLt, OpEmpty:
-		// Between is rendered above; the rest are not date operators.
+	if until != nil {
+		parts = append(parts, expr+" < "+p.Add(*until)+"::timestamptz")
 	}
-	return "", false
+	return strings.Join(parts, " AND "), true
 }
 
 func numberPredicate(expr string, c Condition, p *Params) (string, bool) {

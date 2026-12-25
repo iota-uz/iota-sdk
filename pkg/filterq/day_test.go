@@ -29,11 +29,18 @@ func TestDayStartAroundClockChanges(t *testing.T) {
 		// Midnight happens twice: the day starts at the first one.
 		{"America/Havana", "2024-11-03", "2024-11-03T00:00:00-04:00", "2024-11-04T00:00:00-05:00"},
 		{"Asia/Amman", "2021-10-29", "2021-10-29T00:00:00+03:00", "2021-10-30T00:00:00+02:00"},
+		// 00:01 went back to 23:01: 03:30Z is still the evening of October 31.
+		{"America/Goose_Bay", "2009-11-01", "2009-11-01T00:00:00-04:00", "2009-11-02T00:00:00-04:00"},
+		{"America/Goose_Bay", "2009-10-31", "2009-10-31T00:00:00-03:00", "2009-11-01T00:00:00-04:00"},
+		// The whole day was skipped: it is empty and its neighbours touch.
+		{"Pacific/Apia", "2011-12-30", "2011-12-31T00:00:00+14:00", "2011-12-31T00:00:00+14:00"},
+		{"Pacific/Apia", "2011-12-29", "2011-12-29T00:00:00-10:00", "2011-12-31T00:00:00+14:00"},
 	} {
-		start, err := ParseDay(tc.day, mustLoad(t, tc.zone))
-		require.NoError(t, err)
+		now := time.Date(2026, 12, 25, 12, 0, 0, 0, mustLoad(t, tc.zone))
+		start, next, ok := Condition{Op: OpOn, Values: []string{tc.day}}.DayBounds(now)
+		require.True(t, ok)
 		assert.Equal(t, tc.start, start.Format(time.RFC3339), "%s %s", tc.zone, tc.day)
-		assert.Equal(t, tc.next, NextDay(start).Format(time.RFC3339), "%s after %s", tc.zone, tc.day)
+		assert.Equal(t, tc.next, next.Format(time.RFC3339), "%s after %s", tc.zone, tc.day)
 	}
 }
 
@@ -61,6 +68,29 @@ func TestPresetsKeepTheirDatesWhenMidnightIsSkipped(t *testing.T) {
 	}
 	now := time.Date(2026, 3, 9, 12, 0, 0, 0, havana)
 	assert.True(t, Condition{Op: OpOn, Values: []string{"2026-03-08"}}.MatchDate(time.Date(2026, 3, 8, 15, 0, 0, 0, havana), now))
+}
+
+func TestSkippedDayMatchesNothing(t *testing.T) {
+	apia := mustLoad(t, "Pacific/Apia")
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, apia)
+	skipped, next := "2011-12-30", time.Date(2011, 12, 31, 12, 0, 0, 0, apia)
+	assert.False(t, Condition{Op: OpOn, Values: []string{skipped}}.MatchDate(next, now))
+	assert.True(t, Condition{Op: OpAfter, Values: []string{skipped}}.MatchDate(next, now))
+
+	from, until, ok := Condition{Op: OpAfter, Values: []string{skipped}}.DayBounds(now)
+	require.True(t, ok)
+	assert.True(t, from.Before(next) && until == nil)
+	from, until, ok = Condition{Op: OpBetween, Values: []string{skipped, skipped}}.DayBounds(now)
+	require.True(t, ok)
+	assert.True(t, from.Equal(*until))
+	from, until, ok = Condition{Op: OpBefore, Values: []string{"0001-01-01"}}.DayBounds(time.Now().UTC())
+	require.True(t, ok)
+	assert.Nil(t, from)
+	assert.NotNil(t, until, "the first day is a bound although its start is the zero time")
+	for _, bad := range []Condition{{Op: OpEmpty}, {Op: OpOn, Values: []string{"x"}}, {Op: OpIs, Values: []string{skipped}}} {
+		_, _, ok = bad.DayBounds(now)
+		assert.False(t, ok, bad)
+	}
 }
 
 func TestTimestampColumnsCompareDaysInTheClocksZone(t *testing.T) {

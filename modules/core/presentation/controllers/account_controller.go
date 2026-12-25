@@ -431,7 +431,7 @@ func otherAccountSessionFilters(conditions filterq.FilterSet, now time.Time) ([]
 		default:
 			continue
 		}
-		from, to, ok := accountSessionDateBounds(condition, now)
+		from, to, ok := condition.DayBounds(now)
 		if !ok {
 			return nil, false
 		}
@@ -443,36 +443,6 @@ func otherAccountSessionFilters(conditions filterq.FilterSet, now time.Time) ([]
 		}
 	}
 	return filters, true
-}
-
-func accountSessionDateBounds(condition filterq.Condition, now time.Time) (*time.Time, *time.Time, bool) {
-	if condition.Op == filterq.OpBetween {
-		first, last, valid := condition.DateRange(now)
-		if !valid {
-			return nil, nil, false
-		}
-		end := filterq.NextDay(last)
-		return &first, &end, true
-	}
-	if len(condition.Values) != 1 {
-		return nil, nil, false
-	}
-	day, err := filterq.ParseDay(condition.Values[0], now.Location())
-	if err != nil {
-		return nil, nil, false
-	}
-	switch condition.Op {
-	case filterq.OpBefore:
-		return nil, &day, true
-	case filterq.OpOn:
-		end := filterq.NextDay(day)
-		return &day, &end, true
-	case filterq.OpAfter:
-		start := filterq.NextDay(day)
-		return &start, nil, true
-	case filterq.OpBetween, filterq.OpIs, filterq.OpIsNot, filterq.OpEq, filterq.OpGt, filterq.OpLt, filterq.OpEmpty:
-	}
-	return nil, nil, false
 }
 
 // Filter chip field keys of the account sessions list.
