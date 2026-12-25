@@ -105,7 +105,7 @@ func secondsLeft(t time.Time) int {
 // linked accounts.
 templ Notifications(props *NotificationsProps) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
-	<div id={ NotificationsSectionID } class="iota-focus-scope iota-fade-in flex flex-col gap-6" data-testid="account-notifications">
+	<div id={ NotificationsSectionID } class="iota-focus-scope iota-fade-in flex flex-col gap-9" data-testid="account-notifications">
 		if props.ErrorKey != "" {
 			<p role="alert" class="flex items-start gap-2 rounded-lg border border-danger px-4 py-3 text-sm text-danger">
 				@icons.WarningCircle(icons.Props{Size: "18", Class: "mt-0.5 shrink-0"})

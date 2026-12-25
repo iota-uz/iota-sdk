@@ -82,6 +82,8 @@ func (c *TwoFactorVerifyController) Register(r *mux.Router) {
 	verifyRouter := r.PathPrefix("/login/2fa/verify").Subrouter()
 	verifyRouter.Use(
 		middleware.AuthorizeAnySession(),
+		factorRequests(),
+		middleware.ProvideUser(),
 		middleware.WithPageContext(),
 	)
 
@@ -123,19 +125,10 @@ func (c *TwoFactorVerifyController) GetVerify(w http.ResponseWriter, r *http.Req
 	}
 
 	// Get user
-	u, err := c.userService.GetByID(r.Context(), sess.UserID())
+	u, err := c.userService.SessionUser(r.Context())
 	if err != nil {
 		logger.Error("failed to get user", "error", err)
 		http.Error(w, "user not found", http.StatusNotFound)
-		return
-	}
-
-	// Begin verification (generates OTP if SMS/Email)
-	challenge, err := c.twoFactorService.BeginVerification(r.Context(), sess.UserID())
-	if err != nil {
-		logger.Error("failed to begin 2FA verification", "error", err)
-		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.Error")))
-		http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
 		return
 	}
 
@@ -148,12 +141,22 @@ func (c *TwoFactorVerifyController) GetVerify(w http.ResponseWriter, r *http.Req
 		logger.Error("failed to read success flash", "error", err)
 	}
 
+	if !u.Has2FAEnabled() {
+		http.Redirect(w, r, "/login/2fa/setup?next="+url.QueryEscape(nextURL), http.StatusFound)
+		return
+	}
+	if len(errorMessage) == 0 && len(successMessage) == 0 {
+		if _, err := c.twoFactorService.BeginVerification(r.Context(), sess.UserID()); err != nil {
+			errorMessage = []byte(intl.MustT(r.Context(), "TwoFactor.Setup.ResendFailed"))
+		}
+	}
 	// Render verification form
 	method := u.TwoFactorMethod()
 	if err := twofactorverify.Verify(&twofactorverify.VerifyProps{
 		Method:         string(method),
+		Digits:         c.twoFactorService.CodeLength(method),
 		NextURL:        nextURL,
-		Destination:    challenge.Destination,
+		Destination:    maskedContact(u, method),
 		ErrorMessage:   string(errorMessage),
 		SuccessMessage: string(successMessage),
 	}).Render(r.Context(), w); err != nil {
@@ -400,7 +403,7 @@ func (c *TwoFactorVerifyController) PostResend(w http.ResponseWriter, r *http.Re
 	}
 
 	// Get user to check method
-	u, err := c.userService.GetByID(r.Context(), sess.UserID())
+	u, err := c.userService.SessionUser(r.Context())
 	if err != nil {
 		logger.Error("failed to get user", "error", err)
 		http.Error(w, "user not found", http.StatusNotFound)

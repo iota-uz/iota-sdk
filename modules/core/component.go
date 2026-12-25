@@ -797,8 +797,10 @@ func newCoreTwoFactorService(
 		otpSender = pkgtwofactor.NewNoopSender()
 	case appCfg.Env().IsDeployed():
 		composite := pkgtwofactor.NewCompositeSender(nil)
-		if twoFactorCfg.Enabled && twoFactorCfg.OTP.EnableEmail && smtpCfg.Host != "" {
-			methods = append(methods, pkgtwofactor.MethodEmail)
+		if twoFactorCfg.OTP.EnableEmail && smtpCfg.Host != "" {
+			if twoFactorCfg.Enabled {
+				methods = append(methods, pkgtwofactor.MethodEmail)
+			}
 			composite.Register(
 				pkgtwofactor.ChannelEmail,
 				coreservices2fa.NewEmailOTPSender(
@@ -810,8 +812,10 @@ func newCoreTwoFactorService(
 				),
 			)
 		}
-		if twoFactorCfg.Enabled && twoFactorCfg.OTP.EnableSMS && twilioCfg.IsConfigured() {
-			methods = append(methods, pkgtwofactor.MethodSMS)
+		if twoFactorCfg.OTP.EnableSMS && twilioCfg.IsConfigured() {
+			if twoFactorCfg.Enabled {
+				methods = append(methods, pkgtwofactor.MethodSMS)
+			}
 			composite.Register(
 				pkgtwofactor.ChannelSMS,
 				coreservices2fa.NewSMSOTPSender(

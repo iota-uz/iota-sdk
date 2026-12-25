@@ -22,7 +22,7 @@
       const codes = Array.from(recoveryCodes.querySelectorAll('[data-iota-recovery-code]'),
         code => code.textContent.trim()).join('\n');
       navigator.clipboard.writeText(codes).then(() => {
-        alert('Recovery codes copied to clipboard');
+        alert(recoveryCodes.dataset.copied);
       });
     }
   });

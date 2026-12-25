@@ -55,6 +55,13 @@ func (s *TwoFactorService) Available(u user.User, m tf.Method) bool {
 	return m == tf.MethodTOTP || contact(u, m) != ""
 }
 
+func (s *TwoFactorService) CodeLength(m tf.Method) int {
+	if m == tf.MethodTOTP {
+		return 6
+	}
+	return s.otpService.length
+}
+
 func (s *TwoFactorService) Required(ctx context.Context, u user.User) (bool, error) {
 	if s.management.Required == nil {
 		return false, nil
@@ -168,6 +175,9 @@ func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, c
 	if !u.Has2FAEnabled() || u.TenantID() != sess.TenantID() {
 		return nil, composables.ErrForbidden
 	}
+	if action != ChangeMethod && action != DisableMethod && action != ReplaceCodes {
+		return nil, composables.ErrForbidden
+	}
 	owner := binding(ctx, u)
 	verify := s.Verify
 	if recovery {
@@ -189,15 +199,11 @@ func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, c
 		if binding(tx, latest) != owner {
 			return composables.ErrForbidden
 		}
-		switch action {
-		case DisableMethod:
+		if action == DisableMethod {
 			return s.disable(tx, latest)
-		case ReplaceCodes:
-			result.Codes, err = s.regenerate(tx, id)
-			return err
-		default:
-			return composables.ErrForbidden
 		}
+		result.Codes, err = s.regenerate(tx, id)
+		return err
 	})
 	if err != nil {
 		return nil, serrors.Wrap(op, err)

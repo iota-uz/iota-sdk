@@ -227,10 +227,9 @@ func (s *UserService) UpdateSelf(ctx context.Context, data user.User) (user.User
 			return err
 		}
 		// A profile edit must not redirect the active factor to another contact.
-		switch latest.TwoFactorMethod() {
-		case twofactor.MethodSMS:
+		if latest.TwoFactorMethod() == twofactor.MethodSMS {
 			data = data.SetPhone(latest.Phone())
-		case twofactor.MethodEmail:
+		} else if latest.TwoFactorMethod() == twofactor.MethodEmail {
 			data = data.SetEmail(latest.Email())
 		}
 		data = data.

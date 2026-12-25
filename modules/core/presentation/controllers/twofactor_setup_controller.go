@@ -68,6 +68,7 @@ type TwoFactorSetupController struct {
 }
 
 type methodChoiceDTO struct {
+	Proof   string
 	Method  string
 	NextURL string
 }
@@ -108,6 +109,9 @@ func requireTwoFactorSetupSession(w http.ResponseWriter, logger *logrus.Entry, r
 
 func (c *TwoFactorSetupController) activateSession(w http.ResponseWriter, r *http.Request, sess session.Session) (session.Session, error) {
 	const op serrors.Op = "TwoFactorSetupController.activateSession"
+	if sess.IsActive() {
+		return sess, nil
+	}
 	updatedSession := session.New(
 		sess.Token(),
 		sess.UserID(),
@@ -153,6 +157,8 @@ func (c *TwoFactorSetupController) Register(r *mux.Router) {
 	setupRouter := r.PathPrefix("/login/2fa/setup").Subrouter()
 	setupRouter.Use(
 		middleware.AuthorizeAnySession(),
+		factorRequests(),
+		middleware.ProvideUser(),
 		middleware.WithPageContext(),
 	)
 
@@ -184,7 +190,7 @@ func (c *TwoFactorSetupController) GetMethodChoice(w http.ResponseWriter, r *htt
 		return
 	}
 
-	u, err := c.userService.GetByID(r.Context(), sess.UserID())
+	u, err := c.userService.SessionUser(r.Context())
 	if err != nil {
 		logger.WithError(err).Error("failed to get user")
 		http.Error(w, "user not found", http.StatusNotFound)
@@ -199,9 +205,10 @@ func (c *TwoFactorSetupController) GetMethodChoice(w http.ResponseWriter, r *htt
 		return
 	}
 
-	if err := twofactorsetup.MethodChoice(&twofactorsetup.MethodChoiceProps{
-		NextURL: nextURL,
-	}).Render(r.Context(), w); err != nil {
+	p := methodChoices(c.twoFactorService, u, nextURL, "")
+	msg, _ := composables.UseFlash(w, r, "error")
+	p.Error = string(msg)
+	if err := twofactorsetup.MethodChoice(p).Render(r.Context(), w); err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 	}
 }
@@ -243,24 +250,23 @@ func (c *TwoFactorSetupController) PostMethodChoice(w http.ResponseWriter, r *ht
 	}
 
 	// Get user
-	u, err := c.userService.GetByID(r.Context(), sess.UserID())
+	u, err := c.userService.SessionUser(r.Context())
 	if err != nil {
 		logger.WithError(err).Error("failed to get user")
 		http.Error(w, "user not found", http.StatusNotFound)
 		return
 	}
+	methodType := pkgtwofactor.Method(method)
+	var challenge *twofactor.SetupChallenge
 	if u.Has2FAEnabled() {
-		if sess.Status() == session.StatusPending2FA {
-			http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
+		if !sess.IsActive() || dto.Proof == "" {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		http.Redirect(w, r, nextURL, http.StatusFound)
-		return
+		challenge, err = c.twoFactorService.BeginChange(r.Context(), u.ID(), dto.Proof, methodType)
+	} else {
+		challenge, err = c.twoFactorService.BeginSetup(r.Context(), u.ID(), methodType)
 	}
-
-	// Begin setup
-	methodType := pkgtwofactor.Method(method)
-	challenge, err := c.twoFactorService.BeginSetup(r.Context(), u.ID(), methodType)
 	if err != nil {
 		logger.WithError(err).WithField("method", method).Error("failed to begin 2FA setup")
 		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Setup.Error")))
@@ -314,7 +320,7 @@ func (c *TwoFactorSetupController) GetTOTPSetup(w http.ResponseWriter, r *http.R
 	}
 
 	// Retrieve challenge data to get QR code
-	challenge, err := c.twoFactorService.GetSetupChallenge(challengeID)
+	challenge, err := c.twoFactorService.ChallengeFor(r.Context(), challengeID, pkgtwofactor.MethodTOTP)
 	if err != nil {
 		logger.WithError(err).Error("failed to get setup challenge")
 		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Setup.Error")))
@@ -378,7 +384,7 @@ func (c *TwoFactorSetupController) GetOTPSetup(w http.ResponseWriter, r *http.Re
 	}
 
 	// Retrieve challenge data to get destination (phone/email)
-	challenge, err := c.twoFactorService.GetSetupChallenge(challengeID)
+	challenge, err := c.twoFactorService.ChallengeFor(r.Context(), challengeID, pkgtwofactor.Method(method))
 	if err != nil {
 		logger.WithError(err).Error("failed to get setup challenge")
 		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Setup.Error")))
@@ -394,11 +400,17 @@ func (c *TwoFactorSetupController) GetOTPSetup(w http.ResponseWriter, r *http.Re
 		logger.WithError(err).Error("failed to read success flash")
 	}
 
+	u, err := c.userService.SessionUser(r.Context())
+	if err != nil {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	if err := twofactorsetup.OTPSetup(&twofactorsetup.OTPSetupProps{
 		Method:         method,
+		Digits:         c.twoFactorService.CodeLength(challenge.Method),
 		ChallengeID:    challengeID,
 		NextURL:        nextURL,
-		Destination:    challenge.Destination,
+		Destination:    maskedContact(u, challenge.Method),
 		ErrorMessage:   string(errorMessage),
 		SuccessMessage: string(successMessage),
 	}).Render(r.Context(), w); err != nil {
@@ -496,6 +508,10 @@ func (c *TwoFactorSetupController) PostOTPSend(w http.ResponseWriter, r *http.Re
 
 	switch methodType {
 	case pkgtwofactor.MethodSMS, pkgtwofactor.MethodEmail:
+		if _, err := c.twoFactorService.ChallengeFor(r.Context(), challengeID, methodType); err != nil {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		// Call the resend service
 		_, err := c.twoFactorService.ResendSetupOTP(r.Context(), challengeID)
 		if err != nil {
@@ -532,7 +548,7 @@ func (c *TwoFactorSetupController) PostOTPSend(w http.ResponseWriter, r *http.Re
 }
 
 // PostOTPConfirm validates the OTP code and completes setup.
-// Confirms the setup, enables 2FA, updates session to active status, and redirects to next URL.
+// Confirms the setup, enables 2FA, updates session to active status, and shows the recovery codes.
 // POST /login/2fa/setup/otp/confirm with ChallengeID, Code, Method, and NextURL form values.
 func (c *TwoFactorSetupController) PostOTPConfirm(w http.ResponseWriter, r *http.Request) {
 	logger := composables.UseLogger(r.Context())
@@ -561,7 +577,7 @@ func (c *TwoFactorSetupController) PostOTPConfirm(w http.ResponseWriter, r *http
 	}
 
 	// Confirm setup
-	_, err = c.twoFactorService.ConfirmSetup(r.Context(), sess.UserID(), challengeID, code)
+	result, err := c.twoFactorService.ConfirmSetup(r.Context(), sess.UserID(), challengeID, code)
 	if err != nil {
 		logger.WithError(err).Error("failed to confirm 2FA setup")
 		var errorMsg string
@@ -581,7 +597,12 @@ func (c *TwoFactorSetupController) PostOTPConfirm(w http.ResponseWriter, r *http
 		return
 	}
 
-	// For OTP methods, show success and redirect (nextURL already validated earlier)
-	shared.SetFlash(w, "success", []byte(intl.MustT(r.Context(), "TwoFactor.Setup.Success")))
-	http.Redirect(w, r, nextURL, http.StatusFound)
+	// Show recovery codes
+	if err := twofactorsetup.SetupComplete(&twofactorsetup.SetupCompleteProps{
+		Method:        result.Method,
+		RecoveryCodes: result.RecoveryCodes,
+		NextURL:       nextURL,
+	}).Render(r.Context(), w); err != nil {
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+	}
 }

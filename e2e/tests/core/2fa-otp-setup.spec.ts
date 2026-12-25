@@ -80,6 +80,8 @@ test.describe('2FA OTP Setup Flow', () => {
 
 		// Enter valid OTP code
 		await setupPage.enterOTPCode(otpCode);
+		await expect(page.locator('[data-iota-recovery-code]')).toHaveCount(8);
+		await page.locator('[data-iota-recovery-codes] a:not([download])').click();
 
 		// Verify successful setup (redirect to success page or dashboard)
 		await expect(page).not.toHaveURL(/\/login\/2fa\/setup/);
@@ -101,6 +103,8 @@ test.describe('2FA OTP Setup Flow', () => {
 
 		// Enter valid OTP code
 		await setupPage.enterOTPCode(otpCode);
+		await expect(page.locator('[data-iota-recovery-code]')).toHaveCount(8);
+		await page.locator('[data-iota-recovery-codes] a:not([download])').click();
 
 		// Verify successful setup
 		await expect(page).not.toHaveURL(/\/login\/2fa\/setup/);
@@ -185,6 +189,8 @@ test.describe('2FA OTP Setup Flow', () => {
 		// Second attempt: valid code
 		const otpCode = await waitForOTP(request, userEmail);
 		await setupPage.enterOTPCode(otpCode);
+		await expect(page.locator('[data-iota-recovery-code]')).toHaveCount(8);
+		await page.locator('[data-iota-recovery-codes] a:not([download])').click();
 
 		// Verify successful setup
 		await expect(page).not.toHaveURL(/\/login\/2fa\/setup/);
@@ -214,6 +220,8 @@ test.describe('2FA OTP Setup Flow', () => {
 		// Complete setup
 		const otpCode = await waitForOTP(request, userEmail);
 		await setupPage.enterOTPCode(otpCode);
+		await expect(page.locator('[data-iota-recovery-code]')).toHaveCount(8);
+		await page.locator('[data-iota-recovery-codes] a:not([download])').click();
 
 		// Setup completion leaves the setup flow for the preserved destination.
 		await expect(page).toHaveURL((url) => url.pathname === nextURL);
@@ -266,13 +274,11 @@ test.describe('2FA OTP Setup Flow', () => {
 		// Select Email method
 		await setupPage.selectMethod('email');
 
-		// Verify email address is displayed (masked or full)
-		// This helps users confirm where the code was sent
-		// Implementation may vary - could be "sent to t***@gmail.com" or full email
-		// await expect(page.locator('text=/@|gmail|email/i')).toBeVisible();
+		await expect(page.getByText(/t•••@gmail.com/)).toBeVisible();
+		await expect(page.getByText('test@gmail.com')).toHaveCount(0);
 	});
 
-	test('should not display recovery codes for OTP setup (only TOTP)', async ({ page, request }) => {
+	test('should display single-use recovery codes for OTP setup', async ({ page, request }) => {
 		const setupPage = new TwoFactorSetupPage(page);
 		const userEmail = 'test@gmail.com';
 
@@ -286,8 +292,8 @@ test.describe('2FA OTP Setup Flow', () => {
 		const otpCode = await waitForOTP(request, userEmail);
 		await setupPage.enterOTPCode(otpCode);
 
-		// Verify NO recovery codes are displayed (OTP methods don't use recovery codes)
+		await expect(page.locator('[data-iota-recovery-code]')).toHaveCount(8);
 		const recoveryCodes = await setupPage.getRecoveryCodes();
-		expect(recoveryCodes.length).toBe(0);
+		expect(new Set(recoveryCodes).size).toBe(8);
 	});
 });

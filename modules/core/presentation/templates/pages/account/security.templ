@@ -1,0 +1,100 @@
+package account
+
+import (
+	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/base/button"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"strconv"
+)
+
+type SecurityProps struct {
+	Enabled, Required, Available bool
+	Method, Destination, Since   string
+	Remaining                    int
+}
+
+templ factorAction(action, label string) {
+	<form method="post" action={ templ.URL("/account/2fa/" + action) }>
+		@composables.CSRFTokenField()
+		<button type="submit" class="py-2 text-left text-sm font-medium text-brand-600 hover:underline dark:text-brand-400">{ label }</button>
+	</form>
+}
+
+templ securityStep(icon func(icons.Props) templ.Component, connector, title, description string) {
+	<li class="grid min-w-0 grid-cols-[32px_1fr] gap-2 md:block">
+		<div class="flex items-center gap-3 self-start">
+			@icon(icons.Props{Size: "24", Class: "shrink-0 text-100"})
+			if connector!="" {
+				<div class="hidden flex-1 items-center gap-3 pr-4 text-sm text-200 md:flex"><span class="flex-1 border-t border-strong"></span>{ connector }<span class="flex-1 border-t border-strong"></span></div>
+			}
+		</div>
+		<div class="min-w-0 md:mt-5 md:pr-5">
+			<h2 class="text-base font-semibold text-100">{ title }</h2>
+			<p class="mt-1 break-words text-sm leading-6 text-200">{ description }</p>
+			<div class="mt-2">
+				{ children... }
+			</div>
+		</div>
+	</li>
+}
+
+templ Security(p SecurityProps) {
+	{{
+	t := composables.UsePageCtx(ctx).T
+	title := t("Account.Security.Off")
+	lead := t("Account.Security.Intro")
+	method := t("Account.Security.LoginCode")
+	detail := t("Account.Security.Options")
+	codes := t("Account.Security.Later")
+	if p.Enabled {
+		title = t("Account.Security.On")
+		lead = t("Account.Security.Since") + " " + p.Since
+		method = t("Account.Security." + p.Method)
+		detail = p.Destination
+		if p.Method == "totp" {
+			detail = t("Account.Security.Offline")
+		}
+		codes = t("Account.Security.Remaining") + " " + strconv.Itoa(p.Remaining)
+	}
+	if p.Required {
+		lead = t("Account.Security.Required")
+	}
+	}}
+	<div x-data="{password:false}" data-testid="account-security">
+		<div x-show="!password">
+			<h1 class="max-w-2xl text-2xl font-semibold tracking-tight text-100 md:text-[32px] md:leading-10">{ title }</h1>
+			<p class="mt-2 text-200">{ lead }</p>
+			<ol class="my-9 grid gap-y-8 md:my-12 md:grid-cols-3">
+				@securityStep(icons.Password, t("Account.Security.Then"), t("Account.Tabs.Password"), t("Account.Security.SignOut")) {
+					<button type="button" class="py-2 text-sm font-medium text-brand-600 hover:underline dark:text-brand-400" data-testid="account-change-password" x-on:click="password=true">{ t("Account.ChangePassword.Submit") }</button>
+				}
+				@securityStep(icons.DeviceMobile, t("Account.Security.Or"), method, detail) {
+					if p.Enabled {
+						@factorAction("change", t("Account.Security.change"))
+					} else if p.Available {
+						@button.Primary(button.Props{Href: "/login/2fa/setup?next=/account/password", Size: button.SizeNormal}) {
+							{ t("Account.Security.Connect") }
+						}
+					} else {
+						<span class="text-sm text-200">{ t("Account.Security.Unavailable") }</span>
+					}
+				}
+				@securityStep(icons.Key, "", t("Account.Security.Codes"), codes) {
+					if p.Enabled {
+						@factorAction("codes", t("Account.Security.Reissue"))
+					}
+				}
+			</ol>
+			if p.Enabled&&!p.Required {
+				<div class="flex flex-wrap items-center justify-between gap-4 border-t border-subtle pt-6">
+					<div><h2 class="font-semibold text-100">{ t("Account.Security.DisableTitle") }</h2><p class="mt-1 text-sm text-200">{ t("Account.Security.DisableHint") }</p></div>
+					@factorAction("disable", t("Account.Security.disable"))
+				</div>
+			}
+		</div>
+		<div x-show="password" x-cloak>
+			<button class="mb-5 text-sm font-medium text-brand-600 dark:text-brand-400" type="button" x-on:click="password=false">← { t("Account.Security.Title") }</button>
+			@PasswordForm(PasswordPath, map[string]string{})
+		</div>
+	</div>
+}

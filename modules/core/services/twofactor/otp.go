@@ -189,6 +189,7 @@ func (s *OTPService) Generate(ctx context.Context, userID uint, channel pkgtf.OT
 func (s *OTPService) Validate(ctx context.Context, destination, code string) error {
 	return s.validate(ctx, 0, destination, code)
 }
+
 func (s *OTPService) validate(ctx context.Context, id uint, destination, code string) error {
 	const op serrors.Op = "OTPService.Validate"
 

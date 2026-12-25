@@ -134,6 +134,7 @@ func NewTwoFactorService(
 func (s *TwoFactorService) BeginSetup(ctx context.Context, userID uint, method pkgtf.Method) (*SetupChallenge, error) {
 	return s.beginSetup(ctx, userID, method, nil)
 }
+
 func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method pkgtf.Method, previous *enrollment) (*SetupChallenge, error) {
 	const op serrors.Op = "TwoFactorService.BeginSetup"
 
@@ -144,7 +145,10 @@ func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method p
 	}
 
 	owner := binding(ctx, u)
-	if !s.Available(u, method) || u.Has2FAEnabled() != (previous != nil) || previous != nil && (*previous != owner || method == owner.Method) {
+	if !s.Available(u, method) || u.Has2FAEnabled() != (previous != nil) {
+		return nil, serrors.Wrap(op, pkgtf.ErrMethodNotSupported)
+	}
+	if previous != nil && (*previous != owner || method == owner.Method) {
 		return nil, serrors.Wrap(op, pkgtf.ErrMethodNotSupported)
 	}
 	expiresAt := time.Now().Add(s.setupExpiry)
@@ -345,7 +349,11 @@ func (s *TwoFactorService) ConfirmSetup(ctx context.Context, userID uint, challe
 			return composables.ErrForbidden
 		}
 		enabledAt := time.Now()
-		if err := s.userRepo.Update2FASettings(txCtx, userID, user.Update2FADTO{Method: challengeData.Method, TOTPSecretEncrypted: encryptedSecret, EnabledAt: sql.NullTime{Time: enabledAt, Valid: true}}); err != nil {
+		if err := s.userRepo.Update2FASettings(txCtx, userID, user.Update2FADTO{
+			Method:              challengeData.Method,
+			TOTPSecretEncrypted: encryptedSecret,
+			EnabledAt:           sql.NullTime{Time: enabledAt, Valid: true},
+		}); err != nil {
 			return serrors.Wrap(op, err)
 		}
 		event := Enabled
@@ -355,7 +363,7 @@ func (s *TwoFactorService) ConfirmSetup(ctx context.Context, userID uint, challe
 				return serrors.Wrap(op, err)
 			}
 		}
-		if err := s.record(txCtx, userID, event); err != nil {
+		if err := s.record(composables.WithUser(txCtx, u), userID, event); err != nil {
 			return serrors.Wrap(op, err)
 		}
 		// Store recovery codes

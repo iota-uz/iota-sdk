@@ -1,0 +1,154 @@
+package twofactorsetup
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/iota-uz/iota-sdk/components/base/alert"
+	"github.com/iota-uz/iota-sdk/components/base/button"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+)
+
+templ Flow(title, lead, next string, step int, wide bool) {
+	{{ t := composables.UsePageCtx(ctx).T }}
+	@layouts.Base(&layouts.BaseProps{Title: title}) {
+		<div class="flex min-h-dvh flex-col bg-surface-300 text-100" hx-history="false">
+			<header class="flex min-h-16 items-center justify-between gap-4 px-5 py-3 text-sm md:px-10 print:hidden">
+				if step != 3 && step != -1 {
+					if sess,err:=composables.UseSession(ctx);err==nil&&sess.IsActive()&&next=="/account/password" {
+						<a href="/account/password" class="font-medium text-200">← { t("Account.Security.Title") }</a>
+						<a href="/account/password" class="text-200">{ t("Cancel") }</a>
+					} else {
+						<form method="post" action="/logout" class="ml-auto text-200">
+							@composables.CSRFTokenField()
+							<button>{ t("Account.Security.Exit") }</button>
+						</form>
+					}
+				}
+			</header>
+			<main class={ "mx-auto flex w-full flex-1 flex-col justify-center gap-6 px-5 py-8 md:pb-24",templ.KV("max-w-[540px]",!wide),templ.KV("max-w-[880px]",wide) }>
+				if step > 0 {
+					<ol class="flex flex-wrap items-center gap-3 text-xs font-medium text-200 sm:gap-5 sm:text-sm print:hidden">
+						{{ steps := []string{"Method", "Code", "Codes"} }}
+						for i, label := range steps {
+							<li
+								class={ "flex items-center gap-1.5",templ.KV("text-brand-600 dark:text-brand-400",i+1==step) }
+								if i+1==step {
+									aria-current="step"
+								}
+							>
+								<span class="flex size-6 shrink-0 items-center justify-center rounded-full border border-current">
+									if i+1 < step {
+										<span>✓</span>
+									} else {
+										{ []string{"1","2","3"}[i] }
+									}
+								</span>{ t("Account.Security."+label) }
+							</li>
+						}
+					</ol>
+				}
+				<div>
+					<h1 class="text-2xl font-semibold tracking-tight md:text-[32px] md:leading-10">{ title }</h1>
+					if lead!="" {
+						<p class="mt-2 break-words leading-6 text-200">{ lead }</p>
+					}
+				</div>
+				{ children... }
+			</main>
+		</div>
+	}
+}
+
+templ Message(message string) {
+	if message!="" {
+		<div role="alert" data-flash="error">
+			@alert.Error() {
+				{ message }
+			}
+		</div>
+	}
+}
+
+templ CodeField(recovery bool, digits int) {
+	{{ t := composables.UsePageCtx(ctx).T }}
+	<label class="flex flex-col gap-2 text-sm font-medium text-100">
+		if recovery {
+			{ t("TwoFactor.Verify.RecoveryCodeLabel") }
+		} else {
+			{ t("TwoFactor.Setup.EnterVerificationCode") }
+		}
+		<input
+			type="text"
+			name="Code"
+			required
+			autocomplete="one-time-code"
+			class="w-full rounded-lg border border-strong bg-surface-300 px-3 py-3 text-center font-mono text-xl tracking-widest text-100 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand-500"
+			if recovery {
+				maxlength="14"
+				placeholder="XXXX-XXXX-XXXX"
+			} else {
+				inputmode="numeric"
+				maxlength={ strconv.Itoa(digits) }
+				pattern={ "[0-9]{" + strconv.Itoa(digits) + "}" }
+				placeholder={ strings.Repeat("0", digits) }
+			}
+		/>
+	</label>
+}
+
+templ Submit(label string) {
+	@button.Primary(button.Props{Size: button.SizeNormal, Class: "justify-center", Attrs: templ.Attributes{"type": "submit"}}) {
+		{ label }
+	}
+}
+
+type ConfirmProps struct {
+	Digits                             int
+	Action, Method, Destination, Error string
+	Recovery                           bool
+}
+
+templ Confirm(p ConfirmProps) {
+	{{
+	t := composables.UsePageCtx(ctx).T
+	actionKey := p.Action
+	if actionKey == "codes" {
+		actionKey = "Reissue"
+	}
+	lead := t("Account.Security."+p.Method) + " " + p.Destination
+	if p.Recovery {
+		lead = t("TwoFactor.Verify.EnterRecoveryCode")
+	}
+	}}
+	@Flow(t("Account.Security."+actionKey), lead, "/account/password", 0, false) {
+		if p.Action=="disable" {
+			<p class="text-sm text-200">{ t("Account.Security.DisableHint") }</p>
+		}
+		if p.Action=="codes"||p.Action=="change" {
+			<p class="text-sm text-200">{ t("Account.Security.ReplaceHint") }</p>
+		}
+		@Message(p.Error)
+		<form method="post" class="flex flex-col gap-5">
+			@composables.CSRFTokenField()
+			<input type="hidden" name="Confirm" value="true"/>
+			if p.Recovery {
+				<input type="hidden" name="Recovery" value="true"/>
+			}
+			@CodeField(p.Recovery, p.Digits)
+			@Submit(t("Account.Security." + actionKey))
+		</form>
+		<form method="post" class="flex flex-wrap gap-4 text-sm font-medium text-brand-600 dark:text-brand-400">
+			@composables.CSRFTokenField()
+			if p.Recovery {
+				<button type="submit">{ t("TwoFactor.Verify.EnterCode") }</button>
+			} else {
+				if p.Method!="totp" {
+					<button type="submit">{ t("TwoFactor.Verify.ResendCode") }</button>
+				}
+				<button type="submit" name="Recovery" value="true">{ t("TwoFactor.Verify.UseRecoveryCode") }</button>
+			}
+		</form>
+	}
+}
