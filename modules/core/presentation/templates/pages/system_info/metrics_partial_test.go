@@ -154,7 +154,8 @@ func TestMetricsPartialEntitlements(t *testing.T) {
 	vm := &viewmodels.SystemInfoViewModel{
 		Metrics: &viewmodels.SystemInfoMetrics{},
 		Capabilities: []health.Capability{
-			{Key: "entitlement.profile", Name: "Build profile", Source: "starter", Enabled: true, Status: health.StatusHealthy},
+			{Key: "entitlement.profile", Name: "Build profile", Source: "starter", Status: health.StatusPermittedByPolicy},
+			{Key: "entitlement.feature.paused", Name: "paused", Status: health.StatusPermittedByPolicy},
 			{Key: "entitlement.feature.claims", Name: "claims", Status: health.StatusDisabledByBuild},
 			{Key: "entitlement.feature.edo", Name: "edo", Status: health.StatusDisabledByLicense},
 		},
@@ -164,7 +165,12 @@ func TestMetricsPartialEntitlements(t *testing.T) {
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(body.String()))
 	require.NoError(t, err)
 	require.Equal(t, "starter", doc.Find(`[data-capability="entitlement.profile"] [data-capability-source]`).Text())
-	for _, capability := range vm.Capabilities[1:] {
+	permitted := doc.Find(`[data-capability="entitlement.feature.paused"]`).Text()
+	require.Contains(t, permitted, "permitted by policy")
+	require.NotContains(t, permitted, "enabled")
+	require.NotContains(t, permitted, "healthy")
+	require.NotContains(t, permitted, "disabled")
+	for _, capability := range vm.Capabilities[2:] {
 		card := doc.Find(`[data-capability="` + capability.Key + `"]`)
 		require.Contains(t, card.Text(), string(capability.Status))
 		require.NotContains(t, card.Text(), "unknown")

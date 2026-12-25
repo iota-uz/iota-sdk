@@ -63,7 +63,7 @@ func TestEntitlements_CompileIntersectionAndMount(t *testing.T) {
 	require.True(t, source.HasPrefix("edo"))
 
 	profile, err := entitlements.NewBuildProfile("claims-and-edo", map[FeatureKey]bool{
-		"accounting": false, "edo": true, "claims": true, "omitted": false,
+		"accounting": false, "edo": true, "claims": true, "omitted": false, "paused": true,
 	})
 	require.NoError(t, err)
 	pub, priv, err := ed25519.GenerateKey(nil)
@@ -71,7 +71,7 @@ func TestEntitlements_CompileIntersectionAndMount(t *testing.T) {
 	tenant := uuid.New()
 	now := time.Now()
 	data, err := entitlements.SignLicense([]byte(fmt.Sprintf(
-		`{"customer":"Example","tenant":%q,"edition":"starter","features":["accounting","claims","unknown"],"issued_at":%q,"key_id":"vendor"}`,
+		`{"customer":"Example","tenant":%q,"edition":"starter","features":["accounting","claims","unknown","paused"],"issued_at":%q,"key_id":"vendor"}`,
 		tenant, now.Format(time.RFC3339Nano),
 	)), priv)
 	require.NoError(t, err)
@@ -118,8 +118,15 @@ func TestEntitlements_CompileIntersectionAndMount(t *testing.T) {
 	}}
 	unknown := testComponent{descriptor: Descriptor{Name: "unknown", Feature: "unknown"}, build: surface("unknown")}
 
+	paused := testComponent{descriptor: Descriptor{Name: "paused", Feature: "paused"}, build: func(b *Builder) error {
+		IfConfigured(b, "paused.runtime", &gatedCfg{}, func() {
+			AddControllers(b, entitledController("paused"))
+		})
+		return nil
+	}}
+
 	engine := NewEngine()
-	require.NoError(t, engine.Register(claims, accounting, edo, unknown))
+	require.NoError(t, engine.Register(claims, accounting, edo, unknown, paused))
 	policy := NewEntitlementPolicy(profile, license)
 	container, err := engine.Compile(NewBuildContext(nil, source, WithEntitlementPolicy(policy)), CapabilityAPI)
 	require.NoError(t, err)
@@ -133,7 +140,7 @@ func TestEntitlements_CompileIntersectionAndMount(t *testing.T) {
 		controller.Register(router)
 	}
 	for name, status := range map[string]int{
-		"claims": http.StatusNoContent, "accounting": http.StatusNotFound, "edo": http.StatusNotFound, "unknown": http.StatusNotFound,
+		"claims": http.StatusNoContent, "accounting": http.StatusNotFound, "edo": http.StatusNotFound, "unknown": http.StatusNotFound, "paused": http.StatusNotFound,
 	} {
 		resp := httptest.NewRecorder()
 		router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/"+name, nil))
@@ -161,19 +168,21 @@ func TestEntitlements_CompileIntersectionAndMount(t *testing.T) {
 
 	registry, err := Resolve[health.CapabilityRegistry](container)
 	require.NoError(t, err)
+	assert.Equal(t, health.StatusDisabled, mustFirstCapability(t, registry, "paused.runtime").Status)
 	statuses := map[string]health.Status{}
 	for _, cap := range health.NewCapabilityService(registry).GetCapabilities(ctx) {
 		if !strings.HasPrefix(cap.Key, "entitlement.") {
 			continue
 		}
 		assert.Equal(t, "claims-and-edo", cap.Source)
-		assert.Equal(t, cap.Status == health.StatusHealthy, cap.Enabled)
+		assert.False(t, cap.Enabled)
 		statuses[cap.Key] = cap.Status
 	}
 	assert.Equal(t, map[string]health.Status{
-		"entitlement.profile":            health.StatusHealthy,
+		"entitlement.profile":            health.StatusPermittedByPolicy,
 		"entitlement.feature.accounting": health.StatusDisabledByBuild,
-		"entitlement.feature.claims":     health.StatusHealthy,
+		"entitlement.feature.claims":     health.StatusPermittedByPolicy,
+		"entitlement.feature.paused":     health.StatusPermittedByPolicy,
 		"entitlement.feature.edo":        health.StatusDisabledByLicense,
 		"entitlement.feature.omitted":    health.StatusDisabledByBuild,
 		"entitlement.feature.unknown":    health.StatusDisabledByBuild,

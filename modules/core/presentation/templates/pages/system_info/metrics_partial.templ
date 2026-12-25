@@ -335,7 +335,11 @@ templ MetricsPartial(vm *viewmodels.SystemInfoViewModel) {
 								<div class="text-xs font-mono text-200 mb-2" data-capability-source>{ capability.Source }</div>
 							}
 							<div class="flex flex-wrap items-center gap-1.5">
-								if capability.Enabled {
+								if capability.Status == "permitted_by_policy" {
+									@badge.New(badge.Props{Variant: badge.VariantBlue, Size: badge.SizeNormal}) {
+										permitted by policy
+									}
+								} else if capability.Enabled {
 									@badge.New(badge.Props{Variant: badge.VariantGreen, Size: badge.SizeNormal}) {
 										enabled
 									}
@@ -364,7 +368,7 @@ templ MetricsPartial(vm *viewmodels.SystemInfoViewModel) {
 									@badge.New(badge.Props{Variant: badge.VariantGray, Size: badge.SizeNormal}) {
 										disabled
 									}
-								} else {
+								} else if capability.Status != "permitted_by_policy" {
 									@badge.New(badge.Props{Variant: badge.VariantBlue, Size: badge.SizeNormal}) {
 										unknown
 									}

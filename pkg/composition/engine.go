@@ -102,7 +102,7 @@ func (e *Engine) Compile(ctx BuildContext, capabilities ...Capability) (*Contain
 	surfaceAllowed := make(map[string]bool, len(e.components))
 	for _, component := range e.components {
 		key := component.descriptor.Feature
-		allowed := key == "" || ctx.entitlements.status(key) == health.StatusHealthy
+		allowed := key == "" || ctx.entitlements.status(key) == health.StatusPermittedByPolicy
 		if key != "" {
 			ctx.features[key] = struct{}{}
 		}

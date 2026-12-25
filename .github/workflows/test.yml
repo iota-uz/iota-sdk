@@ -147,6 +147,8 @@ jobs:
               - 'cmd/iota-solid/**'
               - 'internal/solidgen/**'
               - 'scripts/check-feature-profile.sh'
+              - 'go.mod'
+              - 'go.sum'
               - 'web/automation-editor/**'
               - 'web/chat-ui/**'
               - 'web/client-host/**'

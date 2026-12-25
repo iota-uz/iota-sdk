@@ -44,7 +44,7 @@ func (p EntitlementPolicy) status(key FeatureKey) health.Status {
 	if p.license != nil && !p.license.Allows(key) {
 		return health.StatusDisabledByLicense
 	}
-	return health.StatusHealthy
+	return health.StatusPermittedByPolicy
 }
 
 // WithEntitlementPolicy supplies deployment entitlements independently of
@@ -70,7 +70,7 @@ func ForFeature(builder *Builder, key FeatureKey, register FeatureSurface) error
 	if builder.context.features != nil {
 		builder.context.features[key] = struct{}{}
 	}
-	if builder.context.entitlements.status(key) != health.StatusHealthy {
+	if builder.context.entitlements.status(key) != health.StatusPermittedByPolicy {
 		return nil
 	}
 	return register(builder)
@@ -91,7 +91,7 @@ func (c *BuildContext) publishEntitlements() {
 	registry := c.CapabilityRegistry()
 	registry.Register(health.CapabilityProbeFunc(func(context.Context) health.Capability {
 		return health.Capability{
-			Key: "entitlement.profile", Name: "Build profile", Enabled: true, Status: health.StatusHealthy, Source: name,
+			Key: "entitlement.profile", Name: "Build profile", Status: health.StatusPermittedByPolicy, Source: name,
 		}
 	}))
 	for _, key := range slices.Sorted(maps.Keys(c.features)) {
@@ -99,7 +99,7 @@ func (c *BuildContext) publishEntitlements() {
 		registry.Register(health.CapabilityProbeFunc(func(context.Context) health.Capability {
 			return health.Capability{
 				Key: "entitlement.feature." + string(key), Name: string(key),
-				Enabled: status == health.StatusHealthy, Status: status, Source: name,
+				Status: status, Source: name,
 			}
 		}))
 	}

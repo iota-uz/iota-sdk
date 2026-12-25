@@ -112,7 +112,7 @@ func aggregateStatus(checks map[string]HealthCheck) Status {
 			return StatusDown
 		case StatusDegraded, StatusUnknown, StatusDisabled, StatusDisabledByBuild, StatusDisabledByLicense:
 			status = StatusDegraded
-		case StatusHealthy:
+		case StatusHealthy, StatusPermittedByPolicy:
 			// keep current aggregate status
 		}
 	}
