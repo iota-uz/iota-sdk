@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Redesign account settings and support self-service enrollment, verified method changes, policy-aware disablement and recovery code rotation using SDK two-factor authentication."
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
+	"github.com/iota-uz/iota-sdk/pkg/twofactor"
 )
 
 var (
@@ -54,6 +55,19 @@ func (s *UserService) Count(ctx context.Context, params *user.FindParams) (int64
 
 func (s *UserService) GetAll(ctx context.Context) ([]user.User, error) {
 	return s.repo.GetAll(ctx)
+}
+
+// SessionUser looks up only the owner of the current session, including pending sign-ins.
+func (s *UserService) SessionUser(ctx context.Context) (user.User, error) {
+	sess, err := composables.UseSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tenant, err := composables.UseTenantID(ctx)
+	if err != nil || tenant != sess.TenantID() {
+		return nil, composables.ErrForbidden
+	}
+	return s.repo.GetByID(ctx, sess.UserID())
 }
 
 func (s *UserService) GetByID(ctx context.Context, id uint) (user.User, error) {
@@ -211,6 +225,13 @@ func (s *UserService) UpdateSelf(ctx context.Context, data user.User) (user.User
 		latest, err := s.policy.AuthorizeSelfUpdate(txCtx, data)
 		if err != nil {
 			return err
+		}
+		// A profile edit must not redirect the active factor to another contact.
+		switch latest.TwoFactorMethod() {
+		case twofactor.MethodSMS:
+			data = data.SetPhone(latest.Phone())
+		case twofactor.MethodEmail:
+			data = data.SetEmail(latest.Email())
 		}
 		data = data.
 			SetRoles(latest.Roles()).

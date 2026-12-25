@@ -435,6 +435,7 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, services.NewDepartmentService)
 	composition.ProvideFunc(builder, services.NewUserPositionService)
 	composition.ProvideFunc(builder, services.NewOrgQueryService)
+	composition.ProvideFunc(builder, services.NewTwoFactorManagement)
 	composition.ProvideFunc(builder, newCoreTwoFactorService)
 
 	// ----- Event handlers -----
@@ -751,6 +752,7 @@ func newCoreUserService(
 // newCoreTwoFactorService bootstraps the 2FA service from typed configs.
 // All values flow through the DI graph; no calls to configuration.Use().
 func newCoreTwoFactorService(
+	management coreservices2fa.Management,
 	otpRepo twofactorentity.OTPRepository,
 	recoveryCodeRepo twofactorentity.RecoveryCodeRepository,
 	userRepo user.Repository,
@@ -784,13 +786,19 @@ func newCoreTwoFactorService(
 		encryptor = pkgtwofactor.NewNoopEncryptor()
 	}
 
+	var methods []pkgtwofactor.Method
+	if appCfg.EnableTestEndpoints || twoFactorCfg.Enabled && (!appCfg.Env().IsDeployed() || twoFactorCfg.EncryptionKey != "") {
+		methods = append(methods, pkgtwofactor.MethodTOTP)
+	}
 	var otpSender pkgtwofactor.OTPSender
 	switch {
 	case appCfg.EnableTestEndpoints:
+		methods = append(methods, pkgtwofactor.MethodSMS, pkgtwofactor.MethodEmail)
 		otpSender = pkgtwofactor.NewNoopSender()
 	case appCfg.Env().IsDeployed():
 		composite := pkgtwofactor.NewCompositeSender(nil)
-		if twoFactorCfg.OTP.EnableEmail && smtpCfg.Host != "" {
+		if twoFactorCfg.Enabled && twoFactorCfg.OTP.EnableEmail && smtpCfg.Host != "" {
+			methods = append(methods, pkgtwofactor.MethodEmail)
 			composite.Register(
 				pkgtwofactor.ChannelEmail,
 				coreservices2fa.NewEmailOTPSender(
@@ -802,7 +810,8 @@ func newCoreTwoFactorService(
 				),
 			)
 		}
-		if twoFactorCfg.OTP.EnableSMS && twilioCfg.IsConfigured() {
+		if twoFactorCfg.Enabled && twoFactorCfg.OTP.EnableSMS && twilioCfg.IsConfigured() {
+			methods = append(methods, pkgtwofactor.MethodSMS)
 			composite.Register(
 				pkgtwofactor.ChannelSMS,
 				coreservices2fa.NewSMSOTPSender(
@@ -821,6 +830,8 @@ func newCoreTwoFactorService(
 		otpRepo,
 		recoveryCodeRepo,
 		userRepo,
+		coreservices2fa.WithManagement(management),
+		coreservices2fa.WithMethods(methods...),
 		coreservices2fa.WithIssuer(twoFactorCfg.TOTPIssuer),
 		coreservices2fa.WithOTPLength(twoFactorCfg.OTP.CodeLength),
 		coreservices2fa.WithOTPExpiry(time.Duration(twoFactorCfg.OTP.TTLSeconds)*time.Second),

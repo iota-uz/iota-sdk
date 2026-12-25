@@ -187,6 +187,9 @@ func (s *OTPService) Generate(ctx context.Context, userID uint, channel pkgtf.OT
 //
 // Returns an error if validation fails (invalid code, expired, too many attempts, etc.).
 func (s *OTPService) Validate(ctx context.Context, destination, code string) error {
+	return s.validate(ctx, 0, destination, code)
+}
+func (s *OTPService) validate(ctx context.Context, id uint, destination, code string) error {
 	const op serrors.Op = "OTPService.Validate"
 
 	if destination == "" {
@@ -202,6 +205,9 @@ func (s *OTPService) Validate(ctx context.Context, destination, code string) err
 		return serrors.Wrap(op, pkgtf.ErrInvalidCode)
 	}
 
+	if id != 0 && otp.UserID() != id {
+		return serrors.Wrap(op, pkgtf.ErrInvalidCode)
+	}
 	// Check if expired
 	if otp.IsExpired() {
 		return serrors.Wrap(op, pkgtf.ErrExpiredCode)

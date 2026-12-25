@@ -274,16 +274,25 @@ func (s *AuthFlowService) requiresTwoFactor(
 	}
 
 	requires2FA := auth.User.Has2FAEnabled()
+	required, err := s.policyRequires(ctx, auth.User, auth.Method)
+	if err != nil {
+		return false, serrors.Wrap(op, err)
+	}
+	return requires2FA || required, nil
+}
+
+func (s *AuthFlowService) policyRequires(ctx context.Context, u coreuser.User, method pkgtwofactor.AuthMethod) (bool, error) {
+	const op serrors.Op = "core.AuthFlowService.policyRequires"
 	if s.twoFactorPolicy == nil {
-		return requires2FA, nil
+		return false, nil
 	}
 
 	ip, _ := composables.UseIP(ctx)
 	userAgent, _ := composables.UseUserAgent(ctx)
 
 	attempt := pkgtwofactor.AuthAttempt{
-		UserID:    userIDToNamespacedUUID(auth.User.TenantID(), auth.User.ID()),
-		Method:    auth.Method,
+		UserID:    userIDToNamespacedUUID(u.TenantID(), u.ID()),
+		Method:    method,
 		IPAddress: ip,
 		UserAgent: userAgent,
 		Timestamp: time.Now(),
@@ -293,9 +302,7 @@ func (s *AuthFlowService) requiresTwoFactor(
 		return false, serrors.Wrap(op, err)
 	}
 
-	// Intentional OR: policies can tighten (add) the 2FA requirement but cannot relax it.
-	// A user with 2FA already enabled always goes through 2FA regardless of policy result.
-	return requires2FA || policyRequires2FA, nil
+	return policyRequires2FA, nil
 }
 
 func (s *AuthFlowService) sessionCookie(ctx context.Context, currentValue string, sess session.Session) (*http.Cookie, error) {
