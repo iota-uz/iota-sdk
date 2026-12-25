@@ -147,7 +147,9 @@ templ Confirm(p ConfirmProps) {
 				if p.Method!="totp" {
 					<button type="submit">{ t("TwoFactor.Verify.ResendCode") }</button>
 				}
-				<button type="submit" name="Recovery" value="true">{ t("TwoFactor.Verify.UseRecoveryCode") }</button>
+				if p.Action!="codes" {
+					<button type="submit" name="Recovery" value="true">{ t("TwoFactor.Verify.UseRecoveryCode") }</button>
+				}
 			}
 		</form>
 	}

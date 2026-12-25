@@ -422,17 +422,12 @@ func (c *TwoFactorSetupController) GetOTPSetup(w http.ResponseWriter, r *http.Re
 		logger.WithError(err).Error("failed to read success flash")
 	}
 
-	u, err := c.userService.SessionUser(r.Context())
-	if err != nil {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
 	if err := twofactorsetup.OTPSetup(&twofactorsetup.OTPSetupProps{
 		Method:         method,
 		Digits:         c.twoFactorService.CodeLength(challenge.Method),
 		ChallengeID:    challengeID,
 		NextURL:        nextURL,
-		Destination:    maskedContact(u, challenge.Method),
+		Destination:    maskedDestination(challenge.Destination, challenge.Method),
 		ErrorMessage:   string(errorMessage),
 		SuccessMessage: string(successMessage),
 	}).Render(r.Context(), w); err != nil {

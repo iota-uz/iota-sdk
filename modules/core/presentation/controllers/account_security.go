@@ -39,7 +39,17 @@ func factorRequests() mux.MiddlewareFunc {
 
 func maskedContact(u user.User, method tf.Method) string {
 	if method == tf.MethodEmail && u.Email() != nil {
-		name, domain, ok := strings.Cut(u.Email().Value(), "@")
+		return maskedDestination(u.Email().Value(), method)
+	}
+	if method == tf.MethodSMS && u.Phone() != nil {
+		return maskedDestination(u.Phone().Value(), method)
+	}
+	return ""
+}
+
+func maskedDestination(destination string, method tf.Method) string {
+	if method == tf.MethodEmail {
+		name, domain, ok := strings.Cut(destination, "@")
 		if ok && name != "" {
 			prefix := ""
 			if runes := []rune(name); len(runes) > 1 {
@@ -48,8 +58,8 @@ func maskedContact(u user.User, method tf.Method) string {
 			return prefix + "•••@" + domain
 		}
 	}
-	if method == tf.MethodSMS && u.Phone() != nil {
-		number := []rune(u.Phone().Value())
+	if method == tf.MethodSMS {
+		number := []rune(destination)
 		if len(number) > 4 {
 			return "••• •• " + string(number[len(number)-4:])
 		}
@@ -95,6 +105,10 @@ func (c *AccountController) manageFactor(w http.ResponseWriter, r *http.Request,
 		Destination: maskedContact(u, u.TwoFactorMethod()),
 		Digits:      s.CodeLength(u.TwoFactorMethod()),
 		Recovery:    r.PostFormValue("Recovery") == "true",
+	}
+	if action == twofactor.ReplaceCodes && p.Recovery {
+		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		return
 	}
 	if r.PostFormValue("Confirm") == "" {
 		if !p.Recovery {

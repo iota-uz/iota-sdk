@@ -18,6 +18,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/account"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
 	httpsession "github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/session"
@@ -142,6 +143,11 @@ func TestAccountController_Replacement(t *testing.T) {
 	const token = "account-replacement-token"
 	createTestSession(t, env, token)
 	twofactor.WithMethods(tf.MethodTOTP)(svc)
+	t.Run("reissue requires primary factor", func(t *testing.T) {
+		body := suite.POST("/account/2fa/codes").Cookie(cfg.SID, token).Expect(t).Status(200).Body()
+		require.NotContains(t, body, `name="Recovery"`)
+		suite.POST("/account/2fa/codes").Cookie(cfg.SID, token).Form(url.Values{"Recovery": {"true"}}).Expect(t).Status(403)
+	})
 	t.Run("no alternative", func(t *testing.T) {
 		body := suite.GET(account.PasswordPath).Cookie(cfg.SID, token).Expect(t).Status(http.StatusOK).Body()
 		require.NotContains(t, body, `action="/account/2fa/change"`)
@@ -224,6 +230,17 @@ func TestTwoFactorSetup_FreshPassword(t *testing.T) {
 	start("active-setup", "TestPass123!")
 	require.NoError(t, sessions.Create(env.Ctx, &session.CreateDTO{UserID: u.ID(), TenantID: env.Tenant.ID, IP: "127.0.0.1", UserAgent: "test", Token: "pending-setup", Status: session.StatusPending2FA}))
 	start("pending-setup", "")
+	tx, err := composables.UseTx(env.Ctx)
+	require.NoError(t, err)
+	twofactor.WithMethods(tf.MethodEmail)(svc)
+	_, err = tx.Exec(env.Ctx, "UPDATE users SET email=$1 WHERE id=$2 AND tenant_id=$3", "original@example.test", u.ID(), env.Tenant.ID)
+	require.NoError(t, err)
+	res := suite.POST(path).Cookie(cfg.SID, "pending-setup").Form(url.Values{"Method": {"email"}}).Expect(t).Status(302)
+	_, err = tx.Exec(env.Ctx, "UPDATE users SET email=$1 WHERE id=$2 AND tenant_id=$3", "changed@other.test", u.ID(), env.Tenant.ID)
+	require.NoError(t, err)
+	page := suite.GET(res.Header("Location")).Cookie(cfg.SID, "pending-setup").Expect(t).Status(200).Body()
+	require.Contains(t, page, "o•••@example.test")
+	require.NotContains(t, page, "original@example.test")
 }
 
 func TestAccountController_PolicyFailure(t *testing.T) {

@@ -20,6 +20,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/logging/history"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
+	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	tf "github.com/iota-uz/iota-sdk/pkg/twofactor"
 	"github.com/pquerna/otp/totp"
@@ -150,6 +151,8 @@ func TestAccountSecurity_NoReplacementPreservesLastCode(t *testing.T) {
 	require.Len(t, codes, 1)
 	_, err = svc.Manage(ctx, id, factors.ChangeMethod, codes[0], true)
 	require.ErrorIs(t, err, composables.ErrForbidden)
+	_, err = svc.Manage(ctx, id, factors.ReplaceCodes, codes[0], true)
+	require.ErrorIs(t, err, composables.ErrForbidden)
 	require.NoError(t, svc.VerifyRecovery(ctx, id, codes[0]))
 }
 
@@ -259,8 +262,9 @@ func TestAccountSecurity_ActivationRollback(t *testing.T) {
 	u, err := f.userRepo.Create(base, user.New("Test", "Activation", email, user.UILanguageEN, user.WithTenantID(f.env.TenantID())))
 	require.NoError(t, err)
 	ctx := itf.TestExecution(composables.WithSession(composables.WithUser(base, u), session.New("pending-setup", u.ID(), u.TenantID(), "127.0.0.1", "test", session.WithStatus(session.StatusPending2FA))))
+	sender := new(factorOutbox)
 	svc, err := factors.NewTwoFactorService(persistence.NewOTPRepository(), persistence.NewRecoveryCodeRepository(), f.userRepo,
-		factors.WithSecretEncryptor(tf.NewNoopEncryptor()), factors.WithOTPSender(new(factorOutbox)), factors.WithRecoveryCodeCount(1))
+		factors.WithSecretEncryptor(tf.NewNoopEncryptor()), factors.WithOTPSender(sender), factors.WithRecoveryCodeCount(1))
 	require.NoError(t, err)
 	challenge, err := svc.BeginSetup(ctx, u.ID(), tf.MethodTOTP)
 	require.NoError(t, err)
@@ -278,4 +282,83 @@ func TestAccountSecurity_ActivationRollback(t *testing.T) {
 	remaining, err := persistence.NewRecoveryCodeRepository().CountRemaining(ctx, u.ID())
 	require.NoError(t, err)
 	require.Zero(t, remaining)
+	emailChallenge, err := svc.BeginSetup(ctx, u.ID(), tf.MethodEmail)
+	require.NoError(t, err)
+	_, err = svc.ConfirmSetupAndActivate(ctx, u.ID(), emailChallenge.ChallengeID, sender.last.Code, func(context.Context) error { return activationErr })
+	require.ErrorIs(t, err, activationErr)
+	_, err = svc.ConfirmSetup(ctx, u.ID(), emailChallenge.ChallengeID, sender.last.Code)
+	require.NoError(t, err)
+}
+
+func TestAccountSecurity_OTPScope(t *testing.T) {
+	f := setupCoreHistory(t)
+	u := f.newUser(t)
+	require.NoError(t, f.userRepo.Update2FASettings(f.admin, u.ID(), user.Update2FADTO{Method: tf.MethodEmail, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
+	sender := new(factorOutbox)
+	svc, err := factors.NewTwoFactorService(persistence.NewOTPRepository(), persistence.NewRecoveryCodeRepository(), f.userRepo, factors.WithSecretEncryptor(tf.NewNoopEncryptor()), factors.WithOTPSender(sender))
+	require.NoError(t, err)
+	login := composables.WithSession(f.admin, session.New("login", u.ID(), u.TenantID(), "", "", session.WithStatus(session.StatusPending2FA)))
+	active := composables.WithSession(f.admin, session.New("active", u.ID(), u.TenantID(), "", ""))
+	_, err = svc.BeginVerification(login, u.ID())
+	require.NoError(t, err)
+	first := sender.last.Code
+	_, err = svc.BeginVerification(active, u.ID())
+	require.NoError(t, err)
+	require.NoError(t, svc.Verify(login, u.ID(), first))
+	require.NoError(t, svc.Verify(active, u.ID(), sender.last.Code))
+}
+
+func TestAccountSecurity_LegacyWriter(t *testing.T) {
+	f := setupCoreHistory(t)
+	u := f.newUser(t)
+	require.NoError(t, f.userRepo.Update2FASettings(f.admin, u.ID(), user.Update2FADTO{Method: tf.MethodEmail, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
+	other, err := internet.NewEmail("legacy@example.test")
+	require.NoError(t, err)
+	require.NoError(t, f.userRepo.Update(f.admin, u.SetEmail(other)))
+	latest, err := f.userRepo.GetByID(f.admin, u.ID())
+	require.NoError(t, err)
+	require.Equal(t, u.Email().Value(), latest.Email().Value())
+}
+
+type sessionEvents struct {
+	eventbus.EventBus
+	count int
+}
+
+func (e *sessionEvents) Publish(...interface{}) { e.count++ }
+
+func TestAccountSecurity_ActivationEvent(t *testing.T) {
+	f := setupCoreHistory(t)
+	ctx := userCommittedCtx(f.env)
+	events := new(sessionEvents)
+	repo := persistence.NewSessionRepository()
+	svc := services.NewSessionService(repo, events, nil)
+	email, err := internet.NewEmail("event-" + uuid.NewString() + "@example.test")
+	require.NoError(t, err)
+	u, err := f.userRepo.Create(ctx, user.New("Test", "Event", email, user.UILanguageEN, user.WithTenantID(f.env.TenantID())))
+	require.NoError(t, err)
+	pending := session.New("event", u.ID(), f.env.TenantID(), "127.0.0.1", "test", session.WithStatus(session.StatusPending2FA))
+	require.NoError(t, repo.Create(ctx, pending))
+	active := session.New("event", pending.UserID(), pending.TenantID(), "127.0.0.1", "test")
+	stop := errors.New("rollback")
+	err = composables.InTx(ctx, func(tx context.Context) error {
+		if err := svc.Update(tx, active); err != nil {
+			return err
+		}
+		return stop
+	})
+	require.ErrorIs(t, err, stop)
+	require.Zero(t, events.count)
+	require.NoError(t, svc.Update(ctx, active))
+	require.Equal(t, 1, events.count)
+	expired := session.New("expired", u.ID(), u.TenantID(), "127.0.0.1", "test", session.WithStatus(session.StatusPending2FA), session.WithExpiresAt(time.Now().Add(-time.Minute)))
+	require.NoError(t, repo.Create(ctx, expired))
+	renewed := session.New("expired", u.ID(), u.TenantID(), "127.0.0.1", "test")
+	require.Error(t, svc.Update(ctx, renewed))
+	require.NoError(t, repo.Update(ctx, renewed))
+	stored, err := repo.GetByToken(ctx, expired.Token())
+	require.NoError(t, err)
+	require.True(t, stored.IsPending())
+	require.True(t, stored.IsExpired())
+	require.Equal(t, 1, events.count)
 }

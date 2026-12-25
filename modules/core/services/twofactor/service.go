@@ -210,7 +210,7 @@ func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method p
 		}
 
 		// Generate and send OTP
-		_, otpExpiresAt, err := s.otpService.Generate(ctx, userID, pkgtf.ChannelSMS, phone.Value())
+		_, otpExpiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelSMS, phone.Value(), otpKey(ctx, userID, "setup", phone.Value()))
 		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate SMS OTP: %w", err))
 		}
@@ -239,7 +239,7 @@ func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method p
 		}
 
 		// Generate and send OTP
-		_, otpExpiresAt, err := s.otpService.Generate(ctx, userID, pkgtf.ChannelEmail, email)
+		_, otpExpiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelEmail, email, otpKey(ctx, userID, "setup", email))
 		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate email OTP: %w", err))
 		}
@@ -313,6 +313,7 @@ func (s *TwoFactorService) ConfirmSetupAndActivate(ctx context.Context, userID u
 
 	// Verify code based on method
 	var encryptedSecret string
+	var otpID uint
 	switch challengeData.Method {
 	case pkgtf.MethodTOTP:
 		// Validate TOTP code
@@ -333,7 +334,9 @@ func (s *TwoFactorService) ConfirmSetupAndActivate(ctx context.Context, userID u
 
 	case pkgtf.MethodSMS, pkgtf.MethodEmail:
 		// Validate OTP code
-		if err := s.otpService.validate(ctx, userID, challengeData.Destination, code); err != nil {
+		var err error
+		otpID, err = s.otpService.match(ctx, userID, otpKey(ctx, userID, "setup", challengeData.Destination), code)
+		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to validate OTP: %w", err))
 		}
 
@@ -361,6 +364,11 @@ func (s *TwoFactorService) ConfirmSetupAndActivate(ctx context.Context, userID u
 
 		if binding(txCtx, u) != challengeData.Owner || !s.Available(u, challengeData.Method) || contact(u, challengeData.Method) != challengeData.Destination {
 			return composables.ErrForbidden
+		}
+		if otpID != 0 {
+			if err := s.otpRepo.MarkUsed(txCtx, otpID); err != nil {
+				return serrors.Wrap(op, err)
+			}
 		}
 		// A lost or expired setup challenge must leave the recovery credential usable.
 		if challengeData.RecoveryID != 0 {
@@ -461,7 +469,7 @@ func (s *TwoFactorService) BeginVerification(ctx context.Context, userID uint) (
 		}
 
 		// Generate and send OTP
-		_, expiresAt, err := s.otpService.Generate(ctx, userID, pkgtf.ChannelSMS, phone)
+		_, expiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelSMS, phone, otpKey(ctx, userID, "verify", phone))
 		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate SMS OTP: %w", err))
 		}
@@ -481,7 +489,7 @@ func (s *TwoFactorService) BeginVerification(ctx context.Context, userID uint) (
 		}
 
 		// Generate and send OTP
-		_, expiresAt, err := s.otpService.Generate(ctx, userID, pkgtf.ChannelEmail, email)
+		_, expiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelEmail, email, otpKey(ctx, userID, "verify", email))
 		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate email OTP: %w", err))
 		}
@@ -556,14 +564,14 @@ func (s *TwoFactorService) Verify(ctx context.Context, userID uint, code string)
 		if phone == "" {
 			return serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("user has no phone number configured"))
 		}
-		if err := s.otpService.validate(ctx, userID, phone, code); err != nil {
+		if err := s.otpService.validate(ctx, userID, otpKey(ctx, userID, "verify", phone), code); err != nil {
 			return serrors.Wrap(op, err)
 		}
 
 	case pkgtf.MethodEmail:
 		// Validate email OTP
 		email := contact(u, pkgtf.MethodEmail)
-		if err := s.otpService.validate(ctx, userID, email, code); err != nil {
+		if err := s.otpService.validate(ctx, userID, otpKey(ctx, userID, "verify", email), code); err != nil {
 			return serrors.Wrap(op, err)
 		}
 
@@ -765,7 +773,7 @@ func (s *TwoFactorService) ResendSetupOTP(ctx context.Context, challengeID strin
 	}
 
 	// Resend OTP
-	expiresAt, err := s.otpService.Resend(ctx, challengeData.Owner.ID, channel, challengeData.Destination)
+	_, expiresAt, err := s.otpService.generate(ctx, challengeData.Owner.ID, channel, challengeData.Destination, otpKey(ctx, challengeData.Owner.ID, "setup", challengeData.Destination))
 	if err != nil {
 		return time.Time{}, serrors.Wrap(op, fmt.Errorf("failed to resend OTP: %w", err))
 	}

@@ -48,7 +48,9 @@ const (
             user_agent = $3,
             audience = $4,
             status = $5
-        WHERE tenant_id = $7 AND `
+        WHERE tenant_id = $7
+          AND (status <> 'pending_2fa' OR $5 <> 'active' OR expires_at > clock_timestamp())
+          AND `
 	updateSessionStatusQuery  = `UPDATE sessions SET status = $1 WHERE user_id = $2 AND tenant_id = $3`
 	deleteUserSessionQuery    = `DELETE FROM sessions WHERE user_id = $1 AND tenant_id = $2`
 	deleteSessionQuery        = `DELETE FROM sessions WHERE token = ANY($1) AND tenant_id = $2`

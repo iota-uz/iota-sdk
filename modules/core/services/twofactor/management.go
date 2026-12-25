@@ -215,6 +215,9 @@ func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, c
 	if action != ChangeMethod && action != DisableMethod && action != ReplaceCodes {
 		return nil, composables.ErrForbidden
 	}
+	if action == ReplaceCodes && recovery {
+		return nil, composables.ErrForbidden
+	}
 	if action == ChangeMethod && !s.CanChange(u) {
 		return nil, composables.ErrForbidden
 	}
@@ -233,7 +236,7 @@ func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, c
 			return nil, serrors.Wrap(op, err)
 		}
 	}
-	// Keep recovery-code consumption atomic with disablement or reissue.
+	// Consume the recovery code only when the credential change commits.
 	if !recovery {
 		if err := s.Verify(ctx, id, code); err != nil {
 			return nil, serrors.Wrap(op, err)
