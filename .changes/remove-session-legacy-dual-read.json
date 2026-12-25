@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Breaking: remove the legacy session dual-read (HTTP_SESSION_LEGACYTOKENS, session.Config.LegacyTokens, persistence.WithLegacyTokens, persistence.SessionRepositoryOption). The session repository looks sessions up by hash only. A host that withheld changes-1796700000.sql must finish the contract step on v0.73 before upgrading."
+}
