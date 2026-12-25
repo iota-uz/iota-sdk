@@ -1241,6 +1241,15 @@
       "SelectValues": "Выберите значения...",
       "NothingFound": "Ничего не найдено",
       "Remove": "Удалить фильтр",
+      "ReadyPeriods": "Готовые периоды",
+      "NoFilter": "без фильтра",
+      "DateFrom": "Дата начала",
+      "DateTo": "Дата окончания",
+      "DatePlaceholder": "дд.мм.гггг",
+      "PreviousMonth": "Предыдущий месяц",
+      "NextMonth": "Следующий месяц",
+      "AppliesAtOnce": "Выбор применяется сразу.",
+      "AllTimeHint": "«Весь период» снимает фильтр.",
       "Operators": {
         "Is": "является",
         "IsNot": "не является",
@@ -1254,6 +1263,12 @@
         "Empty": "не задано"
       },
       "Presets": {
+        "Today": "Сегодня",
+        "Yesterday": "Вчера",
+        "ThisWeek": "Эта неделя",
+        "LastWeek": "Прошлая неделя",
+        "YearToDate": "С начала года",
+        "AllTime": "Весь период",
         "ThisMonth": "Этот месяц",
         "LastMonth": "Прошлый месяц",
         "Last30Days": "Последние 30 дней",

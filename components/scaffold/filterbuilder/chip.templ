@@ -5,7 +5,6 @@ import (
 	icons "github.com/iota-uz/icons/phosphor"
 	"github.com/iota-uz/iota-sdk/components/base"
 	"github.com/iota-uz/iota-sdk/components/base/button"
-	"github.com/iota-uz/iota-sdk/components/base/input"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/filterq"
 	"strconv"
@@ -59,17 +58,26 @@ templ Chip(props Props, idx int, c filterq.Condition) {
 				x-show={ fmt.Sprintf("editing === %d", idx) }
 				x-transition.opacity.duration.100ms
 				role="dialog"
+				aria-label={ field.Label }
 				data-fb-popover
-				class="absolute z-30 left-0 top-full mt-1 w-full sm:w-80 rounded-md border border-secondary bg-surface-300 drop-shadow-sm p-3"
+				if field.Type == filterq.FieldTypeDate {
+					class="absolute z-30 left-0 top-full mt-1 w-full sm:w-max rounded-xl border border-default bg-surface-300 shadow-lg"
+				} else {
+					class="absolute z-30 left-0 top-full mt-1 w-full sm:w-80 rounded-md border border-secondary bg-surface-300 drop-shadow-sm p-3"
+				}
 			>
-				@editorPanel(field, &c, idx)
+				if field.Type == filterq.FieldTypeDate {
+					@datePanel(field, &c, idx, props.now(ctx))
+				} else {
+					@editorPanel(field, &c, idx)
+				}
 			</div>
 		</div>
 	}
 }
 
 // panelArgs serializes fbPanel's config (field key, type, current operator,
-// target chip index, active preset) for the Alpine factory.
+// target chip index, flag value) for the Alpine factory.
 func panelArgs(field FieldDef, cond *filterq.Condition, chipIdx int) string {
 	// Default to the field's first operator; guard against a misconfigured field
 	// with no operators so rendering can't panic on an out-of-range index.
@@ -77,37 +85,20 @@ func panelArgs(field FieldDef, cond *filterq.Condition, chipIdx int) string {
 	if ops := field.operators(); len(ops) > 0 {
 		op = string(ops[0])
 	}
-	preset := ""
 	if cond != nil {
 		op = string(cond.Op)
-		if p, isPreset := cond.Preset(); isPreset {
-			preset = string(p)
-		}
 	}
 	s, err := templ.JSONString(map[string]any{
 		"field":  field.Key,
 		"type":   string(field.Type),
 		"op":     op,
 		"chip":   chipIdx,
-		"preset": preset,
 		"value":  boolValue(field, cond),
 	})
 	if err != nil {
 		return "{}"
 	}
 	return s
-}
-
-// explicitDates returns the condition's date values unless they are symbolic
-// (preset) — presets prefill nothing, they re-resolve on the server.
-func explicitDates(cond *filterq.Condition) []string {
-	if cond == nil {
-		return nil
-	}
-	if _, isPreset := cond.Preset(); isPreset {
-		return nil
-	}
-	return cond.Values
 }
 
 func numberValue(cond *filterq.Condition, i int) string {
@@ -118,7 +109,8 @@ func numberValue(cond *filterq.Condition, i int) string {
 }
 
 // editorPanel is the polymorphic operator+value editor shared by the add
-// popover (cond == nil, chipIdx == -1) and per-chip edit popovers. Every
+// popover (cond == nil, chipIdx == -1) and per-chip edit popovers. Date fields
+// have their own editor, datePanel. Every
 // embedded control is nameless so hx-include never serializes editor
 // internals — only the chip `f` inputs reach the server.
 templ editorPanel(field FieldDef, cond *filterq.Condition, chipIdx int) {
@@ -178,44 +170,6 @@ templ editorPanel(field FieldDef, cond *filterq.Condition, chipIdx int) {
 							@GroupedOptions(field.Options, condValues(cond))
 						}
 					}
-				case filterq.FieldTypeDate:
-					if len(field.presets()) > 0 {
-						<div class="flex flex-wrap gap-1.5">
-							for _, p := range field.presets() {
-								<button
-									type="button"
-									class="rounded-md border border-default px-2 py-1 text-xs cursor-pointer hover:border-brand hover:bg-surface-400 duration-100"
-									:class={ "preset === '" + string(p) + "' ? 'bg-surface-400 font-medium' : ''" }
-									x-on:click={ "applyPreset('" + string(p) + "')" }
-								>
-									{ pageCtx.T(presetKey(p)) }
-								</button>
-							}
-						</div>
-					}
-					<div x-show="op !== 'between'" data-fb-variant="single">
-						@input.DatePicker(input.DatePickerProps{
-							Mode: input.DatePickerModeSingle,
-							// DateFormat must be set: an empty value serializes as
-							// "" and the datePicker falls back to the bogus 'z'
-							// flatpickr token, so the hidden input holds a string
-							// filterq.Decode can't time.Parse(DateLayout) — the
-							// condition is silently dropped and the filter never
-							// applies. "Y-m-d" matches filterq DateLayout 2006-01-02.
-							DateFormat: "Y-m-d",
-							Name:       "",
-							Selected:   singleDateSelected(cond),
-						})
-					</div>
-					<div x-cloak x-show="op === 'between'" data-fb-variant="range">
-						@input.DatePicker(input.DatePickerProps{
-							Mode:       input.DatePickerModeRange,
-							DateFormat: "Y-m-d",
-							StartName:  "",
-							EndName:    "",
-							Selected:   rangeDateSelected(cond),
-						})
-					</div>
 				case filterq.FieldTypeNumber:
 					<div x-show="op !== 'between'" data-fb-variant="single">
 						<input
@@ -274,20 +228,4 @@ func condValues(cond *filterq.Condition) []string {
 		return nil
 	}
 	return cond.Values
-}
-
-func singleDateSelected(cond *filterq.Condition) []string {
-	v := explicitDates(cond)
-	if cond != nil && cond.Op != filterq.OpBetween && len(v) == 1 {
-		return v
-	}
-	return nil
-}
-
-func rangeDateSelected(cond *filterq.Condition) []string {
-	v := explicitDates(cond)
-	if cond != nil && cond.Op == filterq.OpBetween && len(v) == 2 {
-		return v
-	}
-	return nil
 }

@@ -121,7 +121,7 @@ func (c *PaymentCategoriesController) List(w http.ResponseWriter, r *http.Reques
 	})
 	conditions := registry.Decode(filterq.LegacyDateRange(r.URL.Query(), "CreatedAt.From", "CreatedAt.To", "created_at"))
 	params.Filters = append(params.Filters, filterq.RepoFilters(conditions, registry.Schema(),
-		map[string]filterq.RepoField[paymentcategory.Field]{"created_at": {Column: paymentcategory.CreatedAt}}, time.Now())...)
+		map[string]filterq.RepoField[paymentcategory.Field]{"created_at": {Column: paymentcategory.CreatedAt}}, composables.Now(ctx))...)
 	barProps := filterbuilder.Props{Registry: registry, Filters: conditions, ID: "payment-category-filters", ShowResetAlways: true}
 
 	paymentEntities, err := c.paymentCategoryService.GetPaginated(ctx, params)

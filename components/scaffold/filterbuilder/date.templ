@@ -1,0 +1,194 @@
+package filterbuilder
+
+import (
+	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/base"
+	"github.com/iota-uz/iota-sdk/components/base/button"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/filterq"
+	"time"
+)
+
+// datePanel is the date editor: ready periods with their actual dates on the
+// left, editable dates and a calendar on the right. A period, a calendar day
+// (or the second day of a range) applies at once; typed dates apply on Enter
+// or with the button that appears.
+templ datePanel(field FieldDef, cond *filterq.Condition, chipIdx int, now time.Time) {
+	{{
+		pageCtx := composables.UsePageCtx(ctx)
+		style := dateStyleFor(pageCtx.GetLocale())
+		ops := field.operators()
+		presets := field.datePresets()
+	}}
+	<div
+		x-data={ "fbDatePanel(" + datePanelArgs(field, cond, chipIdx, now, pageCtx.GetLocale().String(), style) + ")" }
+		class="flex flex-col sm:flex-row"
+		data-fb-date
+	>
+		if len(presets) > 0 {
+			<div
+				role="group"
+				aria-label={ pageCtx.T("Scaffold.FilterBuilder.ReadyPeriods") }
+				data-fb-presets
+				class="flex max-h-44 shrink-0 flex-col overflow-y-auto border-b border-default p-1.5 sm:max-h-none sm:min-w-61 sm:border-b-0 sm:border-r"
+			>
+				for _, p := range presets {
+					{{ from, to := p.Range(now) }}
+					<button
+						type="button"
+						class="flex h-8 shrink-0 items-center justify-between gap-3 whitespace-nowrap rounded-md px-2.5 text-left text-[13px] duration-100 cursor-pointer"
+						:class={ "active === '" + string(p) + "' ? 'bg-brand-500/10 text-brand-500 font-medium' : 'text-100 hover:bg-surface-400'" }
+						x-bind:aria-pressed={ "active === '" + string(p) + "'" }
+						x-on:click={ "applyPreset('" + string(p) + "')" }
+						data-fb-preset={ string(p) }
+					>
+						<span>{ pageCtx.T(presetKey(p)) }</span>
+						<span
+							class="text-xs tabular-nums"
+							:class={ "active === '" + string(p) + "' ? '' : 'text-300'" }
+						>{ style.caption(from, to, now) }</span>
+					</button>
+				}
+				if field.hasAllTime(chipIdx) {
+					<div class="mt-1 border-t border-default pt-1">
+						<button
+							type="button"
+							class="flex h-8 w-full items-center justify-between gap-3 whitespace-nowrap rounded-md px-2.5 text-left text-[13px] text-100 duration-100 cursor-pointer hover:bg-surface-400"
+							x-on:click="clear()"
+							data-fb-preset={ string(filterq.PresetAllTime) }
+						>
+							<span>{ pageCtx.T(presetKey(filterq.PresetAllTime)) }</span>
+							<span class="text-xs text-300">{ pageCtx.T("Scaffold.FilterBuilder.NoFilter") }</span>
+						</button>
+					</div>
+				}
+			</div>
+		}
+		<div class="flex w-full flex-col gap-2.5 p-3 sm:w-75 sm:px-3.5">
+			if len(ops) > 1 {
+				@base.Select(&base.SelectProps{
+					Class: "!h-8 !py-0 text-[13px]",
+					Attrs: templ.Attributes{
+						"x-model":    "op",
+						"x-on:change": "dirty = true",
+						"data-fb-op": "",
+						"aria-label": field.Label,
+					},
+				}) {
+					for _, op := range ops {
+						<option value={ string(op) }>{ pageCtx.T(operatorKey(op)) }</option>
+					}
+				}
+			}
+			<div class="flex flex-col gap-2.5" x-show="op !== 'empty'">
+				<div class="flex items-center gap-1.5">
+					@dateInput("from")
+					<span class="text-300" x-show="isRange" aria-hidden="true">—</span>
+					@dateInput("to")
+				</div>
+				<div>
+					<div class="mb-1.5 flex items-center justify-between text-[13px] font-semibold">
+						<button
+							type="button"
+							class="inline-flex size-6 items-center justify-center rounded text-200 cursor-pointer hover:bg-surface-400 hover:text-100"
+							aria-label={ pageCtx.T("Scaffold.FilterBuilder.PreviousMonth") }
+							x-on:click="shiftMonth(-1)"
+						>
+							@icons.CaretLeft(icons.Props{Size: "14"})
+						</button>
+						<span x-text="monthLabel" aria-live="polite" data-fb-month></span>
+						<button
+							type="button"
+							class="inline-flex size-6 items-center justify-center rounded text-200 cursor-pointer hover:bg-surface-400 hover:text-100"
+							aria-label={ pageCtx.T("Scaffold.FilterBuilder.NextMonth") }
+							x-on:click="shiftMonth(1)"
+						>
+							@icons.CaretRight(icons.Props{Size: "14"})
+						</button>
+					</div>
+					<div class="grid min-h-6 grid-cols-7 text-center text-[11px] leading-6 text-300" aria-hidden="true">
+						<template x-for="name in weekdays" :key="name">
+							<span x-text="name"></span>
+						</template>
+					</div>
+					<div
+						class="grid min-h-[12.625rem] grid-cols-7 content-start gap-y-0.5 text-xs tabular-nums"
+						role="group"
+						x-bind:aria-label="monthLabel"
+						x-on:mouseleave="hover = ''"
+						x-on:keydown="moveFocus($event)"
+					>
+						<template x-for="day in days" :key="day.iso">
+							<button
+								type="button"
+								class="flex h-8 items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
+								:style="day.column ? 'grid-column-start:' + day.column : ''"
+								:class="{
+									'rounded-md bg-brand-500 font-semibold text-white': isEdge(day.iso),
+									'bg-brand-500/10': isInside(day.iso),
+									'rounded-md hover:bg-surface-400': !isEdge(day.iso) && !isInside(day.iso),
+									'rounded-md font-semibold ring-[1.5px] ring-inset ring-brand-500': day.iso === today,
+									'text-brand-500': day.iso === today && !isEdge(day.iso),
+								}"
+								x-text="day.number"
+								x-bind:data-fb-day="day.iso"
+								x-bind:data-in-range="isInside(day.iso) ? '' : null"
+								x-bind:aria-label="longDate(day.iso)"
+								x-bind:aria-pressed="isEdge(day.iso)"
+								x-bind:aria-current="day.iso === today ? 'date' : null"
+								x-bind:tabindex="day.iso === focusable ? 0 : -1"
+								x-on:mouseenter="hover = day.iso"
+								x-on:focus="hover = day.iso"
+								x-on:click="pick(day.iso)"
+							></button>
+						</template>
+					</div>
+				</div>
+				<p class="text-xs leading-4 text-200">
+					{ pageCtx.T(presetKey(filterq.PresetToday)) } — <span x-text="todayLabel"></span>.
+					{ pageCtx.T("Scaffold.FilterBuilder.AppliesAtOnce") }
+					if field.hasAllTime(chipIdx) {
+						{ pageCtx.T("Scaffold.FilterBuilder.AllTimeHint") }
+					}
+				</p>
+			</div>
+			<div x-cloak x-show="canApply">
+				@button.Primary(button.Props{
+					Size:  button.SizeSM,
+					Class: "w-full justify-center",
+					Attrs: templ.Attributes{
+						"type":       "button",
+						"x-on:click": "apply()",
+					},
+				}) {
+					{ pageCtx.T("Scaffold.FilterBuilder.Apply") }
+				}
+			</div>
+		</div>
+	</div>
+}
+
+// dateInput is one editable date: "from" (also the only date of a single-date
+// operator) or "to". It is nameless, like every editor control.
+templ dateInput(bound string) {
+	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	<input
+		type="text"
+		inputmode="numeric"
+		autocomplete="off"
+		class="h-8 w-full min-w-0 flex-1 rounded-lg border border-default bg-transparent px-2.5 text-[13px] tabular-nums outline-none focus:border-brand aria-invalid:border-danger"
+		placeholder={ pageCtx.T("Scaffold.FilterBuilder.DatePlaceholder") }
+		if bound == "to" {
+			aria-label={ pageCtx.T("Scaffold.FilterBuilder.DateTo") }
+			x-show="isRange"
+		} else {
+			aria-label={ pageCtx.T("Scaffold.FilterBuilder.DateFrom") }
+		}
+		data-fb-date-input={ bound }
+		x-model={ "text." + bound }
+		x-bind:aria-invalid={ "invalid." + bound }
+		x-on:input={ "typed('" + bound + "')" }
+		x-on:blur={ "settle('" + bound + "')" }
+		x-on:keydown.enter.stop.prevent="apply()"
+	/>
+}

@@ -12,39 +12,61 @@ import (
 type DatePreset string
 
 const (
-	PresetThisMonth DatePreset = "this_month"
-	PresetLastMonth DatePreset = "last_month"
-	PresetLast30D   DatePreset = "last_30d"
-	PresetNext30D   DatePreset = "next_30d"
-	PresetThisYear  DatePreset = "this_year"
-	PresetLastYear  DatePreset = "last_year"
-	// Quarter presets are opt-in (not part of AllPresets): reports that
-	// close by quarter list them explicitly in FieldDef.Presets.
+	PresetToday       DatePreset = "today"
+	PresetYesterday   DatePreset = "yesterday"
+	PresetThisWeek    DatePreset = "this_week" // Monday to Sunday
+	PresetLastWeek    DatePreset = "last_week"
+	PresetThisMonth   DatePreset = "this_month"
+	PresetLastMonth   DatePreset = "last_month"
+	PresetLast30D     DatePreset = "last_30d"
+	PresetNext30D     DatePreset = "next_30d"
 	PresetThisQuarter DatePreset = "this_quarter"
 	PresetLastQuarter DatePreset = "last_quarter"
+	// PresetYearToDate ends today; PresetThisYear ends on December 31.
+	PresetYearToDate DatePreset = "year_to_date"
+	PresetThisYear   DatePreset = "this_year"
+	PresetLastYear   DatePreset = "last_year"
+	// PresetAllTime is an editor choice, not a condition: picking it removes
+	// the field's date condition. It is therefore not Valid, never appears in
+	// a URL and has no Range.
+	PresetAllTime DatePreset = "all_time"
 )
 
 // presetPrefix marks a symbolic preset value inside a condition.
 const presetPrefix = "preset:"
 
-// AllPresets lists every preset in canonical display order.
+// AllPresets lists every preset in canonical display order, ending with
+// PresetAllTime.
 func AllPresets() []DatePreset {
 	return []DatePreset{
+		PresetToday,
+		PresetYesterday,
+		PresetThisWeek,
+		PresetLastWeek,
 		PresetThisMonth,
 		PresetLastMonth,
 		PresetLast30D,
 		PresetNext30D,
+		PresetThisQuarter,
+		PresetLastQuarter,
+		PresetYearToDate,
 		PresetThisYear,
 		PresetLastYear,
+		PresetAllTime,
 	}
 }
 
-// Valid reports whether p is a known preset.
+// Valid reports whether p is a known preset a condition may carry.
+// PresetAllTime is not: it stands for the absence of a condition.
 func (p DatePreset) Valid() bool {
 	switch p {
-	case PresetThisMonth, PresetLastMonth, PresetLast30D, PresetNext30D, PresetThisYear, PresetLastYear,
-		PresetThisQuarter, PresetLastQuarter:
+	case PresetToday, PresetYesterday, PresetThisWeek, PresetLastWeek,
+		PresetThisMonth, PresetLastMonth, PresetLast30D, PresetNext30D,
+		PresetThisQuarter, PresetLastQuarter,
+		PresetYearToDate, PresetThisYear, PresetLastYear:
 		return true
+	case PresetAllTime:
+		return false
 	}
 	return false
 }
@@ -54,12 +76,25 @@ func (p DatePreset) Value() string { return presetPrefix + string(p) }
 
 // Range resolves the preset to inclusive date-only bounds in now's location.
 // Both bounds are at midnight; consumers must extend the upper bound to
-// end-of-day when comparing against timestamps.
+// end-of-day when comparing against timestamps. An unknown preset and
+// PresetAllTime return zero times.
 func (p DatePreset) Range(now time.Time) (time.Time, time.Time) {
 	y, m, d := now.Date()
 	loc := now.Location()
 	today := time.Date(y, m, d, 0, 0, 0, 0, loc)
 	switch p {
+	case PresetToday:
+		return today, today
+	case PresetYesterday:
+		return today.AddDate(0, 0, -1), today.AddDate(0, 0, -1)
+	case PresetThisWeek:
+		monday := today.AddDate(0, 0, -daysSinceMonday(today))
+		return monday, monday.AddDate(0, 0, 6)
+	case PresetLastWeek:
+		monday := today.AddDate(0, 0, -daysSinceMonday(today)-7)
+		return monday, monday.AddDate(0, 0, 6)
+	case PresetYearToDate:
+		return time.Date(y, 1, 1, 0, 0, 0, 0, loc), today
 	case PresetThisMonth:
 		from := time.Date(y, m, 1, 0, 0, 0, 0, loc)
 		return from, from.AddDate(0, 1, -1)
@@ -82,9 +117,14 @@ func (p DatePreset) Range(now time.Time) (time.Time, time.Time) {
 	case PresetLastQuarter:
 		from := time.Date(y, (m-1)/3*3+1, 1, 0, 0, 0, 0, loc).AddDate(0, -3, 0)
 		return from, from.AddDate(0, 3, -1)
+	case PresetAllTime:
+		// No bounds: the condition is removed instead.
 	}
 	return time.Time{}, time.Time{}
 }
+
+// daysSinceMonday is 0 on Monday and 6 on Sunday.
+func daysSinceMonday(t time.Time) int { return (int(t.Weekday()) + 6) % 7 }
 
 // DateLayout is the codec wire format for explicit date values.
 const DateLayout = "2006-01-02"

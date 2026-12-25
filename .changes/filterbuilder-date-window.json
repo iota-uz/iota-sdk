@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Filter chips: a date field now opens one window with ready periods and their actual dates on the left, and two editable dates with a range calendar on the right (components/scaffold/filterbuilder). A period applies in one click, a range by two days or typed dates; the applied choice is shown on reopening and relative periods stay relative in the URL. New filterq presets: today, yesterday, this_week, last_week, year_to_date and PresetAllTime, which removes only that condition. filterq.AllPresets, the default set of a date field without FieldDef.Presets, now also lists them and the quarter presets; set FieldDef.Presets to choose your own. A new date filter starts with the between operator. filterbuilder.Props.Now sets the clock the window shows, by default the new composables.Now, today in the application time zone, which the SDK list screens now also filter by. The development showcase has a filter builder example."
+}

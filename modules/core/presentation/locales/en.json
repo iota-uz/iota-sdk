@@ -1241,6 +1241,15 @@
       "SelectValues": "Select values...",
       "NothingFound": "Nothing found",
       "Remove": "Remove filter",
+      "ReadyPeriods": "Ready periods",
+      "NoFilter": "no filter",
+      "DateFrom": "From date",
+      "DateTo": "To date",
+      "DatePlaceholder": "yyyy-mm-dd",
+      "PreviousMonth": "Previous month",
+      "NextMonth": "Next month",
+      "AppliesAtOnce": "Your choice applies at once.",
+      "AllTimeHint": "“All time” removes the filter.",
       "Operators": {
         "Is": "is",
         "IsNot": "is not",
@@ -1254,6 +1263,12 @@
         "Empty": "is empty"
       },
       "Presets": {
+        "Today": "Today",
+        "Yesterday": "Yesterday",
+        "ThisWeek": "This week",
+        "LastWeek": "Last week",
+        "YearToDate": "Year to date",
+        "AllTime": "All time",
         "ThisMonth": "This month",
         "LastMonth": "Last month",
         "Last30Days": "Last 30 days",

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"time"
 
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
@@ -52,7 +51,7 @@ func (c *NotificationController) Index(r *http.Request, w http.ResponseWriter, s
 			notificationFilterUnread:    {Column: notification.FieldReadAt, Expr: func(col string) string { return col + " IS NULL" }},
 			notificationFilterLevel:     {Column: notification.FieldLevel},
 			notificationFilterCreatedAt: {Column: notification.FieldCreatedAt},
-		}, time.Now()),
+		}, composables.Now(r.Context())),
 	}
 	items, err := service.List(r.Context(), params)
 	if err != nil {

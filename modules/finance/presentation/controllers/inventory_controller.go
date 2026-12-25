@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/a-h/templ"
 	"github.com/gorilla/mux"
@@ -159,7 +158,7 @@ func (c *InventoryController) viewModelInventory(r *http.Request) (*InventoryPag
 			inventoryFilterPrice:     {Column: inventory.PriceField, Expr: func(col string) string { return majorUnits(col, "i.currency_id") }},
 			inventoryFilterQuantity:  {Column: inventory.QuantityField},
 			inventoryFilterCreatedAt: {Column: inventory.CreatedAtField},
-		}, time.Now()),
+		}, composables.Now(r.Context())),
 	}
 
 	items, err := c.inventoryService.GetPaginated(r.Context(), params)

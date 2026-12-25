@@ -3,7 +3,6 @@ package controllers
 import (
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/a-h/templ"
 	"github.com/sirupsen/logrus"
@@ -72,7 +71,7 @@ func (c *UsersController) Users(
 		Search:  search,
 		Filters: []query.Filter{},
 	}
-	applyUserFilterSet(time.Now(), filterSet, findParams)
+	applyUserFilterSet(composables.Now(ctx), filterSet, findParams)
 
 	userViewModels, total, err := userQueryService.FindUsers(ctx, findParams)
 	if err != nil {

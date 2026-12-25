@@ -329,10 +329,7 @@ func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) 
 	}
 	registry := accountSessionFilterRegistry(r)
 	conditions := registry.Decode(r.URL.Query())
-	now := time.Now()
-	if loc, ok := composables.UseLocation(ctx); ok {
-		now = now.In(loc)
-	}
+	now := composables.Now(ctx)
 
 	props := &account.SessionsPageProps{
 		Filters: filterbuilder.Props{

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/a-h/templ"
 	"github.com/gorilla/mux"
@@ -93,7 +92,7 @@ func (c *SessionController) List(
 			sessionFilterStatus:  {Column: session.Status},
 			sessionFilterCreated: {Column: session.CreatedAt},
 			sessionFilterExpires: {Column: session.ExpiresAt},
-		}, time.Now()),
+		}, composables.Now(r.Context())),
 		SortBy: session.SortBy{
 			Fields: []session.SortByField{
 				{

@@ -17,6 +17,7 @@ import (
 	"github.com/iota-uz/iota-sdk/components/sidebar"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/error_pages"
 	showcase "github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/showcase"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/showcase/components"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
@@ -201,7 +202,8 @@ func (c *ShowcaseController) Form(
 	props := showcase.IndexPageProps{
 		SidebarProps: c.getSidebarProps(),
 	}
-	templ.Handler(showcase.FormPage(props)).ServeHTTP(w, r)
+	filters := components.NewFilterBuilderExample(r.URL.Query(), time.Now())
+	templ.Handler(showcase.FormPage(props, filters)).ServeHTTP(w, r)
 }
 
 func (c *ShowcaseController) Other(

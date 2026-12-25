@@ -4,7 +4,6 @@ package controllers
 import (
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
@@ -104,7 +103,7 @@ func (c *ProjectStageController) List(
 			"planned_end": {Column: projectstage.PlannedEndDate},
 			"factual_end": {Column: projectstage.FactualEndDate},
 			"created_at":  {Column: projectstage.CreatedAt},
-		}, time.Now()),
+		}, composables.Now(r.Context())),
 	}
 
 	entities, err := projectStageService.Find(r.Context(), params)

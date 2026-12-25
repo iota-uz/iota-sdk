@@ -199,7 +199,7 @@ func (c *MoneyAccountController) List(w http.ResponseWriter, r *http.Request) {
 		accountFilterHasBalance: {Column: moneyAccount.Balance, Expr: func(col string) string { return col + " <> 0" }},
 		accountFilterBalance:    {Column: moneyAccount.Balance, Expr: func(col string) string { return col + " / 100.0" }},
 		accountFilterCreatedAt:  {Column: moneyAccount.CreatedAt},
-	}, time.Now())...)
+	}, composables.Now(ctx))...)
 	barProps := filterbuilder.Props{Registry: registry, Filters: conditions, ID: "money-account-filters", ShowResetAlways: true}
 
 	accountEntities, err := c.moneyAccountService.GetPaginated(ctx, params)
