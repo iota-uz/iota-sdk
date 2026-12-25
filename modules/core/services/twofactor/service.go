@@ -281,6 +281,12 @@ func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method p
 //
 // Returns a SetupResult with recovery codes (display once to user) and an error if confirmation fails.
 func (s *TwoFactorService) ConfirmSetup(ctx context.Context, userID uint, challengeID, code string) (*SetupResult, error) {
+	return s.ConfirmSetupAndActivate(ctx, userID, challengeID, code, nil)
+}
+
+// ConfirmSetupAndActivate commits enrollment and pending-session activation together.
+// The callback runs under the user lock before the transaction commits.
+func (s *TwoFactorService) ConfirmSetupAndActivate(ctx context.Context, userID uint, challengeID, code string, activate func(context.Context) error) (*SetupResult, error) {
 	const op serrors.Op = "TwoFactorService.ConfirmSetup"
 
 	// Get challenge data
@@ -385,6 +391,11 @@ func (s *TwoFactorService) ConfirmSetup(ctx context.Context, userID uint, challe
 			return serrors.Wrap(op, fmt.Errorf("failed to store recovery codes: %w", err))
 		}
 
+		if activate != nil {
+			if err := activate(txCtx); err != nil {
+				return serrors.Wrap(op, err)
+			}
+		}
 		result = &SetupResult{
 			Method:        challengeData.Method,
 			EnabledAt:     enabledAt,

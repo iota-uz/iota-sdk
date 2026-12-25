@@ -22,7 +22,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/iota-uz/iota-sdk/pkg/security"
 	"github.com/iota-uz/iota-sdk/pkg/serrors/serrorhttp"
-	"github.com/iota-uz/iota-sdk/pkg/shared"
+
 	pkgtwofactor "github.com/iota-uz/iota-sdk/pkg/twofactor"
 )
 
@@ -133,11 +133,11 @@ func (c *TwoFactorVerifyController) GetVerify(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	errorMessage, err := composables.UseFlash(w, r, "error")
+	errorMessage, err := verifyFlash.take(w, r, "error")
 	if err != nil {
 		logger.Error("failed to read error flash", "error", err)
 	}
-	successMessage, err := composables.UseFlash(w, r, "success")
+	successMessage, err := verifyFlash.take(w, r, "success")
 	if err != nil {
 		logger.Error("failed to read success flash", "error", err)
 	}
@@ -212,7 +212,7 @@ func (c *TwoFactorVerifyController) PostVerify(w http.ResponseWriter, r *http.Re
 		} else {
 			errorMsg = "TwoFactor.Verify.Error"
 		}
-		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), errorMsg)))
+		verifyFlash.set(w, r, "error", []byte(intl.MustT(r.Context(), errorMsg)))
 		http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
 		return
 	}
@@ -253,11 +253,11 @@ func (c *TwoFactorVerifyController) GetRecovery(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	errorMessage, err := composables.UseFlash(w, r, "error")
+	errorMessage, err := verifyFlash.take(w, r, "error")
 	if err != nil {
 		logger.Error("failed to read error flash", "error", err)
 	}
-	successMessage, err := composables.UseFlash(w, r, "success")
+	successMessage, err := verifyFlash.take(w, r, "success")
 	if err != nil {
 		logger.Error("failed to read success flash", "error", err)
 	}
@@ -313,7 +313,7 @@ func (c *TwoFactorVerifyController) PostRecovery(w http.ResponseWriter, r *http.
 	updatedSession, err := c.verifyAndActivate(r.Context(), sess, code, true)
 	if err != nil {
 		logger.Error("failed to verify recovery code", "error", err)
-		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.InvalidRecoveryCode")))
+		verifyFlash.set(w, r, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.InvalidRecoveryCode")))
 		http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify/recovery?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
 		return
 	}
@@ -381,7 +381,7 @@ func (c *TwoFactorVerifyController) PostResend(w http.ResponseWriter, r *http.Re
 	_, err = c.twoFactorService.BeginVerification(r.Context(), sess.UserID())
 	if err != nil {
 		logger.Error("failed to resend OTP", "error", err)
-		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.ResendError")))
+		verifyFlash.set(w, r, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.ResendError")))
 		http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
 		return
 	}
@@ -399,7 +399,7 @@ func (c *TwoFactorVerifyController) PostResend(w http.ResponseWriter, r *http.Re
 		// Unknown method, use default message
 	}
 
-	shared.SetFlash(w, "success", []byte(intl.MustT(r.Context(), successMsg)))
+	verifyFlash.set(w, r, "success", []byte(intl.MustT(r.Context(), successMsg)))
 	http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
 }
 

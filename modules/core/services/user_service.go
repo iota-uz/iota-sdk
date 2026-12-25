@@ -206,6 +206,17 @@ func (s *UserService) performAdminUpdate(ctx context.Context, data user.User) (u
 	return updated, nil
 }
 
+// Both update paths use the contact from the row read under the user lock.
+func preserveFactorContact(data, current user.User) user.User {
+	if current.TwoFactorMethod() == twofactor.MethodSMS {
+		return data.SetPhone(current.Phone())
+	}
+	if current.TwoFactorMethod() == twofactor.MethodEmail {
+		return data.SetEmail(current.Email())
+	}
+	return data
+}
+
 func (s *UserService) UpdateSelf(ctx context.Context, data user.User) (user.User, error) {
 	currentUser, err := composables.UseUser(ctx)
 	if err != nil {
@@ -226,12 +237,7 @@ func (s *UserService) UpdateSelf(ctx context.Context, data user.User) (user.User
 		if err != nil {
 			return err
 		}
-		// A profile edit must not redirect the active factor to another contact.
-		if latest.TwoFactorMethod() == twofactor.MethodSMS {
-			data = data.SetPhone(latest.Phone())
-		} else if latest.TwoFactorMethod() == twofactor.MethodEmail {
-			data = data.SetEmail(latest.Email())
-		}
+		data = preserveFactorContact(data, latest)
 		data = data.
 			SetRoles(latest.Roles()).
 			SetPermissions(latest.Permissions()).

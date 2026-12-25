@@ -3,6 +3,7 @@ package services_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/url"
 	"testing"
 	"time"
@@ -10,6 +11,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/phone"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	factors "github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
@@ -220,4 +223,59 @@ func TestAccountSecurity_RotationBeforeActivation(t *testing.T) {
 	require.NoError(t, err)
 	err = svc.VerifyLogin(ctx, id, code, false, func(context.Context) error { t.Fatal("retired factor activated a session"); return nil })
 	require.ErrorIs(t, err, composables.ErrForbidden)
+}
+
+func TestAccountSecurity_AdminContact(t *testing.T) {
+	f := setupCoreHistory(t)
+	for _, method := range []tf.Method{tf.MethodEmail, tf.MethodSMS} {
+		t.Run(string(method), func(t *testing.T) {
+			original, err := phone.NewFromE164("+998901234567")
+			require.NoError(t, err)
+			target := f.newUser(t, user.WithPhone(original))
+			other, err := internet.NewEmail("changed-" + string(method) + "@example.test")
+			require.NoError(t, err)
+			stale := target.SetName("Edited", target.LastName(), "").SetEmail(other).SetPhone(nil)
+			require.NoError(t, f.userRepo.Update2FASettings(f.admin, target.ID(), user.Update2FADTO{Method: method, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
+			updated, err := f.users.Update(itf.TestExecution(f.admin), stale)
+			require.NoError(t, err)
+			require.Equal(t, "Edited", updated.FirstName())
+			if method == tf.MethodEmail {
+				require.Equal(t, target.Email().Value(), updated.Email().Value())
+				require.Nil(t, updated.Phone())
+			} else {
+				require.NotNil(t, updated.Phone())
+				require.Equal(t, original.Value(), updated.Phone().Value())
+				require.Equal(t, other.Value(), updated.Email().Value())
+			}
+		})
+	}
+}
+
+func TestAccountSecurity_ActivationRollback(t *testing.T) {
+	f := setupCoreHistory(t)
+	base := userCommittedCtx(f.env)
+	email, err := internet.NewEmail("activation-" + uuid.NewString() + "@example.test")
+	require.NoError(t, err)
+	u, err := f.userRepo.Create(base, user.New("Test", "Activation", email, user.UILanguageEN, user.WithTenantID(f.env.TenantID())))
+	require.NoError(t, err)
+	ctx := itf.TestExecution(composables.WithSession(composables.WithUser(base, u), session.New("pending-setup", u.ID(), u.TenantID(), "127.0.0.1", "test", session.WithStatus(session.StatusPending2FA))))
+	svc, err := factors.NewTwoFactorService(persistence.NewOTPRepository(), persistence.NewRecoveryCodeRepository(), f.userRepo,
+		factors.WithSecretEncryptor(tf.NewNoopEncryptor()), factors.WithOTPSender(new(factorOutbox)), factors.WithRecoveryCodeCount(1))
+	require.NoError(t, err)
+	challenge, err := svc.BeginSetup(ctx, u.ID(), tf.MethodTOTP)
+	require.NoError(t, err)
+	uri, err := url.Parse(challenge.QRCodeURL)
+	require.NoError(t, err)
+	code, err := totp.GenerateCode(uri.Query().Get("secret"), time.Now())
+	require.NoError(t, err)
+	activationErr := errors.New("session update failed")
+	result, err := svc.ConfirmSetupAndActivate(ctx, u.ID(), challenge.ChallengeID, code, func(context.Context) error { return activationErr })
+	require.ErrorIs(t, err, activationErr)
+	require.Nil(t, result)
+	latest, err := f.userRepo.GetByID(ctx, u.ID())
+	require.NoError(t, err)
+	require.False(t, latest.Has2FAEnabled())
+	remaining, err := persistence.NewRecoveryCodeRepository().CountRemaining(ctx, u.ID())
+	require.NoError(t, err)
+	require.Zero(t, remaining)
 }

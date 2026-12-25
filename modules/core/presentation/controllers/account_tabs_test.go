@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -238,4 +239,47 @@ func TestAccountController_PolicyFailure(t *testing.T) {
 	body := suite.GET(account.PasswordPath).Cookie(itf.GetService[cookies.Config](env).SID, "policy-error").Expect(t).Status(200).Body()
 	require.Contains(t, body, `data-testid="change-password-form"`)
 	require.NotContains(t, body, `action="/account/2fa/disable"`)
+}
+
+type verificationSender struct{ sent int }
+
+func (s *verificationSender) Send(context.Context, tf.SendRequest) error { s.sent++; return nil }
+
+func TestTwoFactorVerify_FlashIsolation(t *testing.T) {
+	suite := itf.NewSuiteBuilder(t).WithComponents(modules.Components()...).AsUser().Build()
+	env := suite.Env()
+	persistTestUser(t, env)
+	repo := persistence.NewUserRepository(persistence.NewUploadRepository())
+	require.NoError(t, repo.Update2FASettings(env.Ctx, env.User.ID(), user.Update2FADTO{Method: tf.MethodEmail, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
+	sender := new(verificationSender)
+	svc, err := twofactor.NewTwoFactorService(persistence.NewOTPRepository(), persistence.NewRecoveryCodeRepository(), repo,
+		twofactor.WithSecretEncryptor(tf.NewNoopEncryptor()), twofactor.WithOTPSender(sender))
+	require.NoError(t, err)
+	sessions := itf.GetService[services.SessionService](env)
+	suite.Register(controllers.NewTwoFactorVerifyController(svc, sessions, itf.GetService[services.UserService](env),
+		itf.GetService[httpconfig.Config](env), itf.GetService[httpsession.Config](env), itf.GetService[services.BrowserSessionService](env)))
+	cfg := itf.GetService[cookies.Config](env)
+	const path = "/login/2fa/verify"
+	const token = "pending-email"
+	for _, sid := range []string{token, "next-login"} {
+		require.NoError(t, sessions.Create(env.Ctx, &session.CreateDTO{UserID: env.User.ID(), TenantID: env.Tenant.ID, IP: "127.0.0.1", UserAgent: "test", Token: sid, Status: session.StatusPending2FA}))
+	}
+	suite.GET(path).Cookie(cfg.SID, token).Cookie("success", "c2V0dXA=").Expect(t).Status(200)
+	require.Equal(t, 1, sender.sent)
+	res := suite.POST(path+"/resend").Cookie(cfg.SID, token).Expect(t).Status(302)
+	require.Equal(t, 2, sender.sent)
+	redirected := suite.GET(path).Cookie(cfg.SID, token)
+	next := suite.GET(path).Cookie(cfg.SID, "next-login")
+	for _, cookie := range res.Cookies() {
+		if cookie.Name != cfg.SID {
+			require.Equal(t, path, cookie.Path)
+			redirected.Cookie(cookie.Name, cookie.Value)
+			next.Cookie(cookie.Name, cookie.Value)
+		}
+	}
+	cleared := redirected.Expect(t).Status(200).Cookies()
+	require.True(t, slices.ContainsFunc(cleared, func(c *http.Cookie) bool { return c.Path == path && c.MaxAge < 0 }))
+	require.Equal(t, 2, sender.sent)
+	next.Expect(t).Status(200)
+	require.Equal(t, 3, sender.sent)
 }
