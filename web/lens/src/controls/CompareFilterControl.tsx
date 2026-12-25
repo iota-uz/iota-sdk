@@ -51,9 +51,14 @@ function CompareDateField(props: { label: string; value: string; onChange: (iso:
       <input
         aria-label={props.label}
         inputmode="numeric"
+        maxLength={10}
         onBlur={commit}
-        onChange={(event) => {
-          setText(maskDisplayInput(event.currentTarget.value))
+        // `input`, not `change`: the mask has to place the dots as the digits are
+        // typed, and `change` only fires once the field is left.
+        onInput={(event) => {
+          const masked = maskDisplayInput(event.currentTarget.value)
+          if (event.currentTarget.value !== masked) event.currentTarget.value = masked
+          setText(masked)
           setInvalid(false)
         }}
         onKeyDown={(event) => {

@@ -17,6 +17,8 @@ export interface RunsTabProps {
   api: EditorApi
   catalog: EditorCatalog
   locale: EditorLocale
+  /** The IANA zone timestamps are shown in; absent → the browser's own. */
+  timeZone?: string
   automationId: string
   /** The saved version open in the editor and its graph. */
   version: number
@@ -160,6 +162,7 @@ export function RunsTab(props: RunsTabProps): JSX.Element {
       graph={props.graph}
       catalog={props.catalog}
       locale={props.locale}
+      {...(props.timeZone ? { timeZone: props.timeZone } : {})}
       now={now()}
       more={Boolean(next())}
       loadingMore={loadingMore()}
@@ -180,6 +183,7 @@ export function RunsTab(props: RunsTabProps): JSX.Element {
           api={props.api}
           catalog={props.catalog}
           locale={props.locale}
+          {...(props.timeZone ? { timeZone: props.timeZone } : {})}
           now={now()}
           cache={props.cache}
           version={props.version}

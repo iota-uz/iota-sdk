@@ -3,11 +3,8 @@ package middleware
 
 import (
 	"bytes"
-	"encoding/json"
-	"encoding/xml"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,6 +20,8 @@ type LogTransport struct {
 	LogRequestBody  bool
 	LogResponseBody bool
 	Name            string
+	RedactHeaders   []string
+	RedactKeys      []string
 }
 
 // NewLogTransport constructs a new LogTransport with given options.
@@ -70,10 +69,10 @@ func (l *LogTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		"type":           "http-client-request",
 		"request-id":     requestID,
 		"method":         req.Method,
-		"url":            req.URL.String(),
-		"origin":         req.URL.Scheme + "://" + req.URL.Host,
-		"headers":        req.Header,
-		"request-body":   parseBody(reqBody, req.Header.Get("Content-Type")),
+		"url":            redactURL(req.URL.String(), l.RedactKeys...),
+		"origin":         redactURL(req.URL.Scheme + "://" + req.URL.Host),
+		"headers":        formatHeaders(req.Header, l.RedactHeaders...),
+		"request-body":   parseBody(reqBody, req.Header.Get("Content-Type"), l.RedactKeys...),
 		"request-length": len(reqBody),
 		"client":         l.Name,
 	}).Info("HTTP client request started")
@@ -87,9 +86,9 @@ func (l *LogTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			"type":       "http-client-error",
 			"request-id": requestID,
 			"method":     req.Method,
-			"url":        req.URL.String(),
-			"origin":     req.URL.Scheme + "://" + req.URL.Host,
-			"error":      err,
+			"url":        redactURL(req.URL.String(), l.RedactKeys...),
+			"origin":     redactURL(req.URL.Scheme + "://" + req.URL.Host),
+			"error":      "HTTP transport failed",
 			"duration":   duration,
 			"client":     l.Name,
 		}).Error("HTTP client request failed")
@@ -108,33 +107,16 @@ func (l *LogTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		"type":            "http-client-response",
 		"request-id":      requestID,
 		"method":          req.Method,
-		"url":             req.URL.String(),
-		"origin":          req.URL.Scheme + "://" + req.URL.Host,
+		"url":             redactURL(req.URL.String(), l.RedactKeys...),
+		"origin":          redactURL(req.URL.Scheme + "://" + req.URL.Host),
 		"status":          resp.Status,
 		"status_code":     resp.StatusCode,
-		"headers":         resp.Header,
-		"response-body":   parseBody(respBody, resp.Header.Get("Content-Type")),
+		"headers":         formatHeaders(resp.Header, l.RedactHeaders...),
+		"response-body":   parseBody(respBody, resp.Header.Get("Content-Type"), l.RedactKeys...),
 		"response-length": len(respBody),
 		"duration":        duration,
 		"client":          l.Name,
 	}).Info("HTTP client response received")
 
 	return resp, nil
-}
-
-// parseBody tries to parse JSON/XML or returns raw string.
-func parseBody(raw string, contentType string) interface{} {
-	switch {
-	case strings.Contains(contentType, "application/json"):
-		var out interface{}
-		if err := json.Unmarshal([]byte(raw), &out); err == nil {
-			return out
-		}
-	case strings.Contains(contentType, "application/xml"), strings.Contains(contentType, "text/xml"):
-		var out interface{}
-		if err := xml.Unmarshal([]byte(raw), &out); err == nil {
-			return out
-		}
-	}
-	return raw
 }

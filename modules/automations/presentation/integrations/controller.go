@@ -16,6 +16,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
+
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -265,8 +267,7 @@ func requireAny(next http.Handler, perms ...string) http.Handler {
 			return
 		}
 		if !holdsAny(sub, perms...) {
-			w.WriteHeader(http.StatusForbidden)
-			if err := error_pages.Forbidden().Render(r.Context(), w); err != nil {
+			if err := error_pages.WriteForbidden(w, r, deniedTarget(perms)); err != nil {
 				_, _ = w.Write([]byte("<h1>403 Forbidden</h1>"))
 			}
 			return
@@ -440,4 +441,12 @@ func withRequest(next http.Handler) http.Handler {
 func requestFromContext(ctx context.Context) *http.Request {
 	r, _ := ctx.Value(requestKey{}).(*http.Request)
 	return r
+}
+
+// deniedTarget names the first of perms, any of which opens the route.
+func deniedTarget(perms []string) accessrequest.Target {
+	if len(perms) == 0 {
+		return accessrequest.Target{}
+	}
+	return accessrequest.Target{Action: perms[0]}
 }

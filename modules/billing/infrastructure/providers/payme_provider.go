@@ -14,11 +14,11 @@ import (
 	paymeapi "github.com/iota-uz/payme"
 )
 
+// PaymeConfig configures the Payme provider. The checkout URL is the environment's; the merchant id and
+// key are the company's, read per payment through Credentials.
 type PaymeConfig struct {
-	URL        string
-	SecretKey  string
-	MerchantID string
-	User       string
+	URL         string
+	Credentials *billing.CredentialsResolver
 }
 
 func NewPaymeProvider(
@@ -37,14 +37,20 @@ func (p *paymeProvider) Gateway() billing.Gateway {
 	return billing.Payme
 }
 
-func (p *paymeProvider) Create(_ context.Context, t billing.Transaction) (billing.Transaction, error) {
+func (p *paymeProvider) Create(ctx context.Context, t billing.Transaction) (billing.Transaction, error) {
 	paymeDetails, err := toPaymeDetails(t.Details())
 	if err != nil {
 		return nil, err
 	}
 
+	creds, t, err := credentialsForCreate(ctx, p.config.Credentials, t)
+	if err != nil {
+		return nil, err
+	}
+	merchantID := creds.Payme.MerchantID
+
 	params := paymeDetails.Params()
-	params["m"] = p.config.MerchantID
+	params["m"] = merchantID
 	for k, v := range paymeDetails.Account() {
 		params["ac."+k] = v
 	}
@@ -62,7 +68,7 @@ func (p *paymeProvider) Create(_ context.Context, t billing.Transaction) (billin
 
 	t = t.SetDetails(
 		paymeDetails.
-			SetMerchantID(p.config.MerchantID).
+			SetMerchantID(merchantID).
 			SetState(paymeapi.TransactionStateCreated).
 			SetLink(link).
 			SetParams(params),

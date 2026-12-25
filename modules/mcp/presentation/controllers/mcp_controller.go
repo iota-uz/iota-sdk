@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	accesscomponents "github.com/iota-uz/iota-sdk/components/accessrequest"
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
+
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -320,7 +323,9 @@ func (c *MCPController) requirePagePerm(next http.Handler, perms ...permission.P
 			return
 		}
 		if !hasAnyPerm(u, perms...) {
-			renderForbiddenPage(w, r)
+			// The same alternative the sidebar and the route 403 offer.
+			target, _ := accesscomponents.Denied(ctx, accesscomponents.ActionProps{Permissions: perms, Any: true})
+			renderForbiddenPageFor(w, r, target)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -328,8 +333,11 @@ func (c *MCPController) requirePagePerm(next http.Handler, perms ...permission.P
 }
 
 func renderForbiddenPage(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusForbidden)
-	if err := error_pages.Forbidden().Render(r.Context(), w); err != nil {
+	renderForbiddenPageFor(w, r, accessrequest.Target{})
+}
+
+func renderForbiddenPageFor(w http.ResponseWriter, r *http.Request, target accessrequest.Target) {
+	if err := error_pages.WriteForbidden(w, r, target); err != nil {
 		_, _ = w.Write([]byte("<h1>403 Forbidden</h1>"))
 	}
 }

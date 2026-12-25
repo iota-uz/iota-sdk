@@ -312,7 +312,7 @@ func TestRestrictedBrowserSessions_MountedRoutes(t *testing.T) {
 	expired := create(admin)
 	tx, err := composables.UseTx(env.Ctx)
 	require.NoError(t, err)
-	_, err = tx.Exec(env.Ctx, "UPDATE sessions SET expires_at = now() - interval '1 hour' WHERE token = $1 AND tenant_id = $2", expired.Value, env.Tenant.ID)
+	_, err = tx.Exec(env.Ctx, "UPDATE sessions SET expires_at = now() - interval '1 hour' WHERE token = $1 AND tenant_id = $2", session.HashToken(expired.Value), env.Tenant.ID)
 	require.NoError(t, err)
 	assertInvalidCookie("/verify-safe", expired)
 

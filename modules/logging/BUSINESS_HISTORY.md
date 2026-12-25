@@ -261,7 +261,7 @@ the deleted parent.
 | `core/AuthLogService.Create`, `core/AuthLogService.Update`, `core/AuthLogService.Delete` | Authentication log, a technical table |
 | `core/AuthService.CreateSession`, `core/AuthService.CreateAgentSession`, `core/AuthService.CreateOnboardingSession` | Sessions, technical |
 | `core/BrowserSessionService.Activate`, `core/BrowserSessionService.Add`, `core/BrowserSessionService.AddFromRequest`, `core/BrowserSessionService.RemoveAll`, `core/BrowserSessionService.RemoveCurrent`, `core/BrowserSessionService.SetAuthorizationRequestValidator` | Browser sessions, technical |
-| `core/SessionService.Create`, `core/SessionService.Update`, `core/SessionService.Delete`, `core/SessionService.DeleteByUserID` | Sessions, technical |
+| `core/SessionService.Create`, `core/SessionService.Update`, `core/SessionService.Delete`, `core/SessionService.DeleteByUserID`, `core/SessionService.DeleteByReference`, `core/SessionService.UpdateByReference`, `core/SessionService.RecordActivity` | Sessions, technical |
 | `core/TwoFactorService.ConfirmSetup`, `core/TwoFactorService.Disable`, `core/RecoveryCodeService.DeleteAll` | Authentication factors and their secrets; covered by the authentication log, not business history |
 | `core/CurrencyService.Create`, `core/CurrencyService.Update`, `core/CurrencyService.Delete` | Shared currency catalogue without a tenant |
 | `core/PermissionService.Save`, `core/PermissionService.Delete` | Permission catalogue synchronised from code |

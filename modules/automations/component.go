@@ -124,6 +124,12 @@ func WithAutomationsPath(p string) Option {
 	return func(c *component) { c.automationsPath = p }
 }
 
+// WithTimeZone is the IANA zone (Asia/Tashkent) the automations screens show timestamps in. Default: empty,
+// the browser's own zone.
+func WithTimeZone(name string) Option {
+	return func(c *component) { c.timeZone = name }
+}
+
 // NewComponent is the automations module.
 func NewComponent(opts ...Option) composition.Component {
 	c := &component{}
@@ -140,7 +146,9 @@ type component struct {
 	connectors      []connectors.Connector
 	host            *clienthost.Manifest
 	automationsPath string
-	engineTune      []func(*engine.Config)
+	// timeZone is the IANA zone of the screens' timestamps (WithTimeZone); empty: the browser's.
+	timeZone   string
+	engineTune []func(*engine.Config)
 	// subjectLinks are the pages of subjects by entity (WithSubjectLink); links is their registry, built
 	// over the configured origin: the run view's «Open <subject>» and a run context's subject.url.
 	subjectLinks map[string]engine.SubjectURLResolver
@@ -926,7 +934,7 @@ func (c *component) buildPages(b *composition.Builder) {
 			Engine: graphs.Engine{Service: rt.Service(), Authoring: rt.Authoring(), Operations: rt.Operations(), Memory: rt.Memory()}, Backtests: backtests,
 			Catalog: reg, Users: persistence.NewUserNames(db), Host: host, Assets: assets, Path: path,
 			IntegrationsPath: integrations.DefaultPath, MessageKeys: keys, Logger: slog.Default(), MCPTools: tools, Links: c.links,
-			Options: connectionOptions{store: store, dir: dir}, Notifications: section,
+			Options: connectionOptions{store: store, dir: dir}, Notifications: section, TimeZone: c.timeZone,
 		})
 		if err != nil {
 			return nil, err

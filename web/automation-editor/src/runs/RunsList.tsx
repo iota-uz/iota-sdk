@@ -28,6 +28,8 @@ export interface RunsListProps {
   graph: AutomationGraph
   catalog: EditorCatalog
   locale: EditorLocale
+  /** The IANA zone timestamps are shown in; absent → the browser's own. */
+  timeZone?: string
   now: number
   more: boolean
   loadingMore: boolean
@@ -121,7 +123,7 @@ export function RunsList(props: RunsListProps): JSX.Element {
       <Show when={props.error && props.items}>
         <p class="ae-runlist__stale" role="alert">
           <Icon name="error" size={14} />
-          <span>{t().list.stale(props.refreshedAt ? absoluteTime(props.refreshedAt, props.locale) : '')}</span>
+          <span>{t().list.stale(props.refreshedAt ? absoluteTime(props.refreshedAt, props.locale, props.timeZone) : '')}</span>
           <button type="button" class="ae-link" onClick={() => props.onRetry()}>{retryText(props.locale)}</button>
         </p>
       </Show>
@@ -186,7 +188,7 @@ export function RunsList(props: RunsListProps): JSX.Element {
                         )}
                       </Swap>
                       <span class="ae-runrow__subject" title={subject()}>{subject()}</span>
-                      <time class="ae-runrow__time ae-tabular" datetime={run().created_at} title={absoluteTime(run().created_at, props.locale)}>
+                      <time class="ae-runrow__time ae-tabular" datetime={run().created_at} title={absoluteTime(run().created_at, props.locale, props.timeZone)}>
                         {relativeTime(run().created_at, props.now, props.locale)}
                       </time>
                     </div>

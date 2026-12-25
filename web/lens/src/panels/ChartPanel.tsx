@@ -611,6 +611,7 @@ export function ChartPanel(props: ChartPanelProps) {
     encoding: panel.encoding,
     format,
     formatAxis,
+    fieldFormats: panel.format,
     formatTooltip: (field, value, reference) => formatFieldValueAtReference(value, reference, panel.format[field], document.meta.locale),
     // The plot abbreviates because a label has to fit beside a mark; the
     // tooltip is where a reader who stopped to point gets the whole number, and

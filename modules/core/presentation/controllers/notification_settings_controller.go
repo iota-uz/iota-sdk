@@ -160,7 +160,7 @@ func (c *NotificationSettingsController) render(w http.ResponseWriter, r *http.R
 // (#1351), so it redirects to their section.
 func (c *NotificationSettingsController) Index(w http.ResponseWriter, r *http.Request) {
 	if composables.CanUserStrict(r.Context(), permissions.NotificationRulesRead) != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.NotificationRulesRead)
 		return
 	}
 	target := c.graphsPath
@@ -176,7 +176,7 @@ func (c *NotificationSettingsController) Index(w http.ResponseWriter, r *http.Re
 // Channels is the page of the notification channels and the delivery queue.
 func (c *NotificationSettingsController) Channels(w http.ResponseWriter, r *http.Request, s *services.NotificationRoutingService) {
 	if composables.CanUserStrict(r.Context(), permissions.NotificationRulesRead) != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.NotificationRulesRead)
 		return
 	}
 	c.render(w, r, s)
@@ -184,7 +184,7 @@ func (c *NotificationSettingsController) Channels(w http.ResponseWriter, r *http
 
 func (c *NotificationSettingsController) Queue(w http.ResponseWriter, r *http.Request, dispatch *services.NotificationDispatchService) {
 	if composables.CanUserStrict(r.Context(), permissions.NotificationRulesRead) != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.NotificationRulesRead)
 		return
 	}
 	stats, err := dispatch.Progress(r.Context())
@@ -201,7 +201,7 @@ func (c *NotificationSettingsController) Queue(w http.ResponseWriter, r *http.Re
 }
 func (c *NotificationSettingsController) Retry(w http.ResponseWriter, r *http.Request, dispatch *services.NotificationDispatchService) {
 	if composables.CanUserStrict(r.Context(), permissions.NotificationRulesManage) != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.NotificationRulesManage)
 		return
 	}
 	id, err := uuid.Parse(mux.Vars(r)["id"])
@@ -223,7 +223,7 @@ func (c *NotificationSettingsController) UserChannels(w http.ResponseWriter, r *
 
 func (c *NotificationSettingsController) renderUserChannels(w http.ResponseWriter, r *http.Request, s *services.NotificationRoutingService, message string) {
 	if composables.CanUserStrict(r.Context(), permissions.NotificationRulesRead) != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.NotificationRulesRead)
 		return
 	}
 	// ?q= stays the plain search box; chips come on top as ?f=. A save posts
@@ -381,7 +381,7 @@ func recipientFilters(conditions filterq.FilterSet, channels []notifications.Cha
 // SaveUserChannels stores which channels one person wants.
 func (c *NotificationSettingsController) SaveUserChannels(w http.ResponseWriter, r *http.Request, s *services.NotificationRoutingService) {
 	if composables.CanUserStrict(r.Context(), permissions.NotificationRulesManage) != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.NotificationRulesManage)
 		return
 	}
 	id, err := strconv.ParseUint(mux.Vars(r)["id"], 10, 32)
@@ -413,7 +413,7 @@ func (c *NotificationSettingsController) SaveUserChannels(w http.ResponseWriter,
 // through. Changing it removes the users' links of a linked channel.
 func (c *NotificationSettingsController) SaveConnection(w http.ResponseWriter, r *http.Request, s *services.NotificationRoutingService, conns *services.NotificationChannelConnectionService) {
 	if composables.CanUserStrict(r.Context(), permissions.NotificationRulesManage) != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.NotificationRulesManage)
 		return
 	}
 	if err := r.ParseForm(); err != nil {

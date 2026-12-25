@@ -1,10 +1,12 @@
 package controllers_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/iota-uz/iota-sdk/modules"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
@@ -12,8 +14,10 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/application"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
+	"github.com/stretchr/testify/require"
 )
 
 func newAccountController(suite *itf.Suite) application.Controller {
@@ -115,6 +119,9 @@ func TestAccountController_GetSessions(t *testing.T) {
 			WithComponents(modules.Components()...).
 			AsUser().
 			Build()
+		suite.WithMiddleware(func(ctx context.Context, _ *http.Request) context.Context {
+			return composables.WithLocation(ctx, time.UTC)
+		})
 
 		// Persist test user to database (required for FK constraints)
 		persistTestUser(t, suite.Env())
@@ -169,6 +176,12 @@ func TestAccountController_GetSessions(t *testing.T) {
 
 		response.Status(http.StatusOK)
 		response.Contains(fmt.Sprintf(`hx-delete="/account/sessions/%s"`, hashToken("other-token-1")))
+
+		for _, day := range []string{"0001-01-01", "0001-01-02"} {
+			filtered := suite.GET("/account/sessions?f=created_at:before:"+day).
+				Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK).HTML()
+			require.Empty(t, filtered.Elements("//li[@data-testid='account-session-row']"), "before %s", day)
+		}
 	})
 
 	t.Run("Correctly_Identifies_Current_Session_With_IsCurrent_Flag", func(t *testing.T) {
@@ -266,6 +279,77 @@ func TestAccountController_GetSessions(t *testing.T) {
 		response.Status(http.StatusOK)
 		// Should render sessions page with single (current) session
 	})
+}
+
+func TestAccountController_GetSessionsLoadsInActivityOrder(t *testing.T) {
+	t.Parallel()
+
+	suite := itf.NewSuiteBuilder(t).WithComponents(modules.Components()...).AsUser().Build()
+	env := suite.Env()
+	persistTestUser(t, env)
+	suite.Register(newAccountController(suite))
+	cfg := itf.GetService[cookies.Config](env)
+	currentToken := itf.MockSession().Token()
+	_, err := env.Pool.Exec(env.Ctx, `
+		INSERT INTO sessions (token, user_id, tenant_id, ip, user_agent, expires_at, created_at)
+		SELECT CASE WHEN n = 0 THEN $3 ELSE encode(sha256(convert_to('session-' || n, 'UTF8')), 'hex') END,
+		       $1, $2, '127.0.0.1', '', now() + interval '1 day',
+		       now() - interval '2 days' + (CASE WHEN n = 4 THEN 5 ELSE n END) * interval '1 minute'
+		FROM generate_series(0, 22) AS n`, env.User.ID(), env.Tenant.ID, session.HashToken(currentToken))
+	require.NoError(t, err)
+
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	sessionService := itf.GetService[services.SessionService](env)
+	ctx := composables.WithPool(env.Ctx, env.Pool)
+	active, err := sessionService.GetByToken(ctx, "session-1")
+	require.NoError(t, err)
+	require.NoError(t, sessionService.RecordActivity(ctx, active, at))
+	active, err = sessionService.GetByToken(ctx, "session-1")
+	require.NoError(t, err)
+	require.True(t, session.LastActivityAt(active).Equal(at))
+
+	const rows = "//li[@data-testid='account-session-row']"
+	list := suite.GET("/account/sessions").Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK).HTML()
+	require.Len(t, list.Elements(rows), 20)
+	require.Equal(t, "session-row-"+hashToken(currentToken), list.Element("("+rows+")[1]").Attr("id"))
+	require.Equal(t, "session-row-"+hashToken("session-1"), list.Element("("+rows+")[2]").Attr("id"))
+	require.Equal(t, "session-row-"+hashToken("session-4"), list.Element("("+rows+")[20]").Attr("id"))
+	next := list.Element("//li[@data-testid='account-sessions-load-more']").Attr("hx-get")
+	require.NotEmpty(t, next)
+
+	boundary, err := sessionService.GetByToken(ctx, "session-4")
+	require.NoError(t, err)
+	count, err := sessionService.CountFound(ctx, &session.FindParams{
+		Limit: 1, Offset: 1, ExcludeToken: currentToken,
+		BeforeActivity: &session.ActivityCursor{At: session.LastActivityAt(boundary), Digest: session.HashToken("session-4")},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 3, count)
+
+	// Activity on a device already displayed changes its order, but keeps the next page valid.
+	seen, err := sessionService.GetByToken(ctx, "session-22")
+	require.NoError(t, err)
+	require.NoError(t, sessionService.RecordActivity(ctx, seen, time.Now()))
+	continuation := suite.GET(next).HTMX().Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK)
+	require.Empty(t, continuation.Header("HX-Redirect"))
+	require.Len(t, continuation.HTML().Elements(rows), 3)
+
+	// The cursor still handles a timestamp tie when its original row is revoked.
+	_, err = env.Pool.Exec(env.Ctx, "DELETE FROM sessions WHERE tenant_id = $1 AND token = $2", env.Tenant.ID, session.HashToken("session-4"))
+	require.NoError(t, err)
+	more := suite.GET(next).HTMX().Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK).HTML()
+	require.Len(t, more.Elements(rows), 3)
+	require.Equal(t, "session-row-"+hashToken("session-5"), more.Element("("+rows+")[1]").Attr("id"))
+	more.Element("//li[@data-testid='account-sessions-load-more']").NotExists()
+
+	unseen, err := sessionService.GetByToken(ctx, "session-2")
+	require.NoError(t, err)
+	// The stamp predates the first page, but the changed row becomes visible to the DB after it.
+	require.NoError(t, sessionService.RecordActivity(ctx, unseen, at.Add(-time.Second)))
+	restart := suite.GET(next).HTMX().Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK)
+	require.Equal(t, "/account/sessions", restart.Header("HX-Redirect"))
+	reloaded := suite.GET(restart.Header("HX-Redirect")).Cookie(cfg.SID, currentToken).Expect(t).Status(http.StatusOK).HTML()
+	reloaded.Element(rows + "[@id='session-row-" + hashToken("session-2") + "']").Exists()
 }
 
 func TestAccountController_RevokeSession(t *testing.T) {
@@ -613,7 +697,7 @@ func TestSessionController_RevokeUserSession(t *testing.T) {
 		}
 
 		// Revoke the session
-		suite.DELETE(fmt.Sprintf("/sessions/%s", testToken)).
+		suite.DELETE(fmt.Sprintf("/sessions/%s", session.TokenReference(testToken))).
 			Assert(t).
 			ExpectStatus(http.StatusOK)
 
@@ -637,7 +721,7 @@ func TestSessionController_RevokeUserSession(t *testing.T) {
 
 		nonExistentToken := "non-existent-session-token"
 
-		suite.DELETE(fmt.Sprintf("/sessions/%s", nonExistentToken)).
+		suite.DELETE(fmt.Sprintf("/sessions/%s", session.TokenReference(nonExistentToken))).
 			Assert(t).
 			ExpectStatus(http.StatusNotFound) // Session not found
 	})
@@ -847,7 +931,7 @@ func TestSessionController_Permissions(t *testing.T) {
 		}
 
 		// Can revoke session
-		suite.DELETE(fmt.Sprintf("/sessions/%s", testToken)).
+		suite.DELETE(fmt.Sprintf("/sessions/%s", session.TokenReference(testToken))).
 			Assert(t).
 			ExpectStatus(http.StatusOK)
 	})

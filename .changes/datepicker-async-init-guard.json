@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Guard the datePicker async init against a destroyed, detached or ref-less component so flatpickr is no longer called with an undefined element."
+}

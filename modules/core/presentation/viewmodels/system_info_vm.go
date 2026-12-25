@@ -48,6 +48,13 @@ type SystemInfoMetrics struct {
 	BuildTime           string
 	BuildEnvironment    string
 	BuildGoVersion      string
+
+	// CPUQuotaCores overrides NumCPU for display when positive.
+	CPUQuotaCores float64
+	// DiskMountPath identifies the filesystem shown on the disk card, when known.
+	DiskMountPath string
+	// DiskQuotaUnavailable hides usage figures when the relevant quota is unknown.
+	DiskQuotaUnavailable bool
 }
 
 type RuntimeSettingOverrideSummary struct {

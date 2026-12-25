@@ -316,9 +316,14 @@ const (
 	I18nCalendarPrevMonth             = "calendar.prevMonth"
 	// The month/year jump panel behind the calendar heading: the trigger, and
 	// the panel's own paging (one year, or one twelve-year block, at a time).
-	I18nCalendarChooseMonth    = "calendar.chooseMonth"
-	I18nCalendarNextPage       = "calendar.nextPage"
-	I18nCalendarPrevPage       = "calendar.prevPage"
+	I18nCalendarChooseMonth = "calendar.chooseMonth"
+	I18nCalendarNextPage    = "calendar.nextPage"
+	I18nCalendarPrevPage    = "calendar.prevPage"
+	// Whole-quarter picks in the months panel, and why a day outside the
+	// document's bounds is greyed out.
+	I18nCalendarQuarter        = "calendar.quarter"
+	I18nCalendarAvailableFrom  = "calendar.availableFrom"
+	I18nCalendarAvailableUntil = "calendar.availableUntil"
 	I18nDashboardEmpty         = "dashboard.empty"
 	I18nDashboardTabs          = "dashboard.tabs"
 	I18nDashboardUpdated       = "dashboard.updated"
@@ -458,11 +463,18 @@ const (
 	I18nPanelFormulaError     = "panel.formula.error"
 	I18nPanelFormulaVariables = "panel.formula.variables"
 	I18nPanelFormulaSource    = "panel.formula.source"
-	I18nPanelFormulaVersion   = "panel.formula.version"
 	I18nPanelFormulaNoValue   = "panel.formula.noValue"
 	// Deprecated: the formula panel now opens with variables immediately on first hover, focus or click.
-	I18nPanelFormulaMore           = "panel.formula.more"
-	I18nPanelFormulaPerRow         = "panel.formula.perRow"
+	I18nPanelFormulaMore   = "panel.formula.more"
+	I18nPanelFormulaPerRow = "panel.formula.perRow"
+	// The ƒ panel's switch between the formula's symbols and the values this
+	// calculation substituted for them.
+	I18nPanelFormulaView        = "panel.formula.view"
+	I18nPanelFormulaViewSymbols = "panel.formula.viewSymbols"
+	I18nPanelFormulaViewValues  = "panel.formula.viewValues"
+	// A click on a substituted operand copies its full value.
+	I18nPanelFormulaCopyHint       = "panel.formula.copyHint"
+	I18nPanelFormulaCopied         = "panel.formula.copied"
 	I18nPrintMethodology           = "print.methodology"
 	I18nPanelMissing               = "panel.missing"
 	I18nPanelOpenMetric            = "panel.openMetric"
@@ -850,6 +862,7 @@ func RuntimeI18nKeys() []string {
 		I18nCalendarAnnRange, I18nCalendarAnnStart, I18nCalendarHintEnd, I18nCalendarHintStart,
 		I18nCalendarLabel, I18nCalendarNextMonth, I18nCalendarPrevMonth,
 		I18nCalendarChooseMonth, I18nCalendarNextPage, I18nCalendarPrevPage,
+		I18nCalendarQuarter, I18nCalendarAvailableFrom, I18nCalendarAvailableUntil,
 		I18nCascadeCheckpoint, I18nCascadeOpenStage, I18nCascadeResult, I18nCascadeStages,
 		I18nFilterBarLabel, I18nFilterAllTime, I18nFilterApply, I18nFilterCancel,
 		I18nFilterFacetApply, I18nFilterFacetClear, I18nFilterFacetClearAll, I18nFilterFacetEmpty, I18nFilterFacetError,
@@ -897,8 +910,10 @@ func RuntimeI18nKeys() []string {
 		I18nPanelCalculation, I18nPanelCacheHit, I18nPanelCacheMiss,
 		I18nPanelActions, I18nPanelCollapse, I18nPanelEmpty, I18nPanelError, I18nPanelErrorTimeout, I18nPanelErrorCanceled,
 		I18nPanelExpand, I18nPanelInfo, I18nPanelInfoAbout, I18nPanelFormula, I18nPanelFormulaShow, I18nPanelFormulaError,
-		I18nPanelFormulaVariables, I18nPanelFormulaSource, I18nPanelFormulaVersion,
-		I18nPanelFormulaNoValue, I18nPanelFormulaPerRow, I18nPrintMethodology, I18nPanelMissing, I18nPanelOpenMetric,
+		I18nPanelFormulaVariables, I18nPanelFormulaSource,
+		I18nPanelFormulaNoValue, I18nPanelFormulaPerRow,
+		I18nPanelFormulaView, I18nPanelFormulaViewSymbols, I18nPanelFormulaViewValues,
+		I18nPanelFormulaCopyHint, I18nPanelFormulaCopied, I18nPrintMethodology, I18nPanelMissing, I18nPanelOpenMetric,
 		I18nPanelRetry, I18nPanelTotal, I18nPanelUnsupported, I18nPanelUpdating,
 		I18nPanelTrendNew, I18nPanelTrendNotAvailable, I18nPanelTrendPercentagePoints,
 		I18nPanelTrendBaseline,
