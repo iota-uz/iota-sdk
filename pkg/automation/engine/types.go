@@ -540,6 +540,11 @@ type HumanNode interface {
 	Human() bool
 }
 
+// HumanTaskInput projects a specialized human node's evaluated parameters into the task bridge's input.
+type HumanTaskInput interface {
+	HumanTaskInput(map[string]any) (map[string]any, error)
+}
+
 // WaitKeyer is an optional interface of a catalog.NodeType with behavior wait: the subject the wait listens on
 // when it differs from the run subject (conversation of a connector). Params are rendered.
 type WaitKeyer interface {

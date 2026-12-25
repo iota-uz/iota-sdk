@@ -36,14 +36,14 @@ func (s *TaskStore) Metas(ctx context.Context, tenant uuid.UUID, keys []tasks.Ta
 		ids[i], instances[i], waits[i] = k.TaskID, k.InstanceID, k.WaitID
 	}
 	rows, err := s.db.Query(ctx, `
-		SELECT k.task_id, r.id, r.automation_id, w.node_id, s.input,
-			(SELECT n->'params' FROM jsonb_array_elements(v.graph->'nodes') n WHERE n->>'id' = w.node_id LIMIT 1)
+		SELECT k.task_id, r.id, r.automation_id, w.node_id, COALESCE(node.value->>'type',''), s.input, node.value->'params'
 		FROM unnest($2::uuid[], $3::uuid[], $4::text[]) AS k(task_id, instance_id, wait_id)
 		JOIN automation.runs r ON r.tenant_id = $1 AND r.instance_id = k.instance_id
 		JOIN automation.waits w ON w.tenant_id = r.tenant_id AND w.run_id = r.id AND w.wait_id = k.wait_id
 		LEFT JOIN automation.steps s ON s.tenant_id = w.tenant_id AND s.run_id = w.run_id AND s.token_id = w.token_id
 			AND s.seq = (w.spec->>'seq')::int
-		LEFT JOIN automation.versions v ON v.tenant_id = r.tenant_id AND v.automation_id = r.automation_id AND v.version = r.version`,
+		LEFT JOIN automation.versions v ON v.tenant_id = r.tenant_id AND v.automation_id = r.automation_id AND v.version = r.version
+		LEFT JOIN LATERAL (SELECT n AS value FROM jsonb_array_elements(v.graph->'nodes') n WHERE n->>'id' = w.node_id LIMIT 1) node ON true`,
 		tenant, ids, instances, waits)
 	if err != nil {
 		return nil, serrors.FromDB(opTaskStore, err)
@@ -54,7 +54,7 @@ func (s *TaskStore) Metas(ctx context.Context, tenant uuid.UUID, keys []tasks.Ta
 			id uuid.UUID
 			m  tasks.TaskMeta
 		)
-		if err := rows.Scan(&id, &m.RunID, &m.AutomationID, &m.NodeID, &m.Input, &m.Params); err != nil {
+		if err := rows.Scan(&id, &m.RunID, &m.AutomationID, &m.NodeID, &m.NodeType, &m.Input, &m.Params); err != nil {
 			return nil, serrors.FromDB(opTaskStore, err)
 		}
 		out[id] = m
