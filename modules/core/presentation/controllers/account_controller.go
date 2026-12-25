@@ -312,13 +312,13 @@ func (c *AccountController) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if cannot := composables.CanUser(r.Context(), permissions.UserUpdate); cannot != nil {
-		if saved := c.contactEligibility.Contact(u, tf.MethodEmail); saved != "" && saved != entity.Email().Value() {
+		if u.Email() != nil && u.Email().Value() != "" && u.Email().Value() != entity.Email().Value() {
 			logger.Error("normal user can not change non empty email")
 			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			return
 		}
 
-		if saved := c.contactEligibility.Contact(u, tf.MethodSMS); saved != "" && saved != entity.Phone().Value() {
+		if u.Phone() != nil && u.Phone().Value() != "" && u.Phone().Value() != entity.Phone().Value() {
 			logger.Error("normal user can not change non empty phone")
 			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			return

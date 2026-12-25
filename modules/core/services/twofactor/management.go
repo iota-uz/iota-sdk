@@ -324,6 +324,21 @@ func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, c
 // VerifyLogin fences activation against factor changes while keeping expensive
 // proof validation outside the user lock.
 func (s *TwoFactorService) VerifyLogin(ctx context.Context, id uint, code string, recovery bool, activate func(context.Context) error) error {
+	return s.verifyLogin(ctx, id, code, recovery, nil, activate)
+}
+
+// VerifyRecoveryLogin replaces an exhausted recovery batch when the enrolled
+// contact cannot be used. Code consumption, rotation and activation commit together.
+func (s *TwoFactorService) VerifyRecoveryLogin(ctx context.Context, id uint, code string, activate func(context.Context) error) ([]string, error) {
+	var codes []string
+	err := s.verifyLogin(ctx, id, code, true, &codes, activate)
+	if err != nil {
+		return nil, err
+	}
+	return codes, nil
+}
+
+func (s *TwoFactorService) verifyLogin(ctx context.Context, id uint, code string, recovery bool, replacement *[]string, activate func(context.Context) error) error {
 	u, err := s.userRepo.GetByID(ctx, id)
 	if err != nil {
 		return err
@@ -352,6 +367,19 @@ func (s *TwoFactorService) VerifyLogin(ctx context.Context, id uint, code string
 		if recovery {
 			if err := s.recoveryCodeRepo.MarkUsed(tx, recoveryID); err != nil {
 				return err
+			}
+		}
+		if replacement != nil && !s.PrimaryAvailable(latest) {
+			remaining, err := s.recoveryCodeService.Remaining(tx, id)
+			if err != nil {
+				return err
+			}
+			if remaining == 0 {
+				codes, err := s.regenerate(tx, id)
+				if err != nil {
+					return err
+				}
+				*replacement = codes
 			}
 		}
 		return activate(tx)

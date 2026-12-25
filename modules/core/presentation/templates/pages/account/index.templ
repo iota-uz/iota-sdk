@@ -60,8 +60,10 @@ templ ProfileForm(props *ProfilePageProps) {
 		pageCtx := composables.UsePageCtx(ctx)
 		current, _ := composables.UseUser(ctx)
 		isUpdatable := composables.CanUser(ctx, permissions.UserUpdate) == nil
-		isEmailDisabled := (props.StoredEmail != "" && !isUpdatable) || (current != nil && current.TwoFactorMethod() == "email")
-		isPhoneDisabled := (props.StoredPhone != "" && !isUpdatable) || (current != nil && current.TwoFactorMethod() == "sms")
+		hasEmail := props.StoredEmail != "" || (current != nil && current.Email() != nil && current.Email().Value() != "")
+		hasPhone := props.StoredPhone != "" || (current != nil && current.Phone() != nil && current.Phone().Value() != "")
+		isEmailDisabled := (hasEmail && !isUpdatable) || (current != nil && current.TwoFactorMethod() == "email")
+		isPhoneDisabled := (hasPhone && !isUpdatable) || (current != nil && current.TwoFactorMethod() == "sms")
 		uploads := []*viewmodels.Upload{}
 		if props.User.Avatar != nil {
 			uploads = []*viewmodels.Upload{props.User.Avatar}

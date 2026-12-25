@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -126,6 +127,11 @@ func TestContactEligibility_ProfileAndVoluntarySetup(t *testing.T) {
 	require.Equal(t, "Updated", saved.FirstName())
 	require.Equal(t, u.Email().Value(), saved.Email().Value())
 
+	suite.POST("/account").Cookie(cookie.Name, cookie.Value).HTMX().Form(url.Values{
+		"FirstName": {"Updated"}, "LastName": {"User"}, "Language": {"en"},
+		"Email": {"replacement@example.test"},
+	}).Expect(t).Status(http.StatusForbidden).NotContains("internal.example")
+
 	choices := suite.GET(factorSetupPath).Cookie(cookie.Name, cookie.Value).Expect(t).Status(http.StatusOK)
 	choices.Contains(`value="email" disabled`).Contains("4567").NotContains("internal.example")
 	contactSetup(t, suite, cookie, tf.MethodEmail).RedirectTo(factorSetupPath + "?next=%2Faccount")
@@ -203,10 +209,25 @@ func TestContactEligibility_MandatoryEmailAndRevokedContact(t *testing.T) {
 		Expect(t).Status(http.StatusFound).RedirectTo(factorVerifyPath + "?next=%2Faccount")
 	require.Len(t, sender.requests, 2)
 
-	codes, err := itf.GetService[twofactor.TwoFactorService](suite.Env()).RegenerateRecoveryCodes(suite.Env().Ctx, u.ID())
+	factors := itf.GetService[twofactor.TwoFactorService](suite.Env())
+	twofactor.WithRecoveryCodeCount(1)(factors)
+	codes, err := factors.RegenerateRecoveryCodes(suite.Env().Ctx, u.ID())
 	require.NoError(t, err)
+	twofactor.WithRecoveryCodeCount(8)(factors)
 	recovered := suite.POST(factorVerifyPath+"/recovery").Cookie(cookie.Name, cookie.Value).
-		Form(url.Values{"Code": {codes[0]}, "NextURL": {"/account"}}).Expect(t).Status(http.StatusFound).RedirectTo("/account")
+		Form(url.Values{"Code": {codes[0]}, "NextURL": {"/account"}}).Expect(t).Status(http.StatusOK)
+	recovered.Contains("data-iota-recovery-codes").NotContains(codes[0])
+	matches := regexp.MustCompile(`data-iota-recovery-code[^>]*>([^<]+)</div>`).FindAllStringSubmatch(recovered.Body(), -1)
+	require.Len(t, matches, 8)
+
+	nextLogin := sessionCookieFrom(t, suite, contactLogin(t, suite, u).RedirectTo(factorVerifyPath+"?next=%2Faccount"))
+	suite.POST(factorVerifyPath+"/recovery").Cookie(nextLogin.Name, nextLogin.Value).
+		Form(url.Values{"Code": {codes[0]}, "NextURL": {"/account"}}).
+		Expect(t).Status(http.StatusFound).RedirectTo(factorVerifyPath + "/recovery?next=%2Faccount")
+	suite.POST(factorVerifyPath+"/recovery").Cookie(nextLogin.Name, nextLogin.Value).
+		Form(url.Values{"Code": {matches[0][1]}, "NextURL": {"/account"}}).
+		Expect(t).Status(http.StatusFound).RedirectTo("/account")
+
 	cookie = sessionCookieFrom(t, suite, recovered)
 	blockedDomain = "@internal.example"
 	suite.GET("/account").Cookie(cookie.Name, cookie.Value).Expect(t).Status(http.StatusOK).Contains(u.Email().Value())

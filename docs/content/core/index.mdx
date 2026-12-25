@@ -281,7 +281,12 @@ address or `MethodSMS` with the phone number as digits. Core treats a rejected
 contact as unavailable in the profile and 2FA. Saving other profile fields
 preserves the stored contact. A TOTP label falls back to the user's ID if the
 email is unavailable, and an enrolled user whose OTP contact becomes
-unavailable can sign in with a recovery code.
+unavailable can sign in with a recovery code. If this uses the last code,
+Core issues a fresh batch as part of sign-in. The user can save the batch
+and use a fresh code to confirm a switch to an available factor.
+
+The contact predicate leaves profile edit permissions in place. A person
+without `UserUpdate` still needs an administrator to replace a stored contact.
 
 Pass an application sender through `TwoFactorOTPSender` and select the methods
 available for enrollment through `TwoFactorMethods`. Both password sign-in
@@ -313,6 +318,13 @@ providers handle SMS and email. A nil method list uses the deployment
 configuration and an empty list disables new enrollment. Eligibility and
 sender options default to Core's existing behavior when left unset. Core
 requires an active history writer for enrollment.
+
+Before enabling enrollment with a custom sender, deploy delivery support
+for that channel to all instances sharing the user database. Keep a
+rollback target that can deliver OTPs for those enrollments, using the
+application sender or the channel's built-in provider. If a target lacks
+delivery support, keep it out of sign-in traffic until delivery is restored
+or affected accounts have switched to a factor it supports.
 
 ### Environment Variables
 
