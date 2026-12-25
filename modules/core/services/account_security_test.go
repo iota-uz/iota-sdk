@@ -7,12 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	factors "github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
 	"github.com/iota-uz/iota-sdk/modules/logging/domain/aggregates/businessevent"
+	"github.com/iota-uz/iota-sdk/modules/logging/history"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
@@ -24,6 +26,10 @@ import (
 type accountPolicy bool
 
 func (p accountPolicy) Requires(context.Context, tf.AuthAttempt) (bool, error) { return bool(p), nil }
+
+func (p accountPolicy) RequiresEnrollment(context.Context, uuid.UUID) (bool, error) {
+	return bool(p), nil
+}
 
 type factorOutbox struct{ last tf.SendRequest }
 
@@ -136,4 +142,56 @@ func TestAccountSecurity_NoReplacementPreservesLastCode(t *testing.T) {
 	_, err = svc.Manage(ctx, id, factors.ChangeMethod, codes[0], true)
 	require.ErrorIs(t, err, composables.ErrForbidden)
 	require.NoError(t, svc.VerifyRecovery(ctx, id, codes[0]))
+}
+
+type conditionalPolicy struct{}
+
+func (conditionalPolicy) Requires(_ context.Context, attempt tf.AuthAttempt) (bool, error) {
+	return attempt.Method == tf.AuthMethodOAuth, nil
+}
+
+func TestAccountSecurity_EnrollmentAndMutationGuards(t *testing.T) {
+	f := setupCoreHistory(t)
+	u := f.newUser(t)
+	id := u.ID()
+	ctx := itf.TestExecution(composables.WithSession(composables.WithUser(f.env.Ctx, u), session.New("review", id, u.TenantID(), "127.0.0.1", "test")))
+	flow := itf.GetService[services.AuthFlowService](f.env)
+	management, err := composition.Resolve[factors.Management](f.env.Container)
+	require.NoError(t, err)
+	t.Run("unavailable enrollment", func(t *testing.T) {
+		flow.SetTwoFactorPolicy(accountPolicy(true))
+		flow.SetEnrollmentMethods(nil)
+		result, err := flow.FinalizeAuthenticatedUser(ctx, u, tf.AuthMethodPassword, services.FinalizeAuthenticationOptions{})
+		require.Error(t, err)
+		require.Nil(t, result)
+		flow.SetEnrollmentMethods(factors.EnrollmentMethods{tf.MethodTOTP})
+		result, err = flow.FinalizeAuthenticatedUser(ctx, u, tf.AuthMethodPassword, services.FinalizeAuthenticationOptions{})
+		require.NoError(t, err)
+		require.Contains(t, result.RedirectURL, "/login/2fa/setup?")
+	})
+	t.Run("conditional policy", func(t *testing.T) {
+		flow.SetTwoFactorPolicy(conditionalPolicy{})
+		required, err := management.Required(ctx, u)
+		require.NoError(t, err)
+		require.True(t, required)
+	})
+	t.Run("disabled audit", func(t *testing.T) {
+		m := services.NewTwoFactorManagement(itf.GetService[services.PrivilegeGrantPolicy](f.env), flow, history.Disabled())
+		require.Error(t, m.Record(ctx, id, factors.Disabled))
+	})
+	t.Run("competing reissue", func(t *testing.T) {
+		const secret = "JBSWY3DPEHPK3PXP"
+		require.NoError(t, f.userRepo.Update2FASettings(ctx, id, user.Update2FADTO{Method: tf.MethodTOTP, TOTPSecretEncrypted: secret, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
+		repo := persistence.NewRecoveryCodeRepository()
+		// Simulate another batch being committed while this request waits for the user lock.
+		m := factors.Management{Lock: func(tx context.Context, id uint) error { return repo.Create(tx, id, []string{"other-batch"}) }}
+		svc, err := factors.NewTwoFactorService(persistence.NewOTPRepository(), repo, f.userRepo, factors.WithManagement(m),
+			factors.WithSecretEncryptor(tf.NewNoopEncryptor()), factors.WithOTPSender(new(factorOutbox)), factors.WithRecoveryCodeCount(1))
+		require.NoError(t, err)
+		code, err := totp.GenerateCode(secret, time.Now())
+		require.NoError(t, err)
+		result, err := svc.Manage(ctx, id, factors.ReplaceCodes, code, false)
+		require.Error(t, err)
+		require.Nil(t, result)
+	})
 }

@@ -3,6 +3,7 @@ package twofactor
 import (
 	"context"
 	"crypto/sha256"
+	"maps"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,6 +30,17 @@ func WithManagement(m Management) ServiceOption {
 	return func(s *TwoFactorService) { s.management = m }
 }
 
+type EnrollmentMethods []tf.Method
+
+func (methods EnrollmentMethods) CanEnroll(u user.User) bool {
+	for _, m := range methods {
+		if eligible(u, m) {
+			return true
+		}
+	}
+	return false
+}
+
 func WithMethods(methods ...tf.Method) ServiceOption {
 	return func(s *TwoFactorService) {
 		s.methods = make(map[tf.Method]bool)
@@ -52,6 +64,10 @@ func (s *TwoFactorService) Available(u user.User, m tf.Method) bool {
 	if s.methods != nil && !s.methods[m] {
 		return false
 	}
+	return eligible(u, m)
+}
+
+func eligible(u user.User, m tf.Method) bool {
 	return m == tf.MethodTOTP || contact(u, m) != ""
 }
 
@@ -170,6 +186,18 @@ type ActionResult struct {
 	Codes []string
 }
 
+func (s *TwoFactorService) recoveryBatch(ctx context.Context, id uint) (map[uint]bool, error) {
+	codes, err := s.recoveryCodeRepo.FindUnused(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	batch := make(map[uint]bool, len(codes))
+	for _, code := range codes {
+		batch[code.ID()] = true
+	}
+	return batch, nil
+}
+
 // Manage checks the current factor before issuing a single-use change grant or applying a mutation.
 func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, code string, recovery bool) (*ActionResult, error) {
 	const op serrors.Op = "TwoFactorService.Manage"
@@ -190,13 +218,23 @@ func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, c
 	if action == ChangeMethod && !s.CanChange(u) {
 		return nil, composables.ErrForbidden
 	}
+	var batch map[uint]bool
+	if action == ReplaceCodes {
+		batch, err = s.recoveryBatch(ctx, id)
+		if err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
+	}
 	owner := binding(ctx, u)
 	verify := s.Verify
 	if recovery {
 		verify = s.VerifyRecovery
 	}
-	if err := verify(ctx, id, code); err != nil {
-		return nil, serrors.Wrap(op, err)
+	// Keep recovery-code consumption atomic with disablement or reissue.
+	if !recovery || action == ChangeMethod {
+		if err := verify(ctx, id, code); err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
 	}
 	result := new(ActionResult)
 	if action == ChangeMethod {
@@ -210,6 +248,20 @@ func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, c
 		}
 		if binding(tx, latest) != owner {
 			return composables.ErrForbidden
+		}
+		if action == ReplaceCodes {
+			current, err := s.recoveryBatch(tx, id)
+			if err != nil {
+				return err
+			}
+			if !maps.Equal(batch, current) {
+				return composables.ErrForbidden
+			}
+		}
+		if recovery {
+			if err := verify(tx, id, code); err != nil {
+				return err
+			}
 		}
 		if action == DisableMethod {
 			return s.disable(tx, latest)

@@ -427,7 +427,8 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, services.NewRoleQueryService)
 	composition.ProvideFunc(builder, services.NewExcelExportService)
 	composition.ProvideFunc(builder, newCoreAuthService)
-	composition.ProvideFunc(builder, services.NewAuthFlowServiceWithBrowserSessions)
+	composition.ProvideFunc(builder, coreEnrollmentMethods)
+	composition.ProvideFunc(builder, newCoreAuthFlowService)
 	composition.ProvideFunc(builder, services.NewCurrencyService)
 	composition.ProvideFunc(builder, services.NewRoleService)
 	composition.ProvideFunc(builder, services.NewPermissionService)
@@ -749,10 +750,49 @@ func newCoreUserService(
 	return services.NewUserService(repo, validators.NewUserValidator(repo), bus, sessionService, policy, historyWriter)
 }
 
+func newCoreAuthFlowService(
+	auth *services.AuthService, sessions *services.SessionService,
+	httpCfg *httpconfig.Config, cookieCfg *cookies.Config, appCfg *appconfig.Config,
+	browser *services.BrowserSessionService, methods coreservices2fa.EnrollmentMethods,
+) *services.AuthFlowService {
+	flow := services.NewAuthFlowServiceWithBrowserSessions(auth, sessions, httpCfg, cookieCfg, appCfg, browser)
+	flow.SetEnrollmentMethods(methods)
+	return flow
+}
+
+func coreEnrollmentMethods(
+	appCfg *appconfig.Config, cfg *twofactorconfig.Config,
+	smtp *smtpconfig.Config, twilio *twilioconfig.Config, writer history.Writer,
+) coreservices2fa.EnrollmentMethods {
+	if writer == history.Disabled() {
+		return coreservices2fa.EnrollmentMethods{}
+	}
+	if appCfg.EnableTestEndpoints {
+		return coreservices2fa.EnrollmentMethods{pkgtwofactor.MethodTOTP, pkgtwofactor.MethodSMS, pkgtwofactor.MethodEmail}
+	}
+	var methods coreservices2fa.EnrollmentMethods
+	if !cfg.Enabled {
+		return methods
+	}
+	if !appCfg.Env().IsDeployed() || cfg.EncryptionKey != "" {
+		methods = append(methods, pkgtwofactor.MethodTOTP)
+	}
+	if appCfg.Env().IsDeployed() {
+		if cfg.OTP.EnableEmail && smtp.Host != "" {
+			methods = append(methods, pkgtwofactor.MethodEmail)
+		}
+		if cfg.OTP.EnableSMS && twilio.IsConfigured() {
+			methods = append(methods, pkgtwofactor.MethodSMS)
+		}
+	}
+	return methods
+}
+
 // newCoreTwoFactorService bootstraps the 2FA service from typed configs.
 // All values flow through the DI graph; no calls to configuration.Use().
 func newCoreTwoFactorService(
 	management coreservices2fa.Management,
+	methods coreservices2fa.EnrollmentMethods,
 	otpRepo twofactorentity.OTPRepository,
 	recoveryCodeRepo twofactorentity.RecoveryCodeRepository,
 	userRepo user.Repository,
@@ -786,21 +826,13 @@ func newCoreTwoFactorService(
 		encryptor = pkgtwofactor.NewNoopEncryptor()
 	}
 
-	var methods []pkgtwofactor.Method
-	if appCfg.EnableTestEndpoints || twoFactorCfg.Enabled && (!appCfg.Env().IsDeployed() || twoFactorCfg.EncryptionKey != "") {
-		methods = append(methods, pkgtwofactor.MethodTOTP)
-	}
 	var otpSender pkgtwofactor.OTPSender
 	switch {
 	case appCfg.EnableTestEndpoints:
-		methods = append(methods, pkgtwofactor.MethodSMS, pkgtwofactor.MethodEmail)
 		otpSender = pkgtwofactor.NewNoopSender()
 	case appCfg.Env().IsDeployed():
 		composite := pkgtwofactor.NewCompositeSender(nil)
 		if twoFactorCfg.OTP.EnableEmail && smtpCfg.Host != "" {
-			if twoFactorCfg.Enabled {
-				methods = append(methods, pkgtwofactor.MethodEmail)
-			}
 			composite.Register(
 				pkgtwofactor.ChannelEmail,
 				coreservices2fa.NewEmailOTPSender(
@@ -813,9 +845,6 @@ func newCoreTwoFactorService(
 			)
 		}
 		if twoFactorCfg.OTP.EnableSMS && twilioCfg.IsConfigured() {
-			if twoFactorCfg.Enabled {
-				methods = append(methods, pkgtwofactor.MethodSMS)
-			}
 			composite.Register(
 				pkgtwofactor.ChannelSMS,
 				coreservices2fa.NewSMSOTPSender(

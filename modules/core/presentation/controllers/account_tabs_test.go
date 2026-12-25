@@ -20,6 +20,7 @@ import (
 	httpsession "github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/session"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	tf "github.com/iota-uz/iota-sdk/pkg/twofactor"
+	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/require"
 )
 
@@ -153,4 +154,35 @@ func TestAccountController_Replacement(t *testing.T) {
 		body := suite.GET("/login/2fa/setup?restart=1&next=/account/password").Cookie(cfg.SID, token).Expect(t).Status(http.StatusOK).Body()
 		require.Contains(t, body, `action="/account/2fa/change"`)
 	})
+}
+
+func TestTwoFactorVerify_NoStaleFlash(t *testing.T) {
+	suite := itf.NewSuiteBuilder(t).WithComponents(modules.Components()...).AsUser().Build()
+	env := suite.Env()
+	persistTestUser(t, env)
+	repo := persistence.NewUserRepository(persistence.NewUploadRepository())
+	const secret = "JBSWY3DPEHPK3PXP"
+	require.NoError(t, repo.Update2FASettings(env.Ctx, env.User.ID(), user.Update2FADTO{Method: tf.MethodTOTP, TOTPSecretEncrypted: secret, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
+	svc, err := twofactor.NewTwoFactorService(persistence.NewOTPRepository(), persistence.NewRecoveryCodeRepository(), repo,
+		twofactor.WithSecretEncryptor(tf.NewNoopEncryptor()), twofactor.WithOTPSender(tf.NewNoopSender()), twofactor.WithRecoveryCodeCount(1))
+	require.NoError(t, err)
+	codes, err := svc.RegenerateRecoveryCodes(env.Ctx, env.User.ID())
+	require.NoError(t, err)
+	sessions := itf.GetService[services.SessionService](env)
+	suite.Register(controllers.NewTwoFactorVerifyController(svc, sessions, itf.GetService[services.UserService](env),
+		itf.GetService[httpconfig.Config](env), itf.GetService[httpsession.Config](env), itf.GetService[services.BrowserSessionService](env)))
+	cfg := itf.GetService[cookies.Config](env)
+	otp, err := totp.GenerateCode(secret, time.Now())
+	require.NoError(t, err)
+	for _, tc := range []struct{ name, path, code string }{{"verify", "", otp}, {"recovery", "/recovery", codes[0]}} {
+		t.Run(tc.name, func(t *testing.T) {
+			token := "pending-" + tc.name
+			require.NoError(t, sessions.Create(env.Ctx, &session.CreateDTO{UserID: env.User.ID(), TenantID: env.Tenant.ID, IP: "127.0.0.1", UserAgent: "test", Token: token, Status: session.StatusPending2FA}))
+			res := suite.POST("/login/2fa/verify"+tc.path).Cookie(cfg.SID, token).Form(url.Values{"Code": {tc.code}, "NextURL": {"/account"}}).Expect(t).Status(http.StatusFound)
+			res.RedirectTo("/account")
+			for _, cookie := range res.Cookies() {
+				require.NotEqual(t, "success", cookie.Name)
+			}
+		})
+	}
 }

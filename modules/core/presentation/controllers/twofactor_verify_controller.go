@@ -245,7 +245,6 @@ func (c *TwoFactorVerifyController) PostVerify(w http.ResponseWriter, r *http.Re
 	http.SetCookie(w, sessionCookie)
 
 	// Redirect to next URL (already validated earlier)
-	shared.SetFlash(w, "success", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.Success")))
 	http.Redirect(w, r, nextURL, http.StatusFound)
 }
 
@@ -367,7 +366,6 @@ func (c *TwoFactorVerifyController) PostRecovery(w http.ResponseWriter, r *http.
 	http.SetCookie(w, sessionCookie)
 
 	// Redirect to next URL (already validated earlier)
-	shared.SetFlash(w, "success", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.Success")))
 	http.Redirect(w, r, nextURL, http.StatusFound)
 }
 

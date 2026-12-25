@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strconv"
 
@@ -393,10 +394,26 @@ func NewTwoFactorManagement(locks *PrivilegeGrantPolicy, flow *AuthFlowService, 
 	return twofactor.Management{
 		Lock: locks.LockUser,
 		Required: func(ctx context.Context, u user.User) (bool, error) {
-			return flow.policyRequires(ctx, u, tf.AuthMethodPassword)
+			if flow.twoFactorPolicy == nil {
+				return false, nil
+			}
+			policy, ok := flow.twoFactorPolicy.(tf.EnrollmentRetentionPolicy)
+			if !ok {
+				return true, nil
+			}
+			return policy.RequiresEnrollment(ctx, userIDToNamespacedUUID(u.TenantID(), u.ID()))
 		},
 		Record: func(ctx context.Context, id uint, event string) error {
-			return recordEvent(ctx, w, event, businessevent.Subject{Resource: UserResource, ID: userKey(id)})
+			eventID, err := w.Record(ctx, history.Input{Type: event, Version: 1, Outcome: businessevent.OutcomeSucceeded,
+				Subjects: []businessevent.Subject{{Resource: UserResource, ID: userKey(id)}},
+			})
+			if err != nil {
+				return err
+			}
+			if eventID == uuid.Nil {
+				return errors.New("two-factor changes require an active history writer")
+			}
+			return nil
 		},
 	}
 }
