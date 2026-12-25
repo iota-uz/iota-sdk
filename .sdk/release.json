@@ -1,0 +1,18 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Redesign account settings and support self-service enrollment, verified method changes, policy-aware disablement and recovery code rotation using SDK two-factor authentication."
+    },
+    {
+      "bump": "minor",
+      "summary": "Let Core applications filter profile and two-factor contacts, configure enrollment methods, and supply an OTP sender for delivery and resends."
+    },
+    {
+      "bump": "minor",
+      "summary": "Breaking: remove the legacy session dual-read (HTTP_SESSION_LEGACYTOKENS, session.Config.LegacyTokens, persistence.WithLegacyTokens, persistence.SessionRepositoryOption). The session repository looks sessions up by hash only. A host that withheld changes-1796700000.sql must finish the contract step on v0.73 before upgrading. iota-uz/erp (v0.72.1) must hash its stored tokens and complete the contract step on v0.73 before it upgrades to this release."
+    }
+  ],
+  "source": "6be215ee53b96b1f65894dc1a4dbe329d680d299",
+  "version": "0.75.0"
+}
