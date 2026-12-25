@@ -7,7 +7,6 @@ import (
 
 	icons "github.com/iota-uz/icons/phosphor"
 	"github.com/iota-uz/iota-sdk/components"
-	"github.com/iota-uz/iota-sdk/components/base/avatar"
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/base/input"
 	usercomponents "github.com/iota-uz/iota-sdk/components/user"
@@ -34,14 +33,35 @@ const PasswordPath = BasePath + "/password"
 // ProfileFormID is the profile form; a save swaps it.
 const ProfileFormID = "account-profile-form"
 
-// ProfileForm is the «Profile» tab: one form (the avatar is a field of it, the
-// save writes every field at once), split into cards, with one save bar.
+templ profileRow(label, value, classes string, expanded bool) {
+	<details class="group border-b border-subtle" open?={ expanded }>
+		<summary class="grid cursor-pointer list-none grid-cols-[1fr_auto] items-center gap-x-5 gap-y-1 py-5 text-sm sm:grid-cols-[180px_1fr_auto] [&::-webkit-details-marker]:hidden">
+			<span class="text-200">{ label }</span>
+			<span class="col-start-1 row-start-2 whitespace-pre-line break-words font-medium text-100 sm:col-start-auto sm:row-start-auto">{ value }</span>
+			<span class="col-start-2 row-start-1 font-medium text-brand-600 sm:col-start-auto sm:row-start-auto dark:text-brand-400">{ composables.UsePageCtx(ctx).T("Edit") }</span>
+		</summary>
+		<div class={ classes }>
+			{ children... }
+		</div>
+	</details>
+}
+
+func languageName(p *ProfilePageProps) string {
+	for _, lang := range p.Languages {
+		if lang.Code == p.User.Language {
+			return lang.VerboseName
+		}
+	}
+	return p.User.Language
+}
+
 templ ProfileForm(props *ProfilePageProps) {
 	{{
 		pageCtx := composables.UsePageCtx(ctx)
+		current, _ := composables.UseUser(ctx)
 		isUpdatable := composables.CanUser(ctx, permissions.UserUpdate) == nil
-		isEmailDisabled := props.StoredEmail != "" && !isUpdatable
-		isPhoneDisabled := props.StoredPhone != "" && !isUpdatable
+		isEmailDisabled := props.StoredEmail != "" && (!isUpdatable || current != nil && current.TwoFactorMethod() == "email")
+		isPhoneDisabled := props.StoredPhone != "" && (!isUpdatable || current != nil && current.TwoFactorMethod() == "sms")
 		uploads := []*viewmodels.Upload{}
 		if props.User.Avatar != nil {
 			uploads = []*viewmodels.Upload{props.User.Avatar}
@@ -49,7 +69,7 @@ templ ProfileForm(props *ProfilePageProps) {
 	}}
 	<form
 		id={ ProfileFormID }
-		class="flex flex-col gap-6"
+		class="flex flex-col"
 		hx-post={ props.PostPath }
 		hx-swap="outerHTML"
 		hx-disabled-elt="find button[type=submit]"
@@ -59,16 +79,11 @@ templ ProfileForm(props *ProfilePageProps) {
 		x-on:change="dirty = true"
 		data-testid="account-profile-form"
 	>
+		@Header(props.User, false)
 		@Section(SectionProps{
-			Title:       pageCtx.T("Account.Profile.Photo.Title"),
-			Description: pageCtx.T("Account.Profile.Photo.DescText"),
-			BodyCls:     "flex flex-col gap-4 sm:flex-row sm:items-center",
+			Title:   pageCtx.T("Account.Profile.Photo.Title"),
+			BodyCls: "flex flex-col gap-4 sm:flex-row sm:items-center",
 		}) {
-			@avatar.Avatar(avatar.Props{
-				ImageURL: avatarURL(props.User),
-				Initials: props.User.Initials(),
-				Class:    templ.Classes("!size-20 shrink-0 cursor-default text-2xl"),
-			})
 			@components.UploadInput(&components.UploadInputProps{
 				Label:     pageCtx.T("Account.BrowseFilesystem"),
 				Name:      "AvatarID",
@@ -79,11 +94,7 @@ templ ProfileForm(props *ProfilePageProps) {
 				Error:     props.Errors["AvatarID"],
 			})
 		}
-		@Section(SectionProps{
-			Title:       pageCtx.T("Account.Profile.Personal.Title"),
-			Description: pageCtx.T("Account.Profile.Personal.DescText"),
-			BodyCls:     "grid grid-cols-1 gap-x-4 gap-y-5 md:grid-cols-3",
-		}) {
+		@profileRow(pageCtx.T("Account.Profile.Personal.Title"), strings.TrimSpace(displayName(props.User)+" "+props.User.MiddleName), "grid grid-cols-1 gap-4 pb-5 md:grid-cols-3", len(props.Errors) > 0) {
 			@input.Text(&input.Props{
 				Label:       pageCtx.T("Account.FirstName.Label"),
 				Placeholder: pageCtx.T("Account.FirstName.Placeholder"),
@@ -103,11 +114,7 @@ templ ProfileForm(props *ProfilePageProps) {
 				Error:       props.Errors["MiddleName"],
 			})
 		}
-		@Section(SectionProps{
-			Title:       pageCtx.T("Account.Profile.Contact.Title"),
-			Description: pageCtx.T("Account.Profile.Contact.DescText"),
-			BodyCls:     "grid grid-cols-1 gap-x-4 gap-y-5 md:grid-cols-2",
-		}) {
+		@profileRow(pageCtx.T("Account.Profile.Contact.Title"), strings.TrimSpace(props.User.Email+"\n"+props.User.Phone), "grid grid-cols-1 gap-4 pb-5 md:grid-cols-2", len(props.Errors) > 0) {
 			@input.Text(&input.Props{
 				Label:       pageCtx.T("Account.Email.Label"),
 				Placeholder: pageCtx.T("Account.Email.Placeholder"),
@@ -147,11 +154,7 @@ templ ProfileForm(props *ProfilePageProps) {
 				</p>
 			}
 		}
-		@Section(SectionProps{
-			Title:       pageCtx.T("Account.Profile.Preferences.Title"),
-			Description: pageCtx.T("Account.Profile.Preferences.DescText"),
-			BodyCls:     "grid grid-cols-1 gap-4 md:grid-cols-2",
-		}) {
+		@profileRow(pageCtx.T("Users.Single.Language"), languageName(props), "grid grid-cols-1 gap-4 pb-5 md:grid-cols-2", len(props.Errors) > 0) {
 			@usercomponents.LanguageSelect(&usercomponents.LanguageSelectProps{
 				Label:       pageCtx.T("Users.Single.Language"),
 				Placeholder: pageCtx.T("Users.Single.SelectLanguage"),
@@ -161,7 +164,7 @@ templ ProfileForm(props *ProfilePageProps) {
 				Languages:   props.Languages,
 			})
 		}
-		<div class="-mx-4 flex flex-wrap items-center justify-end gap-3 border-t border-subtle bg-surface-300 px-4 py-3 md:mx-0 md:rounded-lg md:border md:px-6">
+		<div class="mt-5 flex flex-wrap items-center justify-end gap-3">
 			if len(props.Errors) > 0 {
 				<p role="alert" class="mr-auto flex items-center gap-2 text-sm text-danger">
 					@icons.WarningCircle(icons.Props{Size: "18", Class: "shrink-0"})
@@ -184,7 +187,6 @@ templ ProfileForm(props *ProfilePageProps) {
 // new name.
 templ ProfileSaved(props *ProfilePageProps) {
 	@ProfileForm(props)
-	@Header(props.User, true)
 }
 
 // passwordState gives the hints of the password form. They only describe the

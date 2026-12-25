@@ -70,6 +70,9 @@ releases, as described in that release's copy of this document, before upgrading
 `sessions_token_hash_check` must exist and `changes-1796700000.sql` must be
 recorded as applied. The variable has no effect afterwards and can be deleted.
 
+`iota-uz/erp` (v0.72.1) must hash its stored tokens and complete the contract
+step on v0.73 before it upgrades to the release that removes the dual-read.
+
 Repository authentication methods (`GetByToken`, `GetByTokenAnyTenant`, and
 `GetByTokenAndAudience`) always hash the entire client credential, including
 credentials starting with `sha256:`. The resolved session retains that credential

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	coreuser "github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
+	"github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
@@ -63,15 +64,18 @@ func (e *UserVisibleError) Unwrap() error {
 }
 
 type AuthFlowService struct {
-	authService     *AuthService
-	sessionService  *SessionService
-	twoFactorPolicy pkgtwofactor.TwoFactorPolicy
-	httpCfg         *httpconfig.Config
-	cookiesCfg      *cookies.Config
-	appCfg          *appconfig.Config
-	browserSessions *BrowserSessionService
+	authService       *AuthService
+	sessionService    *SessionService
+	twoFactorPolicy   pkgtwofactor.TwoFactorPolicy
+	enrollmentMethods twofactor.EnrollmentMethods
+	httpCfg           *httpconfig.Config
+	cookiesCfg        *cookies.Config
+	appCfg            *appconfig.Config
+	browserSessions   *BrowserSessionService
 }
 
+// NewAuthFlowServiceWithBrowserSessions requires SetEnrollmentMethods for
+// mandatory first-time 2FA setup when constructed outside Core.
 func NewAuthFlowServiceWithBrowserSessions(
 	authService *AuthService,
 	sessionService *SessionService,
@@ -85,6 +89,9 @@ func NewAuthFlowServiceWithBrowserSessions(
 	return service
 }
 
+// NewAuthFlowService starts with no enrollment methods. Manual integrations
+// must call SetEnrollmentMethods with the same methods as their setup service
+// before installing a policy requiring first-time 2FA. Core does this via DI.
 func NewAuthFlowService(
 	authService *AuthService,
 	sessionService *SessionService,
@@ -99,6 +106,10 @@ func NewAuthFlowService(
 		cookiesCfg:     cookiesCfg,
 		appCfg:         appCfg,
 	}
+}
+
+func (s *AuthFlowService) SetEnrollmentMethods(methods twofactor.EnrollmentMethods) {
+	s.enrollmentMethods = methods
 }
 
 func (s *AuthFlowService) SetTwoFactorPolicy(policy pkgtwofactor.TwoFactorPolicy) {
@@ -179,6 +190,14 @@ func (s *AuthFlowService) FinalizeAuthentication(
 		return s.startOnboarding(ctx, auth, opts)
 	}
 
+	requires2FA, err := s.requiresTwoFactor(ctx, auth)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+
+	if requires2FA && !auth.User.Has2FAEnabled() && !s.enrollmentMethods.CanEnroll(auth.User) {
+		return nil, serrors.New(serrors.PermissionDenied, "two-factor enrollment unavailable").WithOp(op)
+	}
 	sess := auth.Session
 	if sess == nil {
 		createdSession, err := s.authService.CreateSession(ctx, auth.User)
@@ -186,11 +205,6 @@ func (s *AuthFlowService) FinalizeAuthentication(
 			return nil, serrors.Wrap(op, err)
 		}
 		sess = createdSession
-	}
-
-	requires2FA, err := s.requiresTwoFactor(ctx, auth)
-	if err != nil {
-		return nil, serrors.Wrap(op, err)
 	}
 
 	if requires2FA {
@@ -274,16 +288,25 @@ func (s *AuthFlowService) requiresTwoFactor(
 	}
 
 	requires2FA := auth.User.Has2FAEnabled()
+	required, err := s.policyRequires(ctx, auth.User, auth.Method)
+	if err != nil {
+		return false, serrors.Wrap(op, err)
+	}
+	return requires2FA || required, nil
+}
+
+func (s *AuthFlowService) policyRequires(ctx context.Context, u coreuser.User, method pkgtwofactor.AuthMethod) (bool, error) {
+	const op serrors.Op = "core.AuthFlowService.policyRequires"
 	if s.twoFactorPolicy == nil {
-		return requires2FA, nil
+		return false, nil
 	}
 
 	ip, _ := composables.UseIP(ctx)
 	userAgent, _ := composables.UseUserAgent(ctx)
 
 	attempt := pkgtwofactor.AuthAttempt{
-		UserID:    userIDToNamespacedUUID(auth.User.TenantID(), auth.User.ID()),
-		Method:    auth.Method,
+		UserID:    userIDToNamespacedUUID(u.TenantID(), u.ID()),
+		Method:    method,
 		IPAddress: ip,
 		UserAgent: userAgent,
 		Timestamp: time.Now(),
@@ -293,9 +316,7 @@ func (s *AuthFlowService) requiresTwoFactor(
 		return false, serrors.Wrap(op, err)
 	}
 
-	// Intentional OR: policies can tighten (add) the 2FA requirement but cannot relax it.
-	// A user with 2FA already enabled always goes through 2FA regardless of policy result.
-	return requires2FA || policyRequires2FA, nil
+	return policyRequires2FA, nil
 }
 
 func (s *AuthFlowService) sessionCookie(ctx context.Context, currentValue string, sess session.Session) (*http.Cookie, error) {

@@ -328,6 +328,7 @@ func (p *PrivilegeGrantPolicy) AuthorizeUserUpdate(ctx context.Context, desired 
 	if err != nil {
 		return nil, err
 	}
+	canonical = preserveFactorContact(canonical, current)
 	if !containsPasswordChange(desired.Events()) {
 		canonical = canonical.SetPasswordUnsafe(current.Password())
 	}

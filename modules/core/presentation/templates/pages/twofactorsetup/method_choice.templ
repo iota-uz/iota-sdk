@@ -1,95 +1,64 @@
 package twofactorsetup
 
 import (
-	icons "github.com/iota-uz/icons/phosphor"
-	"github.com/iota-uz/iota-sdk/components/base/button"
-	"github.com/iota-uz/iota-sdk/components/base/card"
-	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
+	"github.com/iota-uz/iota-sdk/components/base/input"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
 
 type MethodChoiceProps struct {
-	NextURL string
+	RequirePassword                 bool
+	NextURL, Proof, Selected, Error string
+	Methods                         []Method
+}
+type Method struct {
+	Value, Destination string
+	Available, Current bool
 }
 
 templ MethodChoice(p *MethodChoiceProps) {
-	{{ pageCtx := composables.UsePageCtx(ctx) }}
-	@layouts.Base(&layouts.BaseProps{Title: pageCtx.T("TwoFactor.Setup.Meta.Title")}) {
-		<div class="flex flex-col h-screen overflow-y-auto">
-			<div class="flex-1 flex items-center justify-center">
-				<div class="mx-4 max-w-md w-full p-6 md:p-11 flex flex-col gap-6">
-					<div class="text-center">
-						<h1 class="text-2xl text-100 mb-2">
-							{ pageCtx.T("TwoFactor.Setup.SetupTwoFactor") }
-						</h1>
-						<p class="text-200">{ pageCtx.T("TwoFactor.Setup.ChooseMethod") }</p>
-					</div>
-					<form method="post" class="flex flex-col gap-4">
-						@composables.CSRFTokenField()
-						<input type="hidden" name="NextURL" value={ p.NextURL }/>
-						<!-- TOTP Option -->
-						<label class="cursor-pointer">
-							<input type="radio" name="Method" value="totp" class="sr-only peer" checked/>
-							@card.Card(card.Props{
-								Class: "peer-checked:border-primary peer-checked:bg-primary/5 transition-all hover:border-primary/50 cursor-pointer",
-							}) {
-								<div class="flex items-start gap-4">
-									<div class="flex items-center justify-center w-10 h-10 rounded-lg bg-primary/10">
-										@icons.QrCode(icons.Props{Size: "24", Class: "text-primary"})
-									</div>
-									<div class="flex-1">
-										<h2 class="font-semibold text-100">{ pageCtx.T("TwoFactor.Setup.TOTPMethod") }</h2>
-										<p class="text-sm text-200 mt-1">{ pageCtx.T("TwoFactor.Setup.TOTPDescription") }</p>
-									</div>
-								</div>
+	{{
+	t := composables.UsePageCtx(ctx).T
+	title := t("TwoFactor.Setup.SetupTwoFactor")
+	if p.Proof != "" {
+		title = t("Account.Security.change")
+	}
+	}}
+	@Flow(title, t("TwoFactor.Setup.ChooseMethod"), p.NextURL, 1, false) {
+		@Message(p.Error)
+		<form method="post" action="/login/2fa/setup" class="flex flex-col gap-3">
+			@composables.CSRFTokenField()
+			<input type="hidden" name="NextURL" value={ p.NextURL }/>
+			<input type="hidden" name="Proof" value={ p.Proof }/>
+			for _,m:=range p.Methods {
+				<label class="flex cursor-pointer items-center gap-4 rounded-lg border border-subtle px-4 py-4 has-[:checked]:border-brand has-[:disabled]:cursor-not-allowed has-[:disabled]:bg-surface-100">
+					<input type="radio" name="Method" value={ m.Value } disabled?={ !m.Available } checked?={ m.Value==p.Selected } class="size-4 shrink-0 accent-brand-600"/>
+					<span class="min-w-0">
+						<span class="block font-medium">{ t("Account.Security."+m.Value) }</span>
+						<span class="block break-words text-sm text-200">
+							if m.Current {
+								{ t("Account.Security.Current") }
+							} else if !m.Available {
+								{ t("Account.Security.Unavailable") }
+							} else if m.Value=="totp" {
+								{ t("Account.Security.Offline") }
+							} else {
+								{ m.Destination }
 							}
-						</label>
-						<!-- SMS Option -->
-						<label class="cursor-pointer">
-							<input type="radio" name="Method" value="sms" class="sr-only peer"/>
-							@card.Card(card.Props{
-								Class: "peer-checked:border-primary peer-checked:bg-primary/5 transition-all hover:border-primary/50 cursor-pointer",
-							}) {
-								<div class="flex items-start gap-4">
-									<div class="flex items-center justify-center w-10 h-10 rounded-lg bg-green-100">
-										@icons.Phone(icons.Props{Size: "24", Class: "text-green-600"})
-									</div>
-									<div class="flex-1">
-										<h2 class="font-semibold text-100">{ pageCtx.T("TwoFactor.Setup.SMSMethod") }</h2>
-										<p class="text-sm text-200 mt-1">{ pageCtx.T("TwoFactor.Setup.SMSDescription") }</p>
-									</div>
-								</div>
-							}
-						</label>
-						<!-- Email Option -->
-						<label class="cursor-pointer">
-							<input type="radio" name="Method" value="email" class="sr-only peer"/>
-							@card.Card(card.Props{
-								Class: "peer-checked:border-primary peer-checked:bg-primary/5 transition-all hover:border-primary/50 cursor-pointer",
-							}) {
-								<div class="flex items-start gap-4">
-									<div class="flex items-center justify-center w-10 h-10 rounded-lg bg-blue-100">
-										@icons.Envelope(icons.Props{Size: "24", Class: "text-blue-600"})
-									</div>
-									<div class="flex-1">
-										<h2 class="font-semibold text-100">{ pageCtx.T("TwoFactor.Setup.EmailMethod") }</h2>
-										<p class="text-sm text-200 mt-1">{ pageCtx.T("TwoFactor.Setup.EmailDescription") }</p>
-									</div>
-								</div>
-							}
-						</label>
-						@button.Primary(button.Props{
-							Size:  button.SizeNormal,
-							Class: "justify-center mt-4",
-							Attrs: templ.Attributes{
-								"type": "submit",
-							},
-						}) {
-							{ pageCtx.T("TwoFactor.Setup.Continue") }
-						}
-					</form>
-				</div>
-			</div>
-		</div>
+						</span>
+					</span>
+				</label>
+			}
+			if p.Selected!="" {
+				if p.RequirePassword {
+					@input.Password(&input.Props{
+						Label: t("Account.ChangePassword.CurrentPassword"),
+						Attrs: templ.Attributes{"name": "CurrentPassword", "autocomplete": "current-password", "required": true, "id": "setup-current-password"},
+					})
+				}
+				@Submit(t("TwoFactor.Setup.Continue"))
+			} else {
+				@Message(t("Account.Security.Unavailable"))
+			}
+		</form>
 	}
 }

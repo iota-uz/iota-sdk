@@ -84,3 +84,10 @@ type TwoFactorPolicy interface {
 	// Returns an error if the policy evaluation fails.
 	Requires(ctx context.Context, attempt AuthAttempt) (bool, error)
 }
+
+// EnrollmentRetentionPolicy lets a login policy explicitly authorize self-service
+// removal independently of any one login attempt. Without this decision Core
+// retains the enrolled factor whenever a login policy is installed.
+type EnrollmentRetentionPolicy interface {
+	RequiresEnrollment(ctx context.Context, userID uuid.UUID) (bool, error)
+}

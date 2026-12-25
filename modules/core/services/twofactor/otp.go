@@ -4,6 +4,7 @@ package twofactor
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math/big"
@@ -116,6 +117,20 @@ func (s *OTPService) hashCode(code string) (string, error) {
 //
 // Returns the generated code (for testing), expiration time, and an error if generation or sending fails.
 func (s *OTPService) Generate(ctx context.Context, userID uint, channel pkgtf.OTPChannel, destination string) (string, time.Time, error) {
+	return s.generate(ctx, userID, channel, destination, destination)
+}
+
+// Keep the delivery address separate from the lookup key so issuance in a
+// different session, account or workflow cannot supersede this challenge.
+func otpKey(ctx context.Context, id uint, purpose, destination string) string {
+	if sess, err := composables.UseSession(ctx); err == nil && sess.IsPending() {
+		purpose = "login-" + purpose
+	}
+	key := fmt.Sprintf("%d:%x:%s:%s", id, sessionDigest(ctx), purpose, destination)
+	return fmt.Sprintf("2fa:%x", sha256.Sum256([]byte(key)))
+}
+
+func (s *OTPService) generate(ctx context.Context, userID uint, channel pkgtf.OTPChannel, destination, identifier string) (string, time.Time, error) {
 	const op serrors.Op = "OTPService.Generate"
 
 	if destination == "" {
@@ -144,7 +159,7 @@ func (s *OTPService) Generate(ctx context.Context, userID uint, channel pkgtf.OT
 
 	// Create OTP entity
 	otp := twofactor.NewOTP(
-		destination,
+		identifier,
 		codeHash,
 		channel,
 		expiresAt,
@@ -187,51 +202,61 @@ func (s *OTPService) Generate(ctx context.Context, userID uint, channel pkgtf.OT
 //
 // Returns an error if validation fails (invalid code, expired, too many attempts, etc.).
 func (s *OTPService) Validate(ctx context.Context, destination, code string) error {
+	return s.validate(ctx, 0, destination, code)
+}
+
+func (s *OTPService) validate(ctx context.Context, id uint, destination, code string) error {
+	otpID, err := s.match(ctx, id, destination, code)
+	if err != nil {
+		return err
+	}
+	return s.repository.MarkUsed(ctx, otpID)
+}
+
+func (s *OTPService) match(ctx context.Context, id uint, identifier, code string) (uint, error) {
 	const op serrors.Op = "OTPService.Validate"
 
-	if destination == "" {
-		return serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("destination cannot be empty"))
+	if identifier == "" {
+		return 0, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("identifier cannot be empty"))
 	}
 	if code == "" {
-		return serrors.Wrap(op, pkgtf.ErrInvalidCode)
+		return 0, serrors.Wrap(op, pkgtf.ErrInvalidCode)
 	}
 
 	// Find OTP by identifier
-	otp, err := s.repository.FindByIdentifier(ctx, destination)
+	otp, err := s.repository.FindByIdentifier(ctx, identifier)
 	if err != nil {
-		return serrors.Wrap(op, pkgtf.ErrInvalidCode)
+		return 0, serrors.Wrap(op, pkgtf.ErrInvalidCode)
 	}
 
+	if id != 0 && otp.UserID() != id {
+		return 0, serrors.Wrap(op, pkgtf.ErrInvalidCode)
+	}
 	// Check if expired
 	if otp.IsExpired() {
-		return serrors.Wrap(op, pkgtf.ErrExpiredCode)
+		return 0, serrors.Wrap(op, pkgtf.ErrExpiredCode)
 	}
 
 	// Check if already used
 	if otp.IsUsed() {
-		return serrors.Wrap(op, pkgtf.ErrInvalidCode)
+		return 0, serrors.Wrap(op, pkgtf.ErrInvalidCode)
 	}
 
 	// Check attempts
 	if otp.Attempts() >= s.maxAttempts {
-		return serrors.Wrap(op, pkgtf.ErrTooManyAttempts)
+		return 0, serrors.Wrap(op, pkgtf.ErrTooManyAttempts)
 	}
 
 	// Verify code
 	if err := bcrypt.CompareHashAndPassword([]byte(otp.CodeHash()), []byte(code)); err != nil {
 		// Increment attempts
 		if err := s.repository.IncrementAttempts(ctx, otp.ID()); err != nil {
-			return serrors.Wrap(op, err)
+			return 0, serrors.Wrap(op, err)
 		}
-		return serrors.Wrap(op, pkgtf.ErrInvalidCode)
+		return 0, serrors.Wrap(op, pkgtf.ErrInvalidCode)
 	}
 
-	// Mark as used
-	if err := s.repository.MarkUsed(ctx, otp.ID()); err != nil {
-		return serrors.Wrap(op, err)
-	}
-
-	return nil
+	return otp.ID(), nil
 }
 
 // Resend resends an OTP to the same destination.

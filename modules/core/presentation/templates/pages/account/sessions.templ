@@ -24,7 +24,7 @@ type SessionsPageProps struct {
 }
 
 templ sessionIcon(icon string) {
-	<div class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-subtle bg-surface-100 text-200">
+	<div class="flex size-8 shrink-0 items-center justify-center text-200">
 		switch icon {
 			case "device-mobile":
 				@icons.DeviceMobile(icons.Props{Size: "22"})
@@ -41,7 +41,7 @@ templ SessionRow(session *viewmodels.Session) {
 	{{
 		pageCtx := composables.UsePageCtx(ctx)
 	}}
-	<li id={ fmt.Sprintf("session-row-%s", session.TokenID) } class="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 md:px-6" data-testid="account-session-row">
+	<li id={ fmt.Sprintf("session-row-%s", session.TokenID) } class="flex flex-wrap items-center gap-x-4 gap-y-3 py-5" data-testid="account-session-row">
 		@sessionIcon(session.Icon)
 		<div class="min-w-0 flex-1">
 			<div class="flex flex-wrap items-center gap-2">
@@ -184,7 +184,7 @@ templ Sessions(props *SessionsPageProps) {
 	@Section(SectionProps{
 		Title:       pageCtx.T("Account.Sessions.Title"),
 		Description: pageCtx.T("Account.Sessions.DescText"),
-		Aside:       sessionsAside(props.HasOtherSessions),
+		Aside:       sdkhelp.Link(sdkhelp.LinkProps{Path: "modules/core-administration.md"}),
 		BodyCls:     "p-0 pt-4 md:px-0",
 		TestID:      "account-sessions",
 	}) {
@@ -192,7 +192,7 @@ templ Sessions(props *SessionsPageProps) {
 			<form
 				action="/account/sessions"
 				method="get"
-				class="px-4 pb-3 md:px-6"
+				class="pb-3"
 				hx-get="/account/sessions"
 				hx-trigger="filter-changed"
 				hx-target="#account-sessions-results"
@@ -204,14 +204,10 @@ templ Sessions(props *SessionsPageProps) {
 			</form>
 		}
 		@SessionsResults(props)
-	}
-}
-
-templ sessionsAside(hasOthers bool) {
-	<div class="flex items-center gap-3">
-		@sdkhelp.Link(sdkhelp.LinkProps{Path: "modules/core-administration.md"})
-		if hasOthers {
-			@revokeOthersButton()
+		if props.HasOtherSessions {
+			<div class="flex justify-end border-t border-subtle py-5">
+				@revokeOthersButton()
+			</div>
 		}
-	</div>
+	}
 }

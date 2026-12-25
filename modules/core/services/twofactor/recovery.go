@@ -156,32 +156,35 @@ func (s *RecoveryCodeService) Store(ctx context.Context, userID uint, codes []st
 //
 // Returns an error if no matching code is found or validation fails.
 func (s *RecoveryCodeService) Validate(ctx context.Context, userID uint, code string) error {
-	const op serrors.Op = "RecoveryCodeService.Validate"
+	id, err := s.match(ctx, userID, code)
+	if err != nil {
+		return err
+	}
+	return s.repository.MarkUsed(ctx, id)
+}
+
+func (s *RecoveryCodeService) match(ctx context.Context, userID uint, code string) (uint, error) {
+	const op serrors.Op = "RecoveryCodeService.match"
 	// Normalize the input code
 	normalized := normalizeRecoveryCode(code)
 
 	// Get all unused codes for the user
 	codes, err := s.repository.FindUnused(ctx, userID)
 	if err != nil {
-		return serrors.Wrap(op, err)
+		return 0, serrors.Wrap(op, err)
 	}
 
 	if len(codes) == 0 {
-		return pkgtf.ErrInvalidCode
+		return 0, pkgtf.ErrInvalidCode
 	}
 
 	// Try to match against each unused code
 	for _, rc := range codes {
 		if err := bcrypt.CompareHashAndPassword([]byte(rc.CodeHash()), []byte(normalized)); err == nil {
-			// Code matches, mark as used
-			if err := s.repository.MarkUsed(ctx, rc.ID()); err != nil {
-				return serrors.Wrap(op, err)
-			}
-			return nil
+			return rc.ID(), nil
 		}
 	}
-
-	return pkgtf.ErrInvalidCode
+	return 0, pkgtf.ErrInvalidCode
 }
 
 // Remaining returns the count of remaining unused recovery codes.

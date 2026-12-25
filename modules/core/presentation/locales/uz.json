@@ -48,7 +48,50 @@
     }
   },
   "Account": {
-    "Tabs": {"Label": "Akkaunt bo‘limlari", "Profile": "Profil", "Notifications": "Bildirishnomalar", "Password": "Parol", "Sessions": "Sessiyalar"}, "Profile": {"Photo": {"Title": "Profil rasmi", "DescText": "Ilova bo‘ylab ismingiz yonida ko‘rsatiladi."}, "Personal": {"Title": "Shaxsiy ma’lumotlar", "DescText": "Hamkasblaringiz ko‘radigan ismingiz."}, "Contact": {"Title": "Aloqa ma’lumotlari", "DescText": "Siz bilan qanday bog‘lanish mumkin.", "Locked": "Email yoki telefonni o‘zgartirish uchun administratorga murojaat qiling."}, "Preferences": {"Title": "Sozlamalar", "DescText": "Interfeys tili."}, "Unsaved": "Saqlanmagan o‘zgarishlar bor.", "FixErrors": "Belgilangan maydonlarni to‘g‘rilab, qayta saqlang.", "Saved": "Profil saqlandi"},
+    "Security": {
+      "Title": "Xavfsizlik",
+      "Off": "Kirish faqat parol bilan himoyalangan",
+      "On": "Kirish parol va kod bilan himoyalangan",
+      "Intro": "Ikki bosqichli himoya yoqilsa, kirish uchun parolning o‘zi yetmaydi.",
+      "LoginCode": "Kirish kodi",
+      "Options": "Ilova, SMS yoki elektron pochta orqali.",
+      "Later": "Ulangandan keyin paydo bo‘ladi.",
+      "Since": "Himoya yoqilgan sana",
+      "Offline": "Internetsiz ishlaydi.",
+      "Remaining": "Qolgan kodlar",
+      "Required": "Tashkilotingiz ikki bosqichli himoyani talab qiladi. Uni o‘chirib bo‘lmaydi.",
+      "Then": "so‘ng",
+      "Or": "yoki",
+      "SignOut": "Parol o‘zgargach, qayta kiring.",
+      "change": "Usulni o‘zgartirish",
+      "Connect": "Ulash",
+      "Unavailable": "Bu hisob uchun mavjud emas",
+      "Codes": "Zaxira kodlari",
+      "DisableTitle": "Ikki bosqichli himoyani o‘chirish",
+      "DisableHint": "Faqat parol qoladi. Joriy kod bilan tasdiqlang.",
+      "disable": "O‘chirish",
+      "Method": "Usul",
+      "Code": "Kod",
+      "Current": "Hozir ishlatilmoqda",
+      "Manual": "Kalitni qo‘lda kiritish",
+      "NewCodes": "Yangi zaxira kodlari",
+      "Download": "Yuklab olish",
+      "Exit": "Chiqish",
+      "ReplaceHint": "Tasdiqlangach, avvalgi zaxira kodlari ishlamaydi.",
+      "totp": "Autentifikator ilovasi",
+      "sms": "SMS",
+      "email": "Elektron pochta",
+      "Copied": "Kodlar nusxalandi",
+      "Reissue": "Yangi kodlar olish"
+    },
+    "Tabs": {
+      "Label": "Akkaunt bo‘limlari",
+      "Profile": "Shaxsiy ma’lumotlar",
+      "Notifications": "Bildirishnomalar",
+      "Password": "Parol",
+      "Sessions": "Qurilmalar va seanslar"
+    },
+    "Profile": {"Photo": {"Title": "Profil rasmi", "DescText": "Ilova bo‘ylab ismingiz yonida ko‘rsatiladi."}, "Personal": {"Title": "Shaxsiy ma’lumotlar", "DescText": "Hamkasblaringiz ko‘radigan ismingiz."}, "Contact": {"Title": "Aloqa ma’lumotlari", "DescText": "Siz bilan qanday bog‘lanish mumkin.", "Locked": "Email yoki telefonni o‘zgartirish uchun administratorga murojaat qiling."}, "Preferences": {"Title": "Sozlamalar", "DescText": "Interfeys tili."}, "Unsaved": "Saqlanmagan o‘zgarishlar bor.", "FixErrors": "Belgilangan maydonlarni to‘g‘rilab, qayta saqlang.", "Saved": "Profil saqlandi"},
       "Notifications": {"NoChannels": "Bildirishnoma kanallari mavjud emas.", "Accounts": {"Title": "Ulangan akkauntlar", "DescText": "Ilovadan tashqarida bildirishnomalar keladigan akkauntlar."},
         "Retry": "Qayta urinish",
         "Title": "Bildirishnomalar",
@@ -1546,6 +1589,22 @@
       "Unblocked": {
         "Title": "Foydalanuvchi blokdan chiqarildi",
         "Summary": "Foydalanuvchi yana tizimga kira oladi"
+      },
+      "TwoFactorEnabled": {
+        "Title": "Ikki bosqichli himoya yoqildi",
+        "Summary": "Ikki bosqichli himoya yoqildi"
+      },
+      "TwoFactorChanged": {
+        "Title": "Kirishni tasdiqlash usuli o‘zgardi",
+        "Summary": "Kirishni tasdiqlash usuli o‘zgardi"
+      },
+      "TwoFactorDisabled": {
+        "Title": "Ikki bosqichli himoya o‘chirildi",
+        "Summary": "Ikki bosqichli himoya o‘chirildi"
+      },
+      "TwoFactorCodesReissued": {
+        "Title": "Zaxira kodlari yangilandi",
+        "Summary": "Zaxira kodlari yangilandi"
       },
       "PasswordChanged": {
         "Title": "Parol o'zgartirildi",

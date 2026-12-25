@@ -48,7 +48,50 @@
     }
   },
   "Account": {
-    "Tabs": {"Label": "Seções da conta", "Profile": "Perfil", "Notifications": "Notificações", "Password": "Senha", "Sessions": "Sessões"}, "Profile": {"Photo": {"Title": "Foto do perfil", "DescText": "Exibida ao lado do seu nome em todo o aplicativo."}, "Personal": {"Title": "Informações pessoais", "DescText": "Seu nome como os colegas o veem."}, "Contact": {"Title": "Contato", "DescText": "Onde você pode ser encontrado.", "Locked": "Peça a um administrador para alterar seu e-mail ou telefone."}, "Preferences": {"Title": "Preferências", "DescText": "O idioma da interface."}, "Unsaved": "Há alterações não salvas.", "FixErrors": "Corrija os campos destacados e salve novamente.", "Saved": "Perfil salvo"},
+    "Security": {
+      "Title": "Segurança",
+      "Off": "Apenas a senha protege sua conta",
+      "On": "Sua conta está protegida por senha e código",
+      "Intro": "Com a autenticação em dois fatores, só a senha não basta para entrar.",
+      "LoginCode": "Código de acesso",
+      "Options": "Use um aplicativo, SMS ou e-mail.",
+      "Later": "Disponíveis após a ativação.",
+      "Since": "Autenticação ativada em",
+      "Offline": "Funciona sem internet.",
+      "Remaining": "Códigos restantes",
+      "Required": "Sua organização exige a autenticação em dois fatores. Não é possível desativá-la.",
+      "Then": "depois",
+      "Or": "ou",
+      "SignOut": "Entre novamente após alterar a senha.",
+      "change": "Alterar método",
+      "Connect": "Ativar",
+      "Unavailable": "Indisponível para esta conta",
+      "Codes": "Códigos de recuperação",
+      "DisableTitle": "Desativar autenticação em dois fatores",
+      "DisableHint": "Apenas a senha será exigida. Confirme com o código atual.",
+      "disable": "Desativar",
+      "Method": "Método",
+      "Code": "Código",
+      "Current": "Em uso",
+      "Manual": "Inserir chave manualmente",
+      "NewCodes": "Novos códigos de recuperação",
+      "Download": "Baixar",
+      "Exit": "Sair",
+      "ReplaceHint": "Após a confirmação, os códigos de recuperação anteriores serão inválidos.",
+      "totp": "Aplicativo autenticador",
+      "sms": "SMS",
+      "email": "E-mail",
+      "Copied": "Códigos copiados",
+      "Reissue": "Gerar novos códigos"
+    },
+    "Tabs": {
+      "Label": "Seções da conta",
+      "Profile": "Dados pessoais",
+      "Notifications": "Notificações",
+      "Password": "Senha",
+      "Sessions": "Dispositivos e sessões"
+    },
+    "Profile": {"Photo": {"Title": "Foto do perfil", "DescText": "Exibida ao lado do seu nome em todo o aplicativo."}, "Personal": {"Title": "Informações pessoais", "DescText": "Seu nome como os colegas o veem."}, "Contact": {"Title": "Contato", "DescText": "Onde você pode ser encontrado.", "Locked": "Peça a um administrador para alterar seu e-mail ou telefone."}, "Preferences": {"Title": "Preferências", "DescText": "O idioma da interface."}, "Unsaved": "Há alterações não salvas.", "FixErrors": "Corrija os campos destacados e salve novamente.", "Saved": "Perfil salvo"},
       "Notifications": {"NoChannels": "Nenhum canal de notificação disponível.", "Accounts": {"Title": "Contas conectadas", "DescText": "Contas que recebem notificações fora do aplicativo."},
         "Retry": "Tentar novamente",
         "Title": "Notificações",
@@ -1551,6 +1594,22 @@
       "Unblocked": {
         "Title": "Usuário desbloqueado",
         "Summary": "O usuário foi desbloqueado"
+      },
+      "TwoFactorEnabled": {
+        "Title": "Autenticação em dois fatores ativada",
+        "Summary": "Autenticação em dois fatores ativada"
+      },
+      "TwoFactorChanged": {
+        "Title": "Método de autenticação alterado",
+        "Summary": "Método de autenticação alterado"
+      },
+      "TwoFactorDisabled": {
+        "Title": "Autenticação em dois fatores desativada",
+        "Summary": "Autenticação em dois fatores desativada"
+      },
+      "TwoFactorCodesReissued": {
+        "Title": "Códigos de recuperação renovados",
+        "Summary": "Códigos de recuperação renovados"
       },
       "PasswordChanged": {
         "Title": "Senha alterada",

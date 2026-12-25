@@ -424,7 +424,8 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, services.NewRoleQueryService)
 	composition.ProvideFunc(builder, services.NewExcelExportService)
 	composition.ProvideFunc(builder, newCoreAuthService)
-	composition.ProvideFunc(builder, services.NewAuthFlowServiceWithBrowserSessions)
+	composition.ProvideFunc(builder, coreEnrollmentMethods)
+	composition.ProvideFunc(builder, newCoreAuthFlowService)
 	composition.ProvideFunc(builder, services.NewCurrencyService)
 	composition.ProvideFunc(builder, services.NewRoleService)
 	composition.ProvideFunc(builder, services.NewPermissionService)
@@ -432,6 +433,7 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, services.NewDepartmentService)
 	composition.ProvideFunc(builder, services.NewUserPositionService)
 	composition.ProvideFunc(builder, services.NewOrgQueryService)
+	composition.ProvideFunc(builder, services.NewTwoFactorManagement)
 	composition.ProvideFunc(builder, newCoreTwoFactorService)
 
 	// ----- Event handlers -----
@@ -745,9 +747,49 @@ func newCoreUserService(
 	return services.NewUserService(repo, validators.NewUserValidator(repo), bus, sessionService, policy, historyWriter)
 }
 
+func newCoreAuthFlowService(
+	auth *services.AuthService, sessions *services.SessionService,
+	httpCfg *httpconfig.Config, cookieCfg *cookies.Config, appCfg *appconfig.Config,
+	browser *services.BrowserSessionService, methods coreservices2fa.EnrollmentMethods,
+) *services.AuthFlowService {
+	flow := services.NewAuthFlowServiceWithBrowserSessions(auth, sessions, httpCfg, cookieCfg, appCfg, browser)
+	flow.SetEnrollmentMethods(methods)
+	return flow
+}
+
+func coreEnrollmentMethods(
+	appCfg *appconfig.Config, cfg *twofactorconfig.Config,
+	smtp *smtpconfig.Config, twilio *twilioconfig.Config, writer history.Writer,
+) coreservices2fa.EnrollmentMethods {
+	if writer == history.Disabled() {
+		return coreservices2fa.EnrollmentMethods{}
+	}
+	if appCfg.EnableTestEndpoints {
+		return coreservices2fa.EnrollmentMethods{pkgtwofactor.MethodTOTP, pkgtwofactor.MethodSMS, pkgtwofactor.MethodEmail}
+	}
+	var methods coreservices2fa.EnrollmentMethods
+	if !cfg.Enabled {
+		return methods
+	}
+	if !appCfg.Env().IsDeployed() || cfg.EncryptionKey != "" {
+		methods = append(methods, pkgtwofactor.MethodTOTP)
+	}
+	if appCfg.Env().IsDeployed() {
+		if cfg.OTP.EnableEmail && smtp.Host != "" {
+			methods = append(methods, pkgtwofactor.MethodEmail)
+		}
+		if cfg.OTP.EnableSMS && twilio.IsConfigured() {
+			methods = append(methods, pkgtwofactor.MethodSMS)
+		}
+	}
+	return methods
+}
+
 // newCoreTwoFactorService bootstraps the 2FA service from typed configs.
 // All values flow through the DI graph; no calls to configuration.Use().
 func newCoreTwoFactorService(
+	management coreservices2fa.Management,
+	methods coreservices2fa.EnrollmentMethods,
 	otpRepo twofactorentity.OTPRepository,
 	recoveryCodeRepo twofactorentity.RecoveryCodeRepository,
 	userRepo user.Repository,
@@ -818,6 +860,8 @@ func newCoreTwoFactorService(
 		otpRepo,
 		recoveryCodeRepo,
 		userRepo,
+		coreservices2fa.WithManagement(management),
+		coreservices2fa.WithMethods(methods...),
 		coreservices2fa.WithIssuer(twoFactorCfg.TOTPIssuer),
 		coreservices2fa.WithOTPLength(twoFactorCfg.OTP.CodeLength),
 		coreservices2fa.WithOTPExpiry(time.Duration(twoFactorCfg.OTP.TTLSeconds)*time.Second),

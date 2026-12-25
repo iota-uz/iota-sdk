@@ -3,6 +3,7 @@ package twofactor
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"sync"
@@ -19,6 +20,8 @@ import (
 // TwoFactorService orchestrates two-factor authentication operations
 // It acts as a facade over TOTP, OTP, and Recovery code services
 type TwoFactorService struct {
+	management Management
+	methods    map[pkgtf.Method]bool
 	// Repositories
 	otpRepo          twofactor.OTPRepository
 	recoveryCodeRepo twofactor.RecoveryCodeRepository
@@ -48,7 +51,8 @@ type TwoFactorService struct {
 
 // setupChallengeData holds temporary data for a setup challenge
 type setupChallengeData struct {
-	UserID      uint
+	RecoveryID  uint
+	Owner       enrollment
 	Method      pkgtf.Method
 	Secret      string // For TOTP
 	ExpiresAt   time.Time
@@ -129,6 +133,10 @@ func NewTwoFactorService(
 //
 // Returns a SetupChallenge containing method-specific data (QR code for TOTP, expiry for OTP) and an error if setup fails.
 func (s *TwoFactorService) BeginSetup(ctx context.Context, userID uint, method pkgtf.Method) (*SetupChallenge, error) {
+	return s.beginSetup(ctx, userID, method, nil)
+}
+
+func (s *TwoFactorService) beginSetup(ctx context.Context, userID uint, method pkgtf.Method, previous *setupChallengeData) (*SetupChallenge, error) {
 	const op serrors.Op = "TwoFactorService.BeginSetup"
 
 	// Get user
@@ -137,13 +145,17 @@ func (s *TwoFactorService) BeginSetup(ctx context.Context, userID uint, method p
 		return nil, serrors.New(serrors.NotFound, "").WithOp(op).WithCause(fmt.Errorf("failed to get user: %w", err))
 	}
 
-	// Check if 2FA is already enabled
-	if u.Has2FAEnabled() {
-		return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("2FA is already enabled for this user"))
+	owner := binding(ctx, u)
+	if !s.Available(u, method) || u.Has2FAEnabled() != (previous != nil) {
+		return nil, serrors.Wrap(op, pkgtf.ErrMethodNotSupported)
 	}
-
-	// Generate challenge ID
-	challengeID := uuid.New().String()
+	if previous != nil && (previous.Owner != owner || method == owner.Method) {
+		return nil, serrors.Wrap(op, pkgtf.ErrMethodNotSupported)
+	}
+	var recoveryID uint
+	if previous != nil {
+		recoveryID = previous.RecoveryID
+	}
 	expiresAt := time.Now().Add(s.setupExpiry)
 
 	var challenge *SetupChallenge
@@ -157,7 +169,10 @@ func (s *TwoFactorService) BeginSetup(ctx context.Context, userID uint, method p
 		}
 
 		// Generate QR code URL
-		accountName := u.Email().Value()
+		accountName := contact(u, pkgtf.MethodEmail)
+		if accountName == "" {
+			accountName = fmt.Sprintf("user-%d", userID)
+		}
 		qrURL, err := s.totpService.GenerateQRCodeURL(accountName, secret)
 		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate QR URL: %w", err))
@@ -170,15 +185,14 @@ func (s *TwoFactorService) BeginSetup(ctx context.Context, userID uint, method p
 		}
 
 		// Store challenge data
-		s.challengesMu.Lock()
-		s.setupChallenges[challengeID] = &setupChallengeData{
-			UserID:      userID,
+		challengeID := s.remember(&setupChallengeData{
+			Owner:       owner,
+			RecoveryID:  recoveryID,
 			Method:      method,
 			Secret:      secret,
 			ExpiresAt:   expiresAt,
 			AccountName: accountName,
-		}
-		s.challengesMu.Unlock()
+		})
 
 		challenge = &SetupChallenge{
 			ChallengeID: challengeID,
@@ -196,20 +210,19 @@ func (s *TwoFactorService) BeginSetup(ctx context.Context, userID uint, method p
 		}
 
 		// Generate and send OTP
-		_, otpExpiresAt, err := s.otpService.Generate(ctx, userID, pkgtf.ChannelSMS, phone.Value())
+		_, otpExpiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelSMS, phone.Value(), otpKey(ctx, userID, "setup", phone.Value()))
 		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate SMS OTP: %w", err))
 		}
 
 		// Store challenge data
-		s.challengesMu.Lock()
-		s.setupChallenges[challengeID] = &setupChallengeData{
-			UserID:      userID,
+		challengeID := s.remember(&setupChallengeData{
+			Owner:       owner,
+			RecoveryID:  recoveryID,
 			Method:      method,
 			ExpiresAt:   expiresAt,
 			Destination: phone.Value(),
-		}
-		s.challengesMu.Unlock()
+		})
 
 		challenge = &SetupChallenge{
 			ChallengeID: challengeID,
@@ -220,26 +233,25 @@ func (s *TwoFactorService) BeginSetup(ctx context.Context, userID uint, method p
 
 	case pkgtf.MethodEmail:
 		// Get user's email
-		email := u.Email().Value()
+		email := contact(u, pkgtf.MethodEmail)
 		if email == "" {
 			return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("user has no email configured"))
 		}
 
 		// Generate and send OTP
-		_, otpExpiresAt, err := s.otpService.Generate(ctx, userID, pkgtf.ChannelEmail, email)
+		_, otpExpiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelEmail, email, otpKey(ctx, userID, "setup", email))
 		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate email OTP: %w", err))
 		}
 
 		// Store challenge data
-		s.challengesMu.Lock()
-		s.setupChallenges[challengeID] = &setupChallengeData{
-			UserID:      userID,
+		challengeID := s.remember(&setupChallengeData{
+			Owner:       owner,
+			RecoveryID:  recoveryID,
 			Method:      method,
 			ExpiresAt:   expiresAt,
 			Destination: email,
-		}
-		s.challengesMu.Unlock()
+		})
 
 		challenge = &SetupChallenge{
 			ChallengeID: challengeID,
@@ -258,53 +270,6 @@ func (s *TwoFactorService) BeginSetup(ctx context.Context, userID uint, method p
 	return challenge, nil
 }
 
-// baseUserOptionCount must match the number of With* calls in preserveUserFields below.
-const baseUserOptionCount = 24
-
-// preserveUserFields creates a new user instance with all fields from the original user preserved
-// This helper ensures no fields are lost when updating user for 2FA operations
-func preserveUserFields(u user.User, opts ...user.Option) user.User {
-	baseOpts := make([]user.Option, 0, baseUserOptionCount+len(opts))
-	baseOpts = append(baseOpts,
-		user.WithID(u.ID()),
-		user.WithTenantID(u.TenantID()),
-		user.WithType(u.Type()),
-		user.WithMiddleName(u.MiddleName()),
-		user.WithPassword(u.Password()),
-		user.WithAvatar(u.Avatar()),
-		user.WithAvatarID(u.AvatarID()),
-		user.WithRoles(u.Roles()),
-		user.WithGroupIDs(u.GroupIDs()),
-		user.WithPermissions(u.Permissions()),
-		user.WithPhone(u.Phone()),
-		user.WithLastIP(u.LastIP()),
-		user.WithLastLogin(u.LastLogin()),
-		user.WithLastAction(u.LastAction()),
-		user.WithCreatedAt(u.CreatedAt()),
-		user.WithUpdatedAt(u.UpdatedAt()),
-		user.WithIsBlocked(u.IsBlocked()),
-		user.WithBlockReason(u.BlockReason()),
-		user.WithBlockedAt(u.BlockedAt()),
-		user.WithBlockedBy(u.BlockedBy()),
-		user.WithBlockedByTenantID(u.BlockedByTenantID()),
-		user.WithTwoFactorMethod(u.TwoFactorMethod()),
-		user.WithTwoFactorEnabledAt(u.TwoFactorEnabledAt()),
-		user.WithTOTPSecretEncrypted(u.TOTPSecretEncrypted()),
-		user.WithStatus(u.Status()),
-		user.WithPasswordExpiresAt(u.PasswordExpiresAt()),
-		user.WithFailedPasswordAttempts(u.FailedPasswordAttempts()),
-	)
-	// Append any additional options passed by caller (these will override base options)
-	baseOpts = append(baseOpts, opts...)
-	return user.New(
-		u.FirstName(),
-		u.LastName(),
-		u.Email(),
-		u.UILanguage(),
-		baseOpts...,
-	)
-}
-
 // ConfirmSetup completes the 2FA setup by verifying the code.
 // Validates the verification code, encrypts the TOTP secret (if applicable), enables 2FA for the user,
 // and generates recovery codes. This operation is atomic - all changes happen in a transaction.
@@ -316,6 +281,12 @@ func preserveUserFields(u user.User, opts ...user.Option) user.User {
 //
 // Returns a SetupResult with recovery codes (display once to user) and an error if confirmation fails.
 func (s *TwoFactorService) ConfirmSetup(ctx context.Context, userID uint, challengeID, code string) (*SetupResult, error) {
+	return s.ConfirmSetupAndActivate(ctx, userID, challengeID, code, nil)
+}
+
+// ConfirmSetupAndActivate commits enrollment and pending-session activation together.
+// The callback runs under the user lock before the transaction commits.
+func (s *TwoFactorService) ConfirmSetupAndActivate(ctx context.Context, userID uint, challengeID, code string, activate func(context.Context) error) (*SetupResult, error) {
 	const op serrors.Op = "TwoFactorService.ConfirmSetup"
 
 	// Get challenge data
@@ -328,7 +299,7 @@ func (s *TwoFactorService) ConfirmSetup(ctx context.Context, userID uint, challe
 	}
 
 	// Verify user ID matches
-	if challengeData.UserID != userID {
+	if challengeData.Owner.ID != userID || challengeData.Owner.Session != sessionDigest(ctx) || challengeData.Method == "" {
 		return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("challenge does not belong to this user"))
 	}
 
@@ -342,6 +313,7 @@ func (s *TwoFactorService) ConfirmSetup(ctx context.Context, userID uint, challe
 
 	// Verify code based on method
 	var encryptedSecret string
+	var otpID uint
 	switch challengeData.Method {
 	case pkgtf.MethodTOTP:
 		// Validate TOTP code
@@ -362,7 +334,9 @@ func (s *TwoFactorService) ConfirmSetup(ctx context.Context, userID uint, challe
 
 	case pkgtf.MethodSMS, pkgtf.MethodEmail:
 		// Validate OTP code
-		if err := s.otpService.Validate(ctx, challengeData.Destination, code); err != nil {
+		var err error
+		otpID, err = s.otpService.match(ctx, userID, otpKey(ctx, userID, "setup", challengeData.Destination), code)
+		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to validate OTP: %w", err))
 		}
 
@@ -383,31 +357,53 @@ func (s *TwoFactorService) ConfirmSetup(ctx context.Context, userID uint, challe
 	var result *SetupResult
 	if err := composables.InTx(ctx, func(txCtx context.Context) error {
 		// Get user
-		u, err := s.userRepo.GetByID(txCtx, userID)
+		u, err := s.lockedUser(txCtx, userID)
 		if err != nil {
 			return serrors.New(serrors.NotFound, "").WithOp(op).WithCause(fmt.Errorf("failed to get user: %w", err))
 		}
 
-		// Update user with 2FA settings
-		enabledAt := time.Now()
-
-		// Preserve all user fields and update only 2FA-related fields
-		updatedUser := preserveUserFields(u,
-			user.WithTwoFactorMethod(challengeData.Method),
-			user.WithTwoFactorEnabledAt(enabledAt),
-			user.WithTOTPSecretEncrypted(encryptedSecret),
-		)
-
-		// Update user in repository
-		if err := s.userRepo.Update(txCtx, updatedUser); err != nil {
-			return serrors.Wrap(op, fmt.Errorf("failed to update user: %w", err))
+		if binding(txCtx, u) != challengeData.Owner || !s.Available(u, challengeData.Method) || contact(u, challengeData.Method) != challengeData.Destination {
+			return composables.ErrForbidden
 		}
-
+		if otpID != 0 {
+			if err := s.otpRepo.MarkUsed(txCtx, otpID); err != nil {
+				return serrors.Wrap(op, err)
+			}
+		}
+		// A lost or expired setup challenge must leave the recovery credential usable.
+		if challengeData.RecoveryID != 0 {
+			if err := s.recoveryCodeRepo.MarkUsed(txCtx, challengeData.RecoveryID); err != nil {
+				return serrors.Wrap(op, err)
+			}
+		}
+		enabledAt := time.Now()
+		if err := s.userRepo.Update2FASettings(txCtx, userID, user.Update2FADTO{
+			Method:              challengeData.Method,
+			TOTPSecretEncrypted: encryptedSecret,
+			EnabledAt:           sql.NullTime{Time: enabledAt, Valid: true},
+		}); err != nil {
+			return serrors.Wrap(op, err)
+		}
+		event := Enabled
+		if u.Has2FAEnabled() {
+			event = Changed
+			if err := s.recoveryCodeService.DeleteAll(txCtx, userID); err != nil {
+				return serrors.Wrap(op, err)
+			}
+		}
+		if err := s.record(composables.WithUser(txCtx, u), userID, event); err != nil {
+			return serrors.Wrap(op, err)
+		}
 		// Store recovery codes
 		if err := s.recoveryCodeService.Store(txCtx, userID, recoveryCodes); err != nil {
 			return serrors.Wrap(op, fmt.Errorf("failed to store recovery codes: %w", err))
 		}
 
+		if activate != nil {
+			if err := activate(txCtx); err != nil {
+				return serrors.Wrap(op, err)
+			}
+		}
 		result = &SetupResult{
 			Method:        challengeData.Method,
 			EnabledAt:     enabledAt,
@@ -473,7 +469,7 @@ func (s *TwoFactorService) BeginVerification(ctx context.Context, userID uint) (
 		}
 
 		// Generate and send OTP
-		_, expiresAt, err := s.otpService.Generate(ctx, userID, pkgtf.ChannelSMS, phone)
+		_, expiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelSMS, phone, otpKey(ctx, userID, "verify", phone))
 		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate SMS OTP: %w", err))
 		}
@@ -487,13 +483,13 @@ func (s *TwoFactorService) BeginVerification(ctx context.Context, userID uint) (
 
 	case pkgtf.MethodEmail:
 		// Get user's email
-		email := u.Email().Value()
+		email := contact(u, pkgtf.MethodEmail)
 		if email == "" {
 			return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("user has no email configured"))
 		}
 
 		// Generate and send OTP
-		_, expiresAt, err := s.otpService.Generate(ctx, userID, pkgtf.ChannelEmail, email)
+		_, expiresAt, err := s.otpService.generate(ctx, userID, pkgtf.ChannelEmail, email, otpKey(ctx, userID, "verify", email))
 		if err != nil {
 			return nil, serrors.Wrap(op, fmt.Errorf("failed to generate email OTP: %w", err))
 		}
@@ -568,14 +564,14 @@ func (s *TwoFactorService) Verify(ctx context.Context, userID uint, code string)
 		if phone == "" {
 			return serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("user has no phone number configured"))
 		}
-		if err := s.otpService.Validate(ctx, phone, code); err != nil {
+		if err := s.otpService.validate(ctx, userID, otpKey(ctx, userID, "verify", phone), code); err != nil {
 			return serrors.Wrap(op, err)
 		}
 
 	case pkgtf.MethodEmail:
 		// Validate email OTP
-		email := u.Email().Value()
-		if err := s.otpService.Validate(ctx, email, code); err != nil {
+		email := contact(u, pkgtf.MethodEmail)
+		if err := s.otpService.validate(ctx, userID, otpKey(ctx, userID, "verify", email), code); err != nil {
 			return serrors.Wrap(op, err)
 		}
 
@@ -668,34 +664,30 @@ func (s *TwoFactorService) Disable(ctx context.Context, userID uint) error {
 
 	return composables.InTx(ctx, func(txCtx context.Context) error {
 		// Get user
-		u, err := s.userRepo.GetByID(txCtx, userID)
+		u, err := s.lockedUser(txCtx, userID)
 		if err != nil {
 			return serrors.New(serrors.NotFound, "").WithOp(op).WithCause(fmt.Errorf("failed to get user: %w", err))
 		}
 
-		// Check if 2FA is enabled
-		if !u.Has2FAEnabled() {
-			return serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("2FA is not enabled for this user"))
-		}
-
-		// Update user to disable 2FA (preserve all fields, clear only 2FA settings)
-		updatedUser := preserveUserFields(u,
-			user.WithTwoFactorMethod(""),
-			user.WithTwoFactorEnabledAt(time.Time{}),
-			user.WithTOTPSecretEncrypted(""),
-		)
-
-		if err := s.userRepo.Update(txCtx, updatedUser); err != nil {
-			return serrors.Wrap(op, fmt.Errorf("failed to update user: %w", err))
-		}
-
-		// Delete all recovery codes
-		if err := s.recoveryCodeService.DeleteAll(txCtx, userID); err != nil {
-			return serrors.Wrap(op, fmt.Errorf("failed to delete recovery codes: %w", err))
-		}
-
-		return nil
+		return s.disable(txCtx, u)
 	})
+}
+
+func (s *TwoFactorService) disable(ctx context.Context, u user.User) error {
+	required, err := s.Required(ctx, u)
+	if err != nil {
+		return err
+	}
+	if required || !u.Has2FAEnabled() {
+		return composables.ErrForbidden
+	}
+	if err := s.userRepo.Update2FASettings(ctx, u.ID(), user.Update2FADTO{}); err != nil {
+		return err
+	}
+	if err := s.recoveryCodeService.DeleteAll(ctx, u.ID()); err != nil {
+		return err
+	}
+	return s.record(ctx, u.ID(), Disabled)
 }
 
 // RegenerateRecoveryCodes generates new recovery codes and replaces existing ones.
@@ -707,26 +699,30 @@ func (s *TwoFactorService) Disable(ctx context.Context, userID uint) error {
 //
 // Returns the new plaintext recovery codes (display once to user) and an error if regeneration fails.
 func (s *TwoFactorService) RegenerateRecoveryCodes(ctx context.Context, userID uint) ([]string, error) {
-	const op serrors.Op = "TwoFactorService.RegenerateRecoveryCodes"
-
-	// Get user
-	u, err := s.userRepo.GetByID(ctx, userID)
+	var codes []string
+	err := composables.InTx(ctx, func(tx context.Context) error {
+		u, err := s.lockedUser(tx, userID)
+		if err != nil {
+			return err
+		}
+		if !u.Has2FAEnabled() {
+			return composables.ErrForbidden
+		}
+		codes, err = s.regenerate(tx, userID)
+		return err
+	})
 	if err != nil {
-		return nil, serrors.New(serrors.NotFound, "").WithOp(op).WithCause(fmt.Errorf("failed to get user: %w", err))
+		return nil, err
 	}
-
-	// Check if 2FA is enabled
-	if !u.Has2FAEnabled() {
-		return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("2FA is not enabled for this user"))
-	}
-
-	// Regenerate recovery codes
-	codes, err := s.recoveryCodeService.Regenerate(ctx, userID, s.recoveryCodeCount)
-	if err != nil {
-		return nil, serrors.Wrap(op, fmt.Errorf("failed to regenerate recovery codes: %w", err))
-	}
-
 	return codes, nil
+}
+
+func (s *TwoFactorService) regenerate(ctx context.Context, id uint) ([]string, error) {
+	codes, err := s.recoveryCodeService.Regenerate(ctx, id, s.recoveryCodeCount)
+	if err != nil {
+		return nil, err
+	}
+	return codes, s.record(ctx, id, CodesReissued)
 }
 
 // ResendSetupOTP resends an OTP for a setup challenge.
@@ -777,7 +773,7 @@ func (s *TwoFactorService) ResendSetupOTP(ctx context.Context, challengeID strin
 	}
 
 	// Resend OTP
-	expiresAt, err := s.otpService.Resend(ctx, challengeData.UserID, channel, challengeData.Destination)
+	_, expiresAt, err := s.otpService.generate(ctx, challengeData.Owner.ID, channel, challengeData.Destination, otpKey(ctx, challengeData.Owner.ID, "setup", challengeData.Destination))
 	if err != nil {
 		return time.Time{}, serrors.Wrap(op, fmt.Errorf("failed to resend OTP: %w", err))
 	}
