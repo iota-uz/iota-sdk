@@ -32,6 +32,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -345,7 +346,11 @@ func (c *component) Build(b *composition.Builder) error {
 	})
 	c.buildEngine(b)
 	c.buildTasks(b)
-	if cfg.didox.IsConfigured() {
+	hasDidox := slices.ContainsFunc(c.connectors, func(conn connectors.Connector) bool {
+		linked, ok := conn.(*didox.Connector)
+		return ok && linked != nil
+	})
+	if cfg.didox.IsConfigured() || hasDidox {
 		c.contributeDidox(b, cfg.origin)
 	}
 	c.contributeMCP(b, c.pages(cfg.origin))

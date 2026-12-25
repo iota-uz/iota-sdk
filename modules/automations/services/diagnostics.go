@@ -1,7 +1,6 @@
 package services
 
 import (
-	"errors"
 	"regexp"
 
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
@@ -74,21 +73,18 @@ func classify(msg string) Reason {
 	return ReasonUnknown
 }
 
-func classifyProviderError(err error) Reason {
-	var failure *catalog.CallError
-	if errors.As(err, &failure) {
-		switch failure.Code {
-		case catalog.CallUnauthorized:
-			return ReasonAuth
-		case catalog.CallRateLimited:
-			return ReasonRateLimit
-		case catalog.CallUnavailable, catalog.CallOutcomeUnknown:
-			return ReasonNetwork
-		case catalog.CallInvalidRequest, catalog.CallRejected:
-			return ReasonConfig
-		}
+func classifyProviderError(failure *catalog.CallError) Reason {
+	switch failure.Code {
+	case catalog.CallUnauthorized:
+		return ReasonAuth
+	case catalog.CallRateLimited:
+		return ReasonRateLimit
+	case catalog.CallUnavailable, catalog.CallOutcomeUnknown:
+		return ReasonNetwork
+	case catalog.CallInvalidRequest, catalog.CallRejected:
+		return ReasonConfig
 	}
-	return classify(err.Error())
+	return classify(failure.Error())
 }
 
 // secretSet tells which credential fields are secret: every field of an OAuth2 connector (a token set,

@@ -30,6 +30,35 @@ type memoryConnection struct {
 	creds connectors.Credentials
 }
 
+type deadlineConnection struct {
+	*memoryConnection
+	deadline time.Time
+}
+
+func (m *deadlineConnection) UpdateCredentials(ctx context.Context, tenant, id uuid.UUID, fn func(connectors.Connection, connectors.Credentials) (*connectors.CredentialChange, error)) (connectors.Connection, connectors.Credentials, error) {
+	m.deadline, _ = ctx.Deadline()
+	return m.memoryConnection.UpdateCredentials(ctx, tenant, id, fn)
+}
+
+func TestReconciliationBoundsCredentialTransaction(t *testing.T) {
+	c, store, session, now := setup(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
+	store.creds[userKey] = "cached"
+	store.creds[expiresAt] = now.Add(tokenTTL).Format(time.RFC3339)
+	observed := &deadlineConnection{memoryConnection: store}
+	c.config.Connections = observed
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+
+	_, err := c.token(context.WithValue(ctx, reconciliationContextKey{}, true), session.TenantID, session.ConnectionID, "", false)
+	require.NoError(t, err)
+	assert.Equal(t, deadline, observed.deadline)
+
+	_, err = c.token(ctx, session.TenantID, session.ConnectionID, "", false)
+	require.NoError(t, err)
+	assert.True(t, observed.deadline.After(deadline))
+}
+
 func (m *memoryConnection) Get(_ context.Context, tenant, id uuid.UUID) (connectors.Connection, connectors.Credentials, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

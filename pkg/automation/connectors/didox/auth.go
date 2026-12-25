@@ -209,12 +209,19 @@ func (c *Connector) setLogin(creds connectors.Credentials, result loginReply) {
 	creds["company_name"] = c.mask(result.Name, creds["password"], result.Token)
 }
 
+type reconciliationContextKey struct{}
+
 func (c *Connector) token(ctx context.Context, tenant, id uuid.UUID, refused string, markOnly bool) (connectors.Credentials, error) {
 	if c.config.Connections == nil || id == uuid.Nil {
 		return nil, callError(catalog.CallUnavailable, "Didox connection storage is unavailable")
 	}
 	var loginErr error
-	locked, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+	parent := context.WithoutCancel(ctx)
+	if ctx.Value(reconciliationContextKey{}) != nil {
+		// Reconciliation already detached from the browser and has its own deadline.
+		parent = ctx
+	}
+	locked, cancel := context.WithTimeout(parent, 25*time.Second)
 	defer cancel()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

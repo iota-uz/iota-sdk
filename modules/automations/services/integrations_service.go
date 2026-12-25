@@ -893,16 +893,20 @@ func browserAuthorizationRequired(conn connectors.Connector, creds connectors.Cr
 }
 
 func (s *IntegrationsService) checkManaged(ctx context.Context, tenant, id uuid.UUID, checker connectors.SavedCredentialChecker) (TestResult, error) {
+	const op = serrors.Op("automations.IntegrationsService.Test")
 	_, before, err := s.store.Get(ctx, tenant, id)
 	if err != nil {
-		return TestResult{}, err
+		return TestResult{}, mapStoreError(op, err)
 	}
 	identity, err := checker.CheckSavedCredentials(ctx, tenant, id)
+	if ctx.Err() != nil {
+		return TestResult{}, serrors.Wrap(op, ctx.Err())
+	}
 	s.touch(ctx, tenant, id)
 	if errors.Is(err, connectors.ErrNeedsReauth) {
 		cur, _, readErr := s.store.Get(ctx, tenant, id)
 		if readErr != nil {
-			return TestResult{}, readErr
+			return TestResult{}, mapStoreError(op, readErr)
 		}
 		reason := ReasonReauth
 		if IsReason(cur.StatusReason) {
@@ -911,11 +915,15 @@ func (s *IntegrationsService) checkManaged(ctx context.Context, tenant, id uuid.
 		return TestResult{NeedsReauth: cur.Status == connectors.StatusNeedsReauth, Reason: reason}, nil
 	}
 	if err != nil {
-		return TestResult{Reason: classifyProviderError(err)}, nil
+		var failure *catalog.CallError
+		if errors.As(err, &failure) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			return TestResult{Reason: classifyProviderError(failure)}, nil
+		}
+		return TestResult{}, mapStoreError(op, err)
 	}
 	cur, creds, err := s.store.Get(ctx, tenant, id)
 	if err != nil {
-		return TestResult{}, err
+		return TestResult{}, mapStoreError(op, err)
 	}
 	conn, ok := s.dir.Get(cur.Kind)
 	if !ok {

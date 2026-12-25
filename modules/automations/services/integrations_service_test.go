@@ -496,6 +496,40 @@ func TestTestRecordsTheStatus(t *testing.T) {
 	assert.Equal(t, "auth", got.StatusReason, "the stored reason is a category, never the provider's text")
 }
 
+type managedCheckConnector struct {
+	connectors.Connector
+	err error
+}
+
+func (c *managedCheckConnector) CheckSavedCredentials(context.Context, uuid.UUID, uuid.UUID) (connectors.Identity, error) {
+	return connectors.Identity{}, c.err
+}
+
+func (*managedCheckConnector) PrepareCredentialChange(connectors.Credentials, connectors.Credentials) (bool, bool, error) {
+	return false, false, nil
+}
+
+func TestManagedCheckDistinguishesProviderAndOperationalErrors(t *testing.T) {
+	e := newEnv(t)
+	saved := e.create("managed")
+	dir := connectors.NewDirectory(catalog.NewRegistry(nil))
+	checker := &managedCheckConnector{Connector: e.tg}
+	require.NoError(t, dir.Register(checker))
+	svc := services.NewIntegrationsService(services.IntegrationsDeps{Directory: dir, Store: e.store})
+
+	checker.err = &catalog.CallError{Code: catalog.CallUnavailable, Message: "Provider unavailable"}
+	got, err := svc.Test(e.ctx, e.actor(), saved.Connection.ID)
+	require.NoError(t, err)
+	assert.Equal(t, services.ReasonNetwork, got.Reason)
+
+	for _, failure := range []error{errors.New("credential store unavailable"), context.Canceled} {
+		checker.err = failure
+		_, err := svc.Test(e.ctx, e.actor(), saved.Connection.ID)
+		require.ErrorIs(t, err, failure)
+		assert.ErrorContains(t, err, "automations.IntegrationsService.Test")
+	}
+}
+
 func TestConnectionInUseIsNotDeleted(t *testing.T) {
 	e := newEnv(t)
 	c := e.create("sales_bot")

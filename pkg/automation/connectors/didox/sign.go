@@ -320,7 +320,7 @@ func (c *Connector) submitSignature(ctx context.Context, s Session, id string, i
 	}
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	latest, readErr := c.requestDocument(readCtx, s, id, documentOwner(in.Action))
+	latest, readErr := c.requestDocument(context.WithValue(readCtx, reconciliationContextKey{}, true), s, id, documentOwner(in.Action))
 	if readErr == nil {
 		_, done := actionStatus(in.Action, latest.Ref)
 		if done {

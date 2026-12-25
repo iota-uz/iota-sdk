@@ -81,6 +81,14 @@ Each event carries the connection ID and document reference. Transition events
 carry the previous status when a poll observed it. If a document reaches a
 terminal status between polls, the event can have a null previous status.
 
+Polling retains pending documents so a later transition can include their
+previous status. If a connection exceeds the 1 MiB cursor limit, polling
+keeps its last checkpoint and retries. To recover from a persistent overflow,
+review the pending backlog with the tenant and complete or cancel obsolete
+documents through the normal Didox workflow. As terminal documents age out of
+the observation window, polling can resume from the saved checkpoint. A reset
+would take a new baseline and skip events in the backlog.
+
 The connector can fetch and cache the Didox banks, measures and regions catalogs
 for a day per language through `Connector.ReferenceData`.
 
