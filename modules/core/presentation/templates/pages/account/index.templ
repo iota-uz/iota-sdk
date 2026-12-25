@@ -40,8 +40,9 @@ templ profileRow(label, value, classes string, expanded bool) {
 			<span class="col-start-1 row-start-2 whitespace-pre-line break-words font-medium text-100 sm:col-start-auto sm:row-start-auto">{ value }</span>
 			<span class="col-start-2 row-start-1 font-medium text-brand-600 sm:col-start-auto sm:row-start-auto dark:text-brand-400">{ composables.UsePageCtx(ctx).T("Edit") }</span>
 		</summary>
-		<div class={ classes }>{ children... }
-</div>
+		<div class={ classes }>
+			{ children... }
+		</div>
 	</details>
 }
 
