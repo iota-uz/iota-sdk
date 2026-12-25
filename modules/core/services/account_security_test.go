@@ -2,10 +2,12 @@ package services_test
 
 import (
 	"context"
+	"database/sql"
 	"net/url"
 	"testing"
 	"time"
 
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
@@ -113,4 +115,25 @@ func TestAccountSecurity_Lifecycle(t *testing.T) {
 		want = append(want, expectedEvent{eventType: event, subjects: []businessevent.Subject{subject(services.UserResource, id)}, fields: []string{}})
 	}
 	require.Equal(t, sortEvents(want), f.operationEvents(t, ctx))
+}
+
+func TestAccountSecurity_NoReplacementPreservesLastCode(t *testing.T) {
+	f := setupCoreHistory(t)
+	u := f.newUser(t)
+	id := u.ID()
+	sess := session.New("authenticated", id, u.TenantID(), "127.0.0.1", "test")
+	ctx := itf.TestExecution(composables.WithSession(composables.WithUser(f.env.Ctx, u), sess))
+	require.NoError(t, f.userRepo.Update2FASettings(ctx, id, user.Update2FADTO{Method: tf.MethodTOTP, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
+	svc, err := factors.NewTwoFactorService(
+		persistence.NewOTPRepository(), persistence.NewRecoveryCodeRepository(), f.userRepo,
+		factors.WithMethods(tf.MethodTOTP), factors.WithRecoveryCodeCount(1),
+		factors.WithSecretEncryptor(tf.NewNoopEncryptor()), factors.WithOTPSender(new(factorOutbox)),
+	)
+	require.NoError(t, err)
+	codes, err := svc.RegenerateRecoveryCodes(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, codes, 1)
+	_, err = svc.Manage(ctx, id, factors.ChangeMethod, codes[0], true)
+	require.ErrorIs(t, err, composables.ErrForbidden)
+	require.NoError(t, svc.VerifyRecovery(ctx, id, codes[0]))
 }

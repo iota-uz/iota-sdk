@@ -70,7 +70,9 @@ templ Security(p SecurityProps) {
 				}
 				@securityStep(icons.DeviceMobile, t("Account.Security.Or"), method, detail) {
 					if p.Enabled {
-						@factorAction("change", t("Account.Security.change"))
+						if p.Available {
+							@factorAction("change", t("Account.Security.change"))
+						}
 					} else if p.Available {
 						@button.Primary(button.Props{Href: "/login/2fa/setup?next=/account/password", Size: button.SizeNormal}) {
 							{ t("Account.Security.Connect") }

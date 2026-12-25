@@ -78,6 +78,10 @@ func (c *AccountController) manageFactor(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	action := twofactor.Action(mux.Vars(r)["action"])
+	if action == twofactor.ChangeMethod && !s.CanChange(u) {
+		http.Error(w, intl.MustT(ctx, "Account.Security.Unavailable"), http.StatusForbidden)
+		return
+	}
 	if action == twofactor.DisableMethod {
 		required, err := s.Required(ctx, u)
 		if err != nil || required {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 
+	"github.com/a-h/templ"
 	"github.com/gorilla/mux"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/twofactorsetup"
@@ -201,6 +202,11 @@ func (c *TwoFactorSetupController) GetMethodChoice(w http.ResponseWriter, r *htt
 			http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
 			return
 		}
+		msg, _ := composables.UseFlash(w, r, "error")
+		if r.URL.Query().Get("restart") == "1" || len(msg) > 0 {
+			templ.Handler(twofactorsetup.RestartChange(string(msg), c.twoFactorService.CanChange(u))).ServeHTTP(w, r)
+			return
+		}
 		http.Redirect(w, r, nextURL, http.StatusFound)
 		return
 	}
@@ -269,7 +275,12 @@ func (c *TwoFactorSetupController) PostMethodChoice(w http.ResponseWriter, r *ht
 	}
 	if err != nil {
 		logger.WithError(err).WithField("method", method).Error("failed to begin 2FA setup")
-		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Setup.Error")))
+		message := intl.MustT(r.Context(), "TwoFactor.Setup.Error")
+		if u.Has2FAEnabled() {
+			templ.Handler(twofactorsetup.RestartChange(message, c.twoFactorService.CanChange(u))).ServeHTTP(w, r)
+			return
+		}
+		shared.SetFlash(w, "error", []byte(message))
 		http.Redirect(w, r, fmt.Sprintf("/login/2fa/setup?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
 		return
 	}

@@ -152,3 +152,18 @@ templ Confirm(p ConfirmProps) {
 		</form>
 	}
 }
+
+templ RestartChange(message string, available bool) {
+	{{ t := composables.UsePageCtx(ctx).T }}
+	@Flow(t("Account.Security.change"), "", "/account/password", 0, false) {
+		@Message(message)
+		if available {
+			<form method="post" action="/account/2fa/change" class="flex flex-col">
+				@composables.CSRFTokenField()
+				@Submit(t("TwoFactor.Verify.EnterCode"))
+			</form>
+		} else {
+			<p>{ t("Account.Security.Unavailable") }</p>
+		}
+	}
+}

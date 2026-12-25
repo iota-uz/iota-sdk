@@ -47,7 +47,7 @@ templ OTPSetup(p *OTPSetupProps) {
 					<button type="submit">{ t("TwoFactor.Verify.ResendCode") }</button>
 				</form>
 			}
-			<a href={ templ.URL("/login/2fa/setup?next=" + url.QueryEscape(p.NextURL)) }>{ t("Account.Security.change") }</a>
+			<a href={ templ.URL("/login/2fa/setup?restart=1&next=" + url.QueryEscape(p.NextURL)) }>{ t("Account.Security.change") }</a>
 		</div>
 	}
 }

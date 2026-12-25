@@ -32,7 +32,7 @@ templ TOTPSetup(p *TOTPSetupProps) {
 				@Message(p.ErrorMessage)
 				@CodeField(false, 6)
 				@Submit(t("TwoFactor.Setup.Verify"))
-				<a href={ templ.URL("/login/2fa/setup?next=" + url.QueryEscape(p.NextURL)) } class="text-sm font-medium text-brand-600 dark:text-brand-400">{ t("Account.Security.change") }</a>
+				<a href={ templ.URL("/login/2fa/setup?restart=1&next=" + url.QueryEscape(p.NextURL)) } class="text-sm font-medium text-brand-600 dark:text-brand-400">{ t("Account.Security.change") }</a>
 			</form>
 		</div>
 	}

@@ -213,7 +213,7 @@ func (c *AccountController) Get(w http.ResponseWriter, r *http.Request) {
 
 // GetPassword keeps the existing password URL for the security tab.
 func (c *AccountController) GetPassword(w http.ResponseWriter, r *http.Request, s *twofactor.TwoFactorService) {
-	u, err := composables.UseUser(r.Context())
+	u, err := c.userService.SessionUser(r.Context())
 	if err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
@@ -228,9 +228,9 @@ func (c *AccountController) GetPassword(w http.ResponseWriter, r *http.Request, 
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
-	choices := methodChoices(s, u, account.PasswordPath, "")
+
 	renderAccountTab(w, r, mappers.UserToViewModel(u), account.TabPassword, account.Security(account.SecurityProps{
-		Enabled: status.Enabled, Required: required, Available: choices.Selected != "", Method: string(status.Method), Destination: maskedContact(u, status.Method), Remaining: status.RemainingRecoveryCodes, Since: status.EnabledAt.Format("02.01.2006"),
+		Enabled: status.Enabled, Required: required, Available: s.CanChange(u), Method: string(status.Method), Destination: maskedContact(u, status.Method), Remaining: status.RemainingRecoveryCodes, Since: status.EnabledAt.Format("02.01.2006"),
 	}))
 }
 

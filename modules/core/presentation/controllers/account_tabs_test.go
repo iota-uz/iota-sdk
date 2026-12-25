@@ -1,18 +1,26 @@
 package controllers_test
 
 import (
+	"database/sql"
 	"net/http"
 	"net/url"
 	"testing"
-
-	"github.com/stretchr/testify/require"
+	"time"
 
 	"github.com/iota-uz/iota-sdk/modules"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
+	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/account"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
+	httpsession "github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/session"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
+	tf "github.com/iota-uz/iota-sdk/pkg/twofactor"
+	"github.com/stretchr/testify/require"
 )
 
 // TestAccountController_Tabs covers the tabbed account page: every tab has an
@@ -111,4 +119,38 @@ func createTestSession(t *testing.T, env *itf.TestEnvironment, token string) {
 	require.NoError(t, sessionService.Create(env.Ctx, &session.CreateDTO{
 		UserID: env.User.ID(), TenantID: env.Tenant.ID, IP: "127.0.0.1", UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", Token: token,
 	}))
+}
+
+func TestAccountController_Replacement(t *testing.T) {
+	suite := itf.NewSuiteBuilder(t).WithComponents(modules.Components()...).AsUser().Build()
+	env := suite.Env()
+	persistTestUser(t, env)
+	repo := persistence.NewUserRepository(persistence.NewUploadRepository())
+	require.NoError(t, repo.Update2FASettings(env.Ctx, env.User.ID(), user.Update2FADTO{Method: tf.MethodTOTP, EnabledAt: sql.NullTime{Time: time.Now(), Valid: true}}))
+	suite.Register(newAccountController(suite))
+	svc := itf.GetService[twofactor.TwoFactorService](env)
+	suite.Register(controllers.NewTwoFactorSetupController(
+		svc, itf.GetService[services.SessionService](env), itf.GetService[services.UserService](env),
+		itf.GetService[httpconfig.Config](env), itf.GetService[httpsession.Config](env),
+		itf.GetService[services.BrowserSessionService](env),
+	))
+	cfg := itf.GetService[cookies.Config](env)
+	const token = "account-replacement-token"
+	createTestSession(t, env, token)
+	twofactor.WithMethods(tf.MethodTOTP)(svc)
+	t.Run("no alternative", func(t *testing.T) {
+		body := suite.GET(account.PasswordPath).Cookie(cfg.SID, token).Expect(t).Status(http.StatusOK).Body()
+		require.NotContains(t, body, `action="/account/2fa/change"`)
+		suite.POST("/account/2fa/change").Cookie(cfg.SID, token).Expect(t).Status(http.StatusForbidden)
+	})
+	twofactor.WithMethods(tf.MethodTOTP, tf.MethodEmail)(svc)
+	t.Run("expired proof", func(t *testing.T) {
+		body := suite.POST("/login/2fa/setup").Cookie(cfg.SID, token).Form(url.Values{"Proof": {"expired"}, "Method": {"email"}, "NextURL": {account.PasswordPath}}).Expect(t).Status(http.StatusOK).Body()
+		require.Contains(t, body, "Failed to set up two-factor authentication")
+		require.Contains(t, body, `action="/account/2fa/change"`)
+	})
+	t.Run("restart", func(t *testing.T) {
+		body := suite.GET("/login/2fa/setup?restart=1&next=/account/password").Cookie(cfg.SID, token).Expect(t).Status(http.StatusOK).Body()
+		require.Contains(t, body, `action="/account/2fa/change"`)
+	})
 }

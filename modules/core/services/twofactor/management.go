@@ -55,6 +55,15 @@ func (s *TwoFactorService) Available(u user.User, m tf.Method) bool {
 	return m == tf.MethodTOTP || contact(u, m) != ""
 }
 
+func (s *TwoFactorService) CanChange(u user.User) bool {
+	for _, method := range []tf.Method{tf.MethodTOTP, tf.MethodSMS, tf.MethodEmail} {
+		if method != u.TwoFactorMethod() && s.Available(u, method) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *TwoFactorService) CodeLength(m tf.Method) int {
 	if m == tf.MethodTOTP {
 		return 6
@@ -176,6 +185,9 @@ func (s *TwoFactorService) Manage(ctx context.Context, id uint, action Action, c
 		return nil, composables.ErrForbidden
 	}
 	if action != ChangeMethod && action != DisableMethod && action != ReplaceCodes {
+		return nil, composables.ErrForbidden
+	}
+	if action == ChangeMethod && !s.CanChange(u) {
 		return nil, composables.ErrForbidden
 	}
 	owner := binding(ctx, u)
