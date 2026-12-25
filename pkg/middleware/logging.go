@@ -119,6 +119,34 @@ func TracedMiddleware(name string, options ...LoggerOptions) mux.MiddlewareFunc 
 	}
 }
 
+// normalizeDuplicatedContentType collapses a Content-Type that repeats one identical value
+// ("application/json, application/json", or several header lines) into a single value, so a
+// duplicated header is not mistaken for an unparsable one. Differing values are left untouched.
+func normalizeDuplicatedContentType(h http.Header) string {
+	values := h.Values("Content-Type")
+	if len(values) == 0 {
+		return ""
+	}
+	var unique string
+	for _, v := range values {
+		for _, part := range strings.Split(v, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if unique != "" && !strings.EqualFold(unique, part) {
+				return h.Get("Content-Type")
+			}
+			unique = part
+		}
+	}
+	if unique == "" {
+		return h.Get("Content-Type")
+	}
+	h.Set("Content-Type", unique)
+	return unique
+}
+
 func shouldLogBody(contentType string) bool {
 	contentType = strings.ToLower(contentType)
 	return strings.Contains(contentType, "application/json") ||
@@ -149,7 +177,7 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 					"request-headers": formatHeaders(r.Header, opts.RedactHeaders...),
 				}).Info("request started")
 
-				reqContentType := r.Header.Get("Content-Type")
+				reqContentType := normalizeDuplicatedContentType(r.Header)
 				logReqBody := opts.LogRequestBody && shouldLogBody(reqContentType)
 				isMutatingMethod := r.Method == http.MethodPost ||
 					r.Method == http.MethodPut ||

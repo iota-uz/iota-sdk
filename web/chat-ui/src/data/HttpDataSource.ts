@@ -63,11 +63,15 @@ export class HttpDataSource implements ChatDataSource {
             : this.config.csrfToken;
     }
     private createHeaders(additionalHeaders?: Record<string, string>): Headers {
-        const headers = new Headers({
-            'Content-Type': 'application/json',
-            ...this.config.headers,
-            ...additionalHeaders,
-        });
+        // Merge case-insensitively so a transport-supplied "content-type" replaces the default
+        // instead of being comma-joined with it.
+        const headers = new Headers({ 'Content-Type': 'application/json' });
+        for (const source of [this.config.headers, additionalHeaders]) {
+            if (!source) continue;
+            for (const [key, value] of Object.entries(source)) {
+                headers.set(key, value);
+            }
+        }
         const csrfToken = this.getCSRFToken();
         if (csrfToken) {
             headers.set('X-CSRF-Token', csrfToken);
