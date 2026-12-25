@@ -139,6 +139,7 @@ func (c *InventoryController) viewModelInventory(r *http.Request) (*InventoryPag
 	registry := c.filterRegistry(r)
 	// Links made by the former created-at select still work.
 	conditions := registry.Decode(filterq.LegacyDateRange(r.URL.Query(), "CreatedAt.From", "CreatedAt.To", inventoryFilterCreatedAt))
+	now := composables.Now(r.Context())
 	params := &inventory.FindParams{
 		Limit:  paginationParams.Limit,
 		Offset: paginationParams.Offset,
@@ -157,8 +158,8 @@ func (c *InventoryController) viewModelInventory(r *http.Request) (*InventoryPag
 			// takes major units.
 			inventoryFilterPrice:     {Column: inventory.PriceField, Expr: func(col string) string { return majorUnits(col, "i.currency_id") }},
 			inventoryFilterQuantity:  {Column: inventory.QuantityField},
-			inventoryFilterCreatedAt: {Column: inventory.CreatedAtField},
-		}, composables.Now(r.Context())),
+			inventoryFilterCreatedAt: {Column: inventory.CreatedAtField, Timestamp: true},
+		}, now),
 	}
 
 	items, err := c.inventoryService.GetPaginated(r.Context(), params)
@@ -178,7 +179,7 @@ func (c *InventoryController) viewModelInventory(r *http.Request) (*InventoryPag
 		// Page links keep the search and chips, or page 2 would drop them.
 		PaginationState: pagination.NewWithQuery(c.basePath, r.URL.Query(), paginationParams.Page, int(total), params.Limit),
 		Filters: filterbuilder.Props{
-			Registry: registry, Filters: conditions, ID: "inventory-filters", ShowResetAlways: true,
+			Registry: registry, Filters: conditions, ID: "inventory-filters", ShowResetAlways: true, Now: now,
 		},
 	}, nil
 }

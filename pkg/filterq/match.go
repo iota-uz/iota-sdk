@@ -65,7 +65,7 @@ func (c Condition) MatchDate(t time.Time, now time.Time) bool {
 	}
 	loc := now.Location()
 	y, m, d := t.In(loc).Date()
-	day := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	day := DayStart(y, m, d, loc)
 	if c.Op == OpBetween {
 		from, to, ok := c.DateRange(now)
 		return ok && !day.Before(from) && !day.After(to)
@@ -73,7 +73,7 @@ func (c Condition) MatchDate(t time.Time, now time.Time) bool {
 	if len(c.Values) != 1 {
 		return false
 	}
-	v, err := time.ParseInLocation(DateLayout, c.Values[0], loc)
+	v, err := ParseDay(c.Values[0], loc)
 	if err != nil {
 		return false
 	}

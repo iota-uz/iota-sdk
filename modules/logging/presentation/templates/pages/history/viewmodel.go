@@ -116,22 +116,22 @@ func dayRange(c filterq.Condition, loc *time.Location, now time.Time) (time.Time
 		if i >= len(c.Values) {
 			return time.Time{}, false
 		}
-		d, err := time.ParseInLocation(filterq.DateLayout, c.Values[i], loc)
+		d, err := filterq.ParseDay(c.Values[i], loc)
 		return d, err == nil
 	}
 	switch c.Op {
 	case filterq.OpOn:
 		d, ok := day(0)
-		return d, d.AddDate(0, 0, 1), ok
+		return d, filterq.NextDay(d), ok
 	case filterq.OpBefore:
 		d, ok := day(0)
 		return time.Time{}, d, ok
 	case filterq.OpAfter:
 		d, ok := day(0)
-		return d.AddDate(0, 0, 1), time.Time{}, ok
+		return filterq.NextDay(d), time.Time{}, ok
 	case filterq.OpBetween:
 		lo, hi, ok := c.DateRange(now)
-		return lo, hi.AddDate(0, 0, 1), ok
+		return lo, filterq.NextDay(hi), ok
 	case filterq.OpIs, filterq.OpIsNot, filterq.OpEq, filterq.OpGt, filterq.OpLt, filterq.OpEmpty:
 	}
 	return time.Time{}, time.Time{}, false

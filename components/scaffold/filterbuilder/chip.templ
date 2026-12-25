@@ -89,11 +89,11 @@ func panelArgs(field FieldDef, cond *filterq.Condition, chipIdx int) string {
 		op = string(cond.Op)
 	}
 	s, err := templ.JSONString(map[string]any{
-		"field":  field.Key,
-		"type":   string(field.Type),
-		"op":     op,
-		"chip":   chipIdx,
-		"value":  boolValue(field, cond),
+		"field": field.Key,
+		"type":  string(field.Type),
+		"op":    op,
+		"chip":  chipIdx,
+		"value": boolValue(field, cond),
 	})
 	if err != nil {
 		return "{}"

@@ -3196,8 +3196,9 @@ let fbDatePanel = (cfg = {}) => ({
     return this.isRange ? this.preset : '';
   },
   get canApply() {
-    if (!this.dirty) return false;
-    return this.op === 'empty' || (!!this.from && (!this.isRange || !!this.to));
+    // A new "is empty" filter has nothing to edit first.
+    if (this.op === 'empty') return this.dirty || !(cfg.chip >= 0);
+    return this.dirty && (!!this.from && (!this.isRange || !!this.to));
   },
 
   // Calendar.

@@ -229,6 +229,15 @@ test("is empty applies without dates, all time removes the condition", () => {
   assert.deepEqual(dispatched, [...applied("empty", []), { name: "fb-clear", detail: { chip: 0 } }]);
 });
 
+test("a new filter that can only be empty is applied without edits", () => {
+  const { instance, dispatched } = datePanel({ op: "empty", chip: -1 });
+  assert.equal(instance.canApply, true);
+  instance.apply();
+  assert.deepEqual(dispatched[0].detail, { field: "paid_at", op: "empty", values: [], chip: -1 });
+  assert.equal(datePanel({ op: "empty" }).instance.canApply, false, "an applied one has nothing to apply");
+  assert.equal(datePanel({ chip: -1 }).instance.canApply, false, "dates still have to be entered");
+});
+
 test("a second period of a field replaces the first, another field is kept", () => {
   const begin = source.indexOf("let filterBuilder =");
   const builderFactory = vm.runInNewContext(`${source.slice(begin, source.indexOf("\n});", begin) + 4)}; filterBuilder`, {

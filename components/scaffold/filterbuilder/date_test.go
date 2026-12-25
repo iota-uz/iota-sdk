@@ -93,6 +93,11 @@ func TestDateWindowOffersTheConsumersPeriods(t *testing.T) {
 	assert.NotContains(t, html, "data-fb-presets", "an empty set leaves only the calendar")
 	assert.Contains(t, html, `data-fb-date-input="from"`)
 
+	field.Presets = []filterq.DatePreset{filterq.PresetAllTime}
+	assert.Equal(t, []string{"all_time"}, offeredPresets(render(t, datePanel(field, cond, 0, christmas))),
+		"all time may be the only choice")
+	assert.NotContains(t, render(t, datePanel(field, nil, -1, christmas)), "data-fb-presets", "and there is nothing to clear in a new filter")
+
 	field.Presets, field.Operators = nil, []filterq.Operator{filterq.OpOn}
 	assert.Empty(t, offeredPresets(render(t, datePanel(field, nil, -1, christmas))), "periods need the between operator")
 }

@@ -8,6 +8,7 @@ import (
 	corecomponents "github.com/iota-uz/iota-sdk/modules/core/presentation/templates/components"
 	"maps"
 	"net/http"
+	"time"
 
 	icons "github.com/iota-uz/icons/phosphor"
 	"github.com/iota-uz/iota-sdk/components/base"
@@ -41,6 +42,8 @@ type IndexPageProps struct {
 	Registry *filterbuilder.Registry
 	// Filters is the decoded FilterSet for the current request.
 	Filters filterq.FilterSet
+	// Now is the clock Filters were resolved with.
+	Now time.Time
 }
 
 // TableColumns is the shared column definition for the Users list table,
@@ -85,6 +88,7 @@ func BuildTableConfig(ctx context.Context, props *IndexPageProps, r *http.Reques
 		filterProps := filterbuilder.Props{
 			Registry:        props.Registry,
 			Filters:         props.Filters,
+			Now:             props.Now,
 			ID:              "users-filters",
 			ShowResetAlways: true,
 		}

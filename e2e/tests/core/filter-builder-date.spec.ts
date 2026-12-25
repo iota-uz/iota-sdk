@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../fixtures/test';
 
 /** The date window of filter chips, on the filter builder example of the development showcase. */
 const EXAMPLE = '/_dev/components/form';

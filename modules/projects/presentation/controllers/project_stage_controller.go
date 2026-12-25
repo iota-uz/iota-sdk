@@ -93,6 +93,7 @@ func (c *ProjectStageController) List(
 	registry := c.filterRegistry(r, projectService)
 	// Links made by the former created-at filter still work.
 	conditions := registry.Decode(filterq.LegacyDateRange(r.URL.Query(), "CreatedAt.From", "CreatedAt.To", "created_at"))
+	now := composables.Now(r.Context())
 	params := &projectstage.FindParams{
 		Limit:  paginationParams.Limit,
 		Offset: paginationParams.Offset,
@@ -102,8 +103,8 @@ func (c *ProjectStageController) List(
 			"start":       {Column: projectstage.StartDate},
 			"planned_end": {Column: projectstage.PlannedEndDate},
 			"factual_end": {Column: projectstage.FactualEndDate},
-			"created_at":  {Column: projectstage.CreatedAt},
-		}, composables.Now(r.Context())),
+			"created_at":  {Column: projectstage.CreatedAt, Timestamp: true},
+		}, now),
 	}
 
 	entities, err := projectStageService.Find(r.Context(), params)
@@ -126,7 +127,7 @@ func (c *ProjectStageController) List(
 		// Page links keep the search and chips, or page 2 would drop them.
 		PaginationState: pagination.NewWithQuery(c.basePath, r.URL.Query(), paginationParams.Page, int(total), paginationParams.Limit),
 		Filters: filterbuilder.Props{
-			Registry: registry, Filters: conditions, ID: "project-stage-filters", ShowResetAlways: true,
+			Registry: registry, Filters: conditions, ID: "project-stage-filters", ShowResetAlways: true, Now: now,
 		},
 	}
 

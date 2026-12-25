@@ -333,7 +333,7 @@ func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) 
 
 	props := &account.SessionsPageProps{
 		Filters: filterbuilder.Props{
-			Registry: registry, Filters: conditions, ID: "account-session-filters", ShowResetAlways: true,
+			Registry: registry, Filters: conditions, ID: "account-session-filters", ShowResetAlways: true, Now: now,
 		},
 	}
 	currentToken := current.Token()
@@ -451,13 +451,13 @@ func accountSessionDateBounds(condition filterq.Condition, now time.Time) (*time
 		if !valid {
 			return nil, nil, false
 		}
-		end := last.AddDate(0, 0, 1)
+		end := filterq.NextDay(last)
 		return &first, &end, true
 	}
 	if len(condition.Values) != 1 {
 		return nil, nil, false
 	}
-	day, err := time.ParseInLocation(filterq.DateLayout, condition.Values[0], now.Location())
+	day, err := filterq.ParseDay(condition.Values[0], now.Location())
 	if err != nil {
 		return nil, nil, false
 	}
@@ -465,10 +465,10 @@ func accountSessionDateBounds(condition filterq.Condition, now time.Time) (*time
 	case filterq.OpBefore:
 		return nil, &day, true
 	case filterq.OpOn:
-		end := day.AddDate(0, 0, 1)
+		end := filterq.NextDay(day)
 		return &day, &end, true
 	case filterq.OpAfter:
-		start := day.AddDate(0, 0, 1)
+		start := filterq.NextDay(day)
 		return &start, nil, true
 	case filterq.OpBetween, filterq.OpIs, filterq.OpIsNot, filterq.OpEq, filterq.OpGt, filterq.OpLt, filterq.OpEmpty:
 	}

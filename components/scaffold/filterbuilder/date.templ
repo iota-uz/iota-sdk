@@ -25,7 +25,7 @@ templ datePanel(field FieldDef, cond *filterq.Condition, chipIdx int, now time.T
 		class="flex flex-col sm:flex-row"
 		data-fb-date
 	>
-		if len(presets) > 0 {
+		if len(presets) > 0 || field.hasAllTime(chipIdx) {
 			<div
 				role="group"
 				aria-label={ pageCtx.T("Scaffold.FilterBuilder.ReadyPeriods") }
@@ -50,7 +50,7 @@ templ datePanel(field FieldDef, cond *filterq.Condition, chipIdx int, now time.T
 					</button>
 				}
 				if field.hasAllTime(chipIdx) {
-					<div class="mt-1 border-t border-default pt-1">
+					<div class={ templ.KV("mt-1 border-t border-default pt-1", len(presets) > 0) }>
 						<button
 							type="button"
 							class="flex h-8 w-full items-center justify-between gap-3 whitespace-nowrap rounded-md px-2.5 text-left text-[13px] text-100 duration-100 cursor-pointer hover:bg-surface-400"
@@ -69,10 +69,10 @@ templ datePanel(field FieldDef, cond *filterq.Condition, chipIdx int, now time.T
 				@base.Select(&base.SelectProps{
 					Class: "!h-8 !py-0 text-[13px]",
 					Attrs: templ.Attributes{
-						"x-model":    "op",
+						"x-model":     "op",
 						"x-on:change": "dirty = true",
-						"data-fb-op": "",
-						"aria-label": field.Label,
+						"data-fb-op":  "",
+						"aria-label":  field.Label,
 					},
 				}) {
 					for _, op := range ops {

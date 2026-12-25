@@ -71,7 +71,8 @@ func (c *UsersController) Users(
 		Search:  search,
 		Filters: []query.Filter{},
 	}
-	applyUserFilterSet(composables.Now(ctx), filterSet, findParams)
+	now := composables.Now(ctx)
+	applyUserFilterSet(now, filterSet, findParams)
 
 	userViewModels, total, err := userQueryService.FindUsers(ctx, findParams)
 	if err != nil {
@@ -115,6 +116,7 @@ func (c *UsersController) Users(
 		Search:   search,
 		Registry: registry,
 		Filters:  filterSet,
+		Now:      now,
 	}
 
 	cfg := users.BuildTableConfig(ctx, props, r)

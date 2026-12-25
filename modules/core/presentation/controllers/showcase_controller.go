@@ -202,7 +202,7 @@ func (c *ShowcaseController) Form(
 	props := showcase.IndexPageProps{
 		SidebarProps: c.getSidebarProps(),
 	}
-	filters := components.NewFilterBuilderExample(r.URL.Query(), time.Now())
+	filters := components.NewFilterBuilderExample(r.URL.Query(), composables.Now(r.Context()))
 	templ.Handler(showcase.FormPage(props, filters)).ServeHTTP(w, r)
 }
 

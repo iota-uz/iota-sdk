@@ -75,12 +75,22 @@ func (p DatePreset) Valid() bool {
 func (p DatePreset) Value() string { return presetPrefix + string(p) }
 
 // Range resolves the preset to inclusive date-only bounds in now's location.
-// Both bounds are at midnight; consumers must extend the upper bound to
-// end-of-day when comparing against timestamps. An unknown preset and
-// PresetAllTime return zero times.
+// Both bounds are day starts (see DayStart); consumers comparing against
+// timestamps must take everything before NextDay of the upper bound. An
+// unknown preset and PresetAllTime return zero times.
 func (p DatePreset) Range(now time.Time) (time.Time, time.Time) {
+	from, to := p.dates(now)
+	if from.IsZero() {
+		return from, to
+	}
+	return startIn(from, now.Location()), startIn(to, now.Location())
+}
+
+// dates resolves the preset to calendar dates, as UTC midnights: UTC has no
+// clock changes, so day arithmetic never lands on another date.
+func (p DatePreset) dates(now time.Time) (time.Time, time.Time) {
 	y, m, d := now.Date()
-	loc := now.Location()
+	loc := time.UTC
 	today := time.Date(y, m, d, 0, 0, 0, 0, loc)
 	switch p {
 	case PresetToday:
@@ -163,8 +173,8 @@ func (c Condition) DateRange(now time.Time) (time.Time, time.Time, bool) {
 	if len(c.Values) != 2 {
 		return time.Time{}, time.Time{}, false
 	}
-	from, err1 := time.ParseInLocation(DateLayout, c.Values[0], now.Location())
-	to, err2 := time.ParseInLocation(DateLayout, c.Values[1], now.Location())
+	from, err1 := ParseDay(c.Values[0], now.Location())
+	to, err2 := ParseDay(c.Values[1], now.Location())
 	if err1 != nil || err2 != nil {
 		return time.Time{}, time.Time{}, false
 	}

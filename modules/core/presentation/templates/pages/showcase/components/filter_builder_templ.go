@@ -87,7 +87,7 @@ func FilterBuilder(example FilterBuilderExample) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = filterbuilder.Builder(filterbuilder.Props{Registry: example.Registry, Filters: example.Filters, ID: "example-filters"}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = filterbuilder.Builder(filterbuilder.Props{Registry: example.Registry, Filters: example.Filters, ID: "example-filters", Now: example.Now}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

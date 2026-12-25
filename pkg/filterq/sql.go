@@ -19,6 +19,11 @@ type Column struct {
 	// Blank also treats an empty string as "no value" for OpEmpty and OpIsNot,
 	// for text columns that store "" instead of NULL.
 	Blank bool
+	// Timestamp marks a date field stored as a moment (timestamptz) and not as
+	// a calendar date: its day is then taken in now's location. Without it the
+	// value is cast to a date, which for a moment means the day in the
+	// database session's time zone.
+	Timestamp bool
 	// Custom renders the condition itself, for computed fields ("overdue",
 	// "has balance") that are not a plain comparison. It returns the SQL
 	// predicate and false when the condition cannot be expressed (then it is
@@ -98,6 +103,9 @@ func predicate(t FieldType, col Column, c Condition, now time.Time, p *Params) (
 		}
 		return "", false
 	case FieldTypeDate:
+		if col.Timestamp {
+			return timestampPredicate(col.Expr, c, now, p)
+		}
 		return datePredicate("("+col.Expr+")::date", c, now, p)
 	case FieldTypeNumber:
 		return numberPredicate("("+col.Expr+")::numeric", c, p)
@@ -147,6 +155,38 @@ func datePredicate(expr string, c Condition, now time.Time, p *Params) (string, 
 		return expr + " < " + v, true
 	case OpAfter:
 		return expr + " > " + v, true
+	case OpIs, OpIsNot, OpBetween, OpEq, OpGt, OpLt, OpEmpty:
+		// Between is rendered above; the rest are not date operators.
+	}
+	return "", false
+}
+
+// timestampPredicate compares a moment with the bounds of whole days in now's
+// location.
+func timestampPredicate(expr string, c Condition, now time.Time, p *Params) (string, bool) {
+	since := func(t time.Time) string { return expr + " >= " + p.Add(t) + "::timestamptz" }
+	until := func(t time.Time) string { return expr + " < " + p.Add(t) + "::timestamptz" }
+	if c.Op == OpBetween {
+		from, to, ok := c.DateRange(now)
+		if !ok {
+			return "", false
+		}
+		return since(from) + " AND " + until(NextDay(to)), true
+	}
+	if len(c.Values) != 1 {
+		return "", false
+	}
+	day, err := ParseDay(c.Values[0], now.Location())
+	if err != nil {
+		return "", false
+	}
+	switch c.Op {
+	case OpOn:
+		return since(day) + " AND " + until(NextDay(day)), true
+	case OpBefore:
+		return until(day), true
+	case OpAfter:
+		return since(NextDay(day)), true
 	case OpIs, OpIsNot, OpBetween, OpEq, OpGt, OpLt, OpEmpty:
 		// Between is rendered above; the rest are not date operators.
 	}

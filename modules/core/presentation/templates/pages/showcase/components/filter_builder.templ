@@ -65,7 +65,7 @@ templ FilterBuilder(example FilterBuilderExample) {
 		hx-swap="outerHTML"
 		hx-push-url="true"
 	>
-		@filterbuilder.Builder(filterbuilder.Props{Registry: example.Registry, Filters: example.Filters, ID: "example-filters"})
+		@filterbuilder.Builder(filterbuilder.Props{Registry: example.Registry, Filters: example.Filters, ID: "example-filters", Now: example.Now})
 		<dl class="text-sm text-200" data-testid="filter-builder-conditions">
 			for _, condition := range example.Filters {
 				<div class="flex flex-wrap gap-x-3">
