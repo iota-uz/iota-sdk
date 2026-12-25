@@ -14,6 +14,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/account"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
@@ -200,6 +201,13 @@ func TestTwoFactorVerify_NoStaleFlash(t *testing.T) {
 	}
 }
 
+func checkTwoFactorTheme(t *testing.T, body string) {
+	t.Helper()
+	t.Run("loads saved theme", func(t *testing.T) {
+		require.Contains(t, body, `<script src="/assets/`+assets.HashFS.HashName("js/theme.js")+`"></script>`)
+	})
+}
+
 func TestTwoFactorSetup_FreshPassword(t *testing.T) {
 	suite := itf.NewSuiteBuilder(t).WithComponents(modules.Components()...).AsUser().Build()
 	env := suite.Env()
@@ -217,6 +225,7 @@ func TestTwoFactorSetup_FreshPassword(t *testing.T) {
 	const path = "/login/2fa/setup"
 	createTestSession(t, env, "active-setup")
 	body := suite.GET(path+"?next=/account/password").Cookie(cfg.SID, "active-setup").Expect(t).Status(200).Body()
+	checkTwoFactorTheme(t, body)
 	for _, pw := range []string{"", "wrong"} {
 		res := suite.POST(path).Cookie(cfg.SID, "active-setup").Form(url.Values{"Method": {"totp"}, "CurrentPassword": {pw}}).Expect(t)
 		require.NotContains(t, res.Header("Location"), "challengeId")
@@ -281,7 +290,8 @@ func TestTwoFactorVerify_FlashIsolation(t *testing.T) {
 	for _, sid := range []string{token, "next-login"} {
 		require.NoError(t, sessions.Create(env.Ctx, &session.CreateDTO{UserID: env.User.ID(), TenantID: env.Tenant.ID, IP: "127.0.0.1", UserAgent: "test", Token: sid, Status: session.StatusPending2FA}))
 	}
-	suite.GET(path).Cookie(cfg.SID, token).Cookie("success", "c2V0dXA=").Expect(t).Status(200)
+	body := suite.GET(path).Cookie(cfg.SID, token).Cookie("success", "c2V0dXA=").Expect(t).Status(200).Body()
+	checkTwoFactorTheme(t, body)
 	require.Equal(t, 1, sender.sent)
 	res := suite.POST(path+"/resend").Cookie(cfg.SID, token).Expect(t).Status(302)
 	require.Equal(t, 2, sender.sent)

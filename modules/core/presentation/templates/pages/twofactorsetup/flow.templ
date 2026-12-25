@@ -6,13 +6,17 @@ import (
 
 	"github.com/iota-uz/iota-sdk/components/base/alert"
 	"github.com/iota-uz/iota-sdk/components/base/button"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
 
+var themeJS = "/assets/" + assets.HashFS.HashName("js/theme.js")
+
 templ Flow(title, lead, next string, step int, wide bool) {
 	{{ t := composables.UsePageCtx(ctx).T }}
 	@layouts.Base(&layouts.BaseProps{Title: title}) {
+		<script src={ themeJS }></script>
 		<div class="flex min-h-dvh flex-col bg-surface-300 text-100" hx-history="false">
 			<header class="flex min-h-16 items-center justify-between gap-4 px-5 py-3 text-sm md:px-10 print:hidden">
 				if step != 3 && step != -1 {
