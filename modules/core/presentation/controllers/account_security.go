@@ -37,16 +37,6 @@ func factorRequests() mux.MiddlewareFunc {
 	}
 }
 
-func maskedContact(u user.User, method tf.Method) string {
-	if method == tf.MethodEmail && u.Email() != nil {
-		return maskedDestination(u.Email().Value(), method)
-	}
-	if method == tf.MethodSMS && u.Phone() != nil {
-		return maskedDestination(u.Phone().Value(), method)
-	}
-	return ""
-}
-
 func maskedDestination(destination string, method tf.Method) string {
 	if method == tf.MethodEmail {
 		name, domain, ok := strings.Cut(destination, "@")
@@ -72,7 +62,7 @@ func methodChoices(s *twofactor.TwoFactorService, u user.User, next, proof strin
 	for _, m := range []tf.Method{tf.MethodTOTP, tf.MethodSMS, tf.MethodEmail} {
 		current := u.TwoFactorMethod() == m
 		available := !current && s.Available(u, m)
-		p.Methods = append(p.Methods, twofactorsetup.Method{Value: string(m), Current: current, Available: available, Destination: maskedContact(u, m)})
+		p.Methods = append(p.Methods, twofactorsetup.Method{Value: string(m), Current: current, Available: available, Destination: maskedDestination(s.Contact(u, m), m)})
 		if available && p.Selected == "" {
 			p.Selected = string(m)
 		}
@@ -102,7 +92,7 @@ func (c *AccountController) manageFactor(w http.ResponseWriter, r *http.Request,
 	p := twofactorsetup.ConfirmProps{
 		Action:      string(action),
 		Method:      string(u.TwoFactorMethod()),
-		Destination: maskedContact(u, u.TwoFactorMethod()),
+		Destination: maskedDestination(s.Contact(u, u.TwoFactorMethod()), u.TwoFactorMethod()),
 		Digits:      s.CodeLength(u.TwoFactorMethod()),
 		Recovery:    r.PostFormValue("Recovery") == "true",
 	}

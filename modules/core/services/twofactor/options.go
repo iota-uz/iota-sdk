@@ -66,10 +66,13 @@ func WithQRCodeSize(size int) ServiceOption {
 	}
 }
 
-// WithOTPSender sets the OTP sender for sending OTP codes
+// WithOTPSender sets the sender for initial delivery and resends. Apply it before serving requests.
 func WithOTPSender(sender twofactor.OTPSender) ServiceOption {
 	return func(s *TwoFactorService) {
 		s.otpSender = sender
+		if s.otpService != nil {
+			s.otpService.sender = sender
+		}
 	}
 }
 
@@ -78,4 +81,9 @@ func WithSecretEncryptor(encryptor twofactor.SecretEncryptor) ServiceOption {
 	return func(s *TwoFactorService) {
 		s.encryptor = encryptor
 	}
+}
+
+// WithContactEligibility sets the application's contact predicate.
+func WithContactEligibility(eligible ContactEligibility) ServiceOption {
+	return func(s *TwoFactorService) { s.contactEligibility = eligible }
 }
