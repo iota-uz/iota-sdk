@@ -1244,6 +1244,15 @@
       "SelectValues": "Selecionar valores...",
       "NothingFound": "Nada encontrado",
       "Remove": "Remover filtro",
+      "ReadyPeriods": "Períodos prontos",
+      "NoFilter": "sem filtro",
+      "DateFrom": "Data inicial",
+      "DateTo": "Data final",
+      "DatePlaceholder": "dd/mm/aaaa",
+      "PreviousMonth": "Mês anterior",
+      "NextMonth": "Próximo mês",
+      "AppliesAtOnce": "A escolha é aplicada na hora.",
+      "AllTimeHint": "“Todo o período” remove o filtro.",
       "Operators": {
         "Is": "é",
         "IsNot": "não é",
@@ -1257,6 +1266,12 @@
         "Empty": "está vazio"
       },
       "Presets": {
+        "Today": "Hoje",
+        "Yesterday": "Ontem",
+        "ThisWeek": "Esta semana",
+        "LastWeek": "Semana passada",
+        "YearToDate": "Desde o início do ano",
+        "AllTime": "Todo o período",
         "ThisMonth": "Este mês",
         "LastMonth": "Mês passado",
         "Last30Days": "Últimos 30 dias",

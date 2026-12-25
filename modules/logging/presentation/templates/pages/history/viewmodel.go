@@ -71,7 +71,7 @@ func (f Filters) Query(loc *time.Location, now time.Time) history.Query {
 	if f.ID != "" {
 		q.Scope = history.Scope{Kind: history.ScopeEntity, Resource: f.Resource, ID: f.ID}
 	}
-	var from, to time.Time
+	var from, to *time.Time
 	for _, c := range f.Conditions {
 		switch c.Field {
 		case FieldResource:
@@ -88,53 +88,25 @@ func (f Filters) Query(loc *time.Location, now time.Time) history.Query {
 				q.Outcomes[i] = businessevent.Outcome(v)
 			}
 		case FieldPeriod:
-			lo, hi, ok := dayRange(c, loc, now.In(loc))
+			lo, hi, ok := c.DayBounds(now.In(loc))
 			if !ok {
 				continue
 			}
-			if !lo.IsZero() && lo.After(from) {
+			if lo != nil && (from == nil || lo.After(*from)) {
 				from = lo
 			}
-			if !hi.IsZero() && (to.IsZero() || hi.Before(to)) {
+			if hi != nil && (to == nil || hi.Before(*to)) {
 				to = hi
 			}
 		}
 	}
-	if !from.IsZero() {
+	if from != nil {
 		q.From = from.Format(time.RFC3339)
 	}
-	if !to.IsZero() {
+	if to != nil {
 		q.To = to.Format(time.RFC3339)
 	}
 	return q
-}
-
-// dayRange resolves a period condition to a half-open time range whose bounds are day starts in
-// loc; a zero bound is open.
-func dayRange(c filterq.Condition, loc *time.Location, now time.Time) (time.Time, time.Time, bool) {
-	day := func(i int) (time.Time, bool) {
-		if i >= len(c.Values) {
-			return time.Time{}, false
-		}
-		d, err := time.ParseInLocation(filterq.DateLayout, c.Values[i], loc)
-		return d, err == nil
-	}
-	switch c.Op {
-	case filterq.OpOn:
-		d, ok := day(0)
-		return d, d.AddDate(0, 0, 1), ok
-	case filterq.OpBefore:
-		d, ok := day(0)
-		return time.Time{}, d, ok
-	case filterq.OpAfter:
-		d, ok := day(0)
-		return d.AddDate(0, 0, 1), time.Time{}, ok
-	case filterq.OpBetween:
-		lo, hi, ok := c.DateRange(now)
-		return lo, hi.AddDate(0, 0, 1), ok
-	case filterq.OpIs, filterq.OpIsNot, filterq.OpEq, filterq.OpGt, filterq.OpLt, filterq.OpEmpty:
-	}
-	return time.Time{}, time.Time{}, false
 }
 
 // URL keeps the scope and filters while replacing the given parameters; an empty value removes one.

@@ -1241,6 +1241,15 @@
       "SelectValues": "Qiymatlarni tanlang...",
       "NothingFound": "Hech narsa topilmadi",
       "Remove": "Filtrni olib tashlash",
+      "ReadyPeriods": "Tayyor davrlar",
+      "NoFilter": "filtrsiz",
+      "DateFrom": "Boshlanish sanasi",
+      "DateTo": "Tugash sanasi",
+      "DatePlaceholder": "kk.oo.yyyy",
+      "PreviousMonth": "Oldingi oy",
+      "NextMonth": "Keyingi oy",
+      "AppliesAtOnce": "Tanlov darhol qoʻllanadi.",
+      "AllTimeHint": "«Butun davr» filtrni olib tashlaydi.",
       "Operators": {
         "Is": "ga teng",
         "IsNot": "ga teng emas",
@@ -1254,6 +1263,12 @@
         "Empty": "ko‘rsatilmagan"
       },
       "Presets": {
+        "Today": "Bugun",
+        "Yesterday": "Kecha",
+        "ThisWeek": "Shu hafta",
+        "LastWeek": "Oʻtgan hafta",
+        "YearToDate": "Yil boshidan",
+        "AllTime": "Butun davr",
         "ThisMonth": "Shu oy",
         "LastMonth": "Oʻtgan oy",
         "Last30Days": "Oxirgi 30 kun",

@@ -45,3 +45,11 @@ func TestFormatDateTime(t *testing.T) {
 		})
 	}
 }
+
+func TestNowFollowsTheApplicationZone(t *testing.T) {
+	tashkent := time.FixedZone("Asia/Tashkent", 5*60*60)
+	now := composables.Now(composables.WithLocation(context.Background(), tashkent))
+	require.Equal(t, tashkent, now.Location())
+	require.WithinDuration(t, time.Now(), now, time.Minute)
+	require.Equal(t, time.Local, composables.Now(context.Background()).Location())
+}

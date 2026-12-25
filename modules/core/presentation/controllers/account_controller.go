@@ -329,14 +329,11 @@ func (c *AccountController) GetSessions(w http.ResponseWriter, r *http.Request) 
 	}
 	registry := accountSessionFilterRegistry(r)
 	conditions := registry.Decode(r.URL.Query())
-	now := time.Now()
-	if loc, ok := composables.UseLocation(ctx); ok {
-		now = now.In(loc)
-	}
+	now := composables.Now(ctx)
 
 	props := &account.SessionsPageProps{
 		Filters: filterbuilder.Props{
-			Registry: registry, Filters: conditions, ID: "account-session-filters", ShowResetAlways: true,
+			Registry: registry, Filters: conditions, ID: "account-session-filters", ShowResetAlways: true, Now: now,
 		},
 	}
 	currentToken := current.Token()
@@ -434,7 +431,7 @@ func otherAccountSessionFilters(conditions filterq.FilterSet, now time.Time) ([]
 		default:
 			continue
 		}
-		from, to, ok := accountSessionDateBounds(condition, now)
+		from, to, ok := condition.DayBounds(now)
 		if !ok {
 			return nil, false
 		}
@@ -446,36 +443,6 @@ func otherAccountSessionFilters(conditions filterq.FilterSet, now time.Time) ([]
 		}
 	}
 	return filters, true
-}
-
-func accountSessionDateBounds(condition filterq.Condition, now time.Time) (*time.Time, *time.Time, bool) {
-	if condition.Op == filterq.OpBetween {
-		first, last, valid := condition.DateRange(now)
-		if !valid {
-			return nil, nil, false
-		}
-		end := last.AddDate(0, 0, 1)
-		return &first, &end, true
-	}
-	if len(condition.Values) != 1 {
-		return nil, nil, false
-	}
-	day, err := time.ParseInLocation(filterq.DateLayout, condition.Values[0], now.Location())
-	if err != nil {
-		return nil, nil, false
-	}
-	switch condition.Op {
-	case filterq.OpBefore:
-		return nil, &day, true
-	case filterq.OpOn:
-		end := day.AddDate(0, 0, 1)
-		return &day, &end, true
-	case filterq.OpAfter:
-		start := day.AddDate(0, 0, 1)
-		return &start, nil, true
-	case filterq.OpBetween, filterq.OpIs, filterq.OpIsNot, filterq.OpEq, filterq.OpGt, filterq.OpLt, filterq.OpEmpty:
-	}
-	return nil, nil, false
 }
 
 // Filter chip field keys of the account sessions list.

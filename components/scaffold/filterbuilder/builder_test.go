@@ -97,27 +97,6 @@ func TestBuilderRendersChipsAndHiddenInputs(t *testing.T) {
 	assert.Contains(t, html, "Scaffold.FilterBuilder.ClearAll")
 }
 
-func TestDateEditorEmitsExplicitFlatpickrFormat(t *testing.T) {
-	// Regression for eai#3080: the date editor's pickers (single + range) must
-	// pass an explicit DateFormat. An empty value serializes as "" and the
-	// datePicker Alpine component falls back to the bogus 'z' flatpickr token
-	// (dateFormat || 'z'), so the hidden input holds a value filterq.Decode
-	// cannot time.Parse against DateLayout (2006-01-02). The condition is then
-	// silently dropped and the date filter never applies. "Y-m-d" == DateLayout.
-	html := renderComponent(t, Props{Registry: testRegistry()}, false)
-
-	// The date field ("issue_at") draft editor renders both flatpickr pickers
-	// (single + range). Each must serialize an explicit Y-m-d dateFormat into
-	// its x-data; assert on the serialized field for BOTH (count >= 2), not just
-	// a loose "Y-m-d" substring, so a regression on one picker is still caught.
-	// HTML-attribute escaping of the JSON quotes is &#34; (verified).
-	const wantFmt = `&#34;dateFormat&#34;:&#34;Y-m-d&#34;`
-	assert.Contains(t, html, "datePicker(")
-	assert.GreaterOrEqual(t, strings.Count(html, wantFmt), 2)
-	// Never the empty value that triggers the bogus 'z' flatpickr fallback.
-	assert.NotContains(t, html, `&#34;dateFormat&#34;:&#34;&#34;`)
-}
-
 func TestBuilderUnknownFieldChipSkipped(t *testing.T) {
 	fs := filterq.FilterSet{{Field: "ghost", Op: filterq.OpIs, Values: []string{"1"}}}
 	html := renderComponent(t, Props{Registry: testRegistry(), Filters: fs}, false)
@@ -351,14 +330,17 @@ func TestNewRegistryDeduplicatesKeys(t *testing.T) {
 }
 
 func TestPopoversStayInsideNarrowScreens(t *testing.T) {
-	fs := filterq.FilterSet{{Field: "status", Op: filterq.OpIs, Values: []string{"1"}}}
+	fs := filterq.FilterSet{
+		{Field: "status", Op: filterq.OpIs, Values: []string{"1"}},
+		{Field: "issue_at", Op: filterq.OpOn, Values: []string{"2026-06-01"}},
+	}
 	html := renderComponent(t, Props{Registry: testRegistry(), Filters: fs}, false)
 
 	// Below the sm breakpoint a popover spans the builder row instead of a fixed 20rem
 	// column anchored to its button, which would run off the right edge.
 	popovers := strings.Count(html, "data-fb-popover")
 	require.Positive(t, popovers)
-	assert.Equal(t, popovers, strings.Count(html, "w-full sm:w-80"), "every popover is full width on mobile")
+	assert.Equal(t, popovers, strings.Count(html, "top-full mt-1 w-full sm:w-"), "every popover is full width on mobile")
 	assert.NotContains(t, html, " w-80 ", "a fixed popover width overflows phones")
 	assert.Contains(t, html, `class="relative flex flex-wrap`, "the builder row anchors the popovers on mobile")
 	assert.Contains(t, html, `class="sm:relative"`, "button wrappers only anchor popovers from sm up")

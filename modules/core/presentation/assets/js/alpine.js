@@ -2993,6 +2993,11 @@ let filterBuilder = () => ({
     const esc = (v) => String(v).replaceAll('%', '%25').replaceAll(',', '%2C');
     return field + ':' + op + ':' + values.map(esc).join(',');
   },
+  // onClear removes the edited condition ("all time" of a date field).
+  onClear(detail) {
+    if (detail && detail.chip >= 0) this.remove(detail.chip);
+    else this.closeAll();
+  },
   applyFlag(field) {
     this.onApply({ field, op: 'is', values: ['true'], chip: -1 });
   },
@@ -3005,11 +3010,18 @@ let filterBuilder = () => ({
       const input = this.$root.querySelector(`input[name="f"][data-fb-chip="${detail.chip}"]`);
       if (input) input.value = enc;
     } else {
-      const input = document.createElement('input');
-      input.type = 'hidden';
-      input.name = 'f';
+      // Only "is" / "is not" conditions of one field merge on the server; for
+      // any other operator a second one is dropped, so replace the first.
+      const prefix = detail.field + ':' + detail.op + ':';
+      const same = detail.op === 'is' || detail.op === 'isnot' ? null
+        : Array.from(this.$root.querySelectorAll('input[name="f"]')).find((i) => i.value.startsWith(prefix));
+      const input = same || document.createElement('input');
       input.value = enc;
-      this.$root.appendChild(input);
+      if (!same) {
+        input.type = 'hidden';
+        input.name = 'f';
+        this.$root.appendChild(input);
+      }
     }
     this.closeAll();
     this.submit();
@@ -3058,7 +3070,6 @@ if (typeof document !== 'undefined') {
 // them up to filterBuilder via the `fb-apply` event.
 let fbPanel = (cfg = {}) => ({
   op: cfg.op,
-  preset: cfg.preset || '',
   // Current value of a flag chip ("true" / "false"); its editor presses it.
   value: cfg.value || '',
   applyBool(v) {
@@ -3086,16 +3097,6 @@ let fbPanel = (cfg = {}) => ({
     if (!values.length) return;
     this.$dispatch('fb-apply', { field: cfg.field, op: this.op, values, chip: cfg.chip });
   },
-  applyPreset(token) {
-    this.op = 'between';
-    this.preset = token;
-    this.$dispatch('fb-apply', {
-      field: cfg.field,
-      op: 'between',
-      values: ['preset:' + token],
-      chip: cfg.chip,
-    });
-  },
   variantEl() {
     const variant = this.op === 'between' ? 'range' : 'single';
     return this.$root.querySelector(`[data-fb-variant="${variant}"]`);
@@ -3114,24 +3115,237 @@ let fbPanel = (cfg = {}) => ({
           .map((o) => o.value)
           .filter((v) => v && !v.startsWith('__group:'));
       }
-      case 'date': {
-        // Select the DatePicker's canonical value inputs by their explicit
-        // `data-datepicker-value` attribute rather than excluding flatpickr's
-        // internal `.flatpickr-input` class. flatpickr's altInput mode leaves a
-        // hidden original input (the joined "from — to" display string) in the
-        // DOM; reading it as a 3rd value breaks the `between` arity check and
-        // the condition is silently dropped (no chip, filter not applied).
-        // Targeting the attribute we own yields exactly the 2 range values
-        // (or the 1 single value) and is robust to flatpickr's class internals.
-        const inputs = this.variantEl()?.querySelectorAll('input[type="hidden"][data-datepicker-value]') ?? [];
-        return Array.from(inputs).map((i) => i.value).filter(Boolean);
-      }
       case 'number': {
         const inputs = this.variantEl()?.querySelectorAll('input[data-fb-value]') ?? [];
         return Array.from(inputs).map((i) => i.value.trim()).filter(Boolean);
       }
     }
     return [];
+  },
+});
+
+// fbDatePanel is the date editor of filterBuilder: ready periods, editable
+// dates and a calendar. Dates are "YYYY-MM-DD" strings and all arithmetic is
+// in UTC, so the browser's zone never moves a day; "today" and the dates of a
+// relative period come from the server.
+let fbDatePanel = (cfg = {}) => ({
+  op: cfg.op,
+  preset: cfg.preset || '',
+  from: cfg.from || '',
+  to: cfg.to || '',
+  today: cfg.today,
+  text: { from: '', to: '' },
+  invalid: { from: false, to: false },
+  dirty: false, // something was typed or the operator changed: offer "Apply"
+  hover: '',
+  month: '', // "YYYY-MM" on screen
+  focused: '', // day the keyboard stands on
+  // The calendar is drawn only in an open window: htmx keeps a history
+  // snapshot of the page, and Alpine cannot revive x-for copies found in it.
+  shown: false,
+  init() {
+    this.reset();
+    // Every opening starts from the applied condition and stays on screen.
+    const opened = () => (cfg.chip >= 0 ? this.editing === cfg.chip : this.draftField === cfg.field);
+    this.$watch(cfg.chip >= 0 ? 'editing' : 'draftField', () => {
+      this.shown = opened();
+      if (!this.shown) {
+        // The "add filter" window is shared by every field: give it back.
+        const shared = cfg.chip < 0 && this.$root.closest('[data-fb-popover]');
+        if (shared) shared.style.marginLeft = '';
+        return;
+      }
+      this.reset();
+      this.$nextTick(() => requestAnimationFrame(() => this.place()));
+    });
+  },
+  reset() {
+    this.op = cfg.op;
+    this.preset = cfg.preset || '';
+    this.from = cfg.from || '';
+    this.to = cfg.to || '';
+    this.invalid = { from: false, to: false };
+    this.dirty = false;
+    this.hover = '';
+    this.focused = '';
+    this.sync();
+    const current = this.from && this.to && this.from <= this.today && this.today <= this.to;
+    this.month = (current || !this.from ? this.today : this.from).slice(0, 7);
+  },
+  // place keeps the wide window inside the screen and shows the chosen period
+  // in the scrolled list of a phone.
+  place() {
+    const popover = this.$root.closest('[data-fb-popover]');
+    const builder = this.$root.closest('[x-data="filterBuilder"]');
+    if (!popover || !builder) return;
+    popover.style.marginLeft = '';
+    const rect = popover.getBoundingClientRect();
+    const over = rect.right - (document.documentElement.clientWidth - 8);
+    const room = Math.max(0, rect.left - builder.getBoundingClientRect().left);
+    if (over > 0) popover.style.marginLeft = -Math.min(over, room) + 'px';
+    const list = this.$root.querySelector('[data-fb-presets]');
+    const chosen = list?.querySelector('[aria-pressed="true"]');
+    if (chosen) list.scrollTop = chosen.offsetTop - list.offsetTop - list.clientHeight / 2;
+  },
+  get isRange() {
+    return this.op === 'between';
+  },
+  // active is the highlighted ready period; periods are ranges, so another
+  // operator highlights none.
+  get active() {
+    return this.isRange ? this.preset : '';
+  },
+  get canApply() {
+    // A new "is empty" filter has nothing to edit first.
+    if (this.op === 'empty') return this.dirty || !(cfg.chip >= 0);
+    return this.dirty && (!!this.from && (!this.isRange || !!this.to));
+  },
+
+  // Calendar.
+  date(iso) {
+    return new Date(iso + 'T00:00:00Z');
+  },
+  iso(date) {
+    return date.toISOString().slice(0, 10);
+  },
+  addDays(iso, n) {
+    const date = this.date(iso);
+    date.setUTCDate(date.getUTCDate() + n);
+    return this.iso(date);
+  },
+  label(iso, options) {
+    return new Intl.DateTimeFormat(cfg.locale, { ...options, timeZone: 'UTC' }).format(this.date(iso));
+  },
+  get monthLabel() {
+    const month = this.label(this.month + '-01', { month: 'long' });
+    return month.charAt(0).toLocaleUpperCase(cfg.locale) + month.slice(1) + ' ' + this.month.slice(0, 4);
+  },
+  get weekdays() {
+    if (!this.shown) return [];
+    // 2024-01-01 is a Monday: weeks start on Monday, like the week periods.
+    return Array.from({ length: 7 }, (_, i) => this.label(this.addDays('2024-01-01', i), { weekday: 'short' }));
+  },
+  get todayLabel() {
+    return this.label(this.today, { day: 'numeric', month: 'long' });
+  },
+  longDate(iso) {
+    return this.label(iso, { day: 'numeric', month: 'long', year: 'numeric' });
+  },
+  get days() {
+    if (!this.shown) return [];
+    const first = this.month + '-01';
+    const days = [];
+    for (let iso = first; iso.slice(0, 7) === this.month; iso = this.addDays(iso, 1)) {
+      days.push({ iso, number: days.length + 1, column: iso === first ? ((this.date(iso).getUTCDay() + 6) % 7) + 1 : 0 });
+    }
+    return days;
+  },
+  shiftMonth(n) {
+    const date = this.date(this.month + '-01');
+    date.setUTCMonth(date.getUTCMonth() + n);
+    this.month = this.iso(date).slice(0, 7);
+    this.focused = '';
+  },
+  // bounds is the highlighted span: the chosen range, or while its second day
+  // is being picked, the span up to the day under the pointer.
+  get bounds() {
+    if (!this.isRange || !this.from) return [this.from, this.from];
+    const end = this.to || this.hover || this.from;
+    return this.from <= end ? [this.from, end] : [end, this.from];
+  },
+  isEdge(iso) {
+    return !!iso && this.bounds.includes(iso);
+  },
+  isInside(iso) {
+    const [start, end] = this.bounds;
+    return !!start && start < iso && iso < end;
+  },
+  get focusable() {
+    const inMonth = (iso) => !!iso && iso.slice(0, 7) === this.month;
+    return [this.focused, this.from, this.today].find(inMonth) || this.month + '-01';
+  },
+  moveFocus(event) {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+    const day = event.target?.dataset?.fbDay;
+    if (!step || !day) return;
+    event.preventDefault();
+    const next = this.addDays(day, step);
+    this.month = next.slice(0, 7);
+    this.focused = next;
+    const root = this.$root;
+    this.$nextTick(() => root.querySelector(`[data-fb-day="${next}"]`)?.focus());
+  },
+  pick(iso) {
+    this.preset = '';
+    this.invalid = { from: false, to: false };
+    if (this.isRange && (!this.from || this.to)) {
+      this.from = iso;
+      this.to = '';
+      this.hover = '';
+      this.sync();
+      return;
+    }
+    if (this.isRange) this.to = iso;
+    else this.from = iso;
+    this.apply();
+  },
+
+  // Typed dates.
+  format(iso) {
+    if (!iso) return '';
+    const [y, m, d] = iso.split('-');
+    return cfg.pattern.replace('yyyy', y).replace('mm', m).replace('dd', d);
+  },
+  // parse reads the locale's format (with any separator or none) and ISO.
+  parse(text) {
+    const value = text.trim();
+    const dayFirst = cfg.pattern.startsWith('dd');
+    const iso = value.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/)
+      || (!dayFirst && value.match(/^(\d{4})(\d{2})(\d{2})$/));
+    const local = dayFirst && (value.match(/^(\d{1,2})[-./ ](\d{1,2})[-./ ](\d{4})$/)
+      || value.match(/^(\d{2})(\d{2})(\d{4})$/));
+    const parts = iso ? [iso[1], iso[2], iso[3]] : local ? [local[3], local[2], local[1]] : null;
+    if (!parts) return '';
+    const result = parts[0] + '-' + parts[1].padStart(2, '0') + '-' + parts[2].padStart(2, '0');
+    const date = this.date(result);
+    // February 30 rolls over to March: not a date.
+    return !Number.isNaN(date.getTime()) && this.iso(date) === result ? result : '';
+  },
+  sync() {
+    this.text = { from: this.format(this.from), to: this.format(this.to) };
+  },
+  typed(bound) {
+    this.preset = '';
+    this.dirty = true;
+    this.invalid[bound] = false;
+    this[bound] = this.parse(this.text[bound]);
+    if (this[bound]) this.month = this[bound].slice(0, 7);
+  },
+  settle(bound) {
+    this.invalid[bound] = !!this.text[bound].trim() && !this[bound];
+    if (this[bound]) this.text[bound] = this.format(this[bound]);
+  },
+
+  // Result.
+  apply() {
+    let values = [];
+    if (this.op !== 'empty') {
+      this.invalid = { from: !this.from, to: this.isRange && !this.to };
+      if (this.invalid.from || this.invalid.to) return;
+      // Enter on an untouched relative period keeps it relative.
+      if (this.active) values = ['preset:' + this.preset];
+      else if (this.isRange) values = [this.from, this.to].sort();
+      else values = [this.from];
+    }
+    this.$dispatch('fb-apply', { field: cfg.field, op: this.op, values, chip: cfg.chip });
+  },
+  applyPreset(token) {
+    this.op = 'between';
+    this.preset = token;
+    this.$dispatch('fb-apply', { field: cfg.field, op: 'between', values: ['preset:' + token], chip: cfg.chip });
+  },
+  clear() {
+    this.$dispatch('fb-clear', { chip: cfg.chip });
   },
 });
 
@@ -3299,6 +3513,7 @@ Alpine.data("scrollAffordance", scrollAffordance);
 Alpine.data("tableKeyboardNav", tableKeyboardNav);
 Alpine.data("filterBuilder", filterBuilder);
 Alpine.data("fbPanel", fbPanel);
+Alpine.data("fbDatePanel", fbDatePanel);
 Sortable(Alpine);
 
 Alpine.data("crmChatList", () => ({

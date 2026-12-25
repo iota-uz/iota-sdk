@@ -33,6 +33,9 @@ var DatepickerComponentSource string
 //go:embed components/advanced_datepicker.templ
 var AdvancedDatepickerComponentSource string
 
+//go:embed components/filter_builder.templ
+var FilterBuilderComponentSource string
+
 //go:embed components/table.templ
 var TableComponentSource string
 

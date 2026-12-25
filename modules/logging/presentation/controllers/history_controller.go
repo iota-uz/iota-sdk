@@ -84,7 +84,7 @@ func (c *HistoryController) Index(w http.ResponseWriter, r *http.Request) {
 		EventsURL: c.basePath + "/events?" + r.URL.RawQuery,
 		Filters:   filters,
 		Scope:     c.scopeTitle(r, filters),
-		Builder:   filterbuilder.Props{Registry: registry, Filters: filters.Conditions, ID: "history-filters", Class: nil, ShowResetAlways: false},
+		Builder:   filterbuilder.Props{Registry: registry, Filters: filters.Conditions, ID: "history-filters", Class: nil, ShowResetAlways: false, Now: historyNow(r)},
 	}
 	templ.Handler(historypage.Index(props), templ.WithStreaming()).ServeHTTP(w, r)
 }
@@ -93,8 +93,8 @@ func (c *HistoryController) Index(w http.ResponseWriter, r *http.Request) {
 func (c *HistoryController) Events(w http.ResponseWriter, r *http.Request) {
 	filters := historypage.ParseFilters(r.URL.Query(), c.filterRegistry(r).Schema())
 	props := &historypage.EventsProps{BasePath: c.basePath, RetryURL: r.URL.RequestURI(), Filters: filters}
-	loc, _ := composables.UseLocation(r.Context())
-	result, err := c.service.History(r.Context(), filters.Query(loc, time.Now()))
+	now := historyNow(r)
+	result, err := c.service.History(r.Context(), filters.Query(now.Location(), now))
 	props.Groups = historypage.Group(result.Items)
 	if result.NextCursor != nil {
 		next := r.URL.Query()
@@ -113,6 +113,15 @@ func (c *HistoryController) Events(w http.ResponseWriter, r *http.Request) {
 		props.State = historypage.StateEmpty
 	}
 	templ.Handler(historypage.Events(props)).ServeHTTP(w, r)
+}
+
+// historyNow is the clock of both the chips and the timeline: periods are days in the application
+// time zone, or in UTC when the application has none.
+func historyNow(r *http.Request) time.Time {
+	if loc, ok := composables.UseLocation(r.Context()); ok {
+		return time.Now().In(loc)
+	}
+	return time.Now().UTC()
 }
 
 // filterRegistry lists the chip builder's fields. A page pinned to one object has no resource field.

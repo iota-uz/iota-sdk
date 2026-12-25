@@ -1245,6 +1245,15 @@
       "SelectValues": "选择值...",
       "NothingFound": "未找到",
       "Remove": "移除筛选",
+      "ReadyPeriods": "预设时段",
+      "NoFilter": "无筛选",
+      "DateFrom": "开始日期",
+      "DateTo": "结束日期",
+      "DatePlaceholder": "年-月-日",
+      "PreviousMonth": "上个月",
+      "NextMonth": "下个月",
+      "AppliesAtOnce": "选择后立即生效。",
+      "AllTimeHint": "“全部时间”会移除筛选。",
       "Operators": {
         "Is": "是",
         "IsNot": "不是",
@@ -1258,6 +1267,12 @@
         "Empty": "为空"
       },
       "Presets": {
+        "Today": "今天",
+        "Yesterday": "昨天",
+        "ThisWeek": "本周",
+        "LastWeek": "上周",
+        "YearToDate": "年初至今",
+        "AllTime": "全部时间",
         "ThisMonth": "本月",
         "LastMonth": "上月",
         "Last30Days": "过去30天",

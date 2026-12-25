@@ -22,6 +22,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/logging/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/fielddiff"
+	"github.com/iota-uz/iota-sdk/pkg/filterq"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	"github.com/stretchr/testify/require"
 )
@@ -174,6 +175,23 @@ func TestHistoryController_FiltersByPeriodInTheApplicationZone(t *testing.T) {
 		Contains("payment #201").
 		NotContains("payment #202")
 	suite.GET("/admin/history/events?fb=1&f=period:before:2000-01-01").Expect(t).Status(http.StatusOK).Contains(`data-state="empty"`)
+}
+
+// Without an application time zone the timeline reads UTC days, so the chip must show UTC dates
+// even on a server in another zone. It changes time.Local, so it does not run in parallel.
+func TestHistoryController_ChipShowsTheQueriedDays(t *testing.T) {
+	suite := newHistorySuite(t, permissions.ViewLogs)
+	local := time.Local
+	t.Cleanup(func() { time.Local = local })
+
+	today := func() string { return time.Now().UTC().Format(filterq.DateLayout) }
+	// Fourteen hours ahead and eleven behind: at least one is on another day than UTC.
+	for _, offset := range []int{14, -11} {
+		time.Local = time.FixedZone("server", offset*3600)
+		before := today()
+		page := suite.GET("/admin/history?fb=1&f=period:between:preset:last_30d").Expect(t).Status(http.StatusOK).Body()
+		require.Regexp(t, `&#34;today&#34;:&#34;(`+before+`|`+today()+`)&#34;`, page)
+	}
 }
 
 func TestHistoryController_DeniesWithoutPermission(t *testing.T) {

@@ -20,6 +20,17 @@ func UseLocation(ctx context.Context) (*time.Location, bool) {
 	return loc, ok && loc != nil
 }
 
+// Now returns the current time in the application time zone, or in the
+// server's zone when the application does not configure one. Use it wherever
+// "today" matters, e.g. to resolve relative filter periods.
+func Now(ctx context.Context) time.Time {
+	now := time.Now()
+	if loc, ok := UseLocation(ctx); ok {
+		return now.In(loc)
+	}
+	return now
+}
+
 // FormatDateTime formats t in the application time zone using the request
 // locale's conventional layout. The second result is false when the
 // application has no time zone configured, so callers can keep rendering the

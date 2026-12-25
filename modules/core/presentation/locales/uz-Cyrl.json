@@ -1241,6 +1241,15 @@
       "SelectValues": "Қийматларни танланг...",
       "NothingFound": "Ҳеч нарса топилмади",
       "Remove": "Филтрни олиб ташлаш",
+      "ReadyPeriods": "Тайёр даврлар",
+      "NoFilter": "филтрсиз",
+      "DateFrom": "Бошланиш санаси",
+      "DateTo": "Тугаш санаси",
+      "DatePlaceholder": "кк.оо.йййй",
+      "PreviousMonth": "Олдинги ой",
+      "NextMonth": "Кейинги ой",
+      "AppliesAtOnce": "Танлов дарҳол қўлланади.",
+      "AllTimeHint": "«Бутун давр» филтрни олиб ташлайди.",
       "Operators": {
         "Is": "га тенг",
         "IsNot": "га тенг эмас",
@@ -1254,6 +1263,12 @@
         "Empty": "кўрсатилмаган"
       },
       "Presets": {
+        "Today": "Бугун",
+        "Yesterday": "Кеча",
+        "ThisWeek": "Шу ҳафта",
+        "LastWeek": "Ўтган ҳафта",
+        "YearToDate": "Йил бошидан",
+        "AllTime": "Бутун давр",
         "ThisMonth": "Шу ой",
         "LastMonth": "Ўтган ой",
         "Last30Days": "Охирги 30 кун",
