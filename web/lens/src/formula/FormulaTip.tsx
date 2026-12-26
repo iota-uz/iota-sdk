@@ -35,6 +35,8 @@ export interface FormulaTipProps {
 interface Placement {
   left: number
   top: number
+  /** Set above the ƒ: the edge that stays put while the panel grows. */
+  bottom?: number
   side: 'above' | 'below'
 }
 
@@ -83,7 +85,11 @@ export function FormulaTip(props: FormulaTipProps) {
     element.style.maxHeight = `${infoTipMaxHeight(anchor, viewport.height)}px`
     const bubble = element.getBoundingClientRect()
     const next = positionInfoTip(anchor, bubble, viewport)
-    setPlacement(next)
+    // Above the ƒ the panel is held by its bottom edge. Held by the top it
+    // grew down over the ƒ when the formula was typeset, until the next frame
+    // moved it, and swallowed a click that landed in between.
+    const hostBottom = container()?.getBoundingClientRect().bottom || viewport.height
+    setPlacement(next.side === 'above' ? { ...next, bottom: hostBottom - next.top - bubble.height } : next)
     setTail(infoTipTailOffset((anchor.left + anchor.right) / 2, next.left, bubble.width))
   }
 
@@ -275,7 +281,8 @@ export function FormulaTip(props: FormulaTipProps) {
             ref={setBubbleRef}
             style={{
               left: `${placement()?.left ?? 0}px`,
-              top: `${placement()?.top ?? 0}px`,
+              top: placement()?.bottom === undefined ? `${placement()?.top ?? 0}px` : 'auto',
+              bottom: placement()?.bottom === undefined ? 'auto' : `${placement()!.bottom}px`,
               'pointer-events': 'auto',
               visibility: placement() ? 'visible' : 'hidden',
               '--lens-info-tip-tail': `${tail()}px`,

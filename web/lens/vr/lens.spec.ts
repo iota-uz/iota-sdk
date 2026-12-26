@@ -858,6 +858,30 @@ for (const width of [1366, 1100, 760, 390]) {
   })
 }
 
+// The formula is typeset after the panel opens and makes it taller. Until the
+// next frame moves the panel, a click on the ƒ must still land on the ƒ.
+test('a formula panel above its trigger grows away from it', async ({ page }) => {
+  await openStory(page, 'table-column-actions--cell-formula-light', 0)
+  await expect(page.locator('.lens-formula[data-state="ready"]')).toHaveCount(1)
+  const trigger = page.locator('.lens-formula-button[aria-expanded="true"]')
+  const bottom = await trigger.evaluate((node) => node.getBoundingClientRect().bottom)
+  // Put the ƒ on the viewport's last line, so the panel can only open above.
+  await page.evaluate((offset) => { document.body.style.paddingTop = `${offset}px` }, 600)
+  await page.setViewportSize({ width: 1280, height: Math.ceil(bottom + 600 + 8) })
+  const bubble = page.locator('.lens-formula-bubble')
+  await expect(bubble).toHaveAttribute('data-side', 'above')
+  expect(await bubble.evaluate((node) => {
+    const button = document.querySelector('.lens-formula-button[aria-expanded="true"]')!
+    const extra = document.createElement('div')
+    extra.style.cssText = 'height: 60px; flex: none'
+    node.append(extra)
+    // Read in the same task: no observer has had a chance to reposition it.
+    const covered = node.getBoundingClientRect().bottom > button.getBoundingClientRect().top
+    extra.remove()
+    return covered
+  })).toBe(false)
+})
+
 test('dashboard subtitle punctuation follows its visible neighbors across a wrap', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 844 })
   await openStory(page, 'dashboard-header--header-with-subtitle', 0)
