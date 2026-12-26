@@ -23,3 +23,16 @@ describe('Solid table data ownership', () => {
   expect(result.pageRows).toEqual([[9]]);
  });
 });
+describe('Record links in a table', () => {
+ it('hides the id column everywhere and keeps the place of a sorted row', () => {
+  // False green: an unsorted table would hide a link that moved to another row.
+  const linked: RenderTableData = { ...table('linked', []), columns: ['number', 'id'], headers: ['Number', 'id'], rows: [['B', 'secret-1'], ['A', 'secret-2']], recordLinks: [{ column: 'number', idColumn: 'id' }], pageSize: 25 };
+  const { result } = renderHook(() => useDataTable(linked));
+  expect(result.columns.map(column => column.name)).toEqual(['number']);
+  result.toggleSort(0);
+  expect(result.pageRows.map(row => result.rowPlace(row))).toEqual([1, 0]);
+  expect(result.getTableAsTSV()).toBe('Number\nA\nB');
+  result.setSearchQuery('secret');
+  expect(result.pageRows).toEqual([]);
+ });
+});

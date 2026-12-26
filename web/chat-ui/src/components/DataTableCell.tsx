@@ -10,6 +10,8 @@ interface DataTableCellProps {
     width?: number | null;
     isSticky?: boolean;
     stickyOffset?: string;
+    /** Page of the record this cell names. */
+    recordHref?: string;
 }
 export function DataTableCell(props: DataTableCellProps) {
     const { t } = useTranslation();
@@ -19,6 +21,7 @@ export function DataTableCell(props: DataTableCellProps) {
     return (<td class={props.alignment === 'right' ? 'bichat-num' : props.formatted.type === 'date' ? 'whitespace-nowrap tabular-nums' : ''} data-sticky={props.isSticky ? true : undefined} style={props.isSticky ? { left: props.stickyOffset ?? '0' } : undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       <Switch fallback={<span class="bichat-cell" style={props.width ? { 'max-width': `${props.width - 24}px` } : undefined} title={long() ? props.formatted.display : undefined}>{props.formatted.display}</span>}>
         <Match when={props.formatted.isNull}><span class="bichat-text-3">—</span></Match>
+        <Match when={props.recordHref}><a href={props.recordHref} target="_blank" rel="noopener" class="bichat-record bichat-cell" title={long() ? props.formatted.display : undefined} data-testid="bichat-record-link">{props.formatted.display}</a></Match>
         <Match when={href()}><a href={href()} target="_blank" rel="noopener noreferrer" class="bichat-link bichat-cell" title={props.formatted.display}>{props.formatted.display}</a></Match>
       </Switch>
       <Show when={props.onCopy && hovered() && !props.formatted.isNull}>

@@ -1,4 +1,5 @@
 import type { ActivityStep, ChatDataSource, ChartData, ConversationTurn, DebugTrace, PendingQuestion, RenderTableData, Session, SessionArtifact, SessionUser, StreamChunk } from '@iota-uz/sdk/chat-ui';
+import { recordTurns } from './records';
 import ru from '../../../../modules/bichat/presentation/locales/ru.json';
 
 const flatten = (value: unknown, prefix: string, out: Record<string, string>): Record<string, string> => {
@@ -144,7 +145,7 @@ export const artifacts: SessionArtifact[] = [
  { id: 'x4', sessionId: 's1', type: 'export', name: 'premii-po-filialam-za-tretiy-kvartal.xlsx', mimeType: attachments[1].mimeType, url: '/x.xlsx', sizeBytes: 184_000, createdAt: ago(5), description: 'Все филиалы' },
 ];
 
-export type Scenario = 'ok' | 'stream' | 'error' | 'hitl' | 'loading' | 'empty' | 'fail' | 'archived' | 'viewer';
+export type Scenario = 'ok' | 'stream' | 'error' | 'hitl' | 'loading' | 'empty' | 'fail' | 'archived' | 'viewer' | 'records';
 export function makeSource(mode: Scenario): ChatDataSource {
  const never = () => new Promise<never>(() => {});
  let list = mode === 'empty' ? [] : sessions.map(item => ({ ...item }));
@@ -160,6 +161,7 @@ export function makeSource(mode: Scenario): ChatDataSource {
    if (mode === 'fail') throw new Error('failed to fetch');
    const base = [...list, ...archived].find(item => item.id === id) ?? sessions[0];
    const session = mode === 'archived' ? { ...base, status: 'archived' } : mode === 'viewer' ? { ...base, access: sessions[5].access } : base;
+   if (mode === 'records') return { session, turns: recordTurns(ago), pendingQuestion: null };
    return { session, turns: mode === 'hitl' ? [...turns.slice(0, 1), { ...turns[2], assistantTurn: { ...turns[2].assistantTurn!, content: 'Уточните параметры, чтобы я посчитал продажи.', renderTables: [], charts: [], artifacts: [], lifecycle: 'waiting_for_human_input' } }] : turns, pendingQuestion: mode === 'hitl' ? pendingQuestion() : null };
   },
   createSession: async () => ({ ...sessions[0], id: 'new-1', title: '' }),

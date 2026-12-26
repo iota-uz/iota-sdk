@@ -5,7 +5,7 @@ import type { RenderTableData } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 import { useDataTable, type DataTableOptions } from '../hooks/useDataTable';
 import { formatNumber } from '../utils/format';
-import { safeUrl } from '../utils/safeUrl';
+import { recordUrl, safeUrl } from '../utils/safeUrl';
 import { TableExportButton } from './TableExportButton';
 import { DataTableHeader, ROW_NUMBER_WIDTH } from './DataTableHeader';
 import { DataTableCell } from './DataTableCell';
@@ -107,7 +107,7 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
                     </Show>
                   </td></tr>}>{(row, rowIndex) => (<tr>
                   <Show when={numbered()}><td class="bichat-num bichat-text-3" data-sticky style={{ left: '0' }}>{count((dt.page - 1) * dt.pageSize + rowIndex() + 1)}</td></Show>
-                  <For each={dt.visibleColumns}>{(column, index) => <DataTableCell formatted={dt.formatCell(row[column.index], column.index)} alignment={dt.getCellAlignment(column.index)} width={column.width} onCopy={copy} isSticky={index() === 0} stickyOffset={numbered() ? ROW_NUMBER_WIDTH : '0'}/>}</For>
+                  <For each={dt.visibleColumns}>{(column, index) => <DataTableCell formatted={dt.formatCell(row[column.index], column.index)} alignment={dt.getCellAlignment(column.index)} width={column.width} onCopy={copy} recordHref={recordUrl(props.table.recordUrls?.[column.name]?.[dt.rowPlace(row)])} isSticky={index() === 0} stickyOffset={numbered() ? ROW_NUMBER_WIDTH : '0'}/>}</For>
                   <Show when={asking()}><td class="bichat-row-tools"><Show when={describeRow(dt.columns, row, dt.formatCell)}>{(described) => <DataTableRowMenu row={described()} tableTitle={title()} onSendMessage={props.onSendMessage!} sendDisabled={props.sendDisabled}/>}</Show></td></Show>
                 </tr>)}</For>
             </tbody>

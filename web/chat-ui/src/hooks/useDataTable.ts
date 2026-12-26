@@ -59,6 +59,8 @@ export interface UseDataTableReturn {
     resetColumnVisibility: () => void;
     setColumnWidth: (columnIndex: number, width: number) => void;
     formatCell: (value: unknown, columnIndex: number) => FormattedCell;
+    /** Index of the row in the table as it was stored. */
+    rowPlace: (row: unknown[]) => number;
     getCellAlignment: (columnIndex: number) => 'left' | 'right';
     getTableAsTSV: () => string;
 }
@@ -98,7 +100,10 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
         const type = inferColumnType(values, table().columnTypes?.[index], header === name ? name : `${header} ${name}`);
         return { index, name, header, type, decimals: type === 'number' ? columnDecimals(values) : 0 };
     }));
-    const columns = createMemo<ColumnMeta[]>(() => columnBase().map(({ index, name, header, type, decimals }) => ({ index, name, header, type, decimals, width: widths().get(index) ?? null, visible: !hidden().has(index) })));
+    // Identifiers only carry the links of their neighbours.
+    const idColumns = createMemo(() => new Set(table().recordLinks?.map((link) => link.idColumn)));
+    const shownBase = createMemo(() => columnBase().filter((column) => !idColumns().has(column.name)));
+    const columns = createMemo<ColumnMeta[]>(() => shownBase().map(({ index, name, header, type, decimals }) => ({ index, name, header, type, decimals, width: widths().get(index) ?? null, visible: !hidden().has(index) })));
     const visibleColumns = createMemo(() => columns().filter((column) => column.visible));
     const formatCell = (value: unknown, index: number) => {
         const column = columnBase()[index];
@@ -147,6 +152,8 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
         }
         return stats;
     });
+    // Sorting and search keep the row objects, so a row still knows its place in the stored table.
+    const rowPlaces = createMemo(() => new Map(table().rows.map((row, index) => [row, index])));
     const totalPages = createMemo(() => Math.max(1, Math.ceil(rows().length / pageSize())));
     const currentPage = createMemo(() => Math.min(page(), totalPages()));
     const pageRows = createMemo(() => rows().slice((currentPage() - 1) * pageSize(), currentPage() * pageSize()));
@@ -187,7 +194,7 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
                 return;
             setHidden((current) => {
                 const next = new Set(current);
-                if (!next.delete(columnIndex) && next.size < table().columns.length - 1)
+                if (!next.delete(columnIndex) && next.size < shownBase().length - 1)
                     next.add(columnIndex);
                 return next;
             });
@@ -198,6 +205,7 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
                 setWidths((current) => new Map(current).set(columnIndex, Math.max(60, width)));
         },
         formatCell,
+        rowPlace: (row) => rowPlaces().get(row) ?? -1,
         getCellAlignment: (columnIndex) => columnBase()[columnIndex]?.type === 'number' ? 'right' : 'left',
         getTableAsTSV() {
             const clean = (text: string) => text.replace(/[\t\r\n]/g, ' ');

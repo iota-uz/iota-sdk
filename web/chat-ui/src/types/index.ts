@@ -210,6 +210,16 @@ export interface RenderTableData {
     truncatedReason?: string;
     export?: RenderTableExport;
     exportPrompt?: string;
+    /** Columns whose cells open a record. Their id columns are not shown. */
+    recordLinks?: RecordLink[];
+    /** One URL per row for every linked column, resolved by the server for this reader. */
+    recordUrls?: Record<string, (string | null)[]>;
+    /** The stored table this one is shown from. */
+    artifactId?: string;
+}
+export interface RecordLink {
+    column: string;
+    idColumn: string;
 }
 export interface Artifact {
     type: "excel" | "pdf";

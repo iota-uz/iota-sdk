@@ -119,6 +119,8 @@ func upsertSessionMember(ctx context.Context, sessionCommands services.SessionCo
 	return nil
 }
 
+// Router builds the chat procedures without host options. Its signature is what
+// the applet CLI calls to generate the client types.
 func Router(
 	sessionCommands services.SessionCommands,
 	sessionQueries services.SessionQueries,
@@ -128,6 +130,24 @@ func Router(
 	artifactSvc services.ArtifactService,
 	logger *logrus.Logger,
 ) *applets.TypedRPCRouter {
+	return NewRouter(sessionCommands, sessionQueries, turnCommands, turnQueries, hitlCommands, artifactSvc, logger)
+}
+
+// NewRouter builds the chat procedures with the options of the host.
+func NewRouter(
+	sessionCommands services.SessionCommands,
+	sessionQueries services.SessionQueries,
+	turnCommands services.TurnCommands,
+	turnQueries services.TurnQueries,
+	hitlCommands services.HITLCommands,
+	artifactSvc services.ArtifactService,
+	logger *logrus.Logger,
+	opts ...RouterOption,
+) *applets.TypedRPCRouter {
+	var options routerOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
 	// Reserved for dedicated non-streaming turn command RPC procedures.
 	_ = turnCommands
 	r := applets.NewTypedRPCRouter()
@@ -455,7 +475,7 @@ func Router(
 				out = append(out, toArtifactDTO(a))
 			}
 			return SessionArtifactsResult{
-				Artifacts:  out,
+				Artifacts:  withReaderRecords(ctx, options, out, logger),
 				HasMore:    hasMore,
 				NextOffset: offset + len(out),
 			}, nil

@@ -176,4 +176,18 @@ describe('attachArtifactsToTurns table artifacts', () => {
     const assistant = result[0]?.assistantTurn;
     expect(assistant?.renderTables?.[0]?.totalRows).toBe(19);
   });
+
+  it('gives the shown table what the reader may open and keeps its export', () => {
+    // False green: a table without a tool result would hide that the stored copy is dropped as a repeat.
+    const rows = [['P-1', 'id-1'], ['P-2', 'id-2']];
+    const result = JSON.stringify({ query: 'SELECT 1', columns: ['number', 'id'], headers: ['No', 'id'], rows, total_rows: 2, export: { url: '/x.xlsx' }, record_links: [{ column: 'number', id_column: 'id', kind: 'policy' }] });
+    const turns = [{ id: 't', sessionId: 's', createdAt: '', userTurn: { id: 'u', content: '', attachments: [], createdAt: '' }, assistantTurn: { id: 'a', role: MessageRole.Assistant, content: '', citations: [], artifacts: [], codeOutputs: [], lifecycle: 'complete', createdAt: '', toolCalls: [{ id: 'c', name: 'render_table', arguments: '{}', result }] } }] as unknown as ConversationTurn[];
+    const artifact = (id: string, metadata: Record<string, unknown>): SessionArtifact => ({ id, sessionId: 's', messageId: 'a', type: 'table', name: 'T', sizeBytes: 0, createdAt: '2026-02-22T00:00:02.000Z', metadata });
+    const tables = attachArtifactsToTurns(turns, [
+      artifact('art-1', { query: 'SELECT 1', columns: ['number', 'id'], rows, record_links: [{ column: 'number', id_column: 'id', kind: 'policy' }], record_urls: { number: ['/p/1', ''] } }),
+      artifact('art-3', { columns: ['premium'], rows: [[5]] }),
+    ])[0].assistantTurn!.renderTables!;
+    expect(tables).toHaveLength(1);
+    expect(tables[0]).toMatchObject({ artifactId: 'art-1', export: { url: '/x.xlsx' }, recordUrls: { number: ['/p/1', null] } });
+  });
 });
