@@ -845,12 +845,14 @@ for (const width of [1366, 1100, 760, 390]) {
           await expect(tabs.nth(tab)).toHaveAttribute('aria-selected', 'true')
           expect(await groups.nth(group).evaluate((card) => {
             const box = (node: Element) => node.getBoundingClientRect()
-            const shown = [...card.querySelectorAll('.lens-panel-group-header > .lens-panel-title, .lens-tabstrip, .lens-panel-header-bare > .lens-panel-heading > *, .lens-panel-header-bare > .lens-panel-actions > *')]
-              .filter((node) => box(node).width > 0)
-            return shown.flatMap((a, i) => shown.slice(i + 1).filter((b) => {
+            const all = [...card.querySelectorAll('.lens-panel-group-header > .lens-panel-title, .lens-tabstrip, .lens-panel-header-bare > .lens-panel-heading > *, .lens-panel-header-bare > .lens-panel-actions > *')]
+            const hasSize = (node: Element) => box(node).width > 0 && box(node).height > 0
+            const squeezed = all.filter((node) => !hasSize(node)).map((node) => `${node.className} has no size`)
+            const shown = all.filter(hasSize)
+            return squeezed.concat(shown.flatMap((a, i) => shown.slice(i + 1).filter((b) => {
               const [p, q] = [box(a), box(b)]
               return p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1
-            }).map((b) => `${a.className} × ${b.className}`))
+            }).map((b) => `${a.className} × ${b.className}`)))
           })).toEqual([])
         }
       }
