@@ -4203,60 +4203,128 @@
     @apply lens:justify-end lens:border-b-0;
   }
 
+  /* With no name to follow, the note closes the line: beside the switch or at
+     the card's edge, past the controls that show only on hover. Before a
+     search field it opens the line instead. */
   .lens-panel-header-bare > .lens-panel-heading {
-    @apply lens:justify-end;
+    @apply lens:flex-none;
     min-width: 0;
+    order: 1;
+  }
+
+  .lens-panel-header-bare[data-bare='line'] > .lens-panel-heading {
+    order: 0;
   }
 
   @container lens-tab-group (min-width: 40rem) {
+    /* Without a group title the switch opens the line and the header ends it. */
     .lens-tab-group-card:not(:has(> .lens-panel-group-header)) > .lens-tabstrip {
-      max-width: calc(100% - max(18rem, var(--lens-tab-actions-space, 0px)));
+      max-width: calc(100% - 18rem);
     }
 
-    /* The panel's controls end the title line, after the switch, which keeps
-       clear of however wide they are (measured by the panel). */
-    .lens-tab-group-card > .lens-panel-group-header ~ .lens-tabstrip {
-      margin-inline-end: var(--lens-tab-actions-space, 0.75rem);
+    .lens-tab-group-card:not(:has(> .lens-panel-group-header)) > .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > .lens-panel-header-bare {
+      @apply lens:absolute lens:px-0;
+      container-type: normal;
+      max-width: 16rem;
+      right: 1rem;
+      top: 0.75rem;
     }
 
-    .lens-tab-group-card > .lens-tabstrip ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > .lens-panel-header-bare {
+    /* A single control ends the title line, after the switch. */
+    .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='control']) > .lens-panel-group-header ~ .lens-tabstrip {
+      margin-inline-end: 3.25rem;
+    }
+
+    .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='control'] {
       @apply lens:absolute lens:px-0;
       container-type: normal;
       right: 1rem;
       top: 0.75rem;
     }
+  }
 
-    /* Where the name, the switch and the controls cannot share a line, the
-       switch takes the next one and the controls stay with the name. */
-    .lens-tab-group-card[data-stacked] > .lens-panel-group-header:has(~ .lens-tabstrip) {
-      grid-area: auto;
-      grid-column: 1 / -1;
-      padding-inline-end: var(--lens-tab-actions-space);
+  /* A note or a total stands between the title and the switch, in room the
+     title gives up for it. The switch is as wide as its names, so only its own
+     edge can say where that room ends. A browser that cannot anchor to it, a
+     narrower card and a header with a search field keep the header on a line
+     of its own under the title. The widths below leave the title 10rem beside
+     a switch at its widest (32rem): a note or controls need 56rem, a total
+     64rem. */
+  @supports (anchor-scope: --lens-tabs) {
+    .lens-tab-group-card {
+      anchor-scope: --lens-tabs;
+      --lens-bare-room: 10rem;
     }
 
-    .lens-tab-group-card[data-stacked] > .lens-panel-group-header ~ .lens-tabstrip {
-      grid-area: auto;
-      grid-column: 1 / -1;
-      margin: 0.75rem 0.75rem 0;
-      max-width: calc(100% - 1.5rem);
+    .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='total']) {
+      --lens-bare-room: 20rem;
     }
 
-    /* Beside a titled switch the controls share the title's line. */
-    .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > .lens-panel-header-bare {
-      top: 0;
+    .lens-tab-group-card > .lens-tabstrip {
+      anchor-name: --lens-tabs;
+    }
+
+    @container lens-tab-group (min-width: 56rem) {
+      .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='marks']) > .lens-panel-group-header {
+        padding-inline-end: var(--lens-bare-room);
+      }
+
+      .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='marks'] {
+        @apply lens:absolute lens:flex-nowrap lens:px-0;
+        container-type: normal;
+        height: anchor-size(--lens-tabs height);
+        max-width: calc(var(--lens-bare-room) - 0.5rem);
+        min-height: 0;
+        right: calc(anchor(--lens-tabs left) + 0.5rem);
+        top: anchor(--lens-tabs top);
+      }
+    }
+
+    @container lens-tab-group (min-width: 64rem) {
+      .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='total']) > .lens-panel-group-header {
+        padding-inline-end: var(--lens-bare-room);
+      }
+
+      .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='total'] {
+        @apply lens:absolute lens:flex-nowrap lens:px-0;
+        container-type: normal;
+        height: anchor-size(--lens-tabs height);
+        max-width: calc(var(--lens-bare-room) - 0.5rem);
+        min-height: 0;
+        right: calc(anchor(--lens-tabs left) + 0.5rem);
+        top: anchor(--lens-tabs top);
+      }
+
+      .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='total'] > .lens-panel-actions {
+        @apply lens:shrink lens:flex-nowrap;
+      }
+
+      .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='total'] .lens-panel-total {
+        @apply lens:min-w-0 lens:shrink lens:overflow-hidden lens:text-ellipsis;
+      }
     }
   }
 
-  /* On a narrow card the switch needs its whole line, and an export button
-     alone would hold an empty one between the tabs and the plot. It joins the
-     group's title instead. */
+  /* On a narrow card the switch needs its whole line, and a single control or
+     a note would hold an empty one between the tabs and the plot. They join
+     the group's title instead. */
   @container lens-tab-group (max-width: 39.99rem) {
-    .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel > .lens-panel-header-bare > .lens-panel-actions:only-child) > .lens-panel-group-header {
-      padding-inline-end: max(3.5rem, var(--lens-tab-actions-space, 0px));
+    .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='control']) > .lens-panel-group-header {
+      padding-inline-end: 3.5rem;
     }
 
-    .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > .lens-panel-header-bare:has(> .lens-panel-actions:only-child) {
-      @apply lens:absolute lens:px-0;
+    .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='marks']) > .lens-panel-group-header {
+      padding-block: 0.5rem;
+      padding-inline-end: 8rem;
+    }
+
+    /* A plot brings its own air under the switch, a table does not. */
+    .lens-tab-group-card > .lens-panel-group-header ~ .lens-tabstrip:has(~ .lens-tab-panel > .lens-grid-item > [data-panel-kind='table'] > :is([data-bare='control'], [data-bare='marks'])) {
+      margin-block-end: 0.75rem;
+    }
+
+    .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > :is([data-bare='control'], [data-bare='marks']) {
+      @apply lens:absolute lens:flex-nowrap lens:px-0;
       container-type: normal;
       right: 1rem;
       top: 0;

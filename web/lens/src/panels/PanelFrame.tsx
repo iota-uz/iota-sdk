@@ -13,53 +13,6 @@ import { panelFailureCopy } from './panelFailure'
 import { PanelOverlay } from './PanelOverlay'
 import { PanelSkeletonBody } from './Skeleton'
 
-/**
- * A tab card draws the header of its only panel over the tab switch's line, so
- * the switch has to leave exactly that much room: the header's width depends on
- * which controls, note and total this panel has, which no stylesheet can count.
- */
-function reserveTabLine(header: HTMLElement) {
-  if (typeof ResizeObserver === 'undefined') return
-  const property = '--lens-tab-actions-space'
-  const stacked = 'data-stacked'
-  let card: HTMLElement | null = null
-  const release = () => {
-    card?.style.removeProperty(property)
-    card?.removeAttribute(stacked)
-    card = null
-  }
-  const measure = () => {
-    // A tab that is mounted but hidden (a print run) has no say.
-    if (!header.offsetWidth) return
-    const owner = header.closest<HTMLElement>('.lens-tab-group-card')
-    const style = getComputedStyle(header)
-    if (!owner || style.position !== 'absolute') {
-      release()
-      return
-    }
-    if (card !== owner) {
-      release()
-      card = owner
-      observer.observe(owner)
-    }
-    // The controls, plus the 8px between them and the switch.
-    const space = header.offsetWidth + (parseFloat(style.right) || 0) + 8
-    owner.style.setProperty(property, `${space}px`)
-    // The switch takes its own line when the card's name would keep less than
-    // 192px of the shared one. The switch grows to 512px and has 24px of
-    // margins; its `scrollWidth` is the same on either line, so the answer does
-    // not change with the layout it chooses. A card with no name ignores this.
-    const tabs = owner.querySelector('[role="tablist"]')!.scrollWidth
-    owner.toggleAttribute(stacked, Math.min(tabs, 512) + space + 216 > owner.clientWidth)
-  }
-  const observer = new ResizeObserver(measure)
-  observer.observe(header)
-  onCleanup(() => {
-    observer.disconnect()
-    release()
-  })
-}
-
 /** Header width (px) below which a stat tile folds export and expand into «⋯». */
 const compactHeaderWidth = 260
 
@@ -78,6 +31,8 @@ export interface PanelFrameProps {
   totalUnstated?: boolean
   /** Reader controls that belong to this panel, placed before export chrome. */
   headerActions?: JSXElement
+  /** `headerActions` renders something, so the header needs a line of its own. */
+  hasHeaderActions?: boolean
   /**
    * The total the header badge prints. Overrides `panel.total`, which is the
    * root frame's total and is wrong once the panel is showing a drill level:
@@ -306,7 +261,6 @@ export function PanelFrame(props: PanelFrameProps) {
   // viewport, is what runs out of room.
   const [compactHeader, setCompactHeader] = createSignal(false)
   const watchHeader = (header: HTMLElement) => {
-    if (chrome?.titleIsRedundant) reserveTabLine(header)
     if (variant !== 'stat' || typeof ResizeObserver === 'undefined') return
     const measure = () => setCompactHeader(header.clientWidth > 0 && header.clientWidth < compactHeaderWidth)
     measure()
@@ -315,6 +269,17 @@ export function PanelFrame(props: PanelFrameProps) {
     onCleanup(() => observer.disconnect())
   }
   const foldedActions = () => compactHeader() && exportable() && expandable
+
+  // What is left of the header when a tab already prints the panel's name. The
+  // tab group places each kind differently (see `.lens-tab-group-card`): a
+  // control of the panel's own needs a line, a total some room, a note little
+  // and a single control a corner.
+  const bare = () => {
+    if (!chrome?.titleIsRedundant || chrome.trail) return undefined
+    if (chrome.explore || props.hasHeaderActions) return 'line'
+    if (showTotal()) return 'total'
+    return !showHeading() && exportable() && (!expandable || foldedActions()) ? 'control' : 'marks'
+  }
 
   const collapse = () => {
     restoreFocus = true
@@ -352,7 +317,7 @@ export function PanelFrame(props: PanelFrameProps) {
       data-testid={`lens-panel-${props.panel.id}`}
       data-stale={props.frame.isStale || undefined}
     >
-      <header class={`lens-panel-header${chrome?.titleIsRedundant && !chrome.trail ? ' lens-panel-header-bare' : ''}`} ref={watchHeader}>
+      <header class={`lens-panel-header${bare() ? ' lens-panel-header-bare' : ''}`} data-bare={bare()} ref={watchHeader}>
         {/* The panel's identity travels as one item. The note explains the
             panel's subject, so it hangs off the title rather than joining the
             controls: export and expand are things you do to the panel, this is
