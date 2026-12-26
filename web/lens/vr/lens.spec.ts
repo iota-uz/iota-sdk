@@ -8,6 +8,7 @@ const componentStateStories = [
   ['component-states--stats', 0],
   ['component-states--charts', 6],
   ['component-states--tabs', 3],
+  ['component-states--titled-tabs', 1],
 ] as const
 
 const storyIds = [
@@ -828,6 +829,60 @@ for (const [storyId, canvasCount] of componentStateStories) {
     }
   }
 }
+
+// What is left of a panel's header shares the group's title line with the
+// switch, and must never lie over a tab or the title.
+for (const width of [1366, 1100, 760, 390]) {
+  test(`tab groups keep the title, the panel header and the switch apart at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    for (const [storyId, canvasCount] of [['component-states--titled-tabs', 1], ['component-states--tabs', 3]] as const) {
+      await openStory(page, storyId, canvasCount)
+      const groups = page.locator('.lens-tab-group-card')
+      for (let group = 0; group < await groups.count(); group++) {
+        const tabs = groups.nth(group).getByRole('tab')
+        for (let tab = await tabs.count() - 1; tab >= 0; tab--) {
+          await tabs.nth(tab).click({ timeout: 2000 })
+          await expect(tabs.nth(tab)).toHaveAttribute('aria-selected', 'true')
+          expect(await groups.nth(group).evaluate((card) => {
+            const box = (node: Element) => node.getBoundingClientRect()
+            const all = [...card.querySelectorAll('.lens-panel-group-header > .lens-panel-title, .lens-tabstrip, .lens-panel-header-bare > .lens-panel-heading > *, .lens-panel-header-bare > .lens-panel-actions > *')]
+            const hasSize = (node: Element) => box(node).width > 0 && box(node).height > 0
+            const squeezed = all.filter((node) => !hasSize(node)).map((node) => `${node.className} has no size`)
+            const shown = all.filter(hasSize)
+            return squeezed.concat(shown.flatMap((a, i) => shown.slice(i + 1).filter((b) => {
+              const [p, q] = [box(a), box(b)]
+              return p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1
+            }).map((b) => `${a.className} × ${b.className}`)))
+          })).toEqual([])
+        }
+      }
+    }
+  })
+}
+
+// The formula is typeset after the panel opens and makes it taller. Until the
+// next frame moves the panel, a click on the ƒ must still land on the ƒ.
+test('a formula panel above its trigger grows away from it', async ({ page }) => {
+  await openStory(page, 'table-column-actions--cell-formula-light', 0)
+  await expect(page.locator('.lens-formula[data-state="ready"]')).toHaveCount(1)
+  const trigger = page.locator('.lens-formula-button[aria-expanded="true"]')
+  const bottom = await trigger.evaluate((node) => node.getBoundingClientRect().bottom)
+  // Put the ƒ on the viewport's last line, so the panel can only open above.
+  await page.evaluate((offset) => { document.body.style.paddingTop = `${offset}px` }, 600)
+  await page.setViewportSize({ width: 1280, height: Math.ceil(bottom + 600 + 8) })
+  const bubble = page.locator('.lens-formula-bubble')
+  await expect(bubble).toHaveAttribute('data-side', 'above')
+  expect(await bubble.evaluate((node) => {
+    const button = document.querySelector('.lens-formula-button[aria-expanded="true"]')!
+    const extra = document.createElement('div')
+    extra.style.cssText = 'height: 60px; flex: none'
+    node.append(extra)
+    // Read in the same task: no observer has had a chance to reposition it.
+    const covered = node.getBoundingClientRect().bottom > button.getBoundingClientRect().top
+    extra.remove()
+    return covered
+  })).toBe(false)
+})
 
 test('dashboard subtitle punctuation follows its visible neighbors across a wrap', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 844 })

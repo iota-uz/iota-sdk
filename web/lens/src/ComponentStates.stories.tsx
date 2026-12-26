@@ -7,7 +7,7 @@ import './styles.css'
 // below zero, one row, no rows and thirty rows. A component is finished when
 // every one of these reads as if it had been laid out for it.
 
-type PanelExtra = Partial<Pick<Panel, 'columns' | 'presentation' | 'table' | 'actions' | 'semantics'>>
+type PanelExtra = Partial<Pick<Panel, 'info' | 'total' | 'columns' | 'presentation' | 'table' | 'actions' | 'semantics'>>
 
 const money = { kind: 'money', currency: 'UZS', minorUnits: false, precision: 0 } as const
 const moneyCompact = { kind: 'money', currency: 'UZS', minorUnits: false, precision: 2, compact: true } as const
@@ -195,5 +195,27 @@ export const Tabs = () => (
   }, [
     row([singleA, 12, [tab('single', 'Количество')]], [singleB, 12, [tab('single', 'Суммы')]]),
     row([pairA, 6, [tab('pair', 'По месяцам')]], [pairB, 6, [tab('pair', 'По месяцам')]], [pairC, 12, [tab('pair', 'По продуктам и всем линиям бизнеса')]]),
+  ])} />
+)
+
+const titled = (name: string, label: string): LayoutGroup => ({ ...tab(`titled-${label}`, name), label })
+const note = 'Считается по дате регистрации обращения.'
+const totalled = part('titled-total', 'Выручка', 'bar', money, { semantics: 'series', actions: [], info: note, total: 49_497_514_120 })
+const totalledB = part('titled-total-b', 'Количество', 'bar', count, { semantics: 'series', actions: [], total: 34 })
+const noted = wideTable('titled-note', 'Полисы', { columns: wideColumns.slice(0, 4), table: undefined, info: note })
+const notedB = wideTable('titled-note-b', 'Премия', { columns: wideColumns.slice(0, 4), table: undefined })
+const searched = wideTable('titled-search', 'Продукты', { info: note })
+const searchedB = wideTable('titled-search-b', 'Регионы')
+const longTitle = names[2]!
+
+/** Tab groups with a title of their own: a total, a note, a search field and a bare control beside the switch. */
+export const TitledTabs = () => (
+  <Board document={board('states-titled-tabs', [totalled, totalledB, noted, notedB, searched, searchedB], {
+    'titled-total': partFrame([48_210_554_120, 970_200_000, 0, 312_400_500, 4_310_000, 45_000], months), 'titled-total-b': partFrame([12, 9, 0, 4, 8, 1], months),
+    'titled-note': wideFrame, 'titled-note-b': wideFrame, 'titled-search': wideFrame, 'titled-search-b': wideFrame,
+  }, [
+    row([totalled, 12, [titled('Выручка', 'Динамика по дням')]], [totalledB, 12, [titled('Количество', 'Динамика по дням')]]),
+    row([noted, 12, [titled('Полисы', longTitle)]], [notedB, 12, [titled('Премия', longTitle)]]),
+    row([searched, 12, [titled('Продукты', 'Показатели')]], [searchedB, 12, [titled('Регионы', 'Показатели')]]),
   ])} />
 )

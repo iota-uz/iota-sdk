@@ -768,7 +768,7 @@ export function ChartPanel(props: ChartPanelProps) {
     },
   )
   return (
-    <PanelFrame allowEmptyContent={!distribution} totalUnstated={compact() && Boolean(renderFrame()) && rowSum(renderFrame()!, panel.encoding.value) !== shareTotal()} headerActions={temporalControls} panel={panel} frame={frame} total={shareTotal()}>
+    <PanelFrame allowEmptyContent={!distribution} totalUnstated={compact() && Boolean(renderFrame()) && rowSum(renderFrame()!, panel.encoding.value) !== shareTotal()} headerActions={temporalControls} hasHeaderActions={Boolean(temporalControls)} panel={panel} frame={frame} total={shareTotal()}>
       <div ref={layoutRef} class={`lens-chart-layout${hasLegend() ? ' lens-chart-layout-legend' : ''}`} data-ring={kind === 'pie' || kind === 'donut' || undefined}>
         <div class="lens-chart-area" style={{ '--lens-plot-rows-h': plotRowsHeight() } as JSX.CSSProperties}>
           {/* Above the plot, in flow — see PlotTotalBadge. Donut and partition
