@@ -3953,6 +3953,21 @@
     grid-row: span 4;
   }
 
+  /* Hosts set a cell's minimum height with `--lens-metric-cell-min-height`. A
+     plain `min-height` is ignored on a subgrid, so the minimum is a zero-width
+     item that spans the cell's four rows and sizes them. */
+  .lens-metric-cell {
+    min-height: var(--lens-metric-cell-min-height, 0);
+  }
+
+  .lens-metric-row-columns > .lens-metric-cell::after {
+    content: '';
+    grid-area: 1 / 1 / -1 / 2;
+    width: 0;
+    min-height: var(--lens-metric-cell-min-height, 0);
+    pointer-events: none;
+  }
+
   .lens-metric-row-columns > .lens-metric-cell:has(> .lens-stat-metric, > .lens-stat-linked > .lens-stat-metric),
   .lens-metric-row-columns > .lens-metric-cell > .lens-stat-linked:has(> .lens-stat-metric),
   .lens-metric-row-columns > .lens-metric-cell .lens-stat-metric {
@@ -3964,6 +3979,7 @@
 
   .lens-metric-row-columns > .lens-metric-cell > .lens-stat-linked,
   .lens-metric-row-columns > .lens-metric-cell .lens-stat-metric {
+    grid-column: 1;
     grid-row: 1 / -1;
   }
 
@@ -4231,7 +4247,9 @@
      title gives up for it. The switch is as wide as its names, so only its own
      edge can say where that room ends. A browser that cannot anchor to it, a
      narrower card and a header with a search field keep the header on a line
-     of its own under the title. */
+     of its own under the title. The widths below leave the title 10rem beside
+     a switch at its widest (32rem): a note or controls need 56rem, a total
+     64rem. */
   @supports (anchor-scope: --lens-tabs) {
     .lens-tab-group-card {
       anchor-scope: --lens-tabs;
@@ -4246,7 +4264,7 @@
       anchor-name: --lens-tabs;
     }
 
-    @container lens-tab-group (min-width: 40rem) {
+    @container lens-tab-group (min-width: 56rem) {
       .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='marks']) > .lens-panel-group-header {
         padding-inline-end: var(--lens-bare-room);
       }
@@ -4262,7 +4280,7 @@
       }
     }
 
-    @container lens-tab-group (min-width: 56rem) {
+    @container lens-tab-group (min-width: 64rem) {
       .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > [data-bare='total']) > .lens-panel-group-header {
         padding-inline-end: var(--lens-bare-room);
       }

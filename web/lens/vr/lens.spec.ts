@@ -14,6 +14,8 @@ const componentStateStories = [
 const storyIds = [
   ...componentStateStories.map(([storyId]) => storyId as string),
   'dashboard-polish--count-and-kpis',
+  'layout-fit--tab-actions',
+  'layout-fit--metric-min-height',
   'scoped-filters--light',
   'scoped-filters--dark',
   'scoped-filters--conflict-light',
@@ -767,6 +769,9 @@ test('VR manifest covers every Ladle story', async ({ request }) => {
     ...componentStateStories.map(([storyId]) => storyId as string),
     'parity--metric-group-responsive',
     'dashboard-polish--count-and-kpis',
+    // Measured rather than captured: what these hold is geometry and hit targets.
+    'layout-fit--tab-actions',
+    'layout-fit--metric-min-height',
     // Captured at 390px by the save-form reach test.
     'investigation--save-form--narrow',
   ])
@@ -828,6 +833,66 @@ for (const [storyId, canvasCount] of componentStateStories) {
       })
     }
   }
+}
+
+for (const width of [1440, 1024, 960, 800, 700, 390]) {
+  test(`tabs stay clickable beside the panel controls at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await openStory(page, 'layout-fit--tab-actions', 2)
+    const cards = page.locator('.lens-tab-group-card')
+    await expect(cards).toHaveCount(2)
+    for (const card of await cards.all()) {
+      const tabs = card.getByRole('tab')
+      // Forwards then back, so every tab is clicked beside every panel's controls.
+      for (const index of [...Array(await tabs.count()).keys(), 0]) {
+        // A real click: Playwright refuses one that another element would take.
+        await tabs.nth(index).click({ timeout: 5_000 })
+        await expect(tabs.nth(index)).toHaveAttribute('aria-selected', 'true')
+        const header = card.locator('.lens-panel-header')
+        await expect(header.locator('.lens-panel-export-button')).toBeVisible()
+        await expect.poll(() => card.evaluate((node) => {
+          const controls = [...node.querySelectorAll('.lens-panel-header button, .lens-panel-total')].map((item) => item.getBoundingClientRect())
+          // A switch wider than its room scrolls, so only the part it shows counts.
+          const taken = [...node.querySelectorAll('[role="tablist"], .lens-panel-group-header h3, .lens-panel-group-header h2')].map((item) => item.getBoundingClientRect())
+          return controls.filter((a) => taken.some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)).length
+        })).toBe(0)
+        // The controls' room must not come out of the card's own name.
+        await expect.poll(() => card.evaluate((node) => {
+          const title = node.querySelector('.lens-panel-group-header h3, .lens-panel-group-header h2')!.getBoundingClientRect()
+          const strip = node.querySelector('[role="tablist"]')!.getBoundingClientRect()
+          return {
+            readable: title.width >= 80 && title.height < 50,
+            apart: title.right <= strip.left || title.bottom <= strip.top,
+            contained: node.scrollWidth <= node.clientWidth,
+          }
+        })).toEqual({ readable: true, apart: true, contained: true })
+      }
+      await card.locator('.lens-panel-export-button').click({ timeout: 5_000 })
+      await expect(page.getByRole('menu')).toBeVisible()
+      await page.keyboard.press('Escape')
+    }
+  })
+}
+
+for (const [width, columns] of [[1440, 6], [1024, 2], [390, 1]] as const) {
+  test(`a KPI cell keeps the host's minimum height in ${columns} columns`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await openStory(page, 'layout-fit--metric-min-height', 0)
+    const cells = page.locator('.lens-metric-cell')
+    await expect(cells).toHaveCount(6)
+    const boxes = await cells.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON() as DOMRect))
+    expect(new Set(boxes.map((box) => Math.round(box.x))).size).toBe(columns)
+    for (const box of boxes) expect(box.height).toBeGreaterThanOrEqual(168)
+    // The content still fills its card.
+    expect(await cells.evaluateAll((nodes) => nodes.every((node) => (
+      Math.abs(node.querySelector('.lens-stat-metric')!.getBoundingClientRect().width - node.getBoundingClientRect().width) < 1
+    )))).toBe(true)
+    // The four parts still stand together at the top of the card.
+    const gap = await cells.first().evaluate((node) => (
+      node.querySelector('.lens-stat-metric-main')!.getBoundingClientRect().top - node.querySelector('.lens-stat-metric-label')!.getBoundingClientRect().bottom
+    ))
+    expect(gap).toBeLessThan(8)
+  })
 }
 
 // What is left of a panel's header shares the group's title line with the
