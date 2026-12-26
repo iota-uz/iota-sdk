@@ -2,9 +2,19 @@
  * What this browser remembers about answers: which chats still wait for one and which have one nobody opened.
  * Each chat has its own localStorage entry, so tabs changing different chats never overwrite each other.
  */
+import { isOpenQuestionStatus } from '../machine/hitlLifecycle';
+import type { ConversationTurn, PendingQuestion } from '../types';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_AGE_MS = { waiting: DAY_MS, unread: 14 * DAY_MS };
+const ROOT = 'bichat.answer.';
 export type AnswerOutcome = 'ready' | 'interrupted';
+/** How the last answer of a stored chat ended. An answer that broke off after some text looks finished: the server keeps no trace of the failure. */
+export function storedOutcome(turns: ConversationTurn[], question: PendingQuestion | null | undefined): AnswerOutcome {
+    if (question && isOpenQuestionStatus(question.status))
+        return question.status === 'PENDING' ? 'ready' : 'interrupted';
+    const answer = turns.at(-1)?.assistantTurn;
+    return answer && (answer.content.trim() || answer.toolCalls?.length || answer.artifacts?.length) ? 'ready' : 'interrupted';
+}
 export interface AnswerMark {
     state: 'waiting' | 'unread';
     runId: string;
@@ -18,8 +28,8 @@ export interface AnswerMarkStore {
     all: () => AnswerMarks;
     read: (sessionId: string) => AnswerMark | undefined;
     write: (sessionId: string, mark: AnswerMark | undefined) => void;
-    /** Reports changes made by other tabs. */
-    onOtherTab: (handler: (sessionId: string, mark: AnswerMark | undefined) => void) => () => void;
+    /** Reports changes made by other tabs; onCleared when one of them emptied the storage. */
+    onOtherTab: (handler: (sessionId: string, mark: AnswerMark | undefined) => void, onCleared: () => void) => () => void;
 }
 function parseMark(raw: string | null): AnswerMark | undefined {
     if (!raw)
@@ -43,45 +53,80 @@ function openStorage(): Storage | undefined {
         return undefined;
     }
 }
-export function createAnswerMarkStore(prefix: string): AnswerMarkStore {
+export function createAnswerMarkStore(scope: string): AnswerMarkStore {
+    const prefix = `${ROOT}${scope}.`;
     const storage = openStorage();
-    // Without storage the marks live until the page is reloaded.
-    const memory = new Map<string, AnswerMark>();
-    const read = (sessionId: string) => storage ? parseMark(storage.getItem(prefix + sessionId)) : memory.get(sessionId);
+    // Changes the storage refused (full, blocked, read-only). They win over what it still holds and last until a reload.
+    const refused = new Map<string, AnswerMark | undefined>();
+    const stored = (key: string) => {
+        try {
+            return parseMark(storage?.getItem(key) ?? null);
+        }
+        catch {
+            return undefined;
+        }
+    };
+    const remove = (key: string) => {
+        try {
+            storage?.removeItem(key);
+        }
+        catch { /* it expires */ }
+    };
+    const keys = () => {
+        try {
+            return storage ? Object.keys(storage).filter((key) => key.startsWith(ROOT)) : [];
+        }
+        catch {
+            return [];
+        }
+    };
     return {
-        read,
+        read: (sessionId) => refused.has(sessionId) ? refused.get(sessionId) : stored(prefix + sessionId),
         all: () => {
             const marks: AnswerMarks = {};
-            if (!storage)
-                return Object.fromEntries(memory);
-            for (const key of Object.keys(storage)) {
-                if (!key.startsWith(prefix))
-                    continue;
-                const mark = parseMark(storage.getItem(key));
-                if (mark)
+            for (const key of keys()) {
+                const mark = stored(key);
+                // Expired marks go for every reader of a shared browser, not only for this one.
+                if (!mark)
+                    remove(key);
+                else if (key.startsWith(prefix))
                     marks[key.slice(prefix.length)] = mark;
+            }
+            for (const [sessionId, mark] of refused) {
+                if (mark)
+                    marks[sessionId] = mark;
                 else
-                    storage.removeItem(key);
+                    delete marks[sessionId];
             }
             return marks;
         },
         write: (sessionId, mark) => {
-            if (mark)
-                memory.set(sessionId, mark);
-            else
-                memory.delete(sessionId);
             try {
+                if (!storage)
+                    throw new Error('no storage');
                 if (mark)
-                    storage?.setItem(prefix + sessionId, JSON.stringify(mark));
+                    storage.setItem(prefix + sessionId, JSON.stringify(mark));
                 else
-                    storage?.removeItem(prefix + sessionId);
+                    storage.removeItem(prefix + sessionId);
+                refused.delete(sessionId);
             }
-            catch { /* a full storage loses the mark, not the page */ }
+            catch {
+                refused.set(sessionId, mark);
+            }
         },
-        onOtherTab: (handler) => {
+        onOtherTab: (handler, onCleared) => {
             const listener = (event: StorageEvent) => {
-                if (event.storageArea === storage && event.key?.startsWith(prefix))
-                    handler(event.key.slice(prefix.length), parseMark(event.newValue));
+                if (event.storageArea !== storage)
+                    return;
+                if (event.key === null) {
+                    refused.clear();
+                    onCleared();
+                }
+                else if (event.key.startsWith(prefix)) {
+                    const sessionId = event.key.slice(prefix.length);
+                    refused.delete(sessionId);
+                    handler(sessionId, parseMark(event.newValue));
+                }
             };
             window.addEventListener('storage', listener);
             return () => window.removeEventListener('storage', listener);

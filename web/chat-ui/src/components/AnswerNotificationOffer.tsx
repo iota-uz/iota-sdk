@@ -25,7 +25,7 @@ export function AnswerNotificationOffer(props: { sessionId?: string }) {
         <div class="bichat-column bichat-offer" data-testid="bichat-notify-offer">
           <Show when={state() === 'ask'} fallback={<>
               <span>{t('BiChat.Signals.NotifyOn')}</span>
-              <button type="button" class="bichat-btn bichat-btn--quiet" onClick={() => notifications?.disable()} data-testid="bichat-notify-disable">{t('BiChat.Signals.NotifyDisable')}</button>
+              <button type="button" class="bichat-btn bichat-btn--quiet" onClick={() => notifications?.decline()} data-testid="bichat-notify-disable">{t('BiChat.Signals.NotifyDisable')}</button>
             </>}>
             <span>{t('BiChat.Signals.NotifyOffer')}</span>
             <span class="flex items-center gap-1">

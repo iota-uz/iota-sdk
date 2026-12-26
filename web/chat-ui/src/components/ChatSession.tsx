@@ -91,8 +91,15 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
     const activeSessionId = () => chat.session?.id ?? (chat.currentSessionId && chat.currentSessionId !== 'new' ? chat.currentSessionId : undefined);
 
     const signals = useAnswerSignals();
-    // A chat that failed to load has shown nothing, so its answer stays unread.
-    const shownSessionId = createMemo(() => chat.session || messaging.turns.length > 0 ? activeSessionId() : undefined);
+    // While a chat loads or after it failed to, the view holds the previous one or nothing: its answer stays unread.
+    const shownSessionId = createMemo(() => {
+        const id = chat.currentSessionId;
+        if (!id || id === 'new')
+            return undefined;
+        // A chat just created here is on the screen before the server has sent it back.
+        const shown = chat.session ? chat.session.id === id : messaging.turns.length > 0 && !chat.fetching && !chat.error;
+        return shown ? id : undefined;
+    });
     createEffect(on(shownSessionId, (id) => {
         if (id && signals)
             onCleanup(signals.show(id));

@@ -1,5 +1,5 @@
 /** Chat list of the sidebar: loading, paging, refresh after changes and row actions. */
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import type { ChatDataSource, Session } from '../types';
 import { localizedErrorDisplay, type RPCErrorDisplay } from '../utils/errorDisplay';
@@ -43,8 +43,7 @@ export function useSidebarSessions(options: SidebarSessionsOptions) {
             setState('sessions', reconcile(Array.isArray(result.sessions) ? result.sessions : [], { key: 'id' }));
             setHasMore(Boolean(result.hasMore));
             // A chat archived on another device would keep its mark with no row to open.
-            if (!result.hasMore)
-                signals?.keepOnly(state.sessions.map((session) => session.id));
+            signals?.reconcile(state.sessions.map((session) => session.id), !result.hasMore);
             setError(null);
         }
         catch (reason) {
@@ -106,6 +105,15 @@ export function useSidebarSessions(options: SidebarSessionsOptions) {
             setPollToken((value) => value + 1);
         }, MISSING_ACTIVE_DELAY_MS);
         onCleanup(() => clearTimeout(timer));
+    });
+    // An answer can arrive in a chat the list has not heard of, for example one created in another tab. Asked once per chat.
+    const requested = new Set<string>();
+    createEffect(() => {
+        const unknown = (signals?.unreadIds() ?? []).filter((id) => !requested.has(id) && !state.sessions.some((session) => session.id === id));
+        if (loading() || unknown.length === 0)
+            return;
+        unknown.forEach((id) => requested.add(id));
+        void untrack(refresh);
     });
     // The open chat shows the same title and pin state as its row.
     createEffect(() => {

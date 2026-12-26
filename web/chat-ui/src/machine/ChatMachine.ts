@@ -22,6 +22,7 @@ import { loadDebugMode, saveDebugMode } from "../utils/debugModeStorage";
 import { clearReasoningEffort, loadReasoningEffort, saveReasoningEffort, } from "../utils/reasoningEffortStorage";
 import { getSessionDebugUsage } from "../utils/debugTrace";
 import { announceRun } from "../utils/runEvents";
+import { storedOutcome } from "../utils/answerMarks";
 import { ARTIFACT_TOOL_NAMES, createPendingTurn, createCompactedSystemTurn, generateTempId, parseSlashCommand, readDebugLimits, readGlobalExtensions, readReasoningEffortOptions, type ParsedSlashCommand, } from "../context/chatHelpers";
 import type { ChatMachineConfig, ChatMachineState, SessionSnapshot, MessagingSnapshot, InputSnapshot, LastSendAttempt, } from "./types";
 import { deriveSessionSnapshot, deriveMessagingSnapshot, deriveInputSnapshot, deriveDebugMode, } from "./selectors";
@@ -265,6 +266,8 @@ export class ChatMachine {
             streamErrorRetryable: false,
         });
         this.state.session.currentSessionId = id;
+        // From the first notification on: until the fetch ends, the view still holds the previous chat.
+        this.state.session.fetching = Boolean(id && id !== "new");
         this._hydrateDebugModeForSession(id);
         this._notifySession();
         // Reset queue for new session
@@ -543,6 +546,7 @@ export class ChatMachine {
                 this._checkStreamStatusAndResumeOrPoll(fetchId);
             }
             else {
+                this._dropOtherSession(fetchId);
                 this._updateSession({ error: "Session not found", fetching: false });
             }
         })
@@ -557,12 +561,29 @@ export class ChatMachine {
                 return;
             }
             const normalized = normalizeRPCError(err, "Failed to load session");
+            this._dropOtherSession(fetchId);
             this._updateSession({
                 error: errorCauseText(err, this.translate, normalized.userMessage),
                 errorRetryable: normalized.retryable,
                 fetching: false,
             });
         });
+    }
+    /** A chat that failed to load must not leave the previous one on the screen under its name. */
+    private _dropOtherSession(sessionId: string): void {
+        if (this.state.session.session?.id === sessionId) {
+            return;
+        }
+        this._updateSession({ session: null });
+        this._updateMessaging({ turns: [], pendingQuestion: null });
+    }
+    /**
+     * Tells the answer signals that the view now holds the end of the run, so an answer or a
+     * failure the reader has already seen is not marked later.
+     */
+    private _announceShownOutcome(sessionId: string, runId?: string): void {
+        const { turns, pendingQuestion } = this.state.messaging;
+        announceRun(storedOutcome(turns, pendingQuestion) === "ready" ? "ended" : "failed", sessionId, runId);
     }
     /**
      * Sets turns from fetch, preserving pending user-only turns if server hasn't caught up.
@@ -681,6 +702,7 @@ export class ChatMachine {
                         if (this.state.session.currentSessionId === sessionId &&
                             result) {
                             this._setTurnsFromFetch(result.turns, result.pendingQuestion ?? null);
+                            this._announceShownOutcome(sessionId);
                             onRecovered?.();
                         }
                     })
@@ -704,6 +726,7 @@ export class ChatMachine {
         const epoch = this.viewEpoch;
         this._updateMessaging({ isStreaming: true });
         let accumulatedContent = "";
+        let runFailed = false;
         try {
             let terminalError: Error | null = null;
             await this.dataSource.resumeStream!(sessionId, runId, (chunk) => {
@@ -731,6 +754,7 @@ export class ChatMachine {
                     this._handleToolEnd(chunk.tool);
                 }
                 else if (chunk.type === "error") {
+                    runFailed = chunk.errorSource !== "transport";
                     terminalError =
                         chunk.errorSource === "transport"
                             ? new ResumeTransportError(chunk.error || "Stream error")
@@ -758,6 +782,9 @@ export class ChatMachine {
                     streamError: normalized.userMessage,
                     streamErrorRetryable: normalized.retryable,
                 });
+                if (runFailed) {
+                    announceRun("failed", sessionId, runId);
+                }
             }
             throw err;
         }
@@ -799,9 +826,10 @@ export class ChatMachine {
             await this._runResumeStream(sessionId, runId);
         }
         catch (err) {
-            if (this.disposed ||
-                !this._isCurrentEpoch(epoch) ||
-                (err instanceof Error && err.name === "AbortError")) {
+            if (this.disposed || !this._isCurrentEpoch(epoch)) {
+                return;
+            }
+            if (err instanceof Error && err.name === "AbortError") {
                 return;
             }
             console.warn("[ChatMachine] resumeStream failed, switching to status polling fallback:", err);
@@ -816,6 +844,9 @@ export class ChatMachine {
                 const synced = await this._syncSessionFromServer(sessionId, true, epoch).catch(() => false);
                 if (!this._isCurrentEpoch(epoch))
                     return;
+                if (synced) {
+                    this._announceShownOutcome(sessionId, runId);
+                }
                 if (synced && err instanceof ResumeTransportError) {
                     clearRecoveredTransportError();
                 }
@@ -1023,7 +1054,7 @@ export class ChatMachine {
         }
         this._updateMessaging({ turns: [...prevTurns.slice(0, idx), tempTurn] });
     }
-    private async _resolveSendSession(currentSessionId: string | undefined, debugMode: boolean): Promise<{
+    private async _resolveSendSession(currentSessionId: string | undefined, debugMode: boolean, epoch: number): Promise<{
         activeSessionId: string | undefined;
         shouldNavigateAfter: boolean;
     }> {
@@ -1034,6 +1065,11 @@ export class ChatMachine {
             if (result) {
                 const createdSessionID = result.id;
                 activeSessionId = createdSessionID;
+                // The reader can leave before the answer: the list must already know the chat.
+                this._notifySessionsUpdated("session_created", createdSessionID);
+                if (!this._isCurrentEpoch(epoch)) {
+                    return { activeSessionId, shouldNavigateAfter };
+                }
                 this._updateSession({ currentSessionId: createdSessionID });
                 if (debugMode) {
                     this._setDebugModeForSession(createdSessionID, true);
@@ -1113,6 +1149,10 @@ export class ChatMachine {
                 this._handleToolEnd(chunk.tool);
             }
             else if (chunk.type === "error") {
+                // After a lost connection the run goes on, and its answer is still to come.
+                if (chunk.errorSource !== "transport") {
+                    announceRun("failed", createdSessionId || activeSessionId, currentRunId);
+                }
                 throw new Error(chunk.error || "Stream error");
             }
             else if (chunk.type === "interrupt") {
@@ -1345,7 +1385,11 @@ export class ChatMachine {
         let shouldDrainQueue = true;
         let partialAssistantContent = "";
         try {
-            const { activeSessionId, shouldNavigateAfter } = await this._resolveSendSession(curSessionId, curDebugMode);
+            const { activeSessionId, shouldNavigateAfter } = await this._resolveSendSession(curSessionId, curDebugMode, epoch);
+            // The reader opened another chat while this one was being created: its view is not ours to change.
+            if (!this._isCurrentEpoch(epoch)) {
+                return;
+            }
             // Lock: prevent fetch-session from clobbering state
             this.sendingSessionId = activeSessionId || null;
             const { createdSessionId, sessionFetched, stopped } = await this._runSendStream({

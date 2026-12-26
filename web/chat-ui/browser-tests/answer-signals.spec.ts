@@ -3,7 +3,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 const TITLE = 'chat-ui gallery';
 const NOTES = 'fixture.notifications';
 declare global {
- interface Window { answers: { subscriptions: number; active(): Record<string, string>; finish(id: string, status?: string): void; colleague(id: string): void }; setHidden(hidden: boolean): void }
+ interface Window { answers: { subscriptions: number; stopped: string[]; active(): Record<string, string>; chat(id: string, state: string): void; finish(id: string, status?: string): void; colleague(id: string): void }; setHidden(hidden: boolean): void }
 }
 
 /** Headless pages are always visible and have no notifications, so both are replaced. Every tab records into one list. */
@@ -28,6 +28,10 @@ async function prepare(context: BrowserContext, answer: NotificationPermission |
 const notes = (page: Page): Promise<Array<Record<string, unknown>>> => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), NOTES);
 const finish = (page: Page, id: string, status?: string) => page.evaluate(([session, value]) => window.answers.finish(session!, value), [id, status] as const);
 const hide = (page: Page, hidden: boolean) => page.evaluate(value => window.setHidden(value), hidden);
+const chat = (page: Page, id: string, state: string) => page.evaluate(([session, value]) => window.answers.chat(session, value), [id, state] as const);
+const subscriptions = (page: Page) => page.evaluate(() => window.answers.subscriptions);
+/** A mark left by an earlier visit. */
+const seed = (page: Page, id: string, mark: object = {}) => page.evaluate(([session, value]) => localStorage.setItem(`bichat.answer.t.1.${session}`, JSON.stringify({ state: 'unread', runId: 'r', at: Date.now(), outcome: 'ready', ...value })), [id, mark] as const);
 const row = (page: Page, id: string) => page.getByTestId(`sidebar-session-${id}`);
 const mark = (page: Page, id: string) => page.getByTestId(`sidebar-session-unread-${id}`);
 const marks = (page: Page) => page.locator('[data-testid^=sidebar-session-unread-]');
@@ -143,16 +147,135 @@ test('a failure found without the live channel is not called an answer', async (
  await expect(mark(page, 's1')).toHaveAttribute('aria-label', 'Ответ прервался');
 });
 
-test('a chat that fails to load keeps its mark', async ({ page, context }) => {
+for (const from of ['the address', 'another chat', 'a new chat with a question'] as const) {
+ test(`a chat that fails to load keeps its mark: opened from ${from}`, async ({ page, context }) => {
+  await prepare(context);
+  await open(page, 'screen=chat&session=s3&signals=1');
+  await seed(page, 's1');
+  await chat(page, 's1', 'broken');
+  await open(page, from === 'the address' ? 'screen=chat&session=s1&signals=1' : from === 'another chat' ? 'screen=chat&session=s2&signals=1' : 'screen=welcome&signals=1');
+  await expect(mark(page, 's1')).toBeVisible();
+  if (from === 'a new chat with a question') await ask(page, 'new-1');
+  if (from === 'another chat') await expect(page.getByTestId('bichat-message-list')).toBeVisible();
+  if (from !== 'the address') await row(page, 's1').click();
+  await expect(page.getByRole('alert').first()).toContainText('Не удалось открыть чат');
+  // Falsely green if a click never clears marks: the first test of this file opens a chat that loads.
+  await expect(mark(page, 's1')).toBeVisible();
+  // The previous chat must not stay on the screen under the name of this one.
+  await expect(page.locator('.bichat-composer-input')).toHaveCount(0);
+ });
+}
+
+test('an answer that ends while the next chat is still loading is marked', async ({ page, context }) => {
  await prepare(context);
- await open(page, 'screen=chat&signals=1&broken=s1');
- await page.evaluate(() => localStorage.setItem('bichat.answer.t.1.s1', JSON.stringify({ state: 'unread', runId: 'r', at: Date.now(), outcome: 'ready' })));
- await open(page, 'screen=chat&session=s2&signals=1&broken=s1');
+ await open(page);
+ await chat(page, 's2', 'slow');
+ await ask(page);
+ await row(page, 's2').click();
+ await finish(page, 's1');
+ // Falsely green if s2 has loaded: the fixture never answers for it.
  await expect(mark(page, 's1')).toBeVisible();
+});
+
+test('a new chat left before its first answer is in the list and gets the mark', async ({ page, context }) => {
+ await prepare(context);
+ await open(page, 'screen=welcome&signals=1');
+ const other = await context.newPage();
+ await open(other, 'screen=chat&session=s3&signals=1');
+ await ask(page, 'new-1');
+ await expect(row(page, 'new-1')).toBeVisible();
+ // Falsely green if the other tab has read its list again for another reason: it must not know the chat yet.
+ await expect(row(other, 'new-1')).toHaveCount(0);
+ await row(page, 's2').click();
+ await finish(page, 'new-1');
+ await expect(mark(page, 'new-1')).toBeVisible();
+ await expect(mark(other, 'new-1')).toBeVisible();
+ await row(page, 'new-1').click();
+ await expect(marks(page)).toHaveCount(0);
+});
+
+test('a storage that takes no writes still ends the wait and shows the mark', async ({ page, context }) => {
+ await prepare(context);
+ await context.addInitScript(() => {
+  const write = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) { if (key.startsWith('bichat.')) throw new DOMException('full', 'QuotaExceededError'); write.call(this, key, value); };
+ });
+ await open(page);
+ await ask(page);
+ await row(page, 's2').click();
+ await expect.poll(() => subscriptions(page)).toBe(1);
+ await finish(page, 's1');
+ await expect(mark(page, 's1')).toBeVisible();
+ expect(await subscriptions(page)).toBe(0);
  await row(page, 's1').click();
- await expect(page.getByRole('alert').first()).toBeVisible();
- // Falsely green if a click never clears marks: the first test of this file opens a chat that loads.
+ await expect(marks(page)).toHaveCount(0);
+ // Falsely green if the writes went through after all.
+ expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('bichat.')))).toEqual([]);
+});
+
+for (const [state, label] of [['question', 'Новый ответ'], ['resume-failed', 'Ответ прервался'], ['empty', 'Ответ прервался'], ['gone', null], ['denied', null]] as const) {
+ test(`without the live channel a chat found as ${state} ${label ? `reads «${label}»` : 'is no longer waited for'}`, async ({ page, context }) => {
+  await prepare(context);
+  await page.clock.install();
+  await open(page, 'screen=chat&signals=down');
+  await ask(page);
+  await row(page, 's2').click();
+  await chat(page, 's1', state);
+  await finish(page, 's1');
+  // Falsely green if the wait never began: the entry must be there before the check.
+  const waits = () => page.evaluate(() => localStorage.getItem('bichat.answer.t.1.s1')?.includes('waiting') ?? false);
+  expect(await waits()).toBe(true);
+  await page.clock.runFor(25_000);
+  await expect.poll(waits).toBe(false);
+  if (label) await expect(mark(page, 's1')).toHaveAttribute('aria-label', label);
+  else await expect(marks(page)).toHaveCount(0);
+ });
+}
+
+test('an error the reader has seen is not marked after they leave', async ({ page, context }) => {
+ await prepare(context);
+ await page.clock.install();
+ await open(page, 'screen=chat&signals=down');
+ await ask(page);
+ await finish(page, 's1', 'cancelled');
+ await expect(page.getByTestId('bichat-message-list').getByRole('alert')).toBeVisible();
+ await row(page, 's2').click();
+ await page.clock.runFor(45_000);
+ // Falsely green if nothing is ever marked without the channel: 'answers are found without the live channel' covers it.
+ await expect(marks(page)).toHaveCount(0);
+});
+
+test('marks of chats that are gone are dropped although the list is not complete', async ({ page, context }) => {
+ await prepare(context);
+ await open(page, 'screen=chat&session=s3&signals=1&more=1');
+ const old = { at: Date.now() - 10 * 60_000 };
+ await seed(page, 'far-gone', old);
+ await seed(page, 's2', old);
+ await chat(page, 'far-gone', 'gone');
+ // Another reader of this browser, whose mark has expired, and one whose mark has not.
+ await page.evaluate(day => {
+  localStorage.setItem('bichat.answer.t.2.a', JSON.stringify({ state: 'unread', runId: 'r', at: Date.now() - 20 * day }));
+  localStorage.setItem('bichat.answer.t.2.b', JSON.stringify({ state: 'unread', runId: 'r', at: Date.now() - day }));
+ }, 86_400_000);
+ await open(page, 'screen=chat&session=s3&signals=1&more=1');
+ // Falsely green if every mark goes: s2 is in the list and keeps its own.
+ await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('bichat.answer.')).sort())).toEqual(['bichat.answer.t.1.s2', 'bichat.answer.t.2.b']);
+ await expect(mark(page, 's2')).toBeVisible();
+ await page.evaluate(() => window.dispatchEvent(new CustomEvent('bichat:sessions-updated', { detail: { reason: 'deleted', sessionId: 's2' } })));
+ await expect(page).toHaveTitle(TITLE);
+});
+
+test('clearing the storage in another tab clears the marks here', async ({ page, context }) => {
+ await prepare(context);
+ await open(page, 'screen=chat&session=s3&signals=1');
+ await seed(page, 's1');
+ await page.reload();
+ // Falsely green without the mark before the clearing.
  await expect(mark(page, 's1')).toBeVisible();
+ const other = await context.newPage();
+ await other.goto('/erp.html');
+ await other.evaluate(() => localStorage.clear());
+ await expect(marks(page)).toHaveCount(0);
 });
 
 test('a failed answer says that it was interrupted', async ({ page, context }) => {

@@ -1,5 +1,5 @@
-/** What the open chat knows about an answer first: it was asked for, it arrived, or the reader stopped it. */
-export type RunPhase = 'started' | 'ended' | 'stopped';
+/** What the open chat knows about an answer first: it was asked for, it arrived, it failed, or the reader stopped it. */
+export type RunPhase = 'started' | 'ended' | 'failed' | 'stopped';
 export interface RunEventDetail {
     phase: RunPhase;
     sessionId: string;

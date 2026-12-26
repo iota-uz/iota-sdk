@@ -9,10 +9,12 @@ import { type JSX, createContext, createEffect, createMemo, createSignal, on, on
 import type { ChatDataSource } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 import { useIotaContext } from './IotaContext';
-import { createAnswerMarkStore, type AnswerMark, type AnswerOutcome } from '../utils/answerMarks';
+import { createAnswerMarkStore, storedOutcome, type AnswerMark, type AnswerOutcome } from '../utils/answerMarks';
+import { isPermissionDeniedError } from '../utils/errorDisplay';
 import { onRun } from '../utils/runEvents';
 import { readStored, writeStored } from '../utils/localStorage';
-export type AnswerNotificationState = 'unsupported' | 'ask' | 'on' | 'declined';
+/** blocked: the reader forbade notifications for this site in the browser, and only the browser can allow them again. */
+export type AnswerNotificationState = 'unsupported' | 'blocked' | 'ask' | 'on' | 'declined';
 export interface AnswerSignals {
     /** How the answer nobody opened yet ended, or undefined when there is none. */
     unread: (sessionId: string) => AnswerOutcome | undefined;
@@ -22,15 +24,16 @@ export interface AnswerSignals {
     waitingSince: (sessionId: string) => number | undefined;
     /** The chat on the screen. Returns a function to call when it leaves the screen. */
     show: (sessionId: string) => () => void;
-    /** Drops the marks of chats that are missing from the complete list. */
-    keepOnly: (sessionIds: string[]) => void;
+    /** Chats with an answer nobody opened yet. */
+    unreadIds: () => string[];
+    /** Drops the marks of chats that are gone. An incomplete list proves nothing, so the missing ones are looked up. */
+    reconcile: (sessionIds: string[], complete: boolean) => void;
     notifications: {
         state: () => AnswerNotificationState;
         /** Asks the browser for permission, so call it only from a click. */
         enable: () => Promise<void>;
+        /** Turns notifications off; the chat does not offer them again. */
         decline: () => void;
-        /** Turns notifications off and lets the chat offer them again. */
-        disable: () => void;
     };
 }
 export interface AnswerSignalsProviderProps {
@@ -66,7 +69,9 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
     const { t } = useTranslation();
     const { user, tenant } = useIotaContext();
     const scope = `${tenant?.id ?? ''}.${user?.id ?? ''}`;
-    const store = createAnswerMarkStore(`bichat.answer.${scope}.`);
+    const store = createAnswerMarkStore(scope);
+    let disposed = false;
+    onCleanup(() => { disposed = true; });
     const [marks, setMarks] = createSignal(store.all());
     const [visible, setVisible] = createSignal(document.visibilityState === 'visible');
     const [shown, setShown] = createSignal<{ sessionId: string }>();
@@ -103,8 +108,8 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
             if (outcome)
                 finish(sessionId, runId, outcome);
         }
-        else if (phase === 'ended')
-            finish(sessionId, runId, 'ready');
+        else if (phase === 'ended' || phase === 'failed')
+            finish(sessionId, runId, phase === 'ended' ? 'ready' : 'interrupted');
         else if (phase === 'stopped' && store.read(sessionId)?.state === 'waiting')
             put(sessionId, undefined);
     }));
@@ -112,18 +117,27 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
         reflect(sessionId, mark);
         if (mark?.state === 'unread' && !mark.told)
             void notify(sessionId, mark.runId);
-    }));
+    }, () => setMarks({})));
+    /** The chat as the server has it; null when it is deleted or closed to the reader, undefined when nobody can tell now. */
+    const lookUp = (sessionId: string) => props.dataSource.fetchSession(sessionId).catch((reason) => isPermissionDeniedError(reason) ? null : undefined);
     /** Finds answers that ended while the page was closed or the channel was down. */
     const check = async () => {
         const waiting = Object.entries(marks()).filter(([, mark]) => mark.state === 'waiting' && Date.now() - mark.at > CHECK_MIN_AGE_MS);
         await Promise.all(waiting.map(async ([sessionId, mark]) => {
-            const status = await props.dataSource.getStreamStatus?.(sessionId).catch(() => null);
-            if (!status || status.active)
+            if (!props.dataSource.getStreamStatus)
+                return;
+            // No status can mean a lost connection, but also a chat that is gone.
+            const status = await props.dataSource.getStreamStatus(sessionId).catch(() => null);
+            if (status?.active)
                 return;
             // The status does not say how the run ended, the conversation does.
-            const chat = await props.dataSource.fetchSession(sessionId).catch(() => null);
-            if (chat)
-                finish(sessionId, mark.runId, chat.pendingQuestion || chat.turns.at(-1)?.assistantTurn ? 'ready' : 'interrupted');
+            const chat = await lookUp(sessionId);
+            if (disposed)
+                return;
+            if (chat === null && store.read(sessionId)?.runId === mark.runId)
+                put(sessionId, undefined);
+            else if (chat && status)
+                finish(sessionId, mark.runId, storedOutcome(chat.turns, chat.pendingQuestion));
         }));
     };
     const waiting = createMemo(() => Object.values(marks()).some((mark) => mark.state === 'waiting'));
@@ -166,7 +180,7 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
         };
         const onSessions = (event: Event) => {
             const detail = (event as CustomEvent<{ reason?: string; sessionId?: string } | null>).detail;
-            if (detail?.sessionId && detail.reason === 'archived')
+            if (detail?.sessionId && (detail.reason === 'archived' || detail.reason === 'deleted'))
                 put(detail.sessionId, undefined);
         };
         document.addEventListener('visibilitychange', onVisibility);
@@ -211,28 +225,30 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
         writeStored(preferenceKey, value);
     };
     const onPreference = (event: StorageEvent) => {
-        if (event.key === preferenceKey)
+        if (event.key === preferenceKey || event.key === null)
             setPreference(event.newValue);
     };
     window.addEventListener('storage', onPreference);
     onCleanup(() => window.removeEventListener('storage', onPreference));
     const notificationState = (): AnswerNotificationState => {
-        if (permission() === 'denied')
+        if (!notificationsSupported())
             return 'unsupported';
+        if (permission() === 'denied')
+            return 'blocked';
         if (preference() === 'declined')
             return 'declined';
         return preference() === 'on' && permission() === 'granted' ? 'on' : 'ask';
     };
     const open = new Map<string, Notification>();
     /** True in exactly one tab for each answer. */
-    const claim = (sessionId: string, runId: string) => navigator.locks.request(`bichat.answer.${runId}`, async () => {
+    const claim = async (sessionId: string, runId: string) => navigator.locks.request(`bichat.answer.${runId}`, async () => {
         const mark = store.read(sessionId);
         if (mark?.state !== 'unread' || mark.runId !== runId || mark.told)
             return false;
         put(sessionId, { ...mark, told: true });
         await wait(CLAIM_SETTLE_MS);
         return true;
-    });
+    }).catch(() => false);
     const notify = async (sessionId: string, runId: string) => {
         if (notificationState() !== 'on')
             return;
@@ -240,7 +256,7 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
         const onScreen = visible();
         if (!onScreen)
             await wait(NOTIFY_DELAY_MS);
-        if (!await claim(sessionId, runId) || onScreen || visible() || notificationState() !== 'on')
+        if (!await claim(sessionId, runId) || disposed || onScreen || visible() || notificationState() !== 'on')
             return;
         const mark = store.read(sessionId);
         // Another tab may have opened the chat while this one waited for its turn.
@@ -248,14 +264,27 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
             return;
         // No chat title: it is made from the question and can name a customer.
         const kind = mark.outcome === 'interrupted' ? 'NotificationInterrupted' : 'Notification';
-        const notification = new Notification(t(`BiChat.Signals.${kind}Title`), { body: t(`BiChat.Signals.${kind}Body`), tag: runId });
+        let notification: Notification;
+        try {
+            notification = new Notification(t(`BiChat.Signals.${kind}Title`), { body: t(`BiChat.Signals.${kind}Body`), tag: runId });
+        }
+        catch {
+            // Some embedded browsers have the constructor and refuse it. The marks still tell the reader.
+            return;
+        }
         notification.onclick = () => {
             window.focus();
             props.onOpenSession(sessionId);
             notification.close();
         };
+        notification.onclose = () => {
+            if (open.get(sessionId) === notification)
+                open.delete(sessionId);
+        };
         open.set(sessionId, notification);
     };
+    // A click would lead to a chat page that is no longer there.
+    onCleanup(() => open.forEach((notification) => notification.close()));
     createEffect(() => {
         const current = marks();
         for (const [sessionId, notification] of open) {
@@ -266,6 +295,8 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
         }
     });
 
+    /** The list is read every few seconds, a chat outside it once per page. */
+    const lookedUp = new Set<string>();
     const signals: AnswerSignals = {
         unread: (sessionId) => {
             const mark = marks()[sessionId];
@@ -284,22 +315,34 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
             setShown(current);
             return () => { setShown((value) => value === current ? undefined : value); };
         },
-        keepOnly: (sessionIds) => {
+        unreadIds: () => unread().map(([sessionId]) => sessionId),
+        reconcile: (sessionIds, complete) => {
             const known = new Set(sessionIds);
             for (const [sessionId, mark] of unread()) {
-                if (!known.has(sessionId) && Date.now() - mark.at > LIST_LAG_MS)
+                if (known.has(sessionId) || Date.now() - mark.at < LIST_LAG_MS)
+                    continue;
+                if (complete)
                     put(sessionId, undefined);
+                else if (!lookedUp.has(sessionId)) {
+                    lookedUp.add(sessionId);
+                    void lookUp(sessionId).then((chat) => {
+                        if (!disposed && (chat === null || chat?.session.status === 'archived'))
+                            put(sessionId, undefined);
+                    });
+                }
             }
         },
         notifications: {
             state: notificationState,
             enable: async () => {
-                const result = await Notification.requestPermission();
-                setPermission(result);
-                savePreference(result === 'granted' ? 'on' : 'declined');
+                try {
+                    await Notification.requestPermission();
+                }
+                catch { /* the permission below says what came of it */ }
+                setPermission(currentPermission());
+                savePreference(permission() === 'granted' ? 'on' : 'declined');
             },
             decline: () => savePreference('declined'),
-            disable: () => savePreference('ask'),
         },
     };
     return (<AnswerSignalsContext.Provider value={signals}>
