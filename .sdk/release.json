@@ -1,0 +1,26 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Redesign account settings and support self-service enrollment, verified method changes, policy-aware disablement and recovery code rotation using SDK two-factor authentication."
+    },
+    {
+      "bump": "minor",
+      "summary": "Let Core applications filter profile and two-factor contacts, configure enrollment methods, and supply an OTP sender for delivery and resends."
+    },
+    {
+      "bump": "minor",
+      "summary": "Lens tables can sort columns into sections and hold some back by default (InGroup, HiddenByDefault), and wide tables get a column menu that remembers the reader's choice. Table headings, bar cells, stat cards, tab groups, legends, bar charts and heatmaps are redrawn to stay tidy with long names, large, tiny, zero and negative figures, one or many rows, and narrow cards. Opening a record is an eye icon instead of words, and a menu taller than the screen scrolls inside it instead of running past the edge. The figures of one metric strip share a size, a figure is never broken across lines, and Uzbek numbers and dates are written correctly in browsers without Uzbek locale data. Titles, metric names and section headings are sentence case. The bar of a table column is a tint behind its figure, the fraction of a long amount steps back, and drill marks appear on hover. A table's search stands in its header and, like the filter and legend searches, now answers while typing. A pie or ring with a legend leaves the names, amounts and shares to it and states its total once. A tab group's name and switch share a line when both fit, and a category axis names every category that fits. A time axis names each month once and puts it under its own point in every time zone."
+    },
+    {
+      "bump": "minor",
+      "summary": "Breaking: remove the legacy session dual-read (HTTP_SESSION_LEGACYTOKENS, session.Config.LegacyTokens, persistence.WithLegacyTokens, persistence.SessionRepositoryOption). The session repository looks sessions up by hash only. A host that withheld changes-1796700000.sql must finish the contract step on v0.73 before upgrading. iota-uz/erp (v0.72.1) must hash its stored tokens and complete the contract step on v0.73 before it upgrades to this release."
+    },
+    {
+      "bump": "patch",
+      "summary": "The two-factor code field takes focus again on open, the recovery page says each code works once, and the business history matrix lists the two-factor events."
+    }
+  ],
+  "source": "69a10e66e058dfc77db6d9d623357d0ddc1a297c",
+  "version": "0.75.0"
+}
