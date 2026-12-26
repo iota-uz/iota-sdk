@@ -26,7 +26,7 @@ import { storedOutcome } from "../utils/answerMarks";
 import { ARTIFACT_TOOL_NAMES, createPendingTurn, createCompactedSystemTurn, generateTempId, parseSlashCommand, readDebugLimits, readGlobalExtensions, readReasoningEffortOptions, type ParsedSlashCommand, } from "../context/chatHelpers";
 import type { ChatMachineConfig, ChatMachineState, SessionSnapshot, MessagingSnapshot, InputSnapshot, LastSendAttempt, } from "./types";
 import { deriveSessionSnapshot, deriveMessagingSnapshot, deriveInputSnapshot, deriveDebugMode, } from "./selectors";
-import { applyTurnLifecycleForPendingQuestion, isOpenQuestionStatus, pendingQuestionFromInterrupt, } from "./hitlLifecycle";
+import { applyTurnLifecycleForPendingQuestion, isOpenQuestionStatus, pendingQuestionFromInterrupt, shouldPromptForHumanInput, } from "./hitlLifecycle";
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -38,6 +38,8 @@ const RUN_MARKER_PREFIX = "bichat.run.";
 /** Interval (ms) for polling stream status when another tab has an active generation. */
 const PASSIVE_POLL_INTERVAL_MS = 2000;
 const STOPPED_RUN_POLL_MS = 300;
+/** How long a stopped question may stay locked while the server does not confirm the stop. */
+const STOPPED_RUN_LIMIT_MS = 15000;
 function getRunMarkerKey(sessionId: string): string {
     return `${RUN_MARKER_PREFIX}${sessionId}`;
 }
@@ -86,7 +88,6 @@ export class ChatMachine {
     private state: ChatMachineState;
     // ── Refs (mutable, no subscription) ─────────────────────────────────────
     private abortController: AbortController | null = null;
-    private stopRequest: Promise<void> | undefined;
     private lastSendAttempt: LastSendAttempt | null = null;
     /** Prevents fetchSession effect from clobbering state while stream is active. */
     private sendingSessionId: string | null = null;
@@ -674,7 +675,7 @@ export class ChatMachine {
             }
             else {
                 this._updateMessaging({ generationInProgress: true });
-                this._startPassivePolling(sessionId);
+                this._startPassivePolling(sessionId, status.runId);
             }
         })
             .catch(() => {
@@ -689,14 +690,16 @@ export class ChatMachine {
             this.passivePollingId = null;
         }
     }
-    private _startPassivePolling(sessionId: string, onRecovered?: () => void): void {
+    private _startPassivePolling(sessionId: string, runId: string | undefined, onRecovered?: () => void): void {
         this._stopPassivePolling();
         const epoch = this.viewEpoch;
+        let observedRunId = runId;
         // setSessionId and dispose stop the timer; the requests already sent are dropped by the epoch.
         this.passivePollingId = setInterval(() => {
             this.dataSource
                 .getStreamStatus?.(sessionId)
                 .then((status) => {
+                observedRunId = status?.active && status.runId ? status.runId : observedRunId;
                 if (!status?.active && this._isCurrentEpoch(epoch)) {
                     this._stopPassivePolling();
                     this._updateMessaging({ generationInProgress: false });
@@ -705,7 +708,8 @@ export class ChatMachine {
                         .then((result) => {
                         if (this._isCurrentEpoch(epoch) && result) {
                             this._setTurnsFromFetch(result.turns, result.pendingQuestion ?? null);
-                            this._announceShownOutcome(sessionId);
+                            // Without the run, a newer one asked in another tab would count as finished.
+                            this._announceShownOutcome(sessionId, observedRunId);
                             onRecovered?.();
                         }
                     })
@@ -864,26 +868,52 @@ export class ChatMachine {
                 loading: false,
                 generationInProgress: true,
             });
-            this._startPassivePolling(sessionId, () => {
+            this._startPassivePolling(sessionId, status?.runId ?? runId, () => {
                 const answered = isAnswered(err);
                 onPolled?.(answered);
             });
             return false;
         }
     }
-    /** The server reopens a question once its stopped run has ended. Read earlier, the question still looks submitted and locks the composer. */
+    /**
+     * The server reopens a question once its stopped run has ended; until then the question looks submitted and
+     * locks the composer. A missing status says nothing about the run, so the question itself decides. Without a
+     * confirmation in time it opens here: sent again, the same answer joins a run that is still active.
+     */
     private async _reopenStoppedQuestion(sessionId: string, epoch: number): Promise<void> {
-        const status = this.state.messaging.pendingQuestion?.status;
-        if (status !== "ANSWER_SUBMITTED" && status !== "REJECT_SUBMITTED") {
+        const submitted = () => {
+            const status = this.state.messaging.pendingQuestion?.status;
+            return status === "ANSWER_SUBMITTED" || status === "REJECT_SUBMITTED";
+        };
+        if (!submitted()) {
             return;
         }
-        await this.stopRequest;
-        while (this._isCurrentEpoch(epoch) &&
-            (await this.dataSource.getStreamStatus?.(sessionId).catch(() => null))?.active) {
-            await new Promise((resolve) => setTimeout(resolve, STOPPED_RUN_POLL_MS));
+        const deadline = Date.now() + STOPPED_RUN_LIMIT_MS;
+        for (let delay = STOPPED_RUN_POLL_MS; Date.now() < deadline; delay = Math.min(delay * 2, PASSIVE_POLL_INTERVAL_MS)) {
+            const status = await this.dataSource.getStreamStatus?.(sessionId).catch(() => null);
+            if (!status?.active && this._isCurrentEpoch(epoch)) {
+                const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), deadline - Date.now()));
+                const chat = await Promise.race([this.dataSource.fetchSession(sessionId).catch(() => null), late]);
+                if (chat && this._isCurrentEpoch(epoch)) {
+                    this._updateSession({ session: chat.session });
+                    this._setTurnsFromFetch(chat.turns, chat.pendingQuestion || null);
+                }
+            }
+            if (!this._isCurrentEpoch(epoch) || !submitted()) {
+                return;
+            }
+            await new Promise((resolve) => setTimeout(resolve, delay));
         }
-        if (this._isCurrentEpoch(epoch)) {
-            await this._syncSessionFromServer(sessionId, true, epoch).catch(() => false);
+        const question = this.state.messaging.pendingQuestion;
+        if (this._isCurrentEpoch(epoch) && question && submitted()) {
+            const pendingQuestion: PendingQuestion = {
+                ...question,
+                status: question.status === "REJECT_SUBMITTED" ? "REJECT_RESUME_FAILED" : "ANSWER_RESUME_FAILED",
+            };
+            this._updateMessaging({
+                pendingQuestion,
+                turns: applyTurnLifecycleForPendingQuestion(this.state.messaging.turns, pendingQuestion),
+            });
         }
     }
     // =====================================================================
@@ -927,7 +957,7 @@ export class ChatMachine {
                 clearRunMarker(sessionId);
                 announceRun("stopped", sessionId);
                 if (this.dataSource.stopGeneration) {
-                    this.stopRequest = this.dataSource.stopGeneration(sessionId).catch(() => {
+                    this.dataSource.stopGeneration(sessionId).catch(() => {
                         // Non-fatal; local abort still stops the stream
                     });
                 }
@@ -1357,7 +1387,7 @@ export class ChatMachine {
         }
         if (status?.active) {
             this._updateMessaging({ generationInProgress: true });
-            this._startPassivePolling(sessionId);
+            this._startPassivePolling(sessionId, status.runId);
             this._updateInput({ inputError: "BiChat.Slash.ErrorAnswerInProgress" });
             return false;
         }
@@ -1745,7 +1775,9 @@ export class ChatMachine {
                     if (!this._isCurrentEpoch(epoch)) {
                         return;
                     }
-                    if (!this.state.messaging.generationInProgress) {
+                    // A question that is open again stays as it is: read once more, it could lock the composer anew.
+                    if (!this.state.messaging.generationInProgress &&
+                        !shouldPromptForHumanInput(this.state.messaging.pendingQuestion?.status)) {
                         const fetchResult = await this.dataSource.fetchSession(curSessionId);
                         if (!this._isCurrentEpoch(epoch)) {
                             return;
@@ -1834,7 +1866,9 @@ export class ChatMachine {
                     if (!this._isCurrentEpoch(epoch)) {
                         return;
                     }
+                    // A question that is open again stays as it is: read once more, it could lock the composer anew.
                     if (!this.state.messaging.generationInProgress &&
+                        !shouldPromptForHumanInput(this.state.messaging.pendingQuestion?.status) &&
                         curSessionId !== "new") {
                         const fetchResult = await this.dataSource.fetchSession(curSessionId);
                         if (!this._isCurrentEpoch(epoch)) {
