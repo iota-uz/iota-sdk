@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "patch",
+      "summary": "Lens: on a mid-width tab card a panel's controls or total no longer squeeze the card title to nothing, and KPI cells honour a host minimum height set with --lens-metric-cell-min-height (a plain min-height is ignored on the subgrid cells)."
+    }
+  ],
+  "source": "bb4c906c012967bbe863c76022306af585c78f72",
+  "version": "0.75.2"
+}
