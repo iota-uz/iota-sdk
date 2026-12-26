@@ -41,7 +41,7 @@ function WelcomeContent(props: WelcomeContentProps) {
         <For each={prompts()}>{(prompt, index) => (<li>
             <button type="button" onClick={() => props.onPromptSelect?.(prompt.text)} disabled={props.disabled} class="bichat-prompt">
               <span class={`bichat-tile bichat-tint bichat-tone-${PROMPT_TONES[index() % PROMPT_TONES.length]}`}><Dynamic component={prompt.icon} size={16}/></span>
-              <span class="min-w-0 self-center">
+              <span class="bichat-prompt-text">
                 <span class="bichat-text block">{prompt.text}</span>
                 <Show when={prompt.category}><span class="bichat-meta block">{prompt.category}</span></Show>
               </span>

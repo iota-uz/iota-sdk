@@ -636,6 +636,8 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-prompts { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
 .bichat-prompt { display: flex; width: 100%; height: 100%; align-items: flex-start; gap: 0.625rem; padding: 0.625rem 0.75rem; border: 1px solid var(--bichat-color-border); border-radius: var(--bichat-radius-lg); background-color: var(--bichat-color-surface); color: var(--bichat-color-text); font: inherit; font-size: 0.8125rem; line-height: 1.25rem; text-align: left; cursor: pointer; transition: border-color 120ms ease-out, background-color 120ms ease-out; }
 .bichat-prompt > svg { flex-shrink: 0; margin-top: 0.125rem; color: var(--bichat-color-text-muted); }
+/* One line sits level with the icon; several lines start at its top. */
+.bichat-prompt-text { display: flex; min-width: 0; min-height: 1.75rem; flex-direction: column; justify-content: center; }
 .bichat-prompt:hover { border-color: var(--bichat-color-border-strong); background-color: var(--bichat-color-bg-subtle); }
 .bichat-prompt:disabled { cursor: not-allowed; opacity: 0.55; }
 
