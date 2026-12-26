@@ -37,6 +37,13 @@ describe('chart model', () => {
     expect(text(4_218_450_300, 'en')).toBe('4.2bn');
   });
 
+  it('picks the Uzbek script whatever the case of the locale', () => {
+    // False green: Cyrillic must still be chosen when it is asked for.
+    const text = (locale: string) => compactNumber(12_300, locale).replace(/\s/g, ' ');
+    expect(['uz', 'uz-UZ', 'UZ-uz', 'uz-Latn-UZ'].map(text)).toEqual(Array(4).fill('12,3 ming'));
+    expect(['oz', 'uz-Cyrl', 'uz-Cyrl-UZ', 'uz-cyrl-uz'].map(text)).toEqual(Array(4).fill('12,3 минг'));
+  });
+
   it('gives lying bars few marks and room for the label', () => {
     // False green: with a wide plot any scale has room, so a phone-sized one is checked in pixels.
     const format = (value: number) => compactNumber(value, 'ru');

@@ -56,7 +56,7 @@ export function compactNumber(value: number, locale: string): string {
     const language = intlLocale(locale);
     if (!language.startsWith('uz'))
         return numberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
-    return numberFormat('ru-RU', { notation: 'compact', maximumFractionDigits: 1 }).formatToParts(value).map((part) => part.type === 'compact' ? UZBEK_SCALES[part.value]?.[language === 'uz-UZ' ? 0 : 1] ?? part.value : part.value).join('');
+    return numberFormat('ru-RU', { notation: 'compact', maximumFractionDigits: 1 }).formatToParts(value).map((part) => part.type === 'compact' ? UZBEK_SCALES[part.value]?.[/^uz-cyrl/i.test(language) ? 1 : 0] ?? part.value : part.value).join('');
 }
 /** An axis from zero in round steps that leaves room for the label above the tallest bar. */
 export function scaleAboveLabels(values: number[]): { min: number; max: number; tickAmount: number } | undefined {
