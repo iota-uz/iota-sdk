@@ -307,3 +307,23 @@ describe('messages queued around a command', () => {
     expect(log).toEqual(['начало', 'после']);
   });
 });
+describe('a chat created by its first message', () => {
+  it.each([false, true])('is opened when its answer is stored, unless the reader has left: %s', async (left) => {
+    // False green: without leaving the same steps must open it.
+    const { machine, source } = await open();
+    const step = later<void>();
+    const fetchSession = source.fetchSession;
+    const onSessionCreated = vi.fn();
+    Object.assign(source, { createSession: async () => ({ id: 's3' }), sendMessage: async function* () { yield { type: 'content', content: 'Ответ' } as StreamChunk; } });
+    source.fetchSession = vi.fn(async (id: string) => { if (id !== 's3') return fetchSession(id); await step.promise; return { ...(await fetchSession('s1')), turns: [turn('s3', 'three')] }; });
+    machine.updateConfig({ dataSource: source as unknown as ChatDataSource, onSessionCreated });
+    machine.setSessionId('new');
+    const done = machine.sendMessage('Привет');
+    await settle();
+    expect(source.fetchSession).toHaveBeenCalledWith('s3');
+    if (left) machine.setSessionId('s2');
+    step.resolve();
+    await done;
+    expect(onSessionCreated.mock.calls).toEqual(left ? [] : [['s3']]);
+  });
+});

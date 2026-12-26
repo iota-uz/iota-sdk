@@ -1512,8 +1512,10 @@ export class ChatMachine {
             }
             else {
                 await this._ensureSessionSyncAfterStream(activeSessionId, createdSessionId, sessionFetched, epoch);
-                const targetSessionId = createdSessionId || activeSessionId;
-                this._finalizeSuccessfulSend(targetSessionId, shouldNavigateAfter);
+                // Opening the new chat now would take the reader away from the one they have opened meanwhile.
+                if (this._isCurrentEpoch(epoch)) {
+                    this._finalizeSuccessfulSend(createdSessionId || activeSessionId, shouldNavigateAfter);
+                }
             }
         }
         catch (err) {
