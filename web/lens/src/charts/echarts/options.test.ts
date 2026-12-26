@@ -4,7 +4,7 @@ import type { ChartInput } from '../adapter'
 import { fallbackMarkKey } from '../keys'
 import {
   buildChartOption, categoryLabelLimit, categoryLabelWidth, categoryTickBudget, categoryTickInterval, donutSliceLabel, middleEllipsis,
-  niceLogMaximum, rawPercentPrecision, slicePercentLabel,
+  niceLogMaximum, rawPercentPrecision, slicePercentLabel, slightBound,
 } from './options'
 import type { EChartsTheme } from './theme'
 
@@ -580,7 +580,23 @@ describe('buildChartOption', () => {
     expect(chart.series[0]?.barCategoryGap).toBe('28%')
   })
 
-  it('derives the category tick stride from the domain, not from label widths', () => {
+  it('names every short category that fits and gives a long one its room', () => {
+    expect(categoryTickBudget(700, 28)).toBe(12)
+    expect(categoryTickBudget(700, 60)).toBe(9)
+    // However long the name, its slot stops at 80px.
+    expect(categoryTickBudget(700, 400)).toBe(categoryTickBudget(700))
+  })
+
+  it('leaves the slices of a legended ring unlabelled and gives it the room', () => {
+    const chartInput = { ...input('donut'), viewportWidth: 1200 }
+    const alone = buildChartOption(chartInput, theme) as { series: Array<{ radius: string[]; label: { show?: boolean } }> }
+    const legended = buildChartOption({ ...chartInput, presentation: { legend: 'below' as const } }, theme) as typeof alone
+    expect(alone.series[0]?.label.show).toBeUndefined()
+    expect(legended.series[0]?.label.show).toBe(false)
+    expect(legended.series[0]?.radius).toEqual(['60%', '90%'])
+  })
+
+  it('derives the category tick stride from the domain', () => {
     expect(categoryTickInterval(8)).toBe(0)
     expect(categoryTickInterval(24)).toBe(2)
     // Two panels over the same domain therefore agree, whatever they label.
@@ -593,7 +609,8 @@ describe('buildChartOption', () => {
     value.frame.rows = Array.from({ length: 12 }, (_, month) => [String(month), `${month + 1}.2026`, 'Revenue', 1200])
     const chart = buildChartOption(value, theme) as { xAxis: { axisLabel: { interval: number, hideOverlap: boolean } } }
     const visibleTicks = Math.ceil(12 / (chart.xAxis.axisLabel.interval + 1))
-    expect(visibleTicks).toBeLessThanOrEqual(categoryTickBudget(width))
+    // «12.2026» is about 49px in the axis type, and never closer than its gap.
+    expect(visibleTicks).toBeLessThanOrEqual(categoryTickBudget(width, 49))
     expect(chart.xAxis.axisLabel.hideOverlap).toBe(true)
     const desktop = buildChartOption({ ...value, viewportWidth: 1200 }, theme) as typeof chart
     expect(desktop.xAxis.axisLabel.interval).toBeLessThan(chart.xAxis.axisLabel.interval)
@@ -659,11 +676,84 @@ describe('buildChartOption', () => {
     expect(grouped.yAxis.axisLabel.show).not.toBe(false)
   })
 
-  it('keeps the unit name inside the grid, ending at the axis end', () => {
+  it('names the unit of a horizontal axis on its zero, where no tick label is in the way', () => {
     const chartInput = { ...input('hbar'), valueUnit: 'UZS', viewportWidth: 390 }
-    const option = buildChartOption(chartInput, theme) as unknown as { xAxis: { nameTextStyle: { align: string }, splitNumber: number } }
-    expect(option.xAxis.nameTextStyle.align).toBe('right')
-    expect(option.xAxis.splitNumber).toBe(4)
+    const option = buildChartOption(chartInput, theme) as unknown as {
+      xAxis: { name?: string, splitNumber: number, axisLabel: { formatter: (value: number) => string } }
+    }
+    expect(option.xAxis.name).toBeUndefined()
+    expect(option.xAxis.axisLabel.formatter(0)).toBe('0 UZS')
+    expect(option.xAxis.axisLabel.formatter(10)).toBe('$10')
+    // Names beside the bars leave the axis two thirds of the width, names above
+    // them the whole of it.
+    expect(option.xAxis.splitNumber).toBe(2)
+    chartInput.frame = { ...chartInput.frame, rows: [['a', 'Jan', 'Revenue', 10], ['b', 'Feb', 'Revenue', 20]] }
+    expect((buildChartOption(chartInput, theme) as unknown as typeof option).xAxis.splitNumber).toBe(4)
+  })
+
+  it('writes a value at the end of every horizontal bar and keeps room for the longest', () => {
+    const chartInput = input('hbar')
+    chartInput.presentation = { dataLabels: true }
+    chartInput.viewportWidth = 900
+    chartInput.frame = {
+      ...chartInput.frame,
+      rows: Array.from({ length: 30 }, (_, index) => [String(index), `Row ${index}`, 'Revenue', index * 1_000_000]),
+    }
+    const option = buildChartOption(chartInput, theme) as unknown as {
+      grid: { right: number }
+      series: Array<{ label?: { show: boolean, position: string } }>
+    }
+    expect(option.series[0]?.label).toMatchObject({ show: true, position: 'right' })
+    expect(option.grid.right).toBeGreaterThan(40)
+    // The same count of vertical bars has no such room and stays bare.
+    expect((buildChartOption({ ...chartInput, kind: 'bar' }, theme) as unknown as typeof option).series[0]?.label).toBeUndefined()
+  })
+
+  it('shortens the name above a phone bar, never the figure after it', () => {
+    const chartInput = input('hbar')
+    chartInput.presentation = { dataLabels: true }
+    chartInput.viewportWidth = 340
+    const name = 'A product whose catalogue name is far longer than any phone is wide'
+    chartInput.frame = { ...chartInput.frame, rows: [['a', name, 'Revenue', 1_500_000]] }
+    const option = buildChartOption(chartInput, theme) as unknown as {
+      series: Array<{ label: { formatter: (params: { name: string, value: unknown }) => string } }>
+    }
+    const label = option.series[0]!.label.formatter({ name, value: 1_500_000 })
+    expect(label).toContain('…')
+    expect(label.endsWith(' · $1500000')).toBe(true)
+  })
+
+  it('does not open a whole axis step for a value barely past zero', () => {
+    expect(slightBound([100, 40])).toBeUndefined()
+    expect(slightBound([100, -40])).toBeUndefined()
+    expect(slightBound([100, -1])).toEqual({ min: -2 })
+    expect(slightBound([100, -4])).toEqual({ min: -4 })
+    expect(slightBound([-100, 1])).toEqual({ max: 2 })
+  })
+
+  it('draws a short bar, paints no zero, and floors no stacked segment', () => {
+    const chartInput = input('bar')
+    chartInput.frame.rows = [['a', 'Jan', 'Revenue', 1_000_000], ['b', 'Feb', 'Revenue', 1], ['c', 'Mar', 'Revenue', 0]]
+    const chart = testOption(buildChartOption(chartInput, theme)) as unknown as { series: Array<{ barMinHeight?: number, data: TestDataItem[] }> }
+    expect(chart.series[0]?.barMinHeight).toBe(2)
+    expect(chart.series[0]?.data[1]?.itemStyle?.color).not.toBe('transparent')
+    expect(chart.series[0]?.data[2]?.itemStyle?.color).toBe('transparent')
+
+    chartInput.presentation = { stack: true }
+    const stacked = testOption(buildChartOption(chartInput, theme)) as unknown as { series: Array<{ barMinHeight?: number }> }
+    expect(stacked.series[0]?.barMinHeight).toBeUndefined()
+  })
+
+  it('gives a ring of zeros no arcs and still names its total', () => {
+    const chartInput = input('donut')
+    chartInput.encoding = { id: 'id', label: 'category', category: 'category', value: 'value' }
+    chartInput.frame.rows = [['a', 'Jan', '', 0], ['b', 'Feb', '', 0]]
+    const chart = buildChartOption(chartInput, theme) as unknown as {
+      series: Array<{ data: unknown[] }>
+      graphic: Array<{ children: Array<{ style: { text: string } }> }>
+    }
+    expect(chart.series[0]?.data).toEqual([])
+    expect(chart.graphic[0]?.children[1]?.style.text).toBe('$0')
   })
 
   it('states the value unit once on the axis instead of on every tick', () => {
@@ -1012,13 +1102,31 @@ describe('buildChartOption', () => {
       .toContain('Jan 2026')
   })
 
-  it('reserves enough right and bottom inset for labels on vertical bars', () => {
-    const chartInput = input('bar')
+  it('places time ticks in the zone their labels are written in, never closer than one label apart', () => {
+    const chartInput = { ...input('line'), viewportWidth: 1200 }
+    chartInput.frame.columns[1] = { name: 'category', type: 'time' }
+    const day = 86_400_000
+    const step = () => (buildChartOption(chartInput, theme) as { xAxis: { minInterval?: number } }).xAxis.minInterval
 
-    const chart = testOption(buildChartOption(chartInput, theme))
+    expect(buildChartOption(chartInput, theme).useUTC).toBe(true)
+    expect(step()).toBe(28 * day)
+    chartInput.categoryFormatDefined = true
+    chartInput.format = (_field, value) => String(new Date(value as number).getUTCFullYear())
+    expect(step()).toBe(365 * day)
+    chartInput.format = (_field, value) => new Date(value as number).toISOString().slice(0, 10)
+    expect(step()).toBeUndefined()
+  })
 
-    expect(chart.xAxis).toMatchObject({ type: 'category' })
-    expect(chart.grid).toMatchObject({ right: 64, bottom: 32, containLabel: true })
+  it('reserves right inset for the last bar label only as far as it overhangs its bar', () => {
+    const chartInput = { ...input('bar'), viewportWidth: 600 }
+    const short = testOption(buildChartOption(chartInput, theme))
+    expect(short.xAxis).toMatchObject({ type: 'category' })
+    expect(short.grid).toMatchObject({ right: 16, bottom: 10, containLabel: true })
+
+    const name = 'Voluntary insurance of property'
+    chartInput.frame.rows = Array.from({ length: 12 }, (_, index) => [`${index}`, `${name} ${index}`, 'Revenue', index + 1])
+    const long = testOption(buildChartOption(chartInput, theme))
+    expect((long.grid as { right: number }).right).toBeGreaterThan(48)
   })
 
   it('omits zero-valued series from time-axis tooltips too', () => {

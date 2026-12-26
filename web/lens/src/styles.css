@@ -135,7 +135,9 @@
        the header itself, and the placeholder that has to reserve the panel's
        height before the panel exists. A skeleton that guessed this is how a
        board grew hundreds of pixels the moment its data landed. */
-    --lens-panel-header-h: 2.5rem;
+    /* A 28px control and its padding: a header with an ⓘ and one without are
+       the same height, so the titles of a row stand on one line. */
+    --lens-panel-header-h: 2.8125rem;
     /* Motion vocabulary. Every new animation and transition references these
        four easings and three durations instead of ad-hoc curves, so the whole
        runtime accelerates and settles with one voice. The focus-canvas
@@ -316,12 +318,12 @@
   }
 
   .lens-drawer-header {
-    @apply lens:sticky lens:top-0 lens:z-10 lens:flex lens:min-h-14 lens:items-start lens:justify-between lens:gap-3 lens:border-0 lens:border-b lens:border-solid lens:border-border lens:bg-card lens:px-5 lens:py-3;
+    @apply lens:box-border lens:sticky lens:top-0 lens:z-10 lens:flex lens:min-h-14 lens:items-start lens:justify-between lens:gap-3 lens:border-0 lens:border-b lens:border-solid lens:border-border lens:bg-card lens:px-5 lens:py-3;
     box-shadow: inset 3px 0 0 var(--lens-accent-500);
   }
 
   .lens-drawer-identity {
-    @apply lens:flex lens:min-w-0 lens:flex-col lens:gap-0.5;
+    @apply lens:flex lens:min-w-0 lens:flex-col lens:gap-0.5 lens:self-center;
   }
 
   .lens-drawer-eyebrow {
@@ -1511,6 +1513,14 @@
     @apply lens:select-none lens:text-faint;
     content: '·';
     margin-inline-end: 6px;
+  }
+
+  /* Too narrow for the sentence to stay on one line, each clause starts its
+     own, and a middot would open the line it was meant to continue. */
+  @media (max-width: 480px) {
+    .lens-dashboard-scope > :not([hidden], :empty, .lens-toolbar-overflow:not([data-filled])) ~ :not(.lens-dashboard-subtitle, .lens-toolbar-overflow)::before {
+      content: none;
+    }
   }
 
   .lens-dashboard-subtitle[data-separated] {
@@ -2832,30 +2842,24 @@
     scroll-margin-top: 5rem;
   }
 
-  /* A section heading is a different LEVEL from a panel title, not a heavier
-     weight of the same one. Both used to be 12px uppercase small caps, differing
-     only in weight and colour, so a section read as one more card label and the
-     page had no visible outline — three panels under "Portfolio" looked like
-     four panels.
-     The heading takes the sentence-case 14px step; a panel title keeps 12px
-     uppercase muted. Case and size both change, which is what makes the rank
-     legible at a glance rather than on comparison. The rule to the edge stays:
-     it is what turns the heading into a band instead of a floating label. */
+  /* A section heading and a panel title are two levels, told apart by size and
+     by the space around them. Both are sentence case: capitals flatten the
+     shape of a word, and a board set in them reads as a wall of labels. */
   .lens-row-heading {
-    @apply lens:m-0 lens:mb-3 lens:flex lens:items-center lens:gap-3 lens:font-semibold lens:text-strong;
-    font-size: var(--lens-type-md);
-    letter-spacing: -0.01em;
-    line-height: 1.2;
+    @apply lens:m-0 lens:mb-3 lens:font-semibold lens:text-strong;
+    font-size: calc(var(--lens-type-lg) * 1.125);
+    letter-spacing: -0.015em;
+    line-height: 1.3;
   }
 
-  /* A rule running to the edge turns the heading into a section band instead of
-     a floating label; the stronger border color gives it more weight than a
-     panel's own hairline divider. */
-  .lens-row-heading::after {
-    content: '';
-    @apply lens:flex-1;
-    height: 1px;
-    background: var(--lens-border-strong);
+  /* A heading in a row of its own belongs to the rows below it: the gap above
+     is twice the gap under it. */
+  .lens-dashboard-row:has(> .lens-panel-grid:empty) > .lens-row-heading {
+    @apply lens:-mb-2 lens:mt-2;
+  }
+
+  .lens-dashboard-row:first-child:has(> .lens-panel-grid:empty) > .lens-row-heading {
+    @apply lens:mt-0;
   }
 
   /* One analytical row is one visual band: every card stretches to the tallest
@@ -2946,8 +2950,12 @@
     }
   }
 
+  /* A headline is a name, a figure and a note read in one glance, so they sit
+     together at the top of the card. Ruled off into a header, a body and a
+     footer, three short lines took 230px and drifted apart in it. */
   .lens-panel-stat {
-    @apply lens:min-h-40;
+    @apply lens:relative lens:min-h-28;
+    --lens-stat-pad: 1rem;
   }
 
   .lens-panel-header {
@@ -2968,8 +2976,9 @@
      that the name comes first, and a control cluster that cannot fit beside it
      wraps to its own line instead of painting over the last word. */
   .lens-panel-heading {
-    @apply lens:flex lens:min-w-0 lens:flex-1 lens:items-center lens:gap-1.5 lens:py-1;
-    min-width: 12rem;
+    @apply lens:flex lens:min-w-0 lens:flex-1 lens:items-center lens:gap-1.5;
+    padding-block: 0.5rem;
+    min-width: 9rem;
   }
 
   /* Two lines, then an ellipsis, with the full text on the `title` attribute.
@@ -2980,8 +2989,9 @@
   /* Shrinks, never grows: a title that took the whole row pushed the ⓘ to the
      far edge of the card, where it annotates nothing. */
   .lens-panel-title {
-    @apply lens:m-0 lens:min-w-0 lens:shrink lens:grow-0 lens:basis-auto lens:overflow-hidden lens:text-base lens:font-semibold lens:uppercase lens:tracking-wider lens:text-muted;
+    @apply lens:m-0 lens:min-w-0 lens:shrink lens:grow-0 lens:basis-auto lens:overflow-hidden lens:text-md lens:font-semibold lens:text-strong;
     display: -webkit-box;
+    letter-spacing: -0.005em;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
@@ -3009,7 +3019,7 @@
      as a ceiling; it already wraps, so it spends that ceiling on a second row
      of its own instead of on the card's edge. */
   .lens-panel-actions {
-    @apply lens:flex lens:min-w-0 lens:max-w-full lens:flex-none lens:flex-wrap lens:items-center lens:justify-end lens:gap-2 lens:py-1;
+    @apply lens:ml-auto lens:flex lens:min-w-0 lens:max-w-full lens:flex-none lens:flex-wrap lens:items-center lens:justify-end lens:gap-2 lens:py-1;
   }
 
   /* Four-up KPI cards are narrow even on a desktop viewport, so viewport
@@ -3017,22 +3027,11 @@
      and its fixed-size action chrome separate rows based on the card itself.
      The title stays complete; export/expand controls remain reachable. */
   @container lens-panel-header (max-width: 320px) {
-    .lens-panel:not(.lens-panel-stat) .lens-panel-heading {
-      @apply lens:flex-none;
-      flex-basis: 100%;
-      min-width: 0;
-    }
-
     .lens-panel-title {
       overflow: visible;
       display: block;
       -webkit-line-clamp: unset;
       line-clamp: unset;
-    }
-
-    .lens-panel:not(.lens-panel-stat) .lens-panel-actions {
-      @apply lens:pb-1;
-      flex-basis: 100%;
     }
   }
 
@@ -3044,7 +3043,38 @@
      the right of a 310px card. The controls fold into one «⋯» menu when even a
      shrunken title cannot share the row (see PanelFrame). */
   .lens-panel-stat .lens-panel-header {
+    @apply lens:items-start lens:border-b-0 lens:pb-0 lens:pt-2;
     flex-wrap: nowrap;
+    /* Two lines of name, reserved: a figure starts on one level whether the
+       name over it, or over its neighbour, takes one line or two. */
+    min-height: 3.0625rem;
+    padding-inline: var(--lens-stat-pad);
+  }
+
+  /* A card with the row to itself has no neighbour to line up with, so it is
+     as tall as what it says. */
+  :is(.lens-grid-item[data-tile='full'], .lens-drawer-document .lens-grid-item[data-tile]) > .lens-panel-stat,
+  :is(.lens-grid-item[data-tile='full'], .lens-drawer-document .lens-grid-item[data-tile]) .lens-panel-header {
+    min-height: 0;
+  }
+
+  .lens-panel-stat .lens-panel-heading {
+    padding-block: 0.3125rem;
+  }
+
+  .lens-panel-stat .lens-panel-title {
+    padding-block: 0.125rem;
+  }
+
+  .lens-panel-stat > .lens-panel-caption {
+    @apply lens:border-b-0 lens:pb-3 lens:pt-0 lens:text-base;
+    padding-inline: var(--lens-stat-pad);
+    max-width: 90ch;
+    text-wrap: pretty;
+  }
+
+  .lens-panel-stat > .lens-panel-footer {
+    @apply lens:justify-start;
   }
 
   .lens-panel-stat .lens-panel-heading {
@@ -3063,6 +3093,22 @@
 
   .lens-panel-stat .lens-panel-actions {
     flex: 0 0 auto;
+  }
+
+  /* The controls of a tile this narrow are drawn on hover only, so they lie over
+     the name instead of taking half its line at rest. */
+  @media (hover: hover) and (pointer: fine) {
+    @container lens-panel-header (max-width: 200px) {
+      .lens-panel-stat .lens-panel-actions:not(:has(> .lens-panel-status)) {
+        @apply lens:absolute lens:rounded-control lens:p-0;
+        right: 0.375rem;
+        top: 0.375rem;
+      }
+
+      .lens-panel-stat:is(:hover, :focus-within) .lens-panel-actions:not(:has(> .lens-panel-status)) {
+        background: var(--lens-bg-card);
+      }
+    }
   }
 
   /* Controls are fixed-size affordances: only the summary badge gives ground. */
@@ -3399,7 +3445,17 @@
   }
 
   .lens-panel-caption {
-    @apply lens:m-0 lens:whitespace-pre-line lens:border-0 lens:border-b lens:border-solid lens:border-border lens:px-4 lens:py-3 lens:text-md lens:leading-relaxed lens:text-muted;
+    @apply lens:m-0 lens:whitespace-pre-line lens:border-0 lens:border-b lens:border-solid lens:border-border lens:px-4 lens:py-2 lens:text-base lens:leading-relaxed lens:text-muted;
+  }
+
+  /* The caption continues the title. A rule between them made one sentence a
+     band of its own, as heavy as the figure under it. */
+  :is(.lens-panel-header, .lens-panel-group-header):has(+ .lens-panel-caption) {
+    @apply lens:border-b-0;
+  }
+
+  :is(.lens-panel-header, .lens-panel-group-header) + .lens-panel-caption {
+    @apply lens:pt-0;
   }
 
   .lens-panel-comparison-note {
@@ -3424,7 +3480,7 @@
 
      1. PRIMARY — accent fill, on-accent ink. The one action that commits what
         the surface was opened to do. At most one per surface.
-        .lens-facet-apply · .lens-filter-apply · .lens-leaf-action
+        .lens-facet-apply · .lens-filter-apply
      2. SECONDARY — card fill, hairline border, control-md box. Actions on the
         document: the header's action row, and every popover's own buttons.
         .lens-export-button (+ .lens-action-square for its icon-only members:
@@ -3496,7 +3552,7 @@
   .lens-tabstrip-tab,
   .lens-panel-error button,
   .lens-panel-state-error button,
-  .lens-table th button,
+  .lens-table-heading-sort,
   .lens-table-pagination button,
   .lens-trail-current,
   .lens-explore-awaiting-action,
@@ -3872,23 +3928,59 @@
   }
 
   /*
-   * One anatomy, in fixed slots: name, figure, change, note.
+   * One anatomy: name, figure, change, note.
    *
-   * The cell used to be a plain stack, so its parts moved whenever any of them
-   * changed size — a two-line name pushed its figure 20px below its
-   * neighbours', a one-line note lifted a card off the strip's baseline, and
-   * turning comparison on grew one strip and not the one beneath it. Each slot
-   * reserves its own height instead, so a reader scanning the row of figures
-   * scans a straight line.
+   * The four parts of every card stand on the strip's own rows, so a name that
+   * takes a second line moves the figures of its whole row together, and a row
+   * of short names reserves nothing it does not print.
    */
   .lens-stat-metric {
-    @apply lens:flex lens:min-w-0 lens:flex-col lens:gap-2 lens:px-4 lens:py-3;
+    @apply lens:flex lens:min-w-0 lens:flex-col lens:px-4 lens:py-3.5;
+  }
+
+  .lens-metric-row-columns {
+    grid-auto-rows: max-content max-content max-content auto;
+  }
+
+  .lens-metric-row-columns > .lens-metric-cell {
+    grid-row: span 4;
+  }
+
+  .lens-metric-row-columns > .lens-metric-cell:has(> .lens-stat-metric, > .lens-stat-linked > .lens-stat-metric),
+  .lens-metric-row-columns > .lens-metric-cell > .lens-stat-linked:has(> .lens-stat-metric),
+  .lens-metric-row-columns > .lens-metric-cell .lens-stat-metric {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+
+  .lens-metric-row-columns > .lens-metric-cell > .lens-stat-linked,
+  .lens-metric-row-columns > .lens-metric-cell .lens-stat-metric {
+    grid-row: 1 / -1;
+  }
+
+  .lens-metric-row-columns .lens-stat-metric > .lens-stat-metric-label { grid-row: 1; }
+  .lens-metric-row-columns .lens-stat-metric > .lens-stat-metric-main { grid-row: 2; }
+  .lens-metric-row-columns .lens-stat-metric > .lens-stat-metric-delta { grid-row: 3; }
+  .lens-metric-row-columns .lens-stat-metric > .lens-stat-metric-caption { grid-row: 4; }
+
+  /* In a column of figures every card takes an equal part of the height it is
+     given, so the last one does not stand over an empty block. */
+  .lens-metric-row-rows > .lens-metric-cell {
+    flex: 1 1 auto;
+  }
+
+  .lens-metric-row-rows .lens-stat-linked {
+    @apply lens:flex lens:flex-col;
+  }
+
+  .lens-metric-row-rows .lens-stat-metric {
+    @apply lens:flex-1 lens:justify-center;
   }
 
   .lens-stat-metric-label {
-    @apply lens:m-0 lens:flex lens:min-w-0 lens:items-start lens:gap-1.5 lens:text-xs lens:font-semibold lens:uppercase lens:tracking-wider lens:text-muted;
-    /* Two lines, reserved whether this name needs them or not. */
-    min-height: calc(var(--lens-type-xs) * 2.4);
+    @apply lens:m-0 lens:flex lens:min-w-0 lens:items-start lens:gap-1.5 lens:text-base lens:font-medium lens:text-muted;
   }
 
   /* Wrap to two tight lines instead of ellipsizing: the full label is worth
@@ -3900,20 +3992,21 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-    line-height: 1.2;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
   }
 
   .lens-stat-metric-value {
     @apply lens:m-0 lens:min-w-0 lens:shrink lens:whitespace-nowrap lens:text-2xl lens:font-semibold lens:tracking-tight lens:text-strong;
-    font-size: min(var(--lens-type-2xl), 11cqi);
+    font-size: clamp(var(--lens-type-base), (100cqi - var(--lens-figure-aside, 0rem)) / (var(--lens-figure-ch, 8) * 0.58), var(--lens-type-2xl));
+    line-height: 1.25;
     min-height: calc(var(--lens-type-2xl) * 1.25);
     font-variant-numeric: tabular-nums lining-nums;
   }
 
   @container lens-metric-group (max-width: 34rem) {
     .lens-stat-metric-value {
-      @apply lens:text-xl;
-      font-size: min(var(--lens-type-xl), 11cqi);
+      font-size: clamp(var(--lens-type-base), (100cqi - var(--lens-figure-aside, 0rem)) / (var(--lens-figure-ch, 8) * 0.58), var(--lens-type-xl));
       min-height: calc(var(--lens-type-xl) * 1.25);
     }
   }
@@ -3941,33 +4034,39 @@
     border-radius: var(--lens-radius-badge);
   }
 
+  @container lens-metric-group (max-width: 34rem) {
+    .lens-stat-metric-value-shimmer {
+      height: var(--lens-type-xl);
+    }
+  }
+
   /* A caption may carry more than one statement (the formula, then a variant
      of the same figure). Newlines in the producer's text are the separator, so
      they must survive: run together, two statements read as one broken
      sentence. Two lines is the slot; the ⓘ beside the name carries the note in
      full, which is where anything the clamp cut can be read. */
   .lens-stat-metric-caption {
-    @apply lens:m-0 lens:min-w-0 lens:overflow-hidden lens:whitespace-pre-line lens:text-sm lens:leading-tight lens:text-muted;
+    @apply lens:m-0 lens:mt-1 lens:min-w-0 lens:overflow-hidden lens:whitespace-pre-line lens:text-sm lens:leading-tight lens:text-muted;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-    min-height: calc(var(--lens-type-sm) * 2.5);
     overflow-wrap: anywhere;
   }
 
-  /* Both trailing slots collapse when the strip has nothing to put in them, and
-     are reserved for every cell in the strip as soon as one of them does — a
-     card is never left 26px shorter than the card beside it. Comparison is a
-     property of the dashboard, so it reserves the delta row on every strip,
-     including the ones whose metrics carry no delta of their own. */
+  /* Both trailing slots collapse when they have nothing to print. The change
+     stands between the figure and the note, so once one cell has it every cell
+     reserves it and the notes stay on one line; comparison is a property of the
+     dashboard, so it reserves the row on every strip. The note comes last and
+     lines up with nothing below it: a reserved one was only a blank strip along
+     the card's lower edge. */
   .lens-stat-metric-delta:empty,
   .lens-stat-metric-caption:empty {
     display: none;
   }
 
   .lens-stat-metric-delta {
-    @apply lens:min-w-0;
+    @apply lens:mt-1 lens:min-w-0;
   }
 
   .lens-metric-row:has(.lens-trend-chip) .lens-stat-metric-delta:empty,
@@ -3976,15 +4075,11 @@
     min-height: var(--lens-control-h-xs);
   }
 
-  .lens-metric-row:has(.lens-stat-metric-caption:not(:empty)) .lens-stat-metric-caption:empty {
-    display: block;
-  }
-
   /* The value, its trend line and its drill mark share one row, aligned on the
      figure's first baseline so a wrapped amount cannot drag them down with its
      second line. */
   .lens-stat-metric-main {
-    @apply lens:flex lens:min-w-0 lens:gap-3;
+    @apply lens:mt-1 lens:flex lens:min-w-0 lens:gap-2;
     align-items: baseline;
     container-type: inline-size;
   }
@@ -4020,11 +4115,131 @@
      two-option navigation. It scrolls rather than stretches when the tabs
      outgrow the card. */
   .lens-tabstrip {
-    @apply lens:m-3 lens:mb-0 lens:flex lens:w-max lens:max-w-[calc(100%-1.5rem)] lens:gap-1 lens:overflow-x-auto lens:rounded-control lens:bg-inset lens:p-1;
+    @apply lens:m-3 lens:mb-0 lens:box-border lens:flex lens:w-max lens:max-w-[calc(100%-1.5rem)] lens:gap-0.5 lens:overflow-x-auto lens:rounded-control lens:bg-inset lens:p-0.5;
+  }
+
+  /* The name and the switch share the first line when both fit, and each takes
+     its own when they do not. */
+  .lens-tab-group-card,
+  .lens-tab-group-open {
+    display: grid;
+    /* The bare header is placed against the card; a size container is not a
+       containing block by itself in current browsers. */
+    position: relative;
+    container: lens-tab-group / inline-size;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: repeat(9, max-content) minmax(0, 1fr);
+  }
+
+  :is(.lens-tab-group-card, .lens-tab-group-open) > * {
+    grid-column: 1 / -1;
+  }
+
+  :is(.lens-tab-group-card, .lens-tab-group-open) > .lens-tab-panel {
+    grid-row: 10;
+  }
+
+  @container lens-tab-group (min-width: 40rem) {
+    :is(.lens-tab-group-card, .lens-tab-group-open) > .lens-panel-group-header:has(~ .lens-tabstrip) {
+      @apply lens:border-b-0;
+      grid-area: 1 / 1;
+    }
+
+    :is(.lens-tab-group-card, .lens-tab-group-open) > .lens-panel-group-header ~ .lens-tabstrip {
+      @apply lens:my-0 lens:self-center;
+      grid-area: 1 / 2;
+      max-width: 32rem;
+    }
+
+    .lens-tab-group-open > .lens-panel-group-header ~ .lens-tabstrip {
+      @apply lens:mr-0;
+    }
+
+    .lens-tab-group-card > .lens-panel-group-header:has(~ .lens-tabstrip) ~ .lens-tab-panel {
+      @apply lens:border-0 lens:border-t lens:border-solid lens:border-border;
+    }
+
+    .lens-tab-group-card > .lens-panel-caption ~ .lens-tabstrip ~ .lens-tab-panel {
+      @apply lens:border-t-0;
+    }
+  }
+
+  /* Every tab is one panel: the group is that panel's card. */
+
+  .lens-tab-group-card > .lens-tab-panel {
+    @apply lens:p-0;
+  }
+
+  .lens-tab-group-card > .lens-tab-panel > .lens-grid-item > .lens-panel {
+    @apply lens:rounded-none lens:border-0 lens:bg-transparent lens:shadow-none;
+  }
+
+  /* The tab already printed the name, so what is left of the header (a note, a
+     total, the export) has no line of its own to fill. */
+  .lens-panel-header-bare {
+    @apply lens:justify-end lens:border-b-0;
+  }
+
+  .lens-panel-header-bare > .lens-panel-heading {
+    @apply lens:justify-end;
+    min-width: 0;
+  }
+
+  @container lens-tab-group (min-width: 40rem) {
+    .lens-tab-group-card:not(:has(> .lens-panel-group-header)) > .lens-tabstrip {
+      max-width: calc(100% - 18rem);
+    }
+
+    /* An export button alone ends the title line, after the switch. */
+    .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel > .lens-panel-header-bare .lens-export-control:only-child) > .lens-panel-group-header ~ .lens-tabstrip {
+      margin-inline-end: 3.25rem;
+    }
+
+    .lens-tab-group-card > .lens-tabstrip ~ .lens-tab-panel > .lens-grid-item > .lens-panel > .lens-panel-header-bare {
+      @apply lens:absolute lens:px-0;
+      container-type: normal;
+      right: 1rem;
+      top: 0.75rem;
+    }
+  }
+
+  /* On a narrow card the switch needs its whole line, and an export button
+     alone would hold an empty one between the tabs and the plot. It joins the
+     group's title instead. */
+  @container lens-tab-group (max-width: 39.99rem) {
+    .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel > .lens-panel-header-bare > .lens-panel-actions:only-child) > .lens-panel-group-header {
+      padding-inline-end: 3.5rem;
+    }
+
+    .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel > .lens-panel-header-bare:has(> .lens-panel-actions:only-child) {
+      @apply lens:absolute lens:px-0;
+      container-type: normal;
+      right: 1rem;
+      top: 0;
+    }
+  }
+
+  /* Tabs that hold several cards are a switch above them, not a card around
+     them. */
+  .lens-tab-group-open {
+    @apply lens:overflow-visible lens:rounded-none lens:border-0 lens:bg-transparent lens:shadow-none;
+  }
+
+  .lens-tab-group-open > .lens-tabstrip {
+    @apply lens:mx-0 lens:mt-0 lens:max-w-full;
+    background: color-mix(in srgb, var(--lens-border) 55%, transparent);
+  }
+
+  .lens-tab-group-open > .lens-tab-panel {
+    @apply lens:px-0 lens:pb-0 lens:pt-4;
+  }
+
+  .lens-tab-group-open > .lens-panel-group-header {
+    @apply lens:border-b-0 lens:px-0;
   }
 
   .lens-tabstrip-tab {
-    @apply lens:min-h-control-md lens:flex-none lens:whitespace-nowrap lens:rounded-control lens:border lens:border-solid lens:border-transparent lens:bg-transparent lens:px-3 lens:font-sans lens:text-md lens:font-semibold lens:text-muted lens:transition-colors;
+    @apply lens:min-h-control-sm lens:flex-none lens:whitespace-nowrap lens:rounded-control lens:border lens:border-solid lens:border-transparent lens:bg-transparent lens:px-2.5 lens:font-sans lens:text-base lens:font-medium lens:text-muted lens:transition-colors;
   }
 
   .lens-tabstrip-tab[aria-selected='true'] {
@@ -4095,6 +4310,8 @@
 
   .lens-export-menu {
     @apply lens:pointer-events-auto lens:fixed lens:z-popover lens:flex lens:w-max lens:min-w-40 lens:flex-col lens:gap-0.5 lens:rounded-control lens:border lens:border-solid lens:border-border lens:bg-card lens:p-1 lens:shadow-popover;
+    max-height: var(--lens-menu-room, none);
+    overflow-y: auto;
     animation: lens-menu-in var(--lens-dur-fast) var(--lens-ease-out);
     transform-origin: var(--lens-menu-origin-x, left) var(--lens-menu-origin-y, top);
   }
@@ -4191,6 +4408,17 @@
     /* Named container so a chart can decide whether the panel is wide enough to
        carry its legend in a right-hand column instead of below the plot. */
     container: lens-panel-body / inline-size;
+  }
+
+  /* A host's figure keeps the inset of every other panel body. Zero
+     specificity: a figure that must reach the card's edges says so itself. */
+  :where(.lens-host-figure) {
+    box-sizing: border-box;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0.75rem 1rem 1rem;
   }
 
   .lens-placeholder-state {
@@ -4300,7 +4528,7 @@
 
   /* `.lens-panel-stat`'s floor. */
   .lens-skeleton-card:where([data-kind="stat"]) {
-    @apply lens:min-h-40 lens:justify-between lens:gap-2.5 lens:px-3.5 lens:py-3;
+    @apply lens:min-h-28 lens:justify-between lens:gap-2.5 lens:px-4 lens:py-3;
   }
 
   /* Cascade and coverage keep `.lens-panel`'s own floor: their settled panels
@@ -4374,11 +4602,7 @@
   }
 
   .lens-skeleton-heading {
-    @apply lens:mb-3 lens:flex lens:items-center lens:gap-3;
-  }
-
-  .lens-skeleton-heading-rule {
-    @apply lens:h-px lens:flex-1 lens:bg-border;
+    @apply lens:mb-3 lens:flex lens:items-center;
   }
 
   @keyframes lens-shimmer-sweep {
@@ -4399,7 +4623,8 @@
   }
 
   .lens-stat-content {
-    @apply lens:flex lens:min-h-28 lens:flex-1 lens:flex-col lens:justify-center lens:gap-3 lens:p-4;
+    @apply lens:flex lens:flex-1 lens:flex-col lens:gap-2 lens:pb-3 lens:pt-0.5;
+    padding-inline: var(--lens-stat-pad, 1rem);
   }
 
   .lens-stat-label {
@@ -4417,12 +4642,12 @@
     line-height: 1.25;
   }
 
-  /* One row, never wrapped: the drill arrow and the trend line are part of the
-     figure's line, so a long amount wraps inside its own box instead of
-     dropping them underneath it — which is why the arrow sat under the number
-     on one tile and beside it on the next. */
+  /* The drill arrow, the change and the trend line stand on the figure's line,
+     and the figure is sized to leave them room. Where even the smallest size
+     leaves none they go under it whole: an amount is never broken to keep
+     them. */
   .lens-stat-value-row {
-    @apply lens:flex lens:flex-nowrap lens:items-baseline lens:gap-3;
+    @apply lens:flex lens:flex-wrap lens:items-baseline lens:gap-x-3 lens:gap-y-1;
   }
 
   .lens-stat-value-row > .lens-stat-drill-mark,
@@ -4431,22 +4656,70 @@
     @apply lens:flex-none;
   }
 
+  /* The figure is as large as fits on one line. Its length is known, so the
+     size follows from the room: an amount broken across two lines, or worse
+     inside its currency, is not read as one amount. */
   .lens-stat-value {
-    @apply lens:m-0 lens:min-w-0 lens:text-2xl lens:font-semibold lens:tracking-tight lens:text-strong;
+    @apply lens:m-0 lens:min-w-0 lens:font-semibold lens:tracking-tight lens:text-strong;
+    font-size: clamp(
+      var(--lens-type-base),
+      (100cqi - 2 * var(--lens-stat-pad, 1rem) - var(--lens-figure-aside, 0rem)) / (var(--lens-figure-ch, 8) * 0.58),
+      var(--lens-figure-max, var(--lens-type-2xl))
+    );
+    line-height: 1.2;
+    min-height: calc(var(--lens-type-2xl) * 1.2);
     font-variant-numeric: tabular-nums lining-nums;
     overflow-wrap: anywhere;
   }
 
-  /* A tile half the width of a phone: the figure steps down a size and the
-     card's padding tightens, so a seven-digit amount still reads as a number. */
+  /* What stands on the figure's line after it: the drill mark, the trend line,
+     the change. */
+  :is(.lens-stat-value-row, .lens-stat-metric-main):has(> .lens-stat-drill-mark) {
+    --lens-figure-aside: 1.75rem;
+  }
+
+  :is(.lens-stat-value-row, .lens-stat-metric-main):has(> .lens-stat-sparkline) {
+    --lens-figure-aside: 3.5rem;
+  }
+
+  :is(.lens-stat-value-row, .lens-stat-metric-main):has(> .lens-stat-drill-mark):has(> .lens-stat-sparkline),
+  .lens-stat-value-row:has(> .lens-stat-delta) {
+    --lens-figure-aside: 5.25rem;
+  }
+
+  .lens-stat-value-row:has(> .lens-stat-delta):has(> .lens-stat-sparkline) {
+    --lens-figure-aside: 8.25rem;
+  }
+
+  /* In a strip the room is the tightest cell's: the figures of one rank keep
+     one size whichever of them opens or carries a trend line. */
+  .lens-metric-row:has(.lens-stat-drill-mark) .lens-stat-metric-main {
+    --lens-figure-aside: 1.75rem;
+  }
+
+  .lens-metric-row:has(.lens-stat-sparkline) .lens-stat-metric-main {
+    --lens-figure-aside: 3.5rem;
+  }
+
+  .lens-metric-row:has(.lens-stat-drill-mark):has(.lens-stat-sparkline) .lens-stat-metric-main {
+    --lens-figure-aside: 5.25rem;
+  }
+
+  /* A tile half the width of a phone. */
   @container lens-panel-body (max-width: 12rem) {
     .lens-stat-value {
-      font-size: clamp(var(--lens-type-base), 8cqw, var(--lens-type-lg));
+      --lens-figure-aside: 0rem;
+      --lens-figure-max: var(--lens-type-lg);
       letter-spacing: -0.03em;
+      min-height: calc(var(--lens-type-lg) * 1.2);
     }
 
     .lens-stat-content {
-      @apply lens:relative lens:gap-2 lens:p-2.5;
+      @apply lens:relative;
+    }
+
+    .lens-stat-value-row > .lens-stat-sparkline {
+      margin-left: 0;
     }
 
     /* The arrow leaves the figure's line: at this width it would take a tenth
@@ -4458,8 +4731,12 @@
   }
 
   @media (max-width: 768px) {
+    .lens-panel-stat {
+      --lens-stat-pad: 0.75rem;
+    }
+
     .lens-panel-stat .lens-panel-header {
-      @apply lens:gap-x-1 lens:px-3;
+      @apply lens:gap-x-1;
     }
   }
 
@@ -4488,7 +4765,7 @@
     flex-direction: column;
   }
 
-  @container lens-panel-body (min-width: 35rem) {
+  @container lens-panel-body (min-width: 30rem) {
     .lens-chart-layout-legend {
       flex-direction: row;
       align-items: stretch;
@@ -4508,9 +4785,10 @@
        it. It is the plot's own floor, not a shade over it: a column a shade
        taller than the plot is a column taller than the card, and the card's
        overflow — not the legend's — then cut the last entries off with no
-       scrollbar to reach them. That is what «ОСГОП sliced in half at the clip
-       edge» was. An expanded panel has a real height to measure against, so
-       there the legend follows it. */
+       scrollbar to reach them. `contain: size` settles both: the column asks
+       the card for no height at all and is then stretched to whatever the plot
+       has, so beside a tall neighbour it shows every entry that fits instead
+       of folding at a fixed height above an empty half of the card. */
     /* Top-aligned, not centred. Centring is what put a 236px list in the middle
        of a 752px expanded panel with a quarter of the card empty above it and
        another quarter below, and it makes the first entry's position depend on
@@ -4519,10 +4797,23 @@
     .lens-chart-layout-legend > .lens-chart-legend-shell {
       box-sizing: border-box;
       flex: 0 0 auto;
-      width: clamp(9rem, 32%, 15rem);
-      max-height: var(--lens-chart-legend-max, var(--lens-plot-min-h));
-      align-self: flex-start;
+      width: clamp(10rem, 36%, 20rem);
+      min-height: 0;
+      align-self: stretch;
+      contain: size;
       padding-top: 0.5rem;
+    }
+
+    /* A ring is as wide as it is tall, so past that the room is the legend's. */
+    .lens-chart-layout-legend[data-ring] > .lens-chart-legend-shell {
+      width: clamp(10rem, 46%, 26rem);
+      --lens-legend-name-min: 5.75rem;
+    }
+
+    /* The reader opened the rest: now the list is what sets the height. */
+    .lens-chart-layout-legend > .lens-chart-legend-shell[data-expanded] {
+      align-self: flex-start;
+      contain: none;
     }
 
     /* One box owns the height and one box scrolls, and they are the same box.
@@ -4551,7 +4842,7 @@
       flex: 0 1 auto;
       min-height: 0;
       overflow-y: auto;
-      padding: 0.25rem 0.5rem 0.5rem;
+      padding: 0.25rem 0.5rem 0;
       scrollbar-gutter: stable;
     }
 
@@ -4559,7 +4850,7 @@
       pointer-events: none;
       position: absolute;
       inset-inline: 0;
-      height: 1.5rem;
+      height: 0.5rem;
       opacity: 0;
       transition: opacity var(--lens-dur-fast) var(--lens-ease-standard);
     }
@@ -4569,16 +4860,23 @@
     .lens-chart-legend-scroll-frame[data-overflow-top] .lens-chart-legend-edge-top,
     .lens-chart-legend-scroll-frame[data-overflow-bottom] .lens-chart-legend-edge-bottom { opacity: 1; }
 
-    .lens-panel-expanded .lens-chart-layout-legend > .lens-chart-legend-shell {
-      --lens-chart-legend-max: 100%;
-    }
-
     /* A row of the side column takes the column's whole width, so the value
        lands under the label rather than beside it. Same three parts, same
        order, same alignment as the strip below a narrow plot — only the wrap
        differs, which is what a width is allowed to change. */
     .lens-chart-layout-legend .lens-chart-legend-toggle {
       width: 100%;
+    }
+
+    /* In the side column: while the name keeps 7rem beside the longest figure
+       the basis is negative, reads as zero, and the two share a line; past that
+       it is wider than the row, and the figure drops under the name. */
+    .lens-chart-layout-legend .lens-chart-legend-text {
+      @apply lens:flex-wrap;
+    }
+
+    .lens-chart-layout-legend .lens-chart-legend-text > .lens-chart-legend-label {
+      flex: 1 1 calc((var(--lens-legend-name-min, 7.5rem) + var(--lens-legend-value-ch, 0) * 0.62em - 100%) * 999);
     }
   }
 
@@ -4675,7 +4973,7 @@
      tight. The legend below and the in-plot badge sit outside this box. */
   .lens-chart-host {
     @apply lens:relative lens:flex lens:flex-1 lens:p-2;
-    min-height: var(--lens-plot-min-h);
+    min-height: max(var(--lens-plot-min-h), var(--lens-plot-rows-h, 0px));
   }
 
   .lens-map-attribution {
@@ -4694,11 +4992,11 @@
   }
 
   .lens-chart-legend {
-    @apply lens:m-0 lens:flex lens:list-none lens:flex-wrap lens:items-start lens:justify-start lens:gap-x-4 lens:gap-y-1 lens:px-3 lens:pb-3 lens:pt-1 lens:text-base lens:text-muted;
+    @apply lens:m-0 lens:box-border lens:flex lens:list-none lens:flex-wrap lens:items-start lens:justify-start lens:gap-x-4 lens:gap-y-1 lens:px-3 lens:pb-0 lens:pt-1 lens:text-base lens:text-muted;
   }
 
   .lens-chart-legend-shell {
-    @apply lens:flex lens:min-w-0 lens:flex-col lens:gap-1;
+    @apply lens:flex lens:min-w-0 lens:flex-col lens:gap-1 lens:pb-3;
   }
 
   /* ── The legend column's control header ─────────────────────────────────
@@ -4792,17 +5090,13 @@
      has decided to work with, not for one they are scrolling past. The eye is
      kept on a row that is hidden, because there it states why the series is
      missing from the plot. The wide side-column legend is unaffected. */
-  @container lens-panel-body (max-width: 34.99rem) {
+  @container lens-panel-body (max-width: 29.99rem) {
     .lens-chart-legend-shell > .lens-chart-legend-scroll-frame > .lens-chart-legend {
       max-height: var(--lens-chart-legend-max, 10rem);
       overflow-y: auto;
     }
 
     .lens-chart-legend-shell[data-collapsed] > .lens-chart-legend-controls {
-      display: none;
-    }
-
-    .lens-chart-legend-shell[data-collapsed] .lens-chart-legend-toggle:not(.lens-chart-legend-hidden) > .lens-chart-legend-visibility {
       display: none;
     }
   }
@@ -4817,39 +5111,40 @@
      a line, not what a row looks like. */
   .lens-chart-legend-toggle {
     @apply lens:grid lens:min-w-0 lens:cursor-pointer lens:rounded-badge lens:border-0 lens:bg-transparent lens:px-1.5 lens:py-1 lens:text-left lens:font-sans lens:text-base lens:text-muted lens:transition-colors;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: 0.75rem minmax(0, 1fr) auto;
     align-items: start;
-    column-gap: 0.375rem;
-    row-gap: 0.125rem;
+    column-gap: 0.5rem;
   }
 
   .lens-chart-legend-toggle:hover:not(:disabled) {
     @apply lens:bg-inset;
   }
 
-  /* The row's own state, in the row's last column, spanning its lines so a
-     wrapped name does not leave it stranded on one of them. Quiet at rest —
-     it must not compete with the names being read — and full strength once
-     the series is off the plot, because that glyph is not decoration then: it
-     is the reason the series is missing from the chart. */
+  /* The row's own state, drawn where its colour is. At rest the swatch is the
+     row's mark; under the pointer it turns into the switch it is, and a series
+     taken off the plot keeps the crossed eye, because there it is the reason
+     the series is missing. A column of its own put a grey eye on every row and
+     a hole beside every name. */
   .lens-chart-legend-toggle > .lens-chart-legend-visibility {
-    @apply lens:flex lens:flex-none lens:items-center lens:justify-center lens:self-start lens:text-faint;
-    grid-column: 3;
-    grid-row: 1 / -1;
-    margin-top: 0.125rem;
-    opacity: 0.4;
-    transition:
-      opacity var(--lens-dur-fast) var(--lens-ease-standard),
-      color var(--lens-dur-fast) var(--lens-ease-standard);
+    @apply lens:flex lens:items-center lens:justify-center lens:text-muted;
+    grid-column: 1;
+    grid-row: 1;
+    height: 1.35em;
+    opacity: 0;
   }
 
-  .lens-chart-legend-toggle:hover > .lens-chart-legend-visibility,
-  .lens-chart-legend-toggle:focus-visible > .lens-chart-legend-visibility {
-    @apply lens:text-muted lens:opacity-100;
+  .lens-chart-legend-toggle > .lens-chart-legend-visibility > svg {
+    width: 12px;
+    height: 12px;
   }
 
+  .lens-chart-legend-toggle:is(:hover, :focus-visible) > .lens-chart-legend-visibility,
   .lens-chart-legend-hidden > .lens-chart-legend-visibility {
-    @apply lens:text-muted lens:opacity-100;
+    opacity: 1;
+  }
+
+  .lens-chart-legend-toggle:has(> .lens-chart-legend-visibility):is(:hover, :focus-visible, .lens-chart-legend-hidden) > .lens-chart-legend-mark {
+    opacity: 0;
   }
 
   .lens-chart-legend-toggle:disabled {
@@ -4871,7 +5166,7 @@
   }
 
   .lens-chart-legend-heading {
-    @apply lens:mt-2 lens:w-full lens:border-0 lens:border-b lens:border-solid lens:border-border lens:pb-1 lens:text-xs lens:font-semibold lens:uppercase lens:tracking-wider lens:text-muted;
+    @apply lens:mt-2 lens:w-full lens:border-0 lens:border-b lens:border-solid lens:border-border lens:pb-1 lens:text-base lens:font-semibold lens:text-strong;
   }
 
   .lens-chart-legend-mark {
@@ -4954,21 +5249,43 @@
     font-variant-numeric: tabular-nums lining-nums;
   }
 
-  /* Label and figure both sit in the grid's second column, so the figure lines
-     up under the name it belongs to rather than beside the swatch. */
-  .lens-chart-legend-toggle > .lens-chart-legend-label {
-    @apply lens:min-w-0;
-    line-height: 1.35;
+  /* Two lines of name, the figure at the row's end on the first of them. The
+     row's title carries the name in full. */
+  .lens-chart-legend-text {
+    @apply lens:flex lens:min-w-0 lens:justify-between;
+    column-gap: 0.5rem;
+    grid-column: 2 / -1;
   }
 
-  .lens-chart-legend-toggle > .lens-chart-legend-value {
-    grid-column: 2;
+  .lens-chart-legend-label {
+    @apply lens:min-w-0 lens:overflow-hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.35;
+    overflow-wrap: break-word;
+  }
+
+  .lens-chart-legend-text > .lens-chart-legend-value {
+    @apply lens:flex lens:gap-2;
+    line-height: 1.35;
     white-space: nowrap;
+  }
+
+  /* The share is the second reading of the same row: a column of its own, in
+     the quieter ink. */
+  .lens-chart-legend-value > .lens-chart-legend-share:not(:first-child) {
+    @apply lens:text-right lens:font-normal lens:text-muted;
+    min-width: 3.75em;
   }
 
   /* Pin the swatch to the first text line rather than the row's centre so a
      wrapped label doesn't leave it floating between lines. */
   .lens-chart-legend-toggle > .lens-chart-legend-mark {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: center;
     margin-top: 0.25rem;
   }
 
@@ -4997,7 +5314,7 @@
   }
 
   .lens-chart-compact {
-    @apply lens:m-4 lens:flex lens:min-h-24 lens:flex-col lens:items-center lens:justify-center lens:gap-1 lens:rounded-card lens:border lens:border-solid lens:border-border lens:bg-inset lens:p-4 lens:text-center;
+    @apply lens:box-border lens:flex lens:min-h-24 lens:flex-1 lens:flex-col lens:items-center lens:justify-center lens:gap-1 lens:border-0 lens:bg-transparent lens:p-4 lens:text-center;
   }
 
   .lens-chart-compact-action {
@@ -5090,7 +5407,7 @@
   }
 
   .lens-coverage-headline-label {
-    @apply lens:text-base lens:font-medium lens:uppercase lens:tracking-wide lens:text-faint;
+    @apply lens:text-base lens:text-muted;
   }
 
   .lens-coverage-track {
@@ -5191,11 +5508,16 @@
   }
 
   .lens-coverage-legend-label {
-    @apply lens:mr-auto lens:min-w-0 lens:truncate lens:text-muted;
+    @apply lens:mr-auto lens:min-w-0 lens:overflow-hidden lens:text-muted;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.3;
   }
 
   .lens-coverage-legend-value {
-    @apply lens:font-semibold lens:text-strong;
+    @apply lens:shrink-0 lens:whitespace-nowrap lens:font-semibold lens:text-strong;
     font-variant-numeric: tabular-nums lining-nums;
   }
 
@@ -5871,8 +6193,16 @@
     font-variant-numeric: tabular-nums lining-nums;
   }
 
-  .lens-waterfall-bar[data-label-row='1'] strong {
+  /* Amounts take two levels only where neighbours would touch: many steps, or
+     a narrow card. */
+  .lens-waterfall-plot:has(> .lens-waterfall-column:nth-child(6)) .lens-waterfall-bar[data-label-row='1'] strong {
     top: -20px;
+  }
+
+  @container lens-panel-body (max-width: 30rem) {
+    .lens-waterfall-bar[data-label-row='1'] strong {
+      top: -20px;
+    }
   }
 
   .lens-waterfall-bar[data-kind='increase'] strong {
@@ -5897,6 +6227,15 @@
 
   .lens-waterfall-bar[data-tone='neutral'] {
     background: var(--lens-accent-500);
+  }
+
+  /* A neutral step is part of the total it is taken from, not another total. */
+  .lens-waterfall-bar[data-tone='neutral']:is([data-kind='increase'], [data-kind='decrease']) {
+    background: color-mix(in srgb, var(--lens-accent-500) 50%, var(--lens-bg-card));
+  }
+
+  .lens-waterfall-bar[data-tone='neutral']:is([data-kind='increase'], [data-kind='decrease']) strong {
+    color: var(--lens-text-strong);
   }
 
   .lens-waterfall-bar[data-tone='inflow'] {
@@ -6140,27 +6479,110 @@
 
   .lens-table-scroll-frame[data-overflow-left='true'] .lens-table :is(th, td):first-child {
     border-right: 1px solid var(--lens-border-strong);
-    box-shadow: 8px 0 12px -10px var(--lens-text);
   }
 
+  /* CHIP weight: it states which columns are on and lets the reader change it. */
+  .lens-table-columns-trigger {
+    @apply lens:inline-flex lens:min-h-control-sm lens:cursor-pointer lens:items-center lens:gap-1.5 lens:whitespace-nowrap lens:rounded-control lens:border-0 lens:bg-transparent lens:px-2 lens:font-sans lens:text-base lens:font-medium lens:text-muted lens:transition-colors;
+  }
+
+  .lens-table-columns-trigger:hover,
+  .lens-table-columns-trigger[aria-expanded='true'] {
+    @apply lens:bg-inset lens:text-strong;
+  }
+
+  .lens-table-columns-count {
+    @apply lens:text-faint;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  @container lens-panel-header (max-width: 26rem) {
+    .lens-table-columns-name {
+      display: none;
+    }
+  }
+
+  /* Only the list scrolls; the actions under it stay in reach. */
+  .lens-table-columns-menu {
+    @apply lens:overflow-hidden lens:p-0 lens:font-sans;
+    width: min(20rem, calc(100vw - 1rem));
+  }
+
+  .lens-table-columns-menu > .lens-facet-actions {
+    @apply lens:shrink-0;
+  }
+
+  .lens-table-columns-list {
+    @apply lens:min-h-0 lens:overflow-y-auto lens:p-1;
+    max-height: min(26rem, 60vh);
+    /* A shade at an edge while something lies past it: the covers scroll with
+       the list and lift off the shade as soon as it can move further. */
+    background:
+      linear-gradient(var(--lens-bg-card) 30%, transparent) top / 100% 2.5rem no-repeat local,
+      linear-gradient(transparent, var(--lens-bg-card) 70%) bottom / 100% 2.5rem no-repeat local,
+      linear-gradient(color-mix(in srgb, var(--lens-text) 12%, transparent), transparent) top / 100% 0.625rem no-repeat scroll,
+      linear-gradient(transparent, color-mix(in srgb, var(--lens-text) 12%, transparent)) bottom / 100% 0.625rem no-repeat scroll;
+  }
+
+  .lens-table-columns-section + .lens-table-columns-section {
+    @apply lens:mt-1 lens:border-0 lens:border-t lens:border-solid lens:border-border lens:pt-1;
+  }
+
+  .lens-table-columns-section > .lens-facet-option {
+    @apply lens:min-h-control-md lens:py-1;
+  }
+
+  .lens-table-columns-heading {
+    @apply lens:font-semibold lens:text-strong;
+  }
+
+  .lens-table-columns-heading ~ .lens-facet-option {
+    @apply lens:pl-6;
+  }
+
+  /* The search stands with the table's other tools in the header. It gives way
+     before they do, and on a narrow card takes the line it wrapped to. */
   .lens-table-search {
-    @apply lens:block lens:border-0 lens:border-b lens:border-solid lens:border-border lens:bg-card lens:p-3;
+    @apply lens:relative lens:flex lens:min-w-0 lens:items-center lens:text-faint;
+    flex: 0 1 13rem;
+  }
+
+  @container lens-panel-header (max-width: 30rem) {
+    .lens-table-search {
+      order: -1;
+      flex: 1 1 8rem;
+    }
+
+    .lens-panel-actions:has(> .lens-table-search) {
+      flex: 1 1 100%;
+    }
+  }
+
+  .lens-table-search > svg {
+    @apply lens:pointer-events-none lens:absolute;
+    inset-inline-start: 0.5rem;
   }
 
   .lens-table-search input {
-    @apply lens:w-full lens:rounded-control lens:border lens:border-solid lens:border-border lens:bg-card lens:px-3 lens:py-2 lens:font-sans lens:text-md lens:text-strong;
+    @apply lens:m-0 lens:box-border lens:w-full lens:min-w-0 lens:rounded-control lens:border lens:border-solid lens:border-border lens:bg-card lens:py-0 lens:pl-7 lens:pr-2 lens:font-sans lens:text-base lens:text-strong;
+    height: var(--lens-control-h-sm);
+    text-overflow: ellipsis;
   }
 
-  /* Focus is the shared ring, not a border swap. This field used to suppress the
-     outline (`outline-none` leaves a *transparent* 2px outline behind) and stand
-     an #eff6ff halo in for it — 1.03:1 against the card it sits on, i.e. a
-     keyboard user could not tell they were in the search box at all. */
+  .lens-table-search input::placeholder {
+    @apply lens:text-faint;
+    opacity: 1;
+  }
+
+  /* Focus is the shared ring, not a border swap. */
   .lens-table-search input:focus-visible {
     border-color: var(--lens-accent-500);
   }
 
   .lens-table {
-    @apply lens:w-full lens:border-collapse lens:text-left lens:text-md;
+    /* Every cell draws its own rule. Collapsed ones belong to the table and
+       disappear under the background of the sticky column. */
+    @apply lens:w-full lens:border-separate lens:border-spacing-0 lens:text-left lens:text-md;
   }
 
   /* A table takes the width it is given and wraps its text to fit it; it
@@ -6180,33 +6602,62 @@
 
   .lens-table th {
     @apply lens:sticky lens:top-0 lens:z-10 lens:border-0 lens:border-b lens:border-solid lens:border-border lens:bg-inset lens:p-0 lens:text-base lens:font-semibold lens:text-muted;
+    /* Names of one and of three lines share the row: their last lines sit on
+       one level, right above the figures they head. */
+    vertical-align: bottom;
   }
 
   .lens-table th:first-child {
     @apply lens:left-0 lens:z-20;
   }
 
-  /* A header is a control, so it takes a control height from the token layer:
-     12/16 type plus py-2.5 already measures the lg step exactly, and stating it
-     keeps the mark inside from being what decides how tall a header is. */
-  .lens-table th button {
-    @apply lens:flex lens:w-full lens:items-center lens:justify-between lens:gap-2 lens:border-0 lens:bg-transparent lens:px-3 lens:py-2.5 lens:text-left lens:font-sans lens:text-base lens:font-semibold lens:text-muted;
+  /* One run of text: the name, the ƒ that defines it, the sort mark. The
+     padding matches a body cell's, so a name and its figures share an edge. */
+  .lens-table-heading {
+    @apply lens:relative lens:box-border lens:px-3 lens:py-2.5;
     min-height: var(--lens-control-h-lg);
+    line-height: 1.35;
+    overflow-wrap: break-word;
   }
 
-  .lens-table th button:hover {
+  .lens-table-heading-glue {
+    white-space: nowrap;
+  }
+
+  /* The sort control covers the heading instead of wrapping it, so the ƒ can
+     live inside the name without being a button in a button. */
+  .lens-table-heading-sort {
+    @apply lens:absolute lens:inset-0 lens:m-0 lens:block lens:w-full lens:border-0 lens:bg-transparent lens:p-0;
+    appearance: none;
+    cursor: pointer;
+  }
+
+  .lens-table-heading:has(.lens-table-heading-sort:hover) {
     @apply lens:text-strong;
   }
 
-  /* The sort affordance. One box of a fixed width per sortable header whatever
-     the state, so revealing the neutral mark on hover cannot move the label
-     beside it — a moving label in a right-aligned header would undo the
-     alignment it was placed there for. */
+  /* The sort mark. It never moves the name and never takes a line of its own:
+     out of flow, it stands right after the last word of a left-aligned name,
+     and in a right-aligned column in the cell's own padding, past the edge the
+     digits end on. */
   .lens-table-sort {
-    @apply lens:flex lens:flex-none lens:items-center lens:justify-center lens:text-faint;
-    width: var(--lens-type-md);
+    @apply lens:pointer-events-none lens:absolute lens:inline-flex lens:items-center lens:justify-center lens:text-faint;
+    width: 10px;
+    height: 10px;
+    margin: 0.25rem 0 0 0.125rem;
     opacity: 0;
     transition: opacity var(--lens-dur-fast) var(--lens-ease-standard);
+  }
+
+  .lens-table-sort > svg {
+    width: 10px;
+    height: 10px;
+  }
+
+  .lens-table-col-right .lens-table-sort {
+    right: 1px;
+    bottom: 0.8rem;
+    margin: 0;
   }
 
   /* The neutral mark is the double arrow stood upright: one glyph saying "this
@@ -6224,8 +6675,8 @@
      could be say it when the reader comes near them. */
   .lens-table-sort-ascending,
   .lens-table-sort-descending,
-  .lens-table th button:hover .lens-table-sort,
-  .lens-table th button:focus-visible .lens-table-sort {
+  .lens-table-heading-sort:hover ~ .lens-table-sort,
+  .lens-table-heading-sort:focus-visible ~ .lens-table-sort {
     opacity: 1;
   }
 
@@ -6261,10 +6712,8 @@
 
   @media (max-width: 640px) {
     .lens-table-wide :is(th, td):first-child {
-      max-width: 10rem;
-      min-width: 7rem;
-      width: 10rem;
-      overflow-wrap: anywhere;
+      max-width: 11rem;
+      overflow-wrap: break-word;
     }
   }
 
@@ -6283,7 +6732,6 @@
 
   .lens-table-scroll-frame:is([data-overflow-left='true'], [data-overflow-right='true']) .lens-table :is(th, td):first-child {
     border-right: 1px solid var(--lens-border-strong);
-    box-shadow: 8px 0 12px -10px var(--lens-text);
   }
 
   .lens-table tbody tr:hover {
@@ -6321,28 +6769,6 @@
     @apply lens:text-right;
   }
 
-  /* `th` is in this selector because without it the rule was dead. Its job is
-     to override `.lens-table th button`, which sets `justify-between`, and
-     `.lens-table-col-right button` scores (0,1,1) against that rule's (0,1,2) —
-     one class and one element against one class and two. So a right-aligned
-     header kept spreading its contents across the full column: on «Убытки по
-     продуктам» the «Выплачено» label ended 161px short of its own digits and
-     the sort glyph sat 138px from the label it belonged to, with a
-     `text-align: right` above it that a flex container never consults. Adding
-     the element takes this rule to (0,2,2), which is what an override has to
-     do — the same lesson the focus-ring block records further down. */
-  .lens-table th.lens-table-col-right button {
-    @apply lens:justify-end;
-  }
-
-  /* In a right-aligned column the label's *right* edge is what has to line up
-     with the digits under it, so the sort mark moves to the label's left rather
-     than sitting between the label and the column edge and pushing the label
-     out of alignment by its own width. */
-  .lens-table-col-right button .lens-table-sort {
-    order: -1;
-  }
-
   /* A compact number that wraps doubles the row height and stops reading as
      one value, so numeric cells never break. */
   .lens-table-cell.lens-table-col-right {
@@ -6359,24 +6785,40 @@
     @apply lens:whitespace-nowrap;
   }
 
+  /* The bar lies behind its figure and measures the whole column, so it costs
+     no width of its own. Every bar of a column starts from one edge. */
   .lens-table-bar {
-    @apply lens:flex lens:items-center lens:justify-end lens:gap-2;
+    @apply lens:relative lens:flex lens:items-center lens:justify-end;
   }
 
   .lens-table-bar-track {
-    @apply lens:h-1.5 lens:w-24 lens:min-w-16 lens:overflow-hidden lens:rounded-full lens:bg-inset;
+    @apply lens:pointer-events-none lens:absolute;
+    inset: -0.1875rem -0.375rem;
   }
 
-  .lens-table-bar-track {
-    @apply lens:relative;
-  }
-
+  /* Never thinner than a hairline: a real amount must stay visible beside one
+     a thousand times larger. */
   .lens-table-bar-fill {
-    @apply lens:absolute lens:inset-y-0 lens:block lens:h-full lens:rounded-full lens:bg-accent-500;
+    @apply lens:absolute lens:inset-y-0 lens:block;
+    min-width: 2px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--lens-accent-500) 15%, transparent);
   }
 
   .lens-table-bar-fill-negative {
-    background: var(--lens-neg);
+    background: color-mix(in srgb, var(--lens-neg) 15%, transparent);
+  }
+
+  .lens-table-bar-zero {
+    @apply lens:absolute lens:inset-y-0 lens:block;
+    width: 1px;
+    background: var(--lens-border);
+  }
+
+  /* The kopecks of a long amount are kept and step back: the digits that tell
+     two rows apart are the ones before them. */
+  .lens-number-fraction {
+    @apply lens:font-normal lens:text-faint;
   }
 
   .lens-table-underline {
@@ -6399,7 +6841,10 @@
   }
 
   .lens-table-clamp-host {
-    @apply lens:relative lens:block lens:w-full lens:min-w-0 lens:border-0 lens:bg-transparent lens:p-0 lens:text-left lens:font-sans lens:text-base lens:text-inherit;
+    @apply lens:relative lens:block lens:w-full lens:min-w-0 lens:border-0 lens:bg-transparent lens:p-0 lens:text-left lens:font-sans lens:text-inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
   }
 
   button.lens-table-clamp-host {
@@ -6410,6 +6855,12 @@
     @apply lens:block lens:overflow-hidden;
     display: -webkit-box;
     -webkit-box-orient: vertical;
+  }
+
+  /* A single line is cut where the column ends, not at the last whole word:
+     a long word left half the cell empty before the ellipsis. */
+  .lens-table-clamp[data-lines='1'] {
+    word-break: break-all;
   }
 
   /* What the clamp cut, on the runtime's own popover chrome rather than the
@@ -6432,7 +6883,7 @@
   }
 
   .lens-table-small-sample-marker {
-    @apply lens:rounded-badge lens:border lens:border-solid lens:border-border lens:bg-inset lens:px-1.5 lens:py-0.5 lens:text-xs lens:font-semibold lens:leading-none lens:text-faint;
+    @apply lens:inline-flex lens:flex-none lens:items-center lens:gap-0.5 lens:whitespace-nowrap lens:rounded-badge lens:border lens:border-solid lens:border-border lens:bg-inset lens:px-1.5 lens:py-0.5 lens:text-xs lens:font-semibold lens:leading-none lens:text-faint;
     font-variant-numeric: tabular-nums lining-nums;
   }
 
@@ -6447,8 +6898,14 @@
     @apply lens:block lens:px-3 lens:py-2.5 lens:text-base lens:font-semibold lens:text-muted;
   }
 
+  /* A nought among real amounts. */
+  .lens-table-zero,
+  .lens-table-zero .lens-table-bar-value {
+    @apply lens:font-normal lens:text-muted;
+  }
+
   .lens-table-bar-value {
-    @apply lens:shrink-0 lens:text-right lens:font-medium lens:text-strong;
+    @apply lens:relative lens:shrink-0 lens:text-right lens:font-medium lens:text-strong;
     font-variant-numeric: tabular-nums lining-nums;
   }
 
@@ -6499,14 +6956,53 @@
     @apply lens:inline-flex lens:items-center lens:gap-1 lens:bg-transparent lens:text-accent-700;
   }
 
+  /* A bar measures the column, so its link does too; shrunk to its own figure
+     every row would start the track somewhere else. */
+  .lens-table .lens-table-cell-link:has(> .lens-table-bar) {
+    @apply lens:flex;
+  }
+
+  .lens-table-cell-link > .lens-table-bar {
+    @apply lens:flex-1;
+  }
+
+  /* A column of figures is read as figures: names carry the link colour, the
+     numbers beside them answer the pointer. */
+  .lens-table-col-right .lens-table-cell-link:not(.lens-table-cell-pill) {
+    @apply lens:text-text;
+  }
+
+  .lens-table-col-right .lens-table-cell-link:not(.lens-table-cell-pill):is(:hover, :focus-visible) {
+    text-decoration: underline;
+    text-decoration-color: var(--lens-accent-500);
+    text-underline-offset: 3px;
+  }
+
   .lens-table-cell-link-arrow {
     @apply lens:text-base lens:text-accent-700;
+  }
+
+  /* Where every figure of a table opens something, a mark beside each one says
+     nothing. It answers the pointer and the keyboard instead. */
+  .lens-table-cell-link:not(.lens-table-cell-pill) > .lens-table-cell-link-arrow {
+    opacity: 0;
+    transition: opacity var(--lens-dur-fast) var(--lens-ease-standard);
+  }
+
+  .lens-table-cell-link:is(:hover, :focus-visible) > .lens-table-cell-link-arrow {
+    opacity: 1;
+  }
+
+  .lens-table-cell-link:is(:hover, :focus-visible) .lens-table-bar-value {
+    text-decoration: underline;
+    text-decoration-color: var(--lens-accent-500);
+    text-underline-offset: 3px;
   }
 
   /* Quiet drill cell: the whole cell is the target, but it reads as a plain
      numeral until hover/focus reveals the underline and the trailing arrow. */
   .lens-table-cell-quiet {
-    @apply lens:flex lens:w-full lens:items-center lens:gap-1 lens:bg-transparent lens:text-text lens:no-underline;
+    @apply lens:relative lens:flex lens:w-full lens:items-center lens:gap-1 lens:bg-transparent lens:text-text lens:no-underline;
   }
 
   .lens-table-cell-quiet-value {
@@ -6522,6 +7018,25 @@
     @apply lens:flex-none lens:text-base lens:text-accent-700;
     opacity: 0;
     transition: opacity 120ms ease;
+  }
+
+  /* Down a column of figures the last digits share one edge. The arrow of a
+     cell that opens something stands past that edge, in the cell's padding, so
+     a total or a row with nothing to open still ends where the others do. */
+  .lens-table-col-right .lens-table-cell-link:not(.lens-table-cell-pill) {
+    @apply lens:relative;
+  }
+
+  .lens-table-col-right .lens-table-cell-quiet-arrow,
+  .lens-table-col-right .lens-table-cell-link:not(.lens-table-cell-pill) > .lens-table-cell-link-arrow {
+    @apply lens:absolute lens:flex lens:items-center;
+    inset-block: 0;
+    left: 100%;
+  }
+
+  .lens-table-col-right :is(.lens-table-cell-quiet-arrow, .lens-table-cell-link-arrow) > svg {
+    width: 11px;
+    height: 11px;
   }
 
   .lens-table-cell-quiet:hover .lens-table-cell-quiet-value,
@@ -6556,62 +7071,25 @@
     cursor: help;
   }
 
-  /* A header whose column carries a formula: the sort control and the ƒ are
-     siblings, so the ƒ never sorts. The sort control shrinks to its label so
-     the ƒ sits beside the words it explains rather than at the column's far
-     edge; in a right-aligned column the ƒ leads, so the label still ends over
-     the digits. */
-  .lens-table-heading-with-formula {
-    @apply lens:flex lens:items-center;
-  }
-
-  .lens-table th.lens-table-col-right .lens-table-heading-with-formula {
-    @apply lens:justify-end;
-  }
-
-  .lens-table th .lens-table-heading-with-formula > button {
-    @apply lens:w-auto lens:min-w-0 lens:flex-initial lens:pr-1;
-  }
-
-  .lens-table th .lens-table-heading-with-formula > .lens-table-heading-static {
-    @apply lens:pr-1;
-  }
-
-  .lens-table th.lens-table-col-right .lens-table-heading-with-formula > :is(button, .lens-table-heading-static) {
-    @apply lens:gap-1 lens:pl-1 lens:pr-3;
-  }
-
+  /* The ƒ of a column, set as a character of its name. It stays above the sort
+     control laid over the heading. */
   .lens-table-heading-formula {
-    @apply lens:flex lens:flex-none lens:items-center lens:pr-3;
+    @apply lens:relative lens:inline-flex lens:items-center;
+    z-index: 1;
+    margin-inline: 0.125rem;
+    vertical-align: -0.2em;
   }
 
-  .lens-table th.lens-table-col-right .lens-table-heading-formula {
-    @apply lens:order-first lens:pl-3 lens:pr-0;
+  .lens-table-heading-formula .lens-icon-button.lens-formula-button {
+    @apply lens:size-4 lens:min-h-0 lens:justify-center lens:rounded-sm lens:p-0 lens:text-muted;
   }
 
-  /* An unsorted right-aligned header keeps its sort box reserved beside the
-     label; next to a ƒ that box only widens the gap, so it collapses until
-     the column is sorted or the header is approached. */
-  .lens-table th.lens-table-col-right .lens-table-heading-with-formula .lens-table-sort:not(.lens-table-sort-ascending, .lens-table-sort-descending) {
-    width: 0;
+  .lens-table-heading-formula .lens-icon-button.lens-formula-button:hover,
+  .lens-table-heading-formula .lens-icon-button.lens-formula-button[aria-expanded='true'] {
+    @apply lens:bg-accent-100 lens:text-accent-700;
   }
 
-  .lens-table th.lens-table-col-right .lens-table-heading-with-formula > button:is(:hover, :focus-visible) .lens-table-sort {
-    width: var(--lens-type-md);
-  }
-
-  /* `.lens-table th button` styles every button in a header as a full-width
-     sort control; the ƒ is a 16px glyph button and takes its own box back. */
-  .lens-table th .lens-table-heading-formula .lens-formula-button {
-    @apply lens:w-4 lens:min-h-0 lens:justify-center lens:rounded-sm lens:p-0 lens:text-muted;
-  }
-
-  .lens-table th .lens-table-heading-formula .lens-formula-button:hover,
-  .lens-table th .lens-table-heading-formula .lens-formula-button[aria-expanded='true'] {
-    @apply lens:bg-transparent lens:text-accent-700;
-  }
-
-  .lens-table th .lens-table-heading-formula .lens-info-tip-inline {
+  .lens-table-heading-formula .lens-info-tip-inline {
     height: auto;
   }
 
@@ -6619,12 +7097,15 @@
      one line. Muted ink at rest, not faint — the glyphs are controls and keep
      a 3:1 contrast against both card surfaces; hover turns them accent. */
   .lens-table-cell-inline {
-    @apply lens:inline-flex lens:max-w-full lens:items-center lens:gap-1.5;
-    vertical-align: middle;
+    @apply lens:flex lens:max-w-full lens:items-center lens:gap-1.5;
   }
 
   .lens-table-cell-inline-end {
     @apply lens:justify-end;
+  }
+
+  .lens-table-cell-inline > :is(.lens-table-bar, .lens-table-cell-link:has(> .lens-table-bar)) {
+    @apply lens:flex-1;
   }
 
   .lens-table-cell-formula {
@@ -6633,6 +7114,21 @@
 
   .lens-table-cell-formula .lens-info-tip-inline {
     height: auto;
+  }
+
+  /* The heading's ƒ says the column is calculated; repeated at rest in every
+     cell it is a second column of glyphs. A row shows its own when it is read.
+     Without hover there is no such row, so there they stay drawn. */
+  @media (hover: hover) and (pointer: fine) {
+    .lens-table-cell-formula {
+      opacity: 0;
+      transition: opacity var(--lens-dur-fast) var(--lens-ease-standard);
+    }
+
+    .lens-table tr:is(:hover, :focus-within) .lens-table-cell-formula,
+    .lens-table-cell-formula:has([aria-expanded='true']) {
+      opacity: 1;
+    }
   }
 
   .lens-table-cell-formula .lens-icon-button.lens-formula-button {
@@ -6657,7 +7153,20 @@
      weight a total carries, never by a fill that would read as a group row. */
   .lens-table tbody tr.lens-table-row-pinned > td {
     @apply lens:font-semibold lens:text-strong;
-    border-top: 1px solid var(--lens-border-strong);
+  }
+
+  .lens-table tbody tr:not(.lens-table-row-pinned):has(+ .lens-table-row-pinned) > td {
+    border-bottom-color: var(--lens-border-strong);
+  }
+
+  /* The totals row brings its own rule. */
+  .lens-table tbody:has(+ tfoot) > tr:last-child > td {
+    border-bottom: 0;
+  }
+
+  .lens-table-row-pinned :is(.lens-table-bar-value, .lens-table-cell-quiet, .lens-table-zero) {
+    color: inherit;
+    font-weight: inherit;
   }
 
   /* Group toggle row: a chevron + label control standing in for a collapsed
@@ -6693,20 +7202,6 @@
   .lens-table-action-heading,
   .lens-table-action-cell {
     @apply lens:w-px lens:whitespace-nowrap lens:text-right;
-  }
-
-  .lens-table .lens-leaf-action {
-    @apply lens:bg-transparent lens:px-2 lens:py-1 lens:text-base lens:text-accent-700;
-  }
-
-  /* In the room a wide drawer or a half-width card leaves, the row action is
-     one more column that may narrow: its label wraps instead of holding the
-     whole table wider than the container. A wide container keeps the label on
-     one line in a column that is exactly as wide as the label. */
-  @container lens-table (max-width: 48rem) {
-    .lens-table-action-cell {
-      @apply lens:w-auto lens:whitespace-normal;
-    }
   }
 
   .lens-table-empty {
@@ -6877,8 +7372,9 @@
      label steps aside entirely, leaving the back button — never a one-letter
      stump. The full path stays one click away in the overlay. */
   .lens-trail-current {
-    @apply lens:min-w-0 lens:max-w-full lens:truncate lens:rounded-badge lens:border-0 lens:bg-transparent lens:px-1 lens:font-sans lens:text-base lens:font-semibold lens:uppercase lens:tracking-wider lens:text-strong;
+    @apply lens:min-w-0 lens:max-w-full lens:truncate lens:rounded-badge lens:border-0 lens:bg-transparent lens:px-1 lens:font-sans lens:text-md lens:font-semibold lens:text-strong;
     min-width: 5rem;
+    letter-spacing: -0.005em;
   }
 
   .lens-trail-current:hover {
@@ -7107,6 +7603,22 @@
     @apply lens:bg-accent-50;
   }
 
+  .lens-drill-actions {
+    @apply lens:flex lens:gap-1;
+  }
+
+  .lens-drill-action-primary {
+    @apply lens:min-w-0 lens:flex-1;
+  }
+
+  .lens-drill-action-leaf {
+    @apply lens:justify-center lens:px-2.5;
+  }
+
+  .lens-drill-action-leaf > svg {
+    @apply lens:size-4.5;
+  }
+
   /* The one action the segment resolves to leads: a filled brand button that
      outranks the perspective pills and the quiet copy control beneath it. */
   .lens-drill-action-primary {
@@ -7290,8 +7802,20 @@
     outline-offset: 3px;
   }
 
+  /* An icon-only member: it repeats down every row, so it stays quiet until
+     the pointer or the keyboard reaches it. The negative margin keeps its box
+     out of the row's height. */
   .lens-leaf-action {
-    @apply lens:shrink-0 lens:rounded-control lens:bg-accent-600 lens:px-3 lens:py-2 lens:text-md lens:font-semibold lens:text-on-accent lens:no-underline;
+    @apply lens:-my-2 lens:inline-flex lens:size-8 lens:items-center lens:justify-center lens:rounded-control lens:align-middle lens:text-muted lens:no-underline lens:transition-colors;
+  }
+
+  .lens-leaf-action > svg {
+    @apply lens:size-4.5;
+  }
+
+  .lens-leaf-action:hover,
+  .lens-leaf-action:focus-visible {
+    @apply lens:bg-accent-50 lens:text-accent-700;
   }
 
   /* ── The keyboard-focus ring ────────────────────────────────────────────
@@ -7333,9 +7857,10 @@
   }
 
   /* The inset variant: same ring, drawn inside the box instead of around it, for
-     the three surfaces whose outset ring would be clipped or would smear over
+     the surfaces whose outset ring would be clipped or would smear over
      content — a chart host filling a clipping card, a scroll region flush with
-     the panel edge, and the overflow pill that floats half off that edge.
+     the panel edge, the overflow pill that floats half off that edge, and a tab
+     in a strip that scrolls.
      Only the offset changes; colour and width still come from the tokens above.
 
      It repeats the ring rule's shape rather than reading `.lens-table-scroll:
@@ -7351,7 +7876,7 @@
      drillable chart is the `.lens-chart-keyboard-actions` buttons, which take
      the normal ring. If the host ever becomes focusable, its ring must be inset
      or the card will clip it. */
-  .lens-root :is(.lens-chart-host-drillable, .lens-table-scroll, .lens-table-overflow-edge):is(button, a, [tabindex]):focus-visible {
+  .lens-root :is(.lens-chart-host-drillable, .lens-table-scroll, .lens-table-overflow-edge, .lens-tabstrip-tab):is(button, a, [tabindex]):focus-visible {
     outline-offset: calc(-1 * var(--lens-focus-ring-width));
   }
 

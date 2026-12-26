@@ -984,6 +984,7 @@ func buildTableColumns(spec panel.Spec, resolveSymbol func(string) string) []Tab
 			BadgeField: column.BadgeField.Name(),
 			Heat:       column.Heat, SampleSizeField: column.SampleSizeField.Name(),
 			MinSampleSize: column.MinSampleSize, Total: column.Total, ShareOf: column.ShareOf.Name(),
+			Group: column.Group, Hidden: column.Hidden,
 		}
 		if column.Cell != nil {
 			wireColumn.Cell.Kind = TableCellKind(column.Cell.Kind)

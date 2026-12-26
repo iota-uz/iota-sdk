@@ -134,6 +134,10 @@ function boxPlotOption(input: DistributionInput, theme: EChartsTheme): EChartsOp
   }
 }
 
+/** Room for the names of the rows, and the average advance of a figure's glyph, in px. */
+const rowNameAllowance = 140
+const labelCharWidth = 7
+
 function heatmapOption(input: DistributionInput, theme: EChartsTheme): EChartsOption {
   const encoding = input.encoding as DistributionEncoding
   const xIndex = index(input, encoding.category)
@@ -146,10 +150,15 @@ function heatmapOption(input: DistributionInput, theme: EChartsTheme): EChartsOp
   const minimum = Math.min(0, ...values)
   const maximum = Math.max(0, ...values)
   const formatScale = (value: number) => (input.formatAxis ?? input.format)(encoding.value ?? '', value)
+  // A figure wider than its cell runs into the next one, and then neither can
+  // be read; the shade and the tooltip carry the matrix on their own.
+  const longest = data.reduce((length, cell) => Math.max(length, formatScale(cell[2] ?? 0).length), 1)
+  const cellWidth = input.viewportWidth ? (input.viewportWidth - rowNameAllowance) / Math.max(1, x.length) : Infinity
+  const labelled = input.presentation?.dataLabels === true && cellWidth >= longest * labelCharWidth + 6
   return {
     // The scale legend moves out from over the plot and onto the floor of the
     // panel, where the map's already is; the plot gets the 64px back.
-    ...chrome(theme), grid: { left: 12, right: 16, top: 20, bottom: 28, containLabel: true },
+    ...chrome(theme), grid: { left: 12, right: 16, top: 16, bottom: 36, containLabel: true },
     tooltip: {
       ...chrome(theme).tooltip,
       formatter: (raw: unknown) => {
@@ -158,7 +167,8 @@ function heatmapOption(input: DistributionInput, theme: EChartsTheme): EChartsOp
         return `${y[cell[1]]} × ${x[cell[0]]}<br/>${input.format(encoding.value ?? '', cell[2])}`
       },
     },
-    xAxis: categoryAxis(x, theme), yAxis: categoryAxis(y, theme),
+    // The first row of the frame is the first row of the matrix, as in a table.
+    xAxis: categoryAxis(x, theme), yAxis: { ...categoryAxis(y, theme, { width: rowNameAllowance, overflow: 'truncate' }), inverse: true },
     // The ramp used to start at `theme.card`: the low end of the scale was
     // literally the panel background, so the quietest cells were
     // indistinguishable from cells that were never filled and the matrix had no
@@ -179,7 +189,15 @@ function heatmapOption(input: DistributionInput, theme: EChartsTheme): EChartsOp
       // A one-pixel card-coloured gutter is what makes a heatmap read as a
       // matrix of cells rather than as a continuous wash.
       itemStyle: { borderColor: theme.card, borderWidth: 1 },
-      label: { show: input.presentation?.dataLabels === true },
+      label: {
+        show: labelled,
+        // A nought is an answer, but not one of the readings being compared.
+        formatter: (raw: unknown) => {
+          const value = (raw as { data?: [number, number, number] }).data?.[2] ?? 0
+          return value === 0 ? `{zero|${formatScale(0)}}` : formatScale(value)
+        },
+        rich: { zero: { color: theme.faintText } },
+      },
     }],
   }
 }

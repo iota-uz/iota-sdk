@@ -359,7 +359,7 @@ export const FormulaMark = glyph(
 )
 
 /**
- * A legend row that is on the plot.
+ * A legend row that is on the plot, and the way from a row to its record.
  *
  * The pair below replaces a `◎` — the one glyph in the runtime that was a
  * Unicode character rather than a Phosphor path, and which said nothing about
@@ -493,6 +493,24 @@ export const ArrowSquareOut = glyph(
     <polyline points="216 104 216 40 152 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" />
     <line x1="136" y1="120" x2="216" y2="40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" />
     <path d="M184,136v72a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V80a8,8,0,0,1,8-8h72" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" />
+  </>,
+  14,
+)
+
+/** Search a list. */
+export const MagnifyingGlass = glyph(
+  () => <>
+    <circle cx="112" cy="112" r="72" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" />
+    <line x1="163" y1="163" x2="216" y2="216" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" />
+  </>,
+  14,
+)
+
+/** Which columns a table shows. */
+export const Columns = glyph(
+  () => <>
+    <rect x="56" y="40" width="56" height="176" rx="8" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" />
+    <rect x="144" y="40" width="56" height="176" rx="8" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" />
   </>,
   14,
 )

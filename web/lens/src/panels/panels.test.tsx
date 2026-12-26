@@ -171,6 +171,19 @@ it.each(['label', 'missing-label'])('shows compact pie category names when the l
   vi.restoreAllMocks()
 })
 
+it('chooses a ring legend from the room it shares with the plot, not from the plot it narrows', async () => {
+  runtime.frame = { data: { columns: [{ name: 'label', type: 'string' }, { name: 'value', type: 'number' }], rows: [['Alpha', 10], ['Beta', 20]] }, isLoading: false, isStale: false, error: null, retry: vi.fn() }
+  // A 700px card whose plot is, for a moment, only as wide as it would be
+  // beside a legend. The card has room for the names around the ring.
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('lens-chart-layout') ? 700 : 360
+  })
+  const view = render(() => <PiePanel panel={panel('pie', { encoding: { label: 'label', category: 'label', value: 'value' } })} adapter={fakeAdapter()} />)
+  await screen.findByRole('button', { name: 'chart data' })
+  expect(view.container.querySelector('.lens-chart-legend')).toBeNull()
+  vi.restoreAllMocks()
+})
+
 afterEach(() => {
   cleanup()
   runtime.drillInto.mockReset()
@@ -891,7 +904,7 @@ describe('chart encoding and drill behavior', () => {
     expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull()
   })
 
-  it('shows bulk legend controls above four entries and hides them at or below that threshold', async () => {
+  it('gives a legend its full controls from twelve entries and none to a short one', async () => {
     const columns: Frame['columns'] = [
       { name: 'category', type: 'string' },
       { name: 'series', type: 'string' },
@@ -902,7 +915,7 @@ describe('chart encoding and drill behavior', () => {
       presentation: { legend: 'below' },
     })
     runtime.frame = {
-      data: { columns, rows: Array.from({ length: 6 }, (_, index) => ['2026', `Series ${index + 1}`, index + 1]) },
+      data: { columns, rows: Array.from({ length: 12 }, (_, index) => ['2026', `Series ${index + 1}`, index + 1]) },
       isLoading: false, isStale: false, error: null, retry: vi.fn(),
     }
     const long = render(() =><LinePanel panel={line} adapter={fakeAdapter()} />)
@@ -922,7 +935,7 @@ describe('chart encoding and drill behavior', () => {
     long.unmount()
 
     runtime.frame = {
-      data: { columns, rows: Array.from({ length: 3 }, (_, index) => ['2026', `Short ${index + 1}`, index + 1]) },
+      data: { columns, rows: Array.from({ length: 8 }, (_, index) => ['2026', `Short ${index + 1}`, index + 1]) },
       isLoading: false, isStale: false, error: null, retry: vi.fn(),
     }
     const short = render(() =><LinePanel panel={line} adapter={fakeAdapter()} />)
@@ -932,18 +945,7 @@ describe('chart encoding and drill behavior', () => {
     short.unmount()
 
     runtime.frame = {
-      data: { columns, rows: Array.from({ length: 4 }, (_, index) => ['2026', `Bulk ${index + 1}`, index + 1]) },
-      isLoading: false, isStale: false, error: null, retry: vi.fn(),
-    }
-    const threshold = render(() =><LinePanel panel={line} adapter={fakeAdapter()} />)
-    expect(screen.queryByRole('button', { name: 'Hide all' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Invert' })).toBeNull()
-    expect(screen.queryByRole('searchbox', { name: 'Search legend' })).toBeNull()
-    threshold.unmount()
-
-    runtime.frame = {
-      data: { columns, rows: Array.from({ length: 5 }, (_, index) => ['2026', `Bulk ${index + 1}`, index + 1]) },
+      data: { columns, rows: Array.from({ length: 9 }, (_, index) => ['2026', `Bulk ${index + 1}`, index + 1]) },
       isLoading: false, isStale: false, error: null, retry: vi.fn(),
     }
     render(() =><LinePanel panel={line} adapter={fakeAdapter()} />)
@@ -1077,8 +1079,8 @@ describe('chart encoding and drill behavior', () => {
     expect(screen.getByRole('button', { name: 'Open January, Cost, 500' })).toBeInTheDocument()
   })
 
-  it('shows legend search above six series and filters without changing the plot', () => {
-    const rows = ['2025', '2026'].flatMap((year) => Array.from({ length: 7 }, (_, index) => [year, `Product ${index + 1}`, index + 1]))
+  it('searches a long legend without changing the plot', () => {
+    const rows = ['2025', '2026'].flatMap((year) => Array.from({ length: 12 }, (_, index) => [year, `Product ${index + 1}`, index + 1]))
     runtime.frame = {
       data: {
         columns: [
@@ -1097,7 +1099,7 @@ describe('chart encoding and drill behavior', () => {
     const view = render(() =><LinePanel panel={line} adapter={fakeAdapter()} />)
     expect(view.getByTestId('lens-panel-panel-line-legend-series-6')).toHaveTextContent('Product 7')
     const search = screen.getByRole('searchbox', { name: 'Search legend' })
-    fireEvent.change(search, { target: { value: 'Product 7' } })
+    fireEvent.input(search, { target: { value: 'Product 7' } })
     // The search narrows the list a reader reads; it must not narrow the plot,
     // which still has to draw the series the reader filtered out of view.
     expect(legendLabels(view.container)).toEqual(['Product 7'])

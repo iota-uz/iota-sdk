@@ -1,5 +1,5 @@
 
-import { Show } from 'solid-js'
+import { createEffect, createSignal, onCleanup, Show, untrack, useContext, createContext } from 'solid-js'
 import type { JSX } from 'solid-js'
 import type { Panel, Sparkline } from '../contract'
 import { useFormat, useFormatExact, usePanelFrame, useTranslate } from '../runtime'
@@ -23,6 +23,41 @@ function numeric(value: unknown): number | undefined {
     if (Number.isFinite(parsed)) return parsed
   }
   return undefined
+}
+
+/** Tells the sheet how long the figure is, so it can be set as large as fits on one line. */
+function figureLength(text: string, longest = 0): JSX.CSSProperties {
+  return { '--lens-figure-ch': String(Math.max(shortestFigure, longest, text.length)) } as JSX.CSSProperties
+}
+
+const shortestFigure = 4
+
+/**
+ * The longest figure of a metric strip. Every figure in the strip is set at the
+ * size the longest one needs: neighbours of one rank in different sizes read as
+ * a ranking nobody made.
+ */
+export interface FigureStrip {
+  longest: () => number
+  report: (id: object, length: number) => void
+  forget: (id: object) => void
+}
+
+export const FigureStripContext = createContext<FigureStrip>()
+
+export function createFigureStrip(): FigureStrip {
+  const [lengths, setLengths] = createSignal<ReadonlyMap<object, number>>(new Map())
+  return {
+    longest: () => Math.max(shortestFigure, ...lengths().values()),
+    report: (id, length) => {
+      if (untrack(lengths).get(id) !== length) setLengths((current) => new Map(current).set(id, length))
+    },
+    forget: (id) => setLengths((current) => {
+      const next = new Map(current)
+      next.delete(id)
+      return next
+    }),
+  }
 }
 
 /**
@@ -157,7 +192,7 @@ export function StatPanel(props: StatPanelProps) {
           <div class="lens-stat-value-row">
             {/* The abbreviated value keeps its exact grouped figure reachable
               on hover: «106.03 млрд UZS» titles «106 034 767 694 UZS». */}
-            <p class="lens-stat-value" title={formatValueExact(cell(frame.data, valueField))}><StatValueTicker text={formatValue(cell(frame.data, valueField))} /></p>
+            <p class="lens-stat-value" style={figureLength(formatValue(cell(frame.data, valueField)))} title={formatValueExact(cell(frame.data, valueField))}><StatValueTicker text={formatValue(cell(frame.data, valueField))} /></p>
             <Show when={href()}><StatDrillMark /></Show>
             <Show when={delta() !== undefined}>
               <span class={`lens-stat-delta${numeric(delta()) !== undefined && numeric(delta())! < 0 ? ' lens-stat-delta-negative' : ''}`}>
@@ -214,9 +249,16 @@ export function StatMetric(props: StatPanelProps) {
     .map((part) => part?.trim() ?? '')
     .filter(Boolean)
     .join('\n\n')
+  const figureText = () => formatValue(cell(frame.data, valueField))
+  const strip = useContext(FigureStripContext)
+  if (strip) {
+    const cellId = {}
+    createEffect(() => loading() ? strip.forget(cellId) : strip.report(cellId, figureText().length))
+    onCleanup(() => strip.forget(cellId))
+  }
   const figure = () => loading()
     ? <span aria-hidden="true" class="lens-shimmer lens-stat-metric-value-shimmer" />
-    : frame.error && !frame.data ? '—' : <StatValueTicker text={formatValue(cell(frame.data, valueField))} />
+    : frame.error && !frame.data ? '—' : <StatValueTicker text={figureText()} />
 
   return (
     <StatLink href={href()} label={caption()} onClick={navigation.onClick(href())} prefetch={prefetch}>
@@ -243,7 +285,7 @@ export function StatMetric(props: StatPanelProps) {
           <PanelFormula frame={frame.data} inline note={note()} panel={panel} subject={caption()} />
         </p>
         <div class="lens-stat-metric-main">
-          <p class="lens-stat-metric-value" title={formatValueExact(cell(frame.data, valueField))}>{figure()}</p>
+          <p class="lens-stat-metric-value" style={loading() ? undefined : figureLength(figureText(), strip?.longest())} title={formatValueExact(cell(frame.data, valueField))}>{figure()}</p>
           <Show when={href()}><StatDrillMark /></Show>
           {/* A metric that carries a wire sparkline shows it inline to the right
             of the value, echoing the hero card's trend line. */}
@@ -257,9 +299,9 @@ export function StatMetric(props: StatPanelProps) {
           </Show>
         </div>
         {/* Both trailing slots are always in the DOM and collapse when empty.
-          A strip where one card carries a note and its neighbour does not used
-          to end up two different heights; now the slot is reserved for the
-          whole strip or for none of it (see the `:has` rules in the sheet). */}
+          The change is reserved for the whole strip or for none of it (see the
+          `:has` rule in the sheet); the note is last, so it only takes room
+          where there is one. */}
         <p class="lens-stat-metric-caption" ref={(el) => { captionRef = el }}>{description()}</p>
       </div>
     </StatLink>

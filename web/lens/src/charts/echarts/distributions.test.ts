@@ -95,6 +95,36 @@ describe('distribution chrome', () => {
     expect(option.series[0]?.itemStyle).toMatchObject({ borderColor: theme.card, borderWidth: 1 })
   })
 
+  it('reads a heatmap from the top down, in the order of the frame', () => {
+    const option = buildDistributionOption(
+      input('heatmap', frame, { category: 'x', series: 'y', value: 'value' }),
+      theme,
+    ) as { yAxis: { data: string[]; inverse?: boolean } }
+
+    expect(option.yAxis.data).toEqual(['North', 'South'])
+    expect(option.yAxis.inverse).toBe(true)
+  })
+
+  it('prints heat figures only where every one fits its cell, and quiets the noughts', () => {
+    const wide: Frame = {
+      columns: frame.columns,
+      rows: Array.from({ length: 12 }, (_, month) => [`M${month}`, 'North', month === 0 ? 0 : 1_234_567]),
+    }
+    const labelAt = (viewportWidth: number) => {
+      const option = buildDistributionOption({
+        ...input('heatmap', wide, { category: 'x', series: 'y', value: 'value' }),
+        presentation: { dataLabels: true },
+        viewportWidth,
+      }, theme) as { series: Array<{ label: { show: boolean; formatter: (raw: unknown) => string } }> }
+      return option.series[0]!.label
+    }
+
+    expect(labelAt(1200).show).toBe(true)
+    expect(labelAt(390).show).toBe(false)
+    expect(labelAt(1200).formatter({ data: [0, 0, 0] })).toMatch(/^\{zero\|/)
+    expect(labelAt(1200).formatter({ data: [1, 0, 1_234_567] })).not.toContain('{zero|')
+  })
+
   it('draws histogram bins adjacent, with their edges shown', () => {
     const bins: Frame = {
       columns: [{ name: 'bucket', type: 'string' }, { name: 'count', type: 'number' }],

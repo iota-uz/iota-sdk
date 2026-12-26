@@ -855,6 +855,8 @@ export interface TableColumn {
   shareOf?: string
   formula?: Formula
   secondaryAction?: TableColumnSecondaryAction
+  group?: string
+  hidden?: boolean
 }
 
 export interface TableColumnSecondaryAction {

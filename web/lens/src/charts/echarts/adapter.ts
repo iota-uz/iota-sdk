@@ -5,10 +5,10 @@ import {
 import { init, registerMap, use as registerEChartsModules, type ECharts, type EChartsCoreOption } from 'echarts/core'
 import { LabelLayout, UniversalTransition } from 'echarts/features'
 import { CanvasRenderer } from 'echarts/renderers'
-import { compactChartLabelWidth } from '../../breakpoints'
+import { compactChartLabelWidth, stackedBarLabelWidth } from '../../breakpoints'
 import type { ChartAdapter, ChartAnchor, ChartEvents, ChartInput, ChartInstance } from '../adapter'
 import { nodeKeyFromEvent } from './events'
-import { annotationsAtAxisValue, buildChartOption, categoryTickBudget, categoryLabelLimit, stackedBarLabelWidth } from './options'
+import { annotationsAtAxisValue, buildChartOption, categoryLabelLimit } from './options'
 import { installTooltipCopyDelegate } from './tooltip'
 import { buildEChartsTheme } from './theme'
 
@@ -32,6 +32,9 @@ const axisTooltipGap = 12
 
 /** Clearance the bubble keeps from every viewport edge. */
 const axisTooltipViewportPadding = 8
+
+/** Width change after which a category axis settles its tick stride again. */
+const tickRebuildStep = 24
 
 const optionalKinds = new Set<ChartInput['kind']>(['boxplot', 'heatmap', 'map'])
 let optionalModules: Promise<void> | undefined
@@ -344,7 +347,7 @@ export function createEChartsAdapter(initialize: ChartInitializer = init): Chart
         // width changes, keeps that off the per-pixel resize path.
         const labelDecision = (box: number) => input.kind === 'donut' || input.kind === 'pie'
           ? String(box < compactChartLabelWidth)
-          : input.kind === 'hbar' ? `${categoryLabelLimit(box)}:${box < stackedBarLabelWidth}` : String(categoryTickBudget(box))
+          : input.kind === 'hbar' ? `${categoryLabelLimit(box)}:${box < stackedBarLabelWidth}` : String(Math.floor(box / tickRebuildStep))
         const labelsChanged = labelDecision(renderedWidth) !== labelDecision(width)
         appliedBox = { width, height }
         beginRender()

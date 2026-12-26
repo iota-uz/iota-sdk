@@ -1,4 +1,5 @@
 import type { FieldFormat } from '../contract'
+import { dateFormat, numberFormat } from './intl'
 
 function numeric(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return value
@@ -84,12 +85,12 @@ const COMPACT_FLOOR = 100_000
 
 function formatCompactNumber(value: number, field: FieldFormat, locale: string, currency?: string): string {
   if (Math.abs(value) < COMPACT_FLOOR) {
-    const grouped = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
+    const grouped = numberFormat(locale, { maximumFractionDigits: 0 })
     const text = writeNumberParts(grouped.formatToParts(value), field.decimalSeparator)
     return joinUnit(text, currency)
   }
   const precision = field.precision ?? 2
-  const formatter = new Intl.NumberFormat(locale, {
+  const formatter = numberFormat(locale, {
     notation: 'compact',
     compactDisplay: 'short',
     minimumFractionDigits: precision,
@@ -105,10 +106,10 @@ function formatMoney(value: number, field: FieldFormat, locale: string): string 
   if (field.compact) return formatCompactNumber(scaled, field, locale, axisUnit(field) || currency)
   const symbol = field.symbol?.trim()
   if (symbol) {
-    const decimal = new Intl.NumberFormat(locale, precisionOptions(field.precision))
+    const decimal = numberFormat(locale, precisionOptions(field.precision))
     return joinUnit(writeNumberParts(decimal.formatToParts(scaled), field.decimalSeparator), symbol)
   }
-  const base = new Intl.NumberFormat(locale, { style: 'currency', currency, ...precisionOptions(field.precision) })
+  const base = numberFormat(locale, { style: 'currency', currency, ...precisionOptions(field.precision) })
   return writeNumberParts(base.formatToParts(scaled), field.decimalSeparator)
 }
 
@@ -133,10 +134,10 @@ function datePart(date: Date, token: (typeof goDateTokens)[number], locale: stri
     case '05': return number(date.getUTCSeconds())
     case 'PM': return date.getUTCHours() < 12 ? 'AM' : 'PM'
     case 'pm': return date.getUTCHours() < 12 ? 'am' : 'pm'
-    case 'January': return new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(date)
-    case 'Jan': return new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(date)
-    case 'Monday': return new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(date)
-    case 'Mon': return new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(date)
+    case 'January': return dateFormat(locale, { month: 'long', timeZone: 'UTC' }).format(date)
+    case 'Jan': return dateFormat(locale, { month: 'short', timeZone: 'UTC' }).format(date)
+    case 'Monday': return dateFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(date)
+    case 'Mon': return dateFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(date)
     case 'MST': return 'UTC'
     case 'Z07:00':
     case '-07:00': return 'Z'
@@ -170,7 +171,7 @@ export function formatAxis(value: unknown, field: FieldFormat | undefined, local
     // letters on every gridline and crowds the plot; the magnitude alone is
     // what an axis needs, the unit stays legible from the tooltip and title.
     const scaled = field.kind === 'money' && field.minorUnits ? number / 100 : number
-    const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
+    const compact = numberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
     return writeNumberParts(compact.formatToParts(scaled), field.decimalSeparator)
   }
   return formatFieldValue(value, field, locale)
@@ -204,7 +205,7 @@ export function formatFieldValueExact(value: unknown, field: FieldFormat | undef
   if (number === undefined) return undefined
   const scaled = field.kind === 'money' && field.minorUnits ? number / 100 : number
   if (Math.abs(scaled) < COMPACT_FLOOR) return undefined
-  const grouped = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
+  const grouped = numberFormat(locale, { maximumFractionDigits: 0 })
   const text = writeNumberParts(grouped.formatToParts(scaled), field.decimalSeparator)
   return field.kind === 'money' ? joinUnit(text, axisUnit(field)) : text
 }
@@ -238,7 +239,7 @@ export function rawValueText(value: unknown, field?: FieldFormat): string | unde
  * trendPercentText clamp.
  */
 export function clampedDeltaPercent(value: number, locale = 'en'): string | undefined {
-  const formatLimit = (limit: number) => writeNumberParts(new Intl.NumberFormat(locale, {
+  const formatLimit = (limit: number) => writeNumberParts(numberFormat(locale, {
     style: 'unit', unit: 'percent', unitDisplay: 'narrow', maximumFractionDigits: 0, signDisplay: 'always',
   }).formatToParts(limit), undefined)
   if (value > 999.9) return `>${formatLimit(999)}`
@@ -251,7 +252,7 @@ export function formatFieldValue(value: unknown, field: FieldFormat | undefined,
     const number = numeric(value)
     return number === undefined
       ? fallback(value)
-      : writeNumberParts(new Intl.NumberFormat(locale).formatToParts(number), undefined)
+      : writeNumberParts(numberFormat(locale).formatToParts(number), undefined)
   }
   if (field.kind === 'string') return fallback(value)
   if (field.kind === 'date') return formatDate(value, field.layout, locale) ?? fallback(value)
@@ -259,13 +260,13 @@ export function formatFieldValue(value: unknown, field: FieldFormat | undefined,
   if (number === undefined) return fallback(value)
   if (field.kind === 'money') return formatMoney(number, field, locale)
   if (field.kind === 'percent') {
-    const percent = new Intl.NumberFormat(locale, {
+    const percent = numberFormat(locale, {
       style: 'unit', unit: 'percent', unitDisplay: 'narrow', ...precisionOptions(field.precision),
     })
     return writeNumberParts(percent.formatToParts(number), field.decimalSeparator)
   }
   if (field.compact) return formatCompactNumber(number, field, locale)
-  const plain = new Intl.NumberFormat(locale, precisionOptions(field.precision))
+  const plain = numberFormat(locale, precisionOptions(field.precision))
   return writeNumberParts(plain.formatToParts(number), field.decimalSeparator)
 }
 
@@ -318,7 +319,7 @@ export function formatFieldValueAtReference(value: unknown, reference: number, f
   // ours: en writes «9.36B», ru writes «9,36 млрд». Reading the glue off the
   // same parts array that produced the magnitude keeps this formatter writing
   // what the server writes, instead of inserting a space en never has.
-  const compactParts = new Intl.NumberFormat(locale, { notation: 'compact', compactDisplay: 'short', maximumFractionDigits: 0 })
+  const compactParts = numberFormat(locale, { notation: 'compact', compactDisplay: 'short', maximumFractionDigits: 0 })
     .formatToParts(divisor)
   const compactIndex = compactParts.findIndex((part) => part.type === 'compact')
   const compactPart = compactIndex < 0 ? '' : compactParts[compactIndex]!.value
@@ -327,7 +328,7 @@ export function formatFieldValueAtReference(value: unknown, reference: number, f
   const compactGlue = compactIndex > 0 && compactParts[compactIndex - 1]!.type === 'literal'
     ? compactParts[compactIndex - 1]!.value.replace(/\s+/g, noBreakSpace)
     : ''
-  const mantissa = new Intl.NumberFormat(locale, precisionOptions(field.precision))
+  const mantissa = numberFormat(locale, precisionOptions(field.precision))
   const numeral = writeNumberParts(mantissa.formatToParts(scaledNumber / divisor), field.decimalSeparator)
   const text = compactPart ? `${numeral}${compactGlue}${compactPart}` : numeral
   return field.kind === 'money' ? joinUnit(text, axisUnit(field) || 'USD') : text

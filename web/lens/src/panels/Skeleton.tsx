@@ -70,7 +70,6 @@ export function DashboardSkeleton(props: { rows: SkeletonRow[] }) {
             <Show when={row.heading}>
               <div class="lens-skeleton-heading">
                 <ShimmerBar class="lens-shimmer-label" style={{ width: '8rem' }} />
-                <span class="lens-skeleton-heading-rule" />
               </div>
             </Show>
             <div class="lens-panel-grid">

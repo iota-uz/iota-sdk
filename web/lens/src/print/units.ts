@@ -1,5 +1,6 @@
 import type { FieldFormat } from '../contract'
 import { axisUnit, formatFieldValue } from '../runtime'
+import { numberFormat } from '../runtime/intl'
 
 /**
  * How one column of numbers is printed once its unit has been said in the
@@ -34,7 +35,7 @@ function scaled(value: unknown, field: FieldFormat): number | undefined {
  * CLDR compact notation rather than a suffix table of our own.
  */
 function magnitudeWord(magnitude: number, locale: string): string | undefined {
-  const parts = new Intl.NumberFormat(locale, { notation: 'compact', compactDisplay: 'short' })
+  const parts = numberFormat(locale, { notation: 'compact', compactDisplay: 'short' })
     .formatToParts(magnitude)
   const word = parts.find((part) => part.type === 'compact')?.value.trim()
   return word || undefined

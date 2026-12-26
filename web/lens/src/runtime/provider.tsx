@@ -64,6 +64,7 @@ import { X } from '../icons'
 import { reportPlacementAvailable, reportPlacementUnavailable, useReportPlacementHost } from '../reports/placementHost'
 import { reportUnavailableCopy, reportUnavailableTitle } from '../reports/unavailable'
 import { withoutUnavailablePlacements } from '../reports/version'
+import { dateFormat } from './intl'
 
 export interface DocumentContextValue {
   readonly document?: DashboardDocument
@@ -881,7 +882,7 @@ function RuntimeCore(props: RuntimeCoreProps): JSX.Element {
     try {
       await refreshDocument()
       setSnapshotExpired(false)
-      const time = new Intl.DateTimeFormat(props.locale || undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date())
+      const time = dateFormat(props.locale, { hour: '2-digit', minute: '2-digit' }).format(new Date())
       setNotice(translate('drill.recalculated', 'Figures recalculated at {time}. Everything on the board is from the new calculation.', { time }))
     } catch (cause: unknown) {
       console.error('[lens] recalculating an expired snapshot failed', cause)

@@ -41,6 +41,13 @@ export const stackedCalendarMediaQuery = `(max-width: ${stackedCalendarMaxWidth}
 export const compactChartLabelWidth = 500
 
 export function hideOutsidePieLabels(kind: string, width: number | undefined, sliceLabels: string | undefined): boolean {
-  return (kind === 'pie' || kind === 'donut') && width !== undefined && width < compactChartLabelWidth
-    && sliceLabels !== 'percent' && sliceLabels !== 'label'
+  return width !== undefined && width < compactChartLabelWidth && namesSlicesOutside(kind, sliceLabels)
 }
+
+/** A pie or a ring whose slices carry no label of their own inside them. */
+export function namesSlicesOutside(kind: string, sliceLabels: string | undefined): boolean {
+  return (kind === 'pie' || kind === 'donut') && sliceLabels !== 'percent' && sliceLabels !== 'label'
+}
+
+/** Plot width (px) under which a horizontal bar chart hangs its names above the bars. */
+export const stackedBarLabelWidth = 480

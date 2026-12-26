@@ -1386,6 +1386,10 @@ func validateTableColumns(panel Panel, frame Frame) error {
 		default:
 			return fmt.Errorf("%s has unsupported alignment %q", owner, column.Align)
 		}
+		// The first column names the row: without it no other figure can be read.
+		if index == 0 && column.Hidden {
+			return fmt.Errorf("%s names the rows and cannot be hidden", owner)
+		}
 		if column.WidthPx < 0 {
 			return fmt.Errorf("%s width cannot be negative", owner)
 		}

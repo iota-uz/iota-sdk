@@ -8,6 +8,8 @@
  * normalization (Tashkent-anchored) exists to prevent.
  */
 
+import { canonicalLocale, dateFormat, type DateFormatter } from '../runtime/intl'
+
 export interface CalendarDate {
   year: number
   /** 1-12 */
@@ -382,9 +384,7 @@ export const defaultPeriodPresets: ReadonlyArray<PeriodPresetDef> = [
  * `uz-Cyrl` for every locale-data purpose.
  */
 export function canonicalCalendarLocale(locale: string): string {
-  const trimmed = locale.trim()
-  if (/^oz\b/i.test(trimmed)) return 'uz-Cyrl'
-  return trimmed || 'en'
+  return canonicalLocale(locale) ?? 'en'
 }
 
 interface WeekInfoLocale extends Intl.Locale {
@@ -412,8 +412,8 @@ export function firstDayOfWeek(locale: string): number {
   return 1
 }
 
-function dateTimeFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat(canonicalCalendarLocale(locale), { ...options, timeZone: 'UTC' })
+function dateTimeFormat(locale: string, options: Intl.DateTimeFormatOptions): DateFormatter {
+  return dateFormat(canonicalCalendarLocale(locale), { ...options, timeZone: 'UTC' })
 }
 
 function utcDate(date: CalendarDate): Date {

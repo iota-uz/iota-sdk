@@ -324,13 +324,13 @@ describe('ECharts adapter', () => {
     const observer = FakeResizeObserver.instances[0]!
     const stride = () => (chart.options.at(-1) as { xAxis: { axisLabel: { interval: number } } }).xAxis.axisLabel.interval
     observer.resize({ width: clientWidth, height: 320 })
-    expect(stride()).toBe(1)
+    expect(stride()).toBe(0)
     clientWidth = 360
     observer.resize({ width: clientWidth, height: 320 })
-    expect(stride()).toBe(3)
+    expect(stride()).toBe(2)
     clientWidth = 1200
     observer.resize({ width: clientWidth, height: 320 })
-    expect(stride()).toBe(1)
+    expect(stride()).toBe(0)
     instance.dispose()
   })
 
@@ -347,7 +347,7 @@ describe('ECharts adapter', () => {
     expect(stride()).toBe(11)
     clientWidth = 1200
     FakeResizeObserver.instances[0]!.resize({ width: clientWidth, height: 320 })
-    expect(stride()).toBe(1)
+    expect(stride()).toBe(0)
     instance.dispose()
   })
 

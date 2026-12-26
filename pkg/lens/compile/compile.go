@@ -639,6 +639,8 @@ func compilePanel(item lensspec.PanelSpec, opts Options) (panel.Spec, error) {
 			ShareOf:         panel.Ref(column.ShareOf),
 			Formula:         column.Formula,
 			SecondaryAction: secondary,
+			Group:           resolveText(column.Group, opts),
+			Hidden:          column.Hidden,
 		})
 	}
 

@@ -15,7 +15,6 @@ import { shouldUseLogarithmicScale } from '../charts/scales'
 import { recordForRow, resolveSourceValue } from '../explore/actions'
 import { childForSelection } from '../explore/model'
 import { ArrowsLeftRight, Eye, EyeSlash, WarningTriangle } from '../icons'
-import { searchableListEntries } from '../listSearch'
 import { axisUnit, cubeFilterParam, formatFieldValueAtReference, levelForPath, useAxisFormat, useDashboard, useDrill, useFilters, useFormat, usePanelFrame, useTranslate } from '../runtime'
 import { formatFieldValueExact, rawValueText } from '../runtime/format'
 import { hiddenSeriesFromURL, hiddenSeriesToURL, temporalStateFromURL, temporalStateToURL } from '../runtime/url'
@@ -25,22 +24,25 @@ import { ChartHost } from './ChartHost'
 import { useMarkSelection } from './context'
 import { colorLabels, encodingRoles, frameSeriesColorResolver, rowColorResolver } from './data'
 import { PanelFrame } from './PanelFrame'
-import { hideOutsidePieLabels } from '../breakpoints'
+import { hideOutsidePieLabels, namesSlicesOutside, stackedBarLabelWidth } from '../breakpoints'
 
 // Below 2% a donut label cannot fit reliably inside its arc.
 const minorDonutShare = 0.02
 /**
- * One threshold for the legend column's whole control header.
- *
- * It used to be two: the toolbar rendered always and the search appeared at
- * nine (then six) entries, so the column's composition changed twice for
- * reasons nothing on screen explained. A legend long enough to need typing is
- * the same legend that is long enough to need bulk selection; below it a reader
- * clicks the rows, which are right there.
+ * A legend that fits beside its plot is read at a glance and switched row by
+ * row. Bulk commands and a search field above eight names are more chrome than
+ * legend, so the control header waits until the list outgrows the plot.
  */
-const legendControlEntries = searchableListEntries
-/** Four or fewer entries are quicker to manage individually. */
-const legendBulkThreshold = 4
+const legendControlEntries = 12
+const legendBulkThreshold = 8
+
+/** The room one named bar needs, and how far a chart may grow to give it. */
+/** The characters a share takes: «100,0 %». */
+const sharePlaces = 7
+const barRowHeight = 24
+const barRowHeightNarrow = 34
+const barAxisAllowance = 64
+const barPlotMaxHeight = 960
 
 export interface ChartPanelProps {
   panel: Panel
@@ -216,7 +218,9 @@ export function collapseMinorDonutSlices(frame: Frame, panel: Panel, otherLabel:
   if (!Number.isFinite(total) || total <= 0) return { frame, collapsed: false }
   const minor = frame.rows.map((row, index) => ({ index, value: numericCell(row[valueIndex]) ?? 0 }))
     .filter(({ value }) => value / total < minorDonutShare)
-  if (minor.length === 0) return { frame, collapsed: false }
+  // «Other» stands for several things. One small slice keeps its own name, and
+  // rows that are all zero are listed as zeros rather than hidden behind it.
+  if (minor.length < 2 || minor.every(({ value }) => value === 0)) return { frame, collapsed: false }
   const minorIndices = new Set(minor.map(({ index }) => index))
   const rows = frame.rows.filter((_, index) => !minorIndices.has(index)).map((row) => [...row])
   const remainder = new Array<unknown>(frame.columns.length).fill(null)
@@ -709,9 +713,28 @@ export function ChartPanel(props: ChartPanelProps) {
   // for them meant «Поступления денежных средств» gave up 240px to print a
   // heading and two struck-through names of marks it was not currently drawing.
   const [plotWidth, setPlotWidth] = createSignal<number>()
+  // The room the plot and its legend share. A side legend narrows the plot, so
+  // choosing the legend from the plot's own width kept a ring on whichever
+  // answer it reached first: one narrow moment and the legend never left.
+  const [chartWidth, setChartWidth] = createSignal<number>()
+  let layoutRef: HTMLDivElement | undefined
+  const measurePlot = (width: number) => {
+    setPlotWidth(width)
+    setChartWidth(layoutRef?.clientWidth ?? width)
+  }
   const hasLegend = () => Boolean(renderFrame()) && ((!compact() && presentation()?.legend === 'below')
-    || hideOutsidePieLabels(kind, plotWidth(), presentation()?.sliceLabels))
+    || hideOutsidePieLabels(kind, chartWidth(), presentation()?.sliceLabels))
   const hasMarks = () => !compact() && overlays().length > 0 && Boolean(renderFrame())
+  // A ranked list names every bar. Past a dozen rows the default plot height
+  // leaves room for every other name only, so the plot grows with its rows.
+  const plotRowsHeight = createMemo(() => {
+    if (kind !== 'hbar' || !renderFrame()) return undefined
+    // On a phone a name stands above its bar, so a row is two lines tall.
+    const width = plotWidth()
+    const rowHeight = width && width < stackedBarLabelWidth ? barRowHeightNarrow : barRowHeight
+    const wanted = distinctCategoryCount(renderFrame()!, panel) * rowHeight + barAxisAllowance
+    return `${Math.min(barPlotMaxHeight, wanted)}px`
+  })
   const chartInteractive = () => interactive() || collapsedRemainder().collapsed
   const categoryField = panel.encoding.category ?? panel.encoding.label
   const zoomable = () => (kind === 'line' || kind === 'area')
@@ -737,8 +760,8 @@ export function ChartPanel(props: ChartPanelProps) {
   )
   return (
     <PanelFrame allowEmptyContent={!distribution} headerActions={temporalControls} panel={panel} frame={frame} total={shareTotal()}>
-      <div class={`lens-chart-layout${hasLegend() ? ' lens-chart-layout-legend' : ''}`}>
-        <div class="lens-chart-area">
+      <div ref={layoutRef} class={`lens-chart-layout${hasLegend() ? ' lens-chart-layout-legend' : ''}`} data-ring={kind === 'pie' || kind === 'donut' || undefined}>
+        <div class="lens-chart-area" style={{ '--lens-plot-rows-h': plotRowsHeight() } as JSX.CSSProperties}>
           {/* Above the plot, in flow — see PlotTotalBadge. Donut and partition
               radial charts print the same figure in their hub (the hole exists
               to carry it), so the chip would duplicate the number. */}
@@ -822,7 +845,7 @@ export function ChartPanel(props: ChartPanelProps) {
                 translate={translate}
               />
               <ChartHost
-                onWidthChange={setPlotWidth}
+                onWidthChange={measurePlot}
                 input={hostInput()!}
                 panelId={panel.id}
                 adapter={props.adapter}
@@ -1089,12 +1112,24 @@ function ChartLegend(props: {
   // is ambiguous — that is what suppressed the suffix here, and suppressing it
   // for everyone left sub-4% arcs, the ones the ring exists to show, with their
   // share written down nowhere at all.
-  const suffixFor = (index: number): 'percent' | 'value' | 'none' => {
+  // Slices that carry no label leave both the amount and the share to the legend.
+  const statesBoth = seriesLegendIndex < 0 && !partition && namesSlicesOutside(panel.kind, props.presentation?.sliceLabels)
+  const suffixFor = (index: number): 'percent' | 'value' | 'both' | 'none' => {
     if (seriesLegendIndex >= 0) return 'value'
+    if (statesBoth) return 'both'
     if (showsPercent) return 'percent'
     if (!partition) return 'value'
     return model().rowsPerKey.get(model().rowKeys[index]!) === 1 ? 'percent' : 'none'
   }
+  // One decision for the whole list: either every figure stands at its row's
+  // end or, once the longest of them would crush the names, every figure goes
+  // under its name. The sheet does the arithmetic from this length.
+  const longestValue = createMemo(() => model().entries.reduce((longest, index) => {
+    const suffix = suffixFor(index)
+    if (suffix === 'none') return longest
+    const amount = suffix === 'percent' ? 0 : textCell(formatValue(model().valueByKey.get(model().entryKeys[index]!))).length
+    return Math.max(longest, amount + (suffix === 'value' ? 0 : sharePlaces) + (suffix === 'both' ? 1 : 0))
+  }, 0))
   const normalizedSearch = () => search().trim().toLocaleLowerCase()
   const visibleEntries = createMemo(() => normalizedSearch() === '' ? model().entries : model().entries.filter((index) => {
     const raw = frame.rows[index]?.[labelIndex]
@@ -1106,6 +1141,21 @@ function ChartLegend(props: {
     // Re-measure when the cap lifts or the filtered row count changes.
     void expanded()
     void visibleEntries().length
+    // The column cuts between rows, never through one: half a name at the edge
+    // reads as a rendering fault, and the count under it already says how many
+    // are left.
+    const snap = () => {
+      list.style.maxHeight = ''
+      const height = list.clientHeight
+      if (expanded() || list.scrollHeight <= height + 1) return
+      let whole = 0
+      for (const item of list.querySelectorAll<HTMLElement>('.lens-chart-legend-item')) {
+        const bottom = item.offsetTop - list.offsetTop + item.offsetHeight
+        if (bottom > height) break
+        whole = bottom
+      }
+      if (whole > 0) list.style.maxHeight = `${whole}px`
+    }
     const measure = () => {
       const fold = list.scrollTop + list.clientHeight
       // Only a column that is actually taller than its box is holding anything
@@ -1123,13 +1173,16 @@ function ChartLegend(props: {
       }
       const items = list.querySelectorAll<HTMLElement>('.lens-chart-legend-item')
       let beyond = 0
-      for (const item of items) if (item.offsetTop + item.offsetHeight > fold + 1) beyond += 1
+      for (const item of items) if (item.offsetTop - list.offsetTop + item.offsetHeight > fold + 1) beyond += 1
       setBeyondFold(beyond)
     }
-    measure()
+    const fit = () => { snap(); measure() }
+    fit()
     list.addEventListener('scroll', measure, { passive: true })
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
-    observer?.observe(list)
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(fit)
+    observer?.observe(list.closest('.lens-panel-body') ?? list)
+    // A row changes height on its own when the web font arrives.
+    for (const item of list.children) observer?.observe(item)
     onCleanup(() => {
       list.removeEventListener('scroll', measure)
       observer?.disconnect()
@@ -1153,6 +1206,7 @@ function ChartLegend(props: {
       <div
         class="lens-chart-legend-shell"
         data-collapsed={(beyondFold() > 0 && !expanded()) || undefined}
+        data-expanded={expanded() || undefined}
         style={expanded() ? { '--lens-chart-legend-max': 'none' } as JSX.CSSProperties : undefined}
       >
         {bulk() && (
@@ -1203,7 +1257,7 @@ function ChartLegend(props: {
                 <span class="lens:sr-only">{translate('chart.legendSearch', 'Search legend')}</span>
                 <input
                   class="lens-facet-search"
-                  onChange={(event) => setSearch(event.currentTarget.value)}
+                  onInput={(event) => setSearch(event.currentTarget.value)}
                   placeholder={translate('chart.legendSearch', 'Search legend')}
                   type="search"
                   value={search()}
@@ -1218,7 +1272,7 @@ function ChartLegend(props: {
           data-overflow-top={legendEdges().top || undefined}
         >
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- overflowing native scroll regions must be keyboard-focusable. */}
-          <ul aria-label={translate('chart.legendControls', 'Legend controls')} class="lens-chart-legend" data-testid={`lens-panel-${panel.id}-legend`} ref={(el) => { legendRef = el }} role="region" tabIndex={legendEdges().top || legendEdges().bottom ? 0 : undefined}>
+          <ul aria-label={translate('chart.legendControls', 'Legend controls')} class="lens-chart-legend" style={{ '--lens-legend-value-ch': String(longestValue()) } as JSX.CSSProperties} data-testid={`lens-panel-${panel.id}-legend`} ref={(el) => { legendRef = el }} role="region" tabIndex={legendEdges().top || legendEdges().bottom ? 0 : undefined}>
             <For each={visibleEntries()}>
               {(index, visibleIndex) => {
                 const row = frame.rows[index]!
@@ -1244,7 +1298,7 @@ function ChartLegend(props: {
                         // reach: double-clicking a row leaves that row alone on
                         // the plot. The two clicks that precede it cancel out.
                         onDblClick={() => solo(key)}
-                        title={translate('chart.legendToggleHint', 'Click to toggle · double-click to isolate')}
+                        title={`${label}\n${translate('chart.legendToggleHint', 'Click to toggle · double-click to isolate')}`}
                         type="button"
                       >
                         <span
@@ -1252,14 +1306,19 @@ function ChartLegend(props: {
                           class="lens-chart-legend-mark"
                           style={{ background: swatch(label, index, entryIndex) }}
                         />
-                        <span class="lens-chart-legend-label">{label}</span>
-                        {suffixFor(index) !== 'none' && (
-                          <span class="lens-chart-legend-value">
-                            {suffixFor(index) === 'percent'
-                              ? formatShare(model().shares.get(index), document.meta?.locale, valueField ? panel.format[valueField]?.decimalSeparator : undefined)
-                              : formatValue(model().valueByKey.get(key))}
-                          </span>
-                        )}
+                        <span class="lens-chart-legend-text">
+                          <span class="lens-chart-legend-label">{label}</span>
+                          {suffixFor(index) !== 'none' && (
+                            <span class="lens-chart-legend-value">
+                              {suffixFor(index) !== 'percent' && <span>{formatValue(model().valueByKey.get(key))}</span>}
+                              {suffixFor(index) !== 'value' && (
+                                <span class="lens-chart-legend-share">
+                                  {formatShare(model().shares.get(index), document.meta?.locale, valueField ? panel.format[valueField]?.decimalSeparator : undefined)}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </span>
                         {/* The row's state, drawn as the thing it is. This corner
                           used to hold a `◎` in a button of its own, which
                           isolated the series: an unlabelled shape for an action

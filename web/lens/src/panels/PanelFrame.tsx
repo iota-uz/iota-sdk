@@ -204,7 +204,9 @@ export function PanelFrame(props: PanelFrameProps) {
   // idle — the retry control beside it is the thing to act on.
   const busy = () => props.frame.isLoading || (props.frame.isStale && !props.frame.error)
   const badgePlacement = () => props.panel.presentation?.totalBadge ?? 'header'
-  const showTotal = () => variant === 'chart' && total() !== undefined && badgePlacement() === 'header'
+  // A ring prints the total in its hub, which exists to carry it.
+  const hubTotal = () => props.panel.kind === 'donut' || (props.panel.kind === 'radial' && props.panel.radial?.mode === 'partition')
+  const showTotal = () => variant === 'chart' && total() !== undefined && badgePlacement() === 'header' && !hubTotal()
   const totalLabel = translate('panel.total', 'Total')
   const expandLabel = () => expanded() ? translate('panel.collapse', 'Collapse panel') : translate('panel.expand', 'Expand panel')
   // Opt-out chrome: a drawer-hosted panel disables expand (an overlay over a
@@ -300,7 +302,7 @@ export function PanelFrame(props: PanelFrameProps) {
       data-testid={`lens-panel-${props.panel.id}`}
       data-stale={props.frame.isStale || undefined}
     >
-      <header class="lens-panel-header" ref={watchHeader}>
+      <header class={`lens-panel-header${chrome?.titleIsRedundant && !chrome.trail ? ' lens-panel-header-bare' : ''}`} ref={watchHeader}>
         {/* The panel's identity travels as one item. The note explains the
             panel's subject, so it hangs off the title rather than joining the
             controls: export and expand are things you do to the panel, this is
@@ -318,22 +320,12 @@ export function PanelFrame(props: PanelFrameProps) {
         </Show>
         {chrome?.explore}
         <div class="lens-panel-actions">
-          {props.headerActions}
-          <Show when={showTotal()}>
-            <span
-              class="lens-panel-total"
-              data-testid={`lens-panel-${props.panel.id}-total`}
-              data-value={total() ?? undefined}
-              title={`${totalLabel}: ${formatTotal(total())}`}
-            >
-              <span class="lens-panel-total-label">{totalLabel}:</span>
-              {' '}
-              {formatTotal(total())}
-            </span>
-          </Show>
           <Show when={busy() && !props.frame.isLoading}>
             <span class="lens-panel-status" role="status">{translate('panel.updating', 'Updating')}</span>
           </Show>
+          {/* Export and expand are drawn only while the card is being read, so
+              they come first: what stays on screen at rest (the panel's own
+              controls, its total) keeps the card's right edge. */}
           <Show when={exportable()}>
             <PanelExportMenu
               compact={foldedActions() ? { expanded: expanded(), onExpand: expanded() ? collapse : toggleExpanded } : undefined}
@@ -354,6 +346,19 @@ export function PanelFrame(props: PanelFrameProps) {
             >
               {expanded() ? <ArrowsIn /> : <ArrowsOut />}
             </button>
+          </Show>
+          {props.headerActions}
+          <Show when={showTotal()}>
+            <span
+              class="lens-panel-total"
+              data-testid={`lens-panel-${props.panel.id}-total`}
+              data-value={total() ?? undefined}
+              title={`${totalLabel}: ${formatTotal(total())}`}
+            >
+              <span class="lens-panel-total-label">{totalLabel}:</span>
+              {' '}
+              {formatTotal(total())}
+            </span>
           </Show>
         </div>
       </header>
