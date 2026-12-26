@@ -279,6 +279,21 @@ test('Escape closes the list of columns after a choice', async ({ page }) => {
  await expect(item).toHaveCount(0);
 });
 
+test('Escape closes the list of columns after all of them are shown again', async ({ page }) => {
+ // False green: the button must be gone after the click, or the focus was never lost.
+ await page.goto('/gallery.html?only=table-names');
+ await branches(page).getByRole('button', { name: 'Выбрать столбцы' }).click();
+ const item = page.getByRole('menuitemcheckbox', { name: 'ID филиала' });
+ await item.click();
+ const all = page.getByRole('menuitem', { name: 'Показать все столбцы' });
+ await all.click();
+ await expect(all).toHaveCount(0);
+ await expect(item).toHaveAttribute('aria-checked', 'true');
+ await page.keyboard.press('Escape');
+ await expect(item).toHaveCount(0);
+ await expect(branches(page).getByRole('button', { name: 'Выбрать столбцы' })).toBeFocused();
+});
+
 test('columns with one header are told apart, and a hidden one does not come back by itself', async ({ page }) => {
  // False green: any two options differ in value, so the drawn title must follow the second one.
  await page.goto('/gallery.html?only=table-results');
