@@ -1,7 +1,7 @@
 import { createComputed, createMemo, createRoot, createSignal, on } from 'solid-js';
 import type { RenderTableData } from '../types';
 import { type CellFormatOptions, type ColumnType, type FormattedCell, columnDecimals, formatCellValue, inferColumnType, isBlank, parseCellDate } from '../utils/columnTypes';
-import { intlLocale } from '../utils/format';
+import { formatDate, intlLocale } from '../utils/format';
 import { type CopiedTable, copiedTable } from '../utils/tableCopy';
 import type { TranslateParams } from './useTranslation';
 export interface ColumnMeta {
@@ -33,7 +33,28 @@ export interface DataTableOptions {
     enableResize?: boolean;
     enableColumnVisibility?: boolean;
     /** Locale and words used to show cell values. */
-    format?: Pick<CellFormatOptions, 'locale' | 'yes' | 'no'>;
+    format?: Pick<CellFormatOptions, 'locale' | 'yes' | 'no' | 'periodName'>;
+}
+/** The words of the interface that cell values are shown with. */
+export function cellWords(t: (key: string, params?: TranslateParams) => string, locale: string): NonNullable<DataTableOptions['format']> {
+    return {
+        locale, yes: t('BiChat.DataTable.Yes'), no: t('BiChat.DataTable.No'),
+        periodName(start, period) {
+            const year = String(start.getFullYear());
+            switch (period) {
+                case 'week': {
+                    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+                    return `${formatDate(start, locale)} – ${formatDate(end, locale)}`;
+                }
+                case 'month':
+                    return t('BiChat.DataTable.Month', { month: t('BiChat.DataTable.MonthNames').split(',')[start.getMonth()], year });
+                case 'quarter':
+                    return t('BiChat.DataTable.Quarter', { quarter: Math.floor(start.getMonth() / 3) + 1, year });
+                default:
+                    return year;
+            }
+        },
+    };
 }
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100, 200];
 export interface UseDataTableReturn {
@@ -107,7 +128,7 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
     const visibleColumns = createMemo(() => columns().filter((column) => column.visible));
     const formatCell = (value: unknown, index: number) => {
         const column = columnBase()[index];
-        return formatCellValue(value, column?.type ?? 'string', { ...options.format, decimals: column?.decimals });
+        return formatCellValue(value, column?.type ?? 'string', { ...options.format, decimals: column?.decimals, period: column && table().columnPeriods?.[column.name] });
     };
     const matching = createMemo(() => {
         const query = searchQuery().trim().toLowerCase();
@@ -225,7 +246,7 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
 /** A table without its card: every column, in the loaded order. */
 export function loadedTable(table: RenderTableData, t: (key: string, params?: TranslateParams) => string, locale: string): CopiedTable {
     return createRoot((dispose) => {
-        const view = useDataTable(table, { format: { locale, yes: t('BiChat.DataTable.Yes'), no: t('BiChat.DataTable.No') } });
+        const view = useDataTable(table, { format: cellWords(t, locale) });
         const copied = copiedTable(table, view, t, locale);
         dispose();
         return copied;

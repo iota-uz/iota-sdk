@@ -196,12 +196,15 @@ export interface RenderTableExport {
     rowCount?: number;
     fileSizeKB?: number;
 }
+export type DatePeriod = 'week' | 'month' | 'quarter' | 'year';
 export interface RenderTableData {
     id: string;
     title?: string;
     query: string;
     columns: string[];
     columnTypes?: string[];
+    /** Date columns whose values stand for a whole period, by column name. */
+    columnPeriods?: Record<string, DatePeriod>;
     headers: string[];
     rows: unknown[][];
     totalRows: number;

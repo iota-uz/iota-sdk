@@ -46,11 +46,29 @@ test('changed data, a capped list, a refusal and a failure are said plainly', as
  await expect(drawer(page).getByTestId('bichat-figure-records-summary')).toBeVisible();
 });
 
+test('a month is named as a month in the answer, over its records and in the clipboard', async ({ page, context }) => {
+ await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+ await page.goto('/gallery.html?screen=chat&mode=records');
+ const card = page.getByTestId('bichat-table-card').first();
+ // False green if only one of the three places were read: each shows the same first day of the month.
+ await expect(card.locator('tbody tr').first()).toContainText('сентябрь 2026');
+ await expect(card).not.toContainText('01.09.2026');
+ await card.locator('tbody td').filter({ hasText: 'сентябрь 2026' }).hover();
+ await card.locator('.bichat-cell-copy').click();
+ expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('сентябрь 2026');
+ await figure(page, 0).click();
+ await expect(drawer(page)).toContainText('Месяц: сентябрь 2026');
+});
+
 test('the records fit a phone', async ({ page }) => {
  await page.setViewportSize({ width: 390, height: 844 });
  await page.goto('/gallery.html?screen=chat&mode=records');
  await figure(page, 1).click();
  await expect(drawer(page).getByTestId('bichat-figure-records-summary')).toBeVisible();
  expect((await drawer(page).boundingBox())!.width).toBe(390);
+ // False green if the fixture were narrow: the amount is next to the record, the rest is to the right of the screen.
+ const place = async (header: string) => { const box = (await drawer(page).locator('thead th').filter({ hasText: header }).boundingBox())!; return box.x + box.width; };
+ expect(await place('Премия')).toBeLessThanOrEqual(390);
+ expect(await place('Продукт')).toBeGreaterThan(390);
  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

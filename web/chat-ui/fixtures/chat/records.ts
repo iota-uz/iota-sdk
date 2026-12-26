@@ -11,7 +11,7 @@ const policies: RenderTableData = {
 };
 const report: RenderTableData = {
  id: 'tbl-report', artifactId: 'a-report', title: 'Начисленная премия по месяцам, 2026 год', query: '',
- columns: ['contract_issued_at', 'premium_currency', 'written_premium', 'record_count'], columnTypes: ['date', 'string', 'number', 'number'],
+ columns: ['contract_issued_at', 'premium_currency', 'written_premium', 'record_count'], columnTypes: ['date', 'string', 'number', 'number'], columnPeriods: { contract_issued_at: 'month' },
  headers: ['Месяц', 'Валюта', 'Премия, сум', 'Полисов'],
  rows: [['2026-09-01T00:00:00Z', 'UZS', 40_250_500.5, 3], ['2026-10-01T00:00:00Z', 'UZS', 5_120_000_000, 1234], ['2026-11-01T00:00:00Z', 'UZS', 81_400_000, 5], ['2026-12-01T00:00:00Z', 'UZS', 77_000_000, 4]],
  totalRows: 4, pageSize: 25, truncated: false, export: { url: '/export.xlsx', filename: 'premiya.xlsx' }, recordFigures: ['written_premium', 'record_count'],
@@ -26,8 +26,8 @@ export const recordTurns = (ago: (minutes: number) => string) => [
 let failed = false;
 export async function fetchFigureRecords(artifactId: string, row: number, measure: string): Promise<FigureRecords> {
  const size = row === 1 ? 500 : 3;
- const rows = Array.from({ length: size }, (_, i) => [`EAI 000${4512 - i}`, ['ООО «Орион Логистика»', 'Саидова Нигора', 'ИП Рахимов'][i % 3], `2026-09-${String((i % 28) + 1).padStart(2, '0')}`, 'ОСАГО', [18_400_000, 12_150_000, 9_700_500.5][i % 3], `p-${i}`]);
- const table: RenderTableData = { id: `${artifactId}:${row}:${measure}`, query: '', columns: ['policy_number', 'insurant', 'issued', 'product', 'written_premium', 'policy_id'], columnTypes: ['string', 'string', 'date', 'string', 'number', 'string'], headers: ['Полис', 'Страхователь', 'Дата договора', 'Продукт', 'Премия, сум', 'policy_id'], rows, totalRows: size, pageSize: 25, truncated: false, recordLinks: [{ column: 'policy_number', idColumn: 'policy_id' }], recordUrls: { policy_number: rows.map((_, i) => `/portfolio/policies/p-${i}`) } };
+ const rows = Array.from({ length: size }, (_, i) => [`EAI 000${4512 - i}`, [18_400_000, 12_150_000, 9_700_500.5][i % 3], ['ООО «Орион Логистика»', 'Саидова Нигора', 'ИП Рахимов'][i % 3], `2026-09-${String((i % 28) + 1).padStart(2, '0')}`, 'ОСАГО', `p-${i}`]);
+ const table: RenderTableData = { id: `${artifactId}:${row}:${measure}`, query: '', columns: ['policy_number', 'written_premium', 'insurant', 'issued', 'product', 'policy_id'], columnTypes: ['string', 'number', 'string', 'date', 'string', 'string'], headers: ['Полис', 'Премия, сум', 'Страхователь', 'Дата договора', 'Продукт', 'policy_id'], rows, totalRows: size, pageSize: 25, truncated: false, recordLinks: [{ column: 'policy_number', idColumn: 'policy_id' }], recordUrls: { policy_number: rows.map((_, i) => `/portfolio/policies/p-${i}`) } };
  if (row === 2) return { status: 'forbidden', table: { ...table, rows: [] }, count: 0, limit: 0, total: 0, figure: 0, matches: false, unit: '' };
  if (row === 3 && !failed) { failed = true; throw new Error('failed to fetch'); }
  return row === 1

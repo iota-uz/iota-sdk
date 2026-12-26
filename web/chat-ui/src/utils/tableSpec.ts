@@ -1,4 +1,4 @@
-import type { RecordLink, RenderTableData, RenderTableExport } from '../types';
+import type { DatePeriod, RecordLink, RenderTableData, RenderTableExport } from '../types';
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -65,6 +65,18 @@ function parseRecordUrls(value: unknown): RenderTableData['recordUrls'] {
         return undefined;
     return Object.fromEntries(Object.entries(value).map(([column, urls]) => [column, Array.isArray(urls) ? urls.map(readString) : []]));
 }
+/** A report grouped by month stores the first day of each month; its plan says so. */
+function parseColumnPeriods(plan: unknown): RenderTableData['columnPeriods'] {
+    if (!isRecord(plan) || !Array.isArray(plan.dimensions))
+        return undefined;
+    const known: readonly DatePeriod[] = ['week', 'month', 'quarter', 'year'];
+    const periods = plan.dimensions.filter(isRecord).flatMap((dimension) => {
+        const name = readString(dimension.name);
+        const period = known.find((bucket) => bucket === dimension.bucket);
+        return name && period ? [[name, period] as const] : [];
+    });
+    return periods.length > 0 ? Object.fromEntries(periods) : undefined;
+}
 /**
  * Parses RenderTableData from a record (e.g. artifact metadata from render_table tool).
  */
@@ -116,6 +128,7 @@ function parseRenderTableDataFromObject(parsed: Record<string, unknown>, fallbac
         query,
         columns,
         columnTypes,
+        columnPeriods: parseColumnPeriods(parsed.report_plan),
         headers,
         rows,
         totalRows,

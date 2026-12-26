@@ -189,20 +189,12 @@ func reportTable(ctx context.Context, compiled *reporting.Compiled, r *bichatsql
 	if title == "" {
 		title = compiled.Definition.Description
 	}
-	buckets := map[string]string{}
-	for _, dimension := range compiled.Plan.Dimensions {
-		buckets[dimension.Name] = dimension.Bucket
-	}
 	labels := make([]string, len(compiled.Columns))
 	columnTypes := make([]string, len(compiled.Columns))
 	for i, field := range compiled.Columns {
 		columnTypes[i] = field.Type
 		if labels[i] = strings.TrimSpace(headers[field.Name]); labels[i] == "" {
 			labels[i] = fieldLabel(ctx, field)
-			// A period is shown by its first day, which alone reads as a single date.
-			if bucket := buckets[field.Name]; bucket != "" && bucket != "day" {
-				labels[i] += " (" + fieldLabel(ctx, reporting.Field{Name: bucket, Labels: bucketLabels[bucket]}) + ")"
-			}
 		}
 	}
 	metadata := map[string]any{
@@ -299,13 +291,6 @@ func splitPresentation(input string) (string, string, map[string]string) {
 		return input, "", nil
 	}
 	return string(plan), strings.TrimSpace(title), headers
-}
-
-var bucketLabels = map[string]map[string]string{
-	"week":    {"ru": "неделя", "uz": "hafta", "uz-Cyrl": "ҳафта", "pt": "semana", "zh": "周"},
-	"month":   {"ru": "месяц", "uz": "oy", "uz-Cyrl": "ой", "pt": "mês", "zh": "月"},
-	"quarter": {"ru": "квартал", "uz": "chorak", "uz-Cyrl": "чорак", "pt": "trimestre", "zh": "季度"},
-	"year":    {"ru": "год", "uz": "yil", "uz-Cyrl": "йил", "pt": "ano", "zh": "年"},
 }
 
 func fieldLabel(ctx context.Context, field reporting.Field) string {

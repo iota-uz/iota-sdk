@@ -1,3 +1,4 @@
+import type { DatePeriod } from '../types';
 import { formatDate, formatNumber, formatTime } from './format';
 export type ColumnType = 'string' | 'number' | 'boolean' | 'date' | 'url' | 'null';
 export interface FormattedCell {
@@ -12,6 +13,9 @@ export interface CellFormatOptions {
     decimals?: number;
     yes?: string;
     no?: string;
+    /** Set when a date is the first day of a group; the group is named instead of the day. */
+    period?: DatePeriod;
+    periodName?: (start: Date, period: DatePeriod) => string;
 }
 const URL_PATTERN = /^https?:\/\//i;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?)?(?:\s+[A-Z]{3,4})?)?$/;
@@ -116,8 +120,14 @@ export function formatCellValue(value: unknown, type: ColumnType, options: CellF
         }
         case 'boolean':
             return cell(String(value).toLowerCase() === 'true' ? options.yes ?? 'true' : options.no ?? 'false');
-        case 'date':
+        case 'date': {
+            const start = options.period && options.periodName && parseCellDate(String(value));
+            if (start) {
+                const name = options.periodName!(start.date, options.period!);
+                return { ...cell(name), raw: name };
+            }
             return cell(formatDateCell(String(value), options.locale));
+        }
         default:
             return cell(typeof value === 'object' ? JSON.stringify(value) : String(value));
     }

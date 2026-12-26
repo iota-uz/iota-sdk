@@ -3,7 +3,7 @@ import { For, Show, createComputed, createMemo, createSignal, on } from 'solid-j
 import { CaretLeft, CaretRight } from '../icons';
 import type { RenderTableData } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
-import { useDataTable, type ColumnMeta, type DataTableOptions } from '../hooks/useDataTable';
+import { cellWords, useDataTable, type ColumnMeta, type DataTableOptions } from '../hooks/useDataTable';
 import { formatNumber } from '../utils/format';
 import { recordUrl, safeUrl } from '../utils/safeUrl';
 import { TableExportButton } from './TableExportButton';
@@ -37,7 +37,7 @@ interface InteractiveTableCardProps {
 }
 export function InteractiveTableCard(props: InteractiveTableCardProps) {
     const { t, locale } = useTranslation();
-    const dt = useDataTable(() => props.table, { ...props.options, format: { locale, yes: t('BiChat.DataTable.Yes'), no: t('BiChat.DataTable.No') } });
+    const dt = useDataTable(() => props.table, { ...props.options, format: cellWords(t, locale) });
     const [expanded, setExpanded] = createSignal(false);
     const [totals, setTotals] = createSignal(false);
     const fetchRecords = useFigureRecords();

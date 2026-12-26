@@ -88,9 +88,9 @@ func (c *Catalog) CompileRecords(p Plan, group map[string]any, measure string) (
 		out.Columns = append(out.Columns, f)
 		selects = append(selects, quote(f.Name))
 	}
-	for _, name := range d.Records.Columns {
-		add(fields[name])
-	}
+	// The amount the reader came for stands next to the record's name: on a
+	// phone only the first columns are in sight.
+	add(fields[d.Records.Columns[0]])
 	for _, m := range compiled.Measures {
 		// A number of records has no amount of its own: show the plan's amounts.
 		if m.Aggregation != "sum" || (out.Measure.Aggregation == "sum" && m.Name != measure) {
@@ -100,6 +100,9 @@ func (c *Catalog) CompileRecords(p Plan, group map[string]any, measure string) (
 		if m.CurrencyDimension != "" {
 			add(fields[m.CurrencyDimension])
 		}
+	}
+	for _, name := range d.Records.Columns[1:] {
+		add(fields[name])
 	}
 	for _, link := range d.Records.Links {
 		add(fields[link.IDColumn])

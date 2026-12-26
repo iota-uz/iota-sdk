@@ -40,7 +40,7 @@ func TestCompileRecordsNarrowsThePlanToItsGroup(t *testing.T) {
 	for _, f := range got.Columns {
 		names = append(names, f.Name)
 	}
-	require.Equal(t, []string{"number", "product", "premium", "currency", "record_id"}, names)
+	require.Equal(t, []string{"number", "premium", "currency", "product", "record_id"}, names, "the amount stands next to the record's name")
 
 	count, err := c.CompileRecords(aggregate.Plan, map[string]any{"issued": nil, "product": "a", "currency": "UZS"}, "records")
 	require.NoError(t, err)
