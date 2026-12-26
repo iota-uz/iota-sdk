@@ -1115,6 +1115,8 @@ describe('buildChartOption', () => {
     expect(step()).toBe(365 * day)
     chartInput.format = (_field, value) => new Date(value as number).toISOString().slice(0, 10)
     expect(step()).toBeUndefined()
+    chartInput.format = (_field, value) => new Date(value as number).toISOString().slice(11, 16)
+    expect(step()).toBeUndefined()
   })
 
   it('reserves right inset for the last bar label only as far as it overhangs its bar', () => {

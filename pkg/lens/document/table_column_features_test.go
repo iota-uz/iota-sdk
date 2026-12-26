@@ -286,4 +286,8 @@ func TestBuild_TableColumnSectionsAndInitialVisibility(t *testing.T) {
 
 	wirePanel.Columns[0].Hidden = true
 	require.ErrorContains(t, doc.Validate(), "names the rows and cannot be hidden")
+
+	wirePanel.Columns[0].Hidden = false
+	wirePanel.Columns[1].Label = " "
+	require.ErrorContains(t, doc.Validate(), "needs a field and a label to be hidden by default")
 }

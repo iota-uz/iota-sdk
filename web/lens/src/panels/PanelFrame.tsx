@@ -27,6 +27,8 @@ export interface PanelFrameProps {
    * renderer), so the frame does not swap them for a kind-shaped skeleton.
    */
   rendersLoading?: boolean
+  /** The body is one figure instead of a ring, and that figure is not the total. */
+  totalUnstated?: boolean
   /** Reader controls that belong to this panel, placed before export chrome. */
   headerActions?: JSXElement
   /**
@@ -205,7 +207,7 @@ export function PanelFrame(props: PanelFrameProps) {
   const busy = () => props.frame.isLoading || (props.frame.isStale && !props.frame.error)
   const badgePlacement = () => props.panel.presentation?.totalBadge ?? 'header'
   // A ring prints the total in its hub, which exists to carry it.
-  const hubTotal = () => props.panel.kind === 'donut' || (props.panel.kind === 'radial' && props.panel.radial?.mode === 'partition')
+  const hubTotal = () => !props.totalUnstated && (props.panel.kind === 'donut' || (props.panel.kind === 'radial' && props.panel.radial?.mode === 'partition'))
   const showTotal = () => variant === 'chart' && total() !== undefined && badgePlacement() === 'header' && !hubTotal()
   const totalLabel = translate('panel.total', 'Total')
   const expandLabel = () => expanded() ? translate('panel.collapse', 'Collapse panel') : translate('panel.expand', 'Expand panel')

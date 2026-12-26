@@ -334,6 +334,46 @@ describe('ECharts adapter', () => {
     instance.dispose()
   })
 
+  it('prints the ticks a width affords, however it was reached', () => {
+    const strideAfter = (widths: number[]) => {
+      const chart = new FakeChart()
+      const element = document.createElement('div')
+      let clientWidth = widths[0]!
+      Object.defineProperty(element, 'clientWidth', { get: () => clientWidth })
+      document.body.append(element)
+      const input = chartInput()
+      input.frame.rows = Array.from({ length: 12 }, (_, index) => [String(index), `A long category name ${index}`, index])
+      const observers = FakeResizeObserver.instances.length
+      const instance = createEChartsAdapter(() => chart as never).mount(element, input, { onSelect: vi.fn(), onHover: vi.fn() })
+      for (clientWidth of widths) FakeResizeObserver.instances[observers]!.resize({ width: clientWidth, height: 320 })
+      instance.dispose()
+      return (chart.options.at(-1) as { xAxis: { axisLabel: { interval: number } } }).xAxis.axisLabel.interval
+    }
+    expect(strideAfter([271])).not.toBe(strideAfter([272]))
+    expect(strideAfter([271, 272])).toBe(strideAfter([272]))
+  })
+
+  it('grows with the rows of a ranked list, once per change', () => {
+    const chart = new FakeChart()
+    const element = document.createElement('div')
+    document.body.append(element)
+    const input = (rows: number) => {
+      const next = chartInput()
+      return { ...next, kind: 'hbar' as const, frame: { ...next.frame, rows: Array.from({ length: rows }, (_, index) => [String(index), `Row ${index}`, index]) } }
+    }
+    const instance = createEChartsAdapter(() => chart as never).mount(element, input(12), { onSelect: vi.fn(), onHover: vi.fn() })
+    const observer = FakeResizeObserver.instances[0]!
+    observer.resize({ width: 640, height: 400 })
+    instance.update(input(5))
+    observer.resize({ width: 640, height: 260 })
+    instance.update(input(12))
+    observer.resize({ width: 640, height: 400 })
+    expect(chart.resize).toHaveBeenLastCalledWith({ width: 640, height: 400 })
+    observer.resize({ width: 640, height: 420 })
+    expect(chart.resize).toHaveBeenLastCalledWith({ width: 640, height: 400 })
+    instance.dispose()
+  })
+
   it('rebuilds width-dependent labels when a hidden chart becomes visible', () => {
     const chart = new FakeChart()
     const element = document.createElement('div')

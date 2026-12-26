@@ -34,7 +34,8 @@ export function offersColumnChoice(columns: ReadonlyArray<TableColumn>): boolean
 }
 
 export function isShown(column: TableColumn, overrides: ColumnOverrides): boolean {
-  return overrides[column.field] ?? !column.hidden
+  // A field may be called «constructor»: only the reader's own choices count.
+  return Object.hasOwn(overrides, column.field) ? overrides[column.field]! : !column.hidden
 }
 
 export function shownColumns(columns: ReadonlyArray<TableColumn>, overrides: ColumnOverrides): TableColumn[] {
@@ -48,13 +49,13 @@ export function withColumns(
   fields: ReadonlySet<string>,
   shown: boolean,
 ): ColumnOverrides {
-  const next: Record<string, boolean> = {}
+  const next: Array<[string, boolean]> = []
   columns.forEach((column, index) => {
     if (!isChoosable(column, index)) return
     const value = fields.has(column.field) ? shown : isShown(column, overrides)
-    if (value !== !column.hidden) next[column.field] = value
+    if (value !== !column.hidden) next.push([column.field, value])
   })
-  return next
+  return Object.fromEntries(next)
 }
 
 /** Sections in the order their first column appears; unsectioned columns close the list. */

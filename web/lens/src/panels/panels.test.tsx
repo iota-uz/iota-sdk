@@ -171,6 +171,26 @@ it.each(['label', 'missing-label'])('shows compact pie category names when the l
   vi.restoreAllMocks()
 })
 
+it('keeps the declared legend suffix, and the header total where no ring prints it', async () => {
+  const frame = (rows: Array<[string, number]>) => ({ data: { columns: [{ name: 'label', type: 'string' as const }, { name: 'value', type: 'number' as const }], rows, total: 100 }, isLoading: false, isStale: false, error: null, retry: vi.fn() })
+  const encoding = { label: 'label', category: 'label', value: 'value' }
+  runtime.frame = frame([['Alpha', 25], ['Beta', 75]])
+  const percent = render(() => <PiePanel panel={panel('donut', { encoding, presentation: { legend: 'below', legendValue: 'percent' } })} adapter={fakeAdapter()} />)
+  await waitFor(() => expect(legendValues(percent.container)).toEqual(['25.0%', '75.0%']))
+  expect(percent.container.querySelector('.lens-panel-header')?.textContent).not.toContain('100')
+  percent.unmount()
+
+  runtime.frame = frame([['Alpha', 80]])
+  const partial = render(() => <PiePanel panel={panel('donut', { encoding })} adapter={fakeAdapter()} />)
+  await waitFor(() => expect(partial.container.querySelector('.lens-panel-header')?.textContent).toContain('100'))
+  partial.unmount()
+
+  runtime.frame = frame([['Alpha', 100]])
+  const whole = render(() => <PiePanel panel={panel('donut', { encoding })} adapter={fakeAdapter()} />)
+  await waitFor(() => expect(whole.container.querySelector('.lens-chart-compact-value')?.textContent).toBe('100'))
+  expect(whole.container.querySelector('.lens-panel-header')?.textContent).not.toContain('100')
+})
+
 it('chooses a ring legend from the room it shares with the plot, not from the plot it narrows', async () => {
   runtime.frame = { data: { columns: [{ name: 'label', type: 'string' }, { name: 'value', type: 'number' }], rows: [['Alpha', 10], ['Beta', 20]] }, isLoading: false, isStale: false, error: null, retry: vi.fn() }
   // A 700px card whose plot is, for a moment, only as wide as it would be

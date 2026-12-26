@@ -1,4 +1,4 @@
-import { createEffect, For, Show } from 'solid-js'
+import { createEffect, For, onCleanup, Show } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import type { TableColumn } from '../contract'
 import { CaretDown, Columns } from '../icons'
@@ -28,6 +28,14 @@ export function TableColumnPicker(props: {
   const set = (columns: ReadonlyArray<TableColumn>, value: boolean) => {
     props.onChange(withColumns(props.columns, props.overrides, new Set(columns.map(({ field }) => field)), value))
   }
+
+  // The menu is drawn at the end of the page: without this, Tab walks through
+  // everything between the trigger and the list it just opened.
+  createEffect(() => {
+    if (!open() || !overlay()) return
+    const frame = requestAnimationFrame(() => menu.current?.focus({ preventScroll: true }))
+    onCleanup(() => cancelAnimationFrame(frame))
+  })
 
   return (
     <div class="lens-export-control" ref={(el) => { container.current = el }}>

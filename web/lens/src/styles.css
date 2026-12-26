@@ -1737,6 +1737,13 @@
      the viewport demands it. */
   .lens-filter-menu-popover {
     @apply lens:fixed lens:w-max;
+    max-height: var(--lens-menu-room, none);
+  }
+
+  /* Short of room, the option list gives way; the search and Apply stay. */
+  .lens-filter-menu-popover .lens-filter-menu-rail,
+  .lens-filter-menu-popover .lens-facet-options {
+    min-height: 0;
   }
 
   /* The last step of the placement rule: alignment picks an edge, the shift
@@ -1786,14 +1793,14 @@
   }
 
   .lens-filter-menu-pane-host {
-    @apply lens:flex lens:min-w-0 lens:flex-col;
+    @apply lens:flex lens:min-h-0 lens:min-w-0 lens:flex-col;
   }
 
   /* One width for every dimension, wide enough that an option label is a label
      and not a five-line paragraph with its count floating against the middle
      of it. */
   .lens-filter-menu-pane {
-    @apply lens:flex lens:min-w-0 lens:flex-col;
+    @apply lens:flex lens:min-h-0 lens:min-w-0 lens:flex-col;
     width: 360px;
     max-width: 100%;
   }
@@ -4195,7 +4202,7 @@
       margin-inline-end: 3.25rem;
     }
 
-    .lens-tab-group-card > .lens-tabstrip ~ .lens-tab-panel > .lens-grid-item > .lens-panel > .lens-panel-header-bare {
+    .lens-tab-group-card > .lens-tabstrip ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > .lens-panel-header-bare {
       @apply lens:absolute lens:px-0;
       container-type: normal;
       right: 1rem;
@@ -4211,7 +4218,7 @@
       padding-inline-end: 3.5rem;
     }
 
-    .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel > .lens-panel-header-bare:has(> .lens-panel-actions:only-child) {
+    .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > .lens-panel-header-bare:has(> .lens-panel-actions:only-child) {
       @apply lens:absolute lens:px-0;
       container-type: normal;
       right: 1rem;
@@ -7851,7 +7858,7 @@
      specific member (`[tabindex]`, a class-level match), which would outrank
      those single-class exception rules regardless of source order — hence the
      explicit `:not()` rather than a bet on cascade position. */
-  .lens-root :is(button, a, input, select, textarea, summary, [role='option'], [tabindex]):not(.lens-drawer, .lens-filter-popover, .lens-filter-input, .lens-explore-level, .lens-report-dialog):focus-visible {
+  .lens-root :is(button, a, input, select, textarea, summary, [role='option'], [tabindex]):not(.lens-drawer, .lens-filter-popover, .lens-filter-input, .lens-explore-level, .lens-report-dialog, .lens-table-columns-menu):focus-visible {
     outline: var(--lens-focus-ring-width) solid var(--lens-focus-ring-color);
     outline-offset: var(--lens-focus-ring-offset);
   }

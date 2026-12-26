@@ -683,7 +683,8 @@ const dayMs = 86_400_000
  */
 function timeLabelStep(label: (value: number) => string): number | undefined {
   const start = Date.UTC(2026, 0, 1)
-  if (label(start) !== label(start + dayMs)) return undefined
+  // Half a day and a bit: a clock reads differently, on twelve hours or on twenty-four.
+  if (label(start) !== label(start + dayMs) || label(start) !== label(start + 0.55 * dayMs)) return undefined
   return label(start) === label(Date.UTC(2026, 1, 1)) ? 365 * dayMs : 28 * dayMs
 }
 
@@ -775,7 +776,7 @@ function pieOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
   const insideLabels = sliceLabels === 'percent' || sliceLabels === 'label'
   // A legend names every slice with its amount and share. Leader lines beside it
   // would say the same again and take the room from the ring.
-  const hideOutsideLabels = hideOutsidePieLabels(input.kind, input.viewportWidth, sliceLabels)
+  const hideOutsideLabels = (input.legendNamesSlices ?? hideOutsidePieLabels(input.kind, input.viewportWidth, sliceLabels))
     || (input.presentation?.legend === 'below' && namesSlicesOutside(input.kind, sliceLabels))
   // Shares are resolved here, once, against the authoritative total — not left
   // to ECharts' `params.percent`, which can only ever normalize the rows it was

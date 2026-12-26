@@ -678,7 +678,9 @@ func (c TableColumn) InGroup(name string) TableColumn {
 }
 
 // HiddenByDefault leaves the column out of the reader's first view; the column
-// picker offers it and exports carry it regardless.
+// picker offers it and exports carry it regardless. It needs a field and a
+// label to be offered by. The source-data table of an explorer is an audit of
+// the figure and always prints every column.
 func (c TableColumn) HiddenByDefault() TableColumn {
 	c.Hidden = true
 	return c

@@ -756,10 +756,19 @@ export function ChartPanel(props: ChartPanelProps) {
   // nobody clicks. The tooltip is already open, already under the cursor, and
   // already naming the mark the click would open, so the sentence goes there.
   const hostInput = createMemo(
-    () => (input() && interactive() ? { ...input()!, actionHint: drillHint() } : input()),
+    () => {
+      const current = input()
+      if (!current) return undefined
+      return {
+        ...current,
+        // One decision, taken once: either the legend names the slices or the ring does.
+        ...(chartWidth() !== undefined && namesSlicesOutside(kind, presentation()?.sliceLabels) ? { legendNamesSlices: hasLegend() } : {}),
+        ...(interactive() ? { actionHint: drillHint() } : {}),
+      }
+    },
   )
   return (
-    <PanelFrame allowEmptyContent={!distribution} headerActions={temporalControls} panel={panel} frame={frame} total={shareTotal()}>
+    <PanelFrame allowEmptyContent={!distribution} totalUnstated={compact() && Boolean(renderFrame()) && rowSum(renderFrame()!, panel.encoding.value) !== shareTotal()} headerActions={temporalControls} panel={panel} frame={frame} total={shareTotal()}>
       <div ref={layoutRef} class={`lens-chart-layout${hasLegend() ? ' lens-chart-layout-legend' : ''}`} data-ring={kind === 'pie' || kind === 'donut' || undefined}>
         <div class="lens-chart-area" style={{ '--lens-plot-rows-h': plotRowsHeight() } as JSX.CSSProperties}>
           {/* Above the plot, in flow — see PlotTotalBadge. Donut and partition
@@ -899,6 +908,11 @@ function AllSeriesHidden(props: { onShowAll: () => void }) {
   )
 }
 
+function rowSum(frame: Frame, field: string | undefined): number | undefined {
+  const index = frame.columns.findIndex((column) => column.name === field)
+  return index < 0 ? undefined : frame.rows.reduce((sum, row) => sum + (numericCell(row[index]) ?? 0), 0)
+}
+
 function CompactChartValue(props: {
   actionable: boolean
   frame: Frame
@@ -910,9 +924,8 @@ function CompactChartValue(props: {
     .find((field) => field !== undefined && props.frame.columns.some((column) => column.name === field))
   const valueField = props.panel.encoding.value
   const labelIndex = props.frame.columns.findIndex((column) => column.name === labelField)
-  const valueIndex = props.frame.columns.findIndex((column) => column.name === valueField)
   const formatValue = useFormat(valueField ? props.panel.format[valueField] : undefined)
-  const total = valueIndex < 0 ? undefined : props.frame.rows.reduce((sum, row) => sum + (numericCell(row[valueIndex]) ?? 0), 0)
+  const total = rowSum(props.frame, valueField)
   const rawLabel = labelIndex < 0 ? undefined : props.frame.rows[0]?.[labelIndex]
   const label = textCell(rawLabel)
   const formattedTotal = formatValue(total)
@@ -1116,8 +1129,8 @@ function ChartLegend(props: {
   const statesBoth = seriesLegendIndex < 0 && !partition && namesSlicesOutside(panel.kind, props.presentation?.sliceLabels)
   const suffixFor = (index: number): 'percent' | 'value' | 'both' | 'none' => {
     if (seriesLegendIndex >= 0) return 'value'
-    if (statesBoth) return 'both'
     if (showsPercent) return 'percent'
+    if (statesBoth) return 'both'
     if (!partition) return 'value'
     return model().rowsPerKey.get(model().rowKeys[index]!) === 1 ? 'percent' : 'none'
   }

@@ -42,13 +42,25 @@ function lacks(locale: string | undefined): boolean {
   return latinUzbekMissing
 }
 
+/** Another language's notation under the settings this locale asked for (`-u-nu-…`, `-u-ca-…`). */
+function borrowed(language: string, locale: string | undefined): string {
+  return language + (/-u-.+$/i.exec(locale ?? '')?.[0] ?? '')
+}
+
 // Russian groups, separates and abbreviates exactly as Uzbek does; only the
 // words differ, and the space Uzbek does not put before a percent sign.
 const uzbekMagnitudes: Readonly<Record<string, string>> = { 'тыс.': 'ming', млн: 'mln', млрд: 'mlrd', трлн: 'trln' }
 
-function uzbekNumberParts(parts: Intl.NumberFormatPart[]): Intl.NumberFormatPart[] {
+/** The signs Uzbek writes differently from Russian; a code or a full name is not a sign. */
+const uzbekCurrencies: Readonly<Record<string, string>> = { UZS: 'soʻm', USD: 'US$', RUB: 'RUB' }
+
+function uzbekNumberParts(parts: Intl.NumberFormatPart[], options?: Intl.NumberFormatOptions): Intl.NumberFormatPart[] {
+  const sign = options?.currencyDisplay === undefined || options.currencyDisplay === 'symbol'
+    ? uzbekCurrencies[options?.currency?.toUpperCase() ?? '']
+    : undefined
   return parts.flatMap((part, index) => {
     if (part.type === 'compact') return [{ ...part, value: uzbekMagnitudes[part.value] ?? part.value }]
+    if (part.type === 'currency' && sign) return [{ ...part, value: sign }]
     if (part.type === 'literal' && parts[index + 1]?.value === '%') return []
     return [part]
   })
@@ -65,8 +77,8 @@ export function numberFormat(locale: string | undefined, options?: Intl.NumberFo
   const canonical = canonicalLocale(locale)
   const rewrite = lacks(canonical) ? uzbekNumberParts : isCyrillicUzbek(canonical) ? spacedMagnitude : undefined
   if (!rewrite) return new Intl.NumberFormat(canonical, options)
-  const base = new Intl.NumberFormat(lacks(canonical) ? 'ru' : canonical, options)
-  const formatToParts = (value: number) => rewrite(base.formatToParts(value))
+  const base = new Intl.NumberFormat(lacks(canonical) ? borrowed('ru', canonical) : canonical, options)
+  const formatToParts = (value: number) => rewrite(base.formatToParts(value), options)
   return { formatToParts, format: (value) => formatToParts(value).map((part) => part.value).join('') }
 }
 
@@ -88,13 +100,16 @@ function translated(value: string, english: readonly string[], short: readonly s
 export function dateFormat(locale: string | undefined, options?: Intl.DateTimeFormatOptions): DateFormatter {
   const canonical = canonicalLocale(locale)
   if (!lacks(canonical)) return new Intl.DateTimeFormat(canonical, options)
-  const base = new Intl.DateTimeFormat('en-GB', options)
+  const base = new Intl.DateTimeFormat(borrowed('en-GB', canonical), options)
+  // Another calendar has other months, and they may start with the same letters.
+  const gregorian = base.resolvedOptions().calendar === 'gregory'
   // «May» is as long short as it is long, so the option decides where the text cannot.
   const longMonth = options?.month === 'long' || options?.dateStyle === 'long' || options?.dateStyle === 'full'
   return {
     format: (value) => base.formatToParts(value).map((part) => {
-      if (part.type === 'month') return translated(part.value, englishMonths, longMonth ? uzbekMonths : uzbekMonthsShort, uzbekMonths)
+      if (part.type === 'month' && gregorian) return translated(part.value, englishMonths, longMonth ? uzbekMonths : uzbekMonthsShort, uzbekMonths)
       if (part.type === 'weekday') return translated(part.value, englishWeekdays, uzbekWeekdaysShort, uzbekWeekdays)
+      if (part.type === 'literal') return part.value.replace(' at ', ', ')
       return part.value
     }).join(''),
   }

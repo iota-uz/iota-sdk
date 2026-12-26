@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@solidjs/testing-library'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DashboardDocument, Panel, TableColumn } from '../contract'
 import { DashboardRuntimeProvider, DocumentProvider } from '../runtime'
@@ -130,6 +130,18 @@ describe('TablePanel column menu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Columns: 3 / 4' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     expect(headers()).toEqual(['product', 'claims', 'paid', 'note'])
+  })
+
+  it('reads only the choices the reader made, whatever a field is called', () => {
+    const odd = [columns[0]!, column('constructor', { hidden: true }), column('__proto__')]
+    expect(fields(shownColumns(odd, {}))).toEqual(['product', '__proto__'])
+    expect(fields(shownColumns(odd, withColumns(odd, {}, new Set(['__proto__']), false)))).toEqual(['product'])
+  })
+
+  it('moves the keyboard into the menu it opens', async () => {
+    show([row])
+    fireEvent.click(screen.getByRole('button', { name: 'Columns: 3 / 4' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Columns' })).toHaveFocus())
   })
 
   it('offers nothing to choose over an empty table', () => {

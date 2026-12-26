@@ -7,7 +7,7 @@ const native = { number: Intl.NumberFormat, date: Intl.DateTimeFormat, relative:
 
 async function withoutUzbek() {
   vi.resetModules()
-  const rootFor = (locale?: Intl.LocalesArgument) => (locale === 'uz' ? 'en' : locale)
+  const rootFor = (locale?: Intl.LocalesArgument) => (/^uz(?!-Cyrl)/.test(String(locale)) ? 'en' : locale)
   vi.stubGlobal('Intl', {
     ...Object.fromEntries(Object.getOwnPropertyNames(Intl).map((key) => [key, Intl[key as keyof typeof Intl]])),
     NumberFormat: function NumberFormat(locale?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
@@ -32,6 +32,10 @@ describe('Uzbek without the engine\'s data', () => {
       { notation: 'compact', maximumFractionDigits: 2 },
       { style: 'unit', unit: 'percent', unitDisplay: 'narrow', maximumFractionDigits: 1 },
       { style: 'percent', maximumFractionDigits: 1 },
+      { style: 'currency', currency: 'UZS' },
+      { style: 'currency', currency: 'USD' },
+      { style: 'currency', currency: 'EUR' },
+      { style: 'currency', currency: 'USD', currencyDisplay: 'code' },
     ] as Intl.NumberFormatOptions[]) {
       for (const value of [0, 0.5, -12.5, 1_500, 8_290_000, 403_200_000, 1_200_000_000, 3_000_000_000_000]) {
         expect(plain(intl.numberFormat('uz', options).format(value))).toBe(plain(new native.number('uz', options).format(value)))
@@ -51,6 +55,14 @@ describe('Uzbek without the engine\'s data', () => {
       }
     }
     expect(intl.dateFormat('uz', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date('2026-12-26'))).toBe('Dek 2026')
+  })
+
+  it('joins a date and a time without an English word, and keeps the requested digits and calendar', async () => {
+    const intl = await withoutUzbek()
+    const at = new Date('2026-12-26T16:36:00Z')
+    expect(intl.dateFormat('uz', { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' }).format(at)).toBe('26 Dekabr 2026, 16:36')
+    expect(intl.numberFormat('uz-u-nu-arab').format(7)).toBe('٧')
+    expect(intl.dateFormat('uz-u-ca-islamic-umalqura', { year: 'numeric', timeZone: 'UTC' }).format(at)).toContain('1448')
   })
 
   it('says how long ago in Uzbek', async () => {
