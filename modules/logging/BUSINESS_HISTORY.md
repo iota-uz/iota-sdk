@@ -154,6 +154,10 @@ fails on a missing, untranslated or duplicate label.
 | `core.user.role_unassigned` | Role taken from user | `core.user` + `core.role` | — (link) | `core/UserService.Update` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.user.permission_granted` | Permission granted to user | `core.user` + `core.permission` | — (link) | `core/UserService.Create`, `core/UserService.Update` | `TestCoreHistory_RecordsServiceMutations (shared link code)` |
 | `core.user.permission_revoked` | Permission revoked from user | `core.user` + `core.permission` | — (link) | `core/UserService.Update` | `TestCoreHistory_RecordsServiceMutations (shared link code)` |
+| `core.user.two_factor_enabled` | Two-factor sign-in turned on | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.ConfirmSetup`, `core/TwoFactorService.ConfirmSetupAndActivate` | `TestAccountSecurity_Lifecycle` |
+| `core.user.two_factor_changed` | Two-factor method replaced | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.ConfirmSetup` | `TestAccountSecurity_Lifecycle` |
+| `core.user.two_factor_disabled` | Two-factor sign-in turned off | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.Disable` | `TestAccountSecurity_Lifecycle` |
+| `core.user.recovery_codes_reissued` | Recovery codes reissued | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.RegenerateRecoveryCodes` | `TestAccountSecurity_Lifecycle` |
 | `core.role.created` | Role created | `core.role` | name, description | `core/RoleService.Create` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.role.updated` | Role changed | `core.role` | name, description | `core/RoleService.Update` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.role.deleted` | Role deleted | `core.role` | name, description | `core/RoleService.Delete` | `TestCoreHistory_RecordsServiceMutations` |
@@ -257,12 +261,12 @@ the deleted parent.
 
 | Service.Method | Reason |
 |---|---|
-| `core/AuthFlowService.SetTwoFactorPolicy` | Wires the authentication policy at startup; no data changes |
+| `core/AuthFlowService.SetTwoFactorPolicy`, `core/AuthFlowService.SetEnrollmentMethods`, `core/AuthFlowService.SetEnrollmentContactEligibility` | Wires the authentication policy at startup; no data changes |
 | `core/AuthLogService.Create`, `core/AuthLogService.Update`, `core/AuthLogService.Delete` | Authentication log, a technical table |
 | `core/AuthService.CreateSession`, `core/AuthService.CreateAgentSession`, `core/AuthService.CreateOnboardingSession` | Sessions, technical |
 | `core/BrowserSessionService.Activate`, `core/BrowserSessionService.Add`, `core/BrowserSessionService.AddFromRequest`, `core/BrowserSessionService.RemoveAll`, `core/BrowserSessionService.RemoveCurrent`, `core/BrowserSessionService.SetAuthorizationRequestValidator` | Browser sessions, technical |
 | `core/SessionService.Create`, `core/SessionService.Update`, `core/SessionService.Delete`, `core/SessionService.DeleteByUserID`, `core/SessionService.DeleteByReference`, `core/SessionService.UpdateByReference`, `core/SessionService.RecordActivity` | Sessions, technical |
-| `core/TwoFactorService.ConfirmSetup`, `core/TwoFactorService.Disable`, `core/RecoveryCodeService.DeleteAll` | Authentication factors and their secrets; covered by the authentication log, not business history |
+| `core/RecoveryCodeService.DeleteAll` | Recovery code hashes; the event is recorded by the `core/TwoFactorService` action that replaces them |
 | `core/CurrencyService.Create`, `core/CurrencyService.Update`, `core/CurrencyService.Delete` | Shared currency catalogue without a tenant |
 | `core/PermissionService.Save`, `core/PermissionService.Delete` | Permission catalogue synchronised from code |
 | `core/NotificationRoutingService.SaveRule`, `core/NotificationService.MarkRead`, `core/NotificationService.MarkAllRead` | Notification settings and inbox state, technical |

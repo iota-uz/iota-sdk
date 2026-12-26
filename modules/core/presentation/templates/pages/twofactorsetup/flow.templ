@@ -87,6 +87,7 @@ templ CodeField(recovery bool, digits int) {
 			type="text"
 			name="Code"
 			required
+			autofocus
 			autocomplete="one-time-code"
 			class="w-full rounded-lg border border-strong bg-surface-300 px-3 py-3 text-center font-mono text-xl tracking-widest text-100 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand-500"
 			if recovery {
