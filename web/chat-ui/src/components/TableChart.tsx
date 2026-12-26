@@ -1,10 +1,10 @@
 /** The rows of a result table as a chart, drawn here from what is loaded; the assistant is not asked. */
-import { For, Show, createMemo, createSignal } from 'solid-js';
+import { For, Show, createComputed, createMemo, createSignal } from 'solid-js';
 import type { UseDataTableReturn } from '../hooks/useDataTable';
 import type { RenderTableData } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 import { formatNumber } from '../utils/format';
-import { type TableChartPlan, choiceName, hasDateGaps, tableChartData } from '../utils/tableChart';
+import { type TableChartPlan, choiceKey, choiceName, hasDateGaps, tableChartData } from '../utils/tableChart';
 import { tableNotes } from '../utils/tableCopy';
 import { ChartCard } from './ChartCard';
 interface TableChartProps {
@@ -17,9 +17,13 @@ interface TableChartProps {
 export function TableChart(props: TableChartProps) {
     const { t, locale } = useTranslation();
     const [picked, setPicked] = createSignal('');
+    // A search may take the picked measure away for a while; hiding its column drops the choice.
+    createComputed(() => {
+        if (picked().split('-').some((index) => props.view.columns.some((column) => String(column.index) === index && !column.visible)))
+            setPicked('');
+    });
     return (<Show when={props.plan} fallback={<p class="bichat-label bichat-text-2 m-0 px-3 pb-3" role="status" data-testid="bichat-table-chart-unavailable">{t('BiChat.DataTable.ChartUnavailable')}</p>}>{(plan) => {
-            // Kept by name: a search or a hidden column changes the positions.
-            const choice = createMemo(() => plan().choices.find((columns) => choiceName(columns) === picked()) ?? plan().choices[0]);
+            const choice = createMemo(() => plan().choices.find((columns) => choiceKey(columns) === picked()) ?? plan().choices[0]);
             const data = createMemo(() => tableChartData(plan(), choice(), props.title, props.view.formatCell));
             const notes = createMemo(() => [
                 ...tableNotes(props.table, props.view, t, locale),
@@ -31,7 +35,7 @@ export function TableChart(props: TableChartProps) {
                   <label class="bichat-meta flex min-w-0 flex-1 basis-40 items-center gap-2">
                     {t('BiChat.DataTable.ChartMeasure')}
                     <select data-testid="bichat-table-chart-measure" class="bichat-input bichat-select min-w-0" onChange={(event) => setPicked(event.currentTarget.value)}>
-                      <For each={plan().choices}>{(columns) => <option value={choiceName(columns)} selected={columns === choice()}>{choiceName(columns)}</option>}</For>
+                      <For each={plan().choices}>{(columns) => <option value={choiceKey(columns)} selected={columns === choice()}>{choiceName(columns)}</option>}</For>
                     </select>
                   </label>
                 </Show>}/>
