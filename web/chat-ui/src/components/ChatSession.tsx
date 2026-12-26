@@ -16,6 +16,7 @@ import { useTranslation } from '../hooks/useTranslation';
 import { announceSessionsUpdated } from '../hooks/useSidebarSessions';
 import { ArtifactsDock } from './ArtifactsDock';
 import { SessionMembersModal } from './SessionMembersModal';
+import { FigureRecordsProvider } from './FigureRecordsDrawer';
 import Alert from './Alert';
 import { StreamError } from './StreamError';
 import { isOpenQuestionStatus } from '../machine/hitlLifecycle';
@@ -214,7 +215,7 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
 export function ChatSession(props: ChatSessionProps) {
     const [local, coreProps] = splitProps(props, ['dataSource', 'sessionId', 'rateLimiter', 'onSessionCreated']);
     return (<ChatSessionProvider dataSource={local.dataSource} sessionId={local.sessionId} rateLimiter={local.rateLimiter} onSessionCreated={local.onSessionCreated}>
-      <ChatSessionCore dataSource={local.dataSource} {...coreProps}/>
+      <FigureRecordsProvider dataSource={local.dataSource}><ChatSessionCore dataSource={local.dataSource} {...coreProps}/></FigureRecordsProvider>
     </ChatSessionProvider>);
 }
 export type { ChatSessionProps };

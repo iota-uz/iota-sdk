@@ -214,12 +214,28 @@ export interface RenderTableData {
     recordLinks?: RecordLink[];
     /** One URL per row for every linked column, resolved by the server for this reader. */
     recordUrls?: Record<string, (string | null)[]>;
-    /** The stored table this one is shown from. */
+    /** The stored table; the server finds the records of a figure from it. */
     artifactId?: string;
+    /** Columns whose figures this reader may open. */
+    recordFigures?: string[];
 }
 export interface RecordLink {
     column: string;
     idColumn: string;
+}
+/** The records behind one figure of a stored table. */
+export interface FigureRecords {
+    status: 'ok' | 'forbidden' | 'definition_changed' | 'unavailable';
+    table: RenderTableData;
+    /** Every record of the figure, listed or not. */
+    count: number;
+    limit: number;
+    total: number;
+    /** The value the answer shows. */
+    figure: number;
+    matches: boolean;
+    /** Currency code; empty for a number of records. */
+    unit: string;
 }
 export interface Artifact {
     type: "excel" | "pdf";
@@ -578,6 +594,7 @@ export interface ChatDataSource {
     }>;
     renameSessionArtifact?(artifactId: string, name: string, description?: string): Promise<SessionArtifact>;
     deleteSessionArtifact?(artifactId: string): Promise<void>;
+    fetchFigureRecords?(artifactId: string, row: number, measure: string): Promise<FigureRecords>;
     sendMessage(sessionId: string, content: string, attachments?: Attachment[], signal?: AbortSignal, options?: SendMessageOptions): AsyncGenerator<StreamChunk>;
     clearSessionHistory(sessionId: string): Promise<{
         success: boolean;

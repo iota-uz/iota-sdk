@@ -1,5 +1,5 @@
 import type { ActivityStep, ChatDataSource, ChartData, ConversationTurn, DebugTrace, PendingQuestion, RenderTableData, Session, SessionArtifact, SessionUser, StreamChunk } from '@iota-uz/sdk/chat-ui';
-import { recordTurns } from './records';
+import { fetchFigureRecords, recordTurns } from './records';
 import ru from '../../../../modules/bichat/presentation/locales/ru.json';
 
 const flatten = (value: unknown, prefix: string, out: Record<string, string>): Record<string, string> => {
@@ -179,7 +179,7 @@ export function makeSource(mode: Scenario): ChatDataSource {
   stopGeneration: async () => {}, getStreamStatus: async () => ({ active: false }),
   fetchSessionArtifacts: async () => ({ artifacts: mode === 'empty' ? [] : artifacts, hasMore: false }),
   uploadSessionArtifacts: async () => ({ artifacts: [] }),
-  renameSessionArtifact: async (id: string, name: string) => ({ ...artifacts.find(item => item.id === id)!, name }), deleteSessionArtifact: async () => {},
+  renameSessionArtifact: async (id: string, name: string) => ({ ...artifacts.find(item => item.id === id)!, name }), deleteSessionArtifact: async () => {}, fetchFigureRecords,
   pinSession: async (id: string) => patch(id, { pinned: true }), unpinSession: async (id: string) => patch(id, { pinned: false }),
   archiveSession: async (id: string) => { const found = list.find(item => item.id === id)!; list = list.filter(item => item.id !== id); return { ...found, status: 'archived' }; },
   unarchiveSession: async (id: string) => patch(id, { status: 'active' }), deleteSession: async () => {},

@@ -51,6 +51,10 @@ type Compiled struct {
 	// validated and removed before preview/export. They are never selectable.
 	Diagnostics []Field
 	Fingerprint string
+
+	// Kept for CompileRecords, which must select exactly the same population.
+	conditions []string
+	groups     map[string]string
 }
 
 // MaxReportColumns bounds the complete visible result, including automatically
@@ -106,7 +110,7 @@ func (c *Catalog) Compile(p Plan) (*Compiled, error) {
 	for _, m := range d.Measures {
 		measures[m.Name] = m
 	}
-	out := &Compiled{Plan: p, Definition: d, Args: args}
+	out := &Compiled{Plan: p, Definition: d, Args: args, groups: map[string]string{}}
 	// Currency is a mandatory unbucketed dimension, including in detail plans.
 	// Never silently add unlike currencies; normalize it into the recorded plan.
 	out.Plan.Dimensions = append([]Dimension(nil), p.Dimensions...)
@@ -167,6 +171,7 @@ func (c *Catalog) Compile(p Plan) (*Compiled, error) {
 		}
 		selects = append(selects, expression+" AS "+quote(dim.Name))
 		groups = append(groups, expression)
+		out.groups[dim.Name] = expression
 		out.Columns = append(out.Columns, f)
 	}
 	for _, m := range out.Measures {
@@ -193,7 +198,6 @@ func (c *Catalog) Compile(p Plan) (*Compiled, error) {
 			selects = append(selects, "COUNT(*) FILTER (WHERE "+quote(m.Name)+" IS NULL)::numeric AS "+quote(name))
 		}
 	}
-	conditions := []string{}
 	for _, filter := range p.Filters {
 		f, ok := fields[filter.Field]
 		if !ok || len(filter.Values) > 100 {
@@ -203,12 +207,12 @@ func (c *Catalog) Compile(p Plan) (*Compiled, error) {
 		if err != nil {
 			return nil, err
 		}
-		conditions = append(conditions, expression)
+		out.conditions = append(out.conditions, expression)
 		out.Args = append(out.Args, values...)
 	}
 	parts := []string{"WITH report_source AS (", d.SourceSQL, ") SELECT", strings.Join(selects, ", "), "FROM report_source"}
-	if len(conditions) > 0 {
-		parts = append(parts, repo.JoinWhere(conditions...))
+	if len(out.conditions) > 0 {
+		parts = append(parts, repo.JoinWhere(out.conditions...))
 	}
 	if p.Mode == "aggregate" && len(groups) > 0 {
 		parts = append(parts, "GROUP BY", strings.Join(groups, ", "))

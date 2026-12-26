@@ -12,6 +12,8 @@ interface DataTableCellProps {
     stickyOffset?: string;
     /** Page of the record this cell names. */
     recordHref?: string;
+    /** Opens the records this figure consists of. */
+    onOpenRecords?: () => void;
 }
 export function DataTableCell(props: DataTableCellProps) {
     const { t } = useTranslation();
@@ -22,6 +24,7 @@ export function DataTableCell(props: DataTableCellProps) {
       <Switch fallback={<span class="bichat-cell" style={props.width ? { 'max-width': `${props.width - 24}px` } : undefined} title={long() ? props.formatted.display : undefined}>{props.formatted.display}</span>}>
         <Match when={props.formatted.isNull}><span class="bichat-text-3">—</span></Match>
         <Match when={props.recordHref}><a href={props.recordHref} target="_blank" rel="noopener" class="bichat-record bichat-cell" title={long() ? props.formatted.display : undefined} data-testid="bichat-record-link">{props.formatted.display}</a></Match>
+        <Match when={props.onOpenRecords}><button type="button" onClick={() => props.onOpenRecords!()} class="bichat-record bichat-cell" aria-haspopup="dialog" aria-label={t('BiChat.Records.OpenFigure', { value: props.formatted.display })} title={t('BiChat.Records.Open')} data-testid="bichat-figure">{props.formatted.display}</button></Match>
         <Match when={href()}><a href={href()} target="_blank" rel="noopener noreferrer" class="bichat-link bichat-cell" title={props.formatted.display}>{props.formatted.display}</a></Match>
       </Switch>
       <Show when={props.onCopy && hovered() && !props.formatted.isNull}>

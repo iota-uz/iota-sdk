@@ -1,8 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+const figure = (page: Page, row: number) => page.getByTestId('bichat-table-card').first().locator('tbody tr').nth(row).getByTestId('bichat-figure').first();
+const drawer = (page: Page) => page.getByTestId('bichat-figure-records');
 
 test('a cell that names a record is a link and its id is not shown', async ({ page }) => {
  await page.goto('/gallery.html?screen=chat&mode=records');
- const card = page.getByTestId('bichat-table-card');
+ const card = page.getByTestId('bichat-table-card').nth(1);
  // False green if only the first row were read: a record without access and a foreign address stay text.
  await expect(card.getByTestId('bichat-record-link')).toHaveCount(3);
  await expect(card.getByRole('link', { name: 'EAI 0004512' })).toHaveAttribute('href', '/portfolio/policies/p-1');
@@ -11,4 +14,43 @@ test('a cell that names a record is a link and its id is not shown', async ({ pa
  await expect(card.locator('thead')).not.toContainText('policy_id');
  await card.locator('thead').getByRole('button', { name: /^Премия, сум/ }).first().click();
  await expect(card.getByRole('link', { name: 'EAI 0004498' })).toHaveAttribute('href', '/portfolio/policies/p-2');
+});
+
+test('a figure opens its records from the keyboard and gives the focus back', async ({ page }) => {
+ await page.goto('/gallery.html?screen=chat&mode=records');
+ await figure(page, 0).focus();
+ await page.keyboard.press('Enter');
+ await expect(drawer(page).getByTestId('bichat-figure-records-summary')).toHaveAttribute('data-count', '3');
+ await expect(drawer(page).getByRole('link', { name: 'EAI 0004512' })).toBeVisible();
+ // False green if every opened figure carried a warning.
+ await expect(drawer(page).getByTestId('bichat-figure-records-mismatch')).toHaveCount(0);
+ await expect(drawer(page).getByTestId('bichat-figure-records-capped')).toHaveCount(0);
+ await page.keyboard.press('Escape');
+ await expect(drawer(page)).toHaveCount(0);
+ await expect(figure(page, 0)).toBeFocused();
+});
+
+test('changed data, a capped list, a refusal and a failure are said plainly', async ({ page }) => {
+ await page.goto('/gallery.html?screen=chat&mode=records');
+ await figure(page, 1).click();
+ await expect(drawer(page).getByTestId('bichat-figure-records-mismatch')).toContainText('данные изменились');
+ await expect(drawer(page).getByTestId('bichat-figure-records-capped')).toContainText('500');
+ await page.getByTestId('bichat-figure-records-close').click();
+ await figure(page, 2).click();
+ await expect(drawer(page).getByTestId('bichat-figure-records-refused')).toContainText('нет доступа');
+ await expect(drawer(page).locator('table')).toHaveCount(0);
+ await page.keyboard.press('Escape');
+ await figure(page, 3).click();
+ await expect(drawer(page).getByTestId('bichat-figure-records-error')).toBeVisible();
+ await page.getByTestId('bichat-figure-records-retry').click();
+ await expect(drawer(page).getByTestId('bichat-figure-records-summary')).toBeVisible();
+});
+
+test('the records fit a phone', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ await page.goto('/gallery.html?screen=chat&mode=records');
+ await figure(page, 1).click();
+ await expect(drawer(page).getByTestId('bichat-figure-records-summary')).toBeVisible();
+ expect((await drawer(page).boundingBox())!.width).toBe(390);
+ expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

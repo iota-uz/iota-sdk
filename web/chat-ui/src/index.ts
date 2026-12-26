@@ -176,7 +176,7 @@ StreamEvent, StreamChunk, ActiveRunDelivery,
 // Split data source interfaces
 SessionStore, MessageTransport, ArtifactStore, AdminStore, 
 // Combined data source interface
-ChatDataSource, RecordLink, ChatSessionContextValue, ChatSessionStateValue, ChatMessagingStateValue, ChatInputStateValue, 
+ChatDataSource, FigureRecords, RecordLink, ChatSessionContextValue, ChatSessionStateValue, ChatMessagingStateValue, ChatInputStateValue, 
 // Session management types
 SessionListResult, SessionUser, SessionMember, SessionAccess, SessionGroup, 
 // Turn-based architecture types

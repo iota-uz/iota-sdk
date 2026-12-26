@@ -2,6 +2,7 @@
 
 export type BichatRPC = {
   "bichat.artifact.delete": { params: ArtifactIDParams; result: OkResult }
+  "bichat.artifact.records": { params: ArtifactRecordsParams; result: ArtifactRecordsResult }
   "bichat.artifact.update": { params: ArtifactUpdateParams; result: ArtifactResult }
   "bichat.ping": { params: PingParams; result: PingResult }
   "bichat.question.reject": { params: QuestionCancelParams; result: AsyncRunAcceptedResult }
@@ -45,6 +46,34 @@ export interface Artifact {
 
 export interface ArtifactIDParams {
   id: string
+}
+
+export interface ArtifactRecordLink {
+  column: string
+  id_column: string
+  kind: string
+}
+
+export interface ArtifactRecordsParams {
+  id: string
+  row: number
+  measure: string
+}
+
+export interface ArtifactRecordsResult {
+  status: string
+  columns: string[]
+  headers: string[]
+  columnTypes: string[]
+  rows: unknown[][]
+  recordLinks: ArtifactRecordLink[]
+  recordUrls: Record<string, string[]>
+  count: number
+  limit: number
+  total: string
+  figure: string
+  matches: boolean
+  unit: string
 }
 
 export interface ArtifactResult {

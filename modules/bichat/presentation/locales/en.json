@@ -196,6 +196,21 @@
       "PartOfRowsUnknown": "Incomplete table: {{loaded}} rows loaded, the rest are not shown.",
       "FilteredBySearch": "Only rows matching “{{query}}”: {{shown}} of {{total}}."
     },
+    "Records": {
+      "Open": "Show the records behind this figure",
+      "OpenFigure": "{{value}}: show the records behind this figure",
+      "Loading": "Loading records",
+      "Failed": "The records could not be loaded.",
+      "Retry": "Try again",
+      "Count": "Records: {{count}}",
+      "Total": "Total: {{total}}",
+      "Uzs": "UZS",
+      "Mismatch": "The data has changed since this answer: it shows {{figure}}, the records now add up to {{total}}.",
+      "Capped": "The first {{shown}} of {{count}} records are listed. The total covers all of them.",
+      "Forbidden": "You do not have access to the records of this report. Ask your administrator for access.",
+      "DefinitionChanged": "The definition of this report has changed since this answer. Ask the question again to see the current records.",
+      "Unavailable": "The records behind this figure are not available."
+    },
     "DataTable": {
       "Search": "Search...",
       "SearchRows": "Search rows",

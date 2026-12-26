@@ -87,11 +87,13 @@ func NewSemanticReportTool(c *reporting.Catalog, e bichatsql.QueryExecutor, dir,
 }
 func (t *SemanticReportTool) Name() string { return "execute_report_plan" }
 func (t *SemanticReportTool) Description() string {
-	return "Compile and execute a declarative report using a discovered dataset/version. Select registered measures and dimensions, detail or aggregate, optional typed dimension filters and ordering. Date buckets only in aggregate mode. Currency dimensions are mandatory and automatically included. No arbitrary SQL, joins, custom formulas or LIMIT. Creates a complete typed Excel with recorded plan, definitions and exact additive totals from the same result, plus a bounded preview. Refuses unsupported semantics or incomplete/unsafe exports."
+	return "Compile and execute a declarative report using a discovered dataset/version. Select registered measures and dimensions, detail or aggregate, optional typed dimension filters and ordering. Date buckets only in aggregate mode. Currency dimensions are mandatory and automatically included. No arbitrary SQL, joins, custom formulas or LIMIT. Creates a complete typed Excel with recorded plan, definitions and exact additive totals from the same result. The user sees the result as an interactive table: its figures and record numbers open the records behind them, so do not repeat the table in the answer. Refuses unsupported semantics or incomplete/unsafe exports."
 }
 func (t *SemanticReportTool) Parameters() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 		"dataset": map[string]any{"type": "string"}, "version": map[string]any{"type": "string"},
+		"title":      map[string]any{"type": "string", "maxLength": 200, "description": "Table title in the language of the conversation, with the period."},
+		"headers":    map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Column titles in the language of the conversation, keyed by the selected dimension and measure names."},
 		"mode":       map[string]any{"type": "string", "enum": []string{"detail", "aggregate"}},
 		"period":     map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"start": map[string]any{"type": "string"}, "end_exclusive": map[string]any{"type": "string"}}, "required": []string{"start", "end_exclusive"}},
 		"measures":   map[string]any{"type": "array", "minItems": 1, "maxItems": 16, "items": map[string]any{"type": "string"}},
@@ -105,10 +107,12 @@ func (t *SemanticReportTool) Call(ctx context.Context, input string) (string, er
 }
 func (t *SemanticReportTool) CallStructured(ctx context.Context, input string) (*types.ToolResult, error) {
 	const op = "SemanticReportTool.Call"
-	p, err := reporting.ParsePlan(input)
+	plan, title, headers := splitPresentation(input)
+	p, err := reporting.ParsePlan(plan)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
+	p, hidden := t.withRecordIDs(p)
 	compiled, err := t.catalog.Compile(p)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
@@ -133,7 +137,7 @@ func (t *SemanticReportTool) CallStructured(ctx context.Context, input string) (
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
-	out, err := NewReportExportTool(&reportResultExecutor{result: r}, t.dir, t.baseURL).CallStructured(ctx, string(request))
+	out, err := NewReportExportTool(&reportResultExecutor{result: withoutHidden(r, hidden)}, t.dir, t.baseURL).CallStructured(ctx, string(request))
 	if err != nil {
 		return out, fmt.Errorf("%s: %w", op, err)
 	}
@@ -169,7 +173,8 @@ func (t *SemanticReportTool) CallStructured(ctx context.Context, input string) (
 	if previewCount > 200 {
 		previewCount = 200
 	}
-	response["columns"], response["preview_rows"], response["preview_only"] = r.Columns, r.Rows[:previewCount], previewCount < len(r.Rows)
+	shown := withoutHidden(r, hidden)
+	response["columns"], response["preview_rows"], response["preview_only"] = shown.Columns, shown.Rows[:previewCount], previewCount < len(r.Rows)
 	out.Payload = types.JSONPayload{Output: response}
 	for i := range out.Artifacts {
 		out.Artifacts[i].Metadata["report_contract"] = manifest
@@ -178,6 +183,9 @@ func (t *SemanticReportTool) CallStructured(ctx context.Context, input string) (
 		out.Artifacts[i].Metadata["file_size_kb"] = len(content) / 1024
 		out.Artifacts[i].SizeBytes = int64(len(content))
 	}
+	table := reportTable(ctx, compiled, r, title, headers, previewCount)
+	table.Metadata["export"] = map[string]any{"url": response["url"], "filename": filename, "row_count": len(r.Rows), "file_size_kb": len(content) / 1024}
+	out.Artifacts = append(out.Artifacts, table)
 	return out, nil
 }
 

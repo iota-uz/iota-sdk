@@ -196,6 +196,21 @@
       "PartOfRowsUnknown": "表格不完整：已加载 {{loaded}} 行，其余未显示。",
       "FilteredBySearch": "仅包含匹配“{{query}}”的行：{{total}} 行中的 {{shown}} 行。"
     },
+    "Records": {
+      "Open": "显示构成此数字的记录",
+      "OpenFigure": "{{value}}：显示构成此数字的记录",
+      "Loading": "正在加载记录",
+      "Failed": "无法加载记录。",
+      "Retry": "重试",
+      "Count": "记录数：{{count}}",
+      "Total": "合计：{{total}}",
+      "Uzs": "UZS",
+      "Mismatch": "此回答之后数据已更改：回答中为 {{figure}}，目前记录合计为 {{total}}。",
+      "Capped": "显示 {{count}} 条记录中的前 {{shown}} 条。合计包含全部记录。",
+      "Forbidden": "您无权查看此报表的记录。请联系管理员。",
+      "DefinitionChanged": "此回答之后报表定义已更改。请重新提问以查看当前记录。",
+      "Unavailable": "此数字的记录不可用。"
+    },
     "DataTable": {
       "Search": "搜索...",
       "SearchRows": "搜索行",

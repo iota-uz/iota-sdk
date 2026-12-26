@@ -196,6 +196,21 @@
       "PartOfRowsUnknown": "Jadval to'liq emas: {{loaded}} ta qator yuklangan, qolganlari ko'rsatilmagan.",
       "FilteredBySearch": "Faqat \"{{query}}\" qidiruvi bo'yicha qatorlar: {{total}} tadan {{shown}} tasi."
     },
+    "Records": {
+      "Open": "Ushbu raqamni tashkil etgan yozuvlarni ko'rsatish",
+      "OpenFigure": "{{value}}: ushbu raqamni tashkil etgan yozuvlarni ko'rsatish",
+      "Loading": "Yozuvlar yuklanmoqda",
+      "Failed": "Yozuvlarni yuklab bo'lmadi.",
+      "Retry": "Qayta urinish",
+      "Count": "Yozuvlar: {{count}}",
+      "Total": "Jami: {{total}}",
+      "Uzs": "so'm",
+      "Mismatch": "Bu javobdan keyin ma'lumotlar o'zgargan: javobda {{figure}}, yozuvlar bo'yicha hozir {{total}}.",
+      "Capped": "{{count}} ta yozuvdan dastlabki {{shown}} tasi ko'rsatilgan. Jami barcha yozuvlar bo'yicha hisoblangan.",
+      "Forbidden": "Bu hisobot yozuvlarini ko'rishga ruxsatingiz yo'q. Administratorga murojaat qiling.",
+      "DefinitionChanged": "Bu javobdan keyin hisobot ta'rifi o'zgargan. Joriy yozuvlarni ko'rish uchun savolni qayta bering.",
+      "Unavailable": "Bu raqam bo'yicha yozuvlar mavjud emas."
+    },
     "DataTable": {
       "Search": "Qidirish...",
       "SearchRows": "Qatorlarni qidirish",

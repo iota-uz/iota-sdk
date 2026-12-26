@@ -196,6 +196,21 @@
       "PartOfRowsUnknown": "Tabela incompleta: {{loaded}} linhas carregadas, as demais não são exibidas.",
       "FilteredBySearch": "Apenas linhas que correspondem a “{{query}}”: {{shown}} de {{total}}."
     },
+    "Records": {
+      "Open": "Mostrar os registros que compõem este valor",
+      "OpenFigure": "{{value}}: mostrar os registros que compõem este valor",
+      "Loading": "Carregando registros",
+      "Failed": "Não foi possível carregar os registros.",
+      "Retry": "Tentar novamente",
+      "Count": "Registros: {{count}}",
+      "Total": "Total: {{total}}",
+      "Uzs": "UZS",
+      "Mismatch": "Os dados mudaram desde esta resposta: ela mostra {{figure}}, e os registros agora somam {{total}}.",
+      "Capped": "São exibidos os primeiros {{shown}} de {{count}} registros. O total inclui todos.",
+      "Forbidden": "Você não tem acesso aos registros deste relatório. Fale com o administrador.",
+      "DefinitionChanged": "A definição deste relatório mudou desde esta resposta. Pergunte novamente para ver os registros atuais.",
+      "Unavailable": "Os registros deste valor não estão disponíveis."
+    },
     "DataTable": {
       "Search": "Pesquisar...",
       "SearchRows": "Pesquisar linhas",

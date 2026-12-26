@@ -496,7 +496,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 
 .bichat-link { color: var(--bichat-color-link); font-weight: 500; text-decoration: none; cursor: pointer; background: none; border: 0; padding: 0; }
 .bichat-link:hover { text-decoration: underline; text-underline-offset: 2px; }
-/* A record number in a table: the text keeps its colour, a thin line says that it opens. */
+/* A record number or a figure in a table: the text keeps its colour, a thin line says that it opens. */
 .bichat-record { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-variant-numeric: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--bichat-color-border-strong); text-decoration-thickness: 1px; text-underline-offset: 3px; transition: color 120ms ease-out; }
 .bichat-record:hover, .bichat-record:focus-visible { color: var(--bichat-color-link); text-decoration-color: currentColor; }
 .bichat-record:focus-visible { outline: 2px solid var(--bichat-color-accent); outline-offset: 1px; border-radius: 2px; }
@@ -550,7 +550,9 @@ bi-chat-root [role="button"][aria-disabled="true"] {
   box-shadow: 0 24px 48px -12px rgb(0 0 0 / 0.24);
 }
 .bichat-dialog:focus { outline: none; }
-@media (max-width: 40rem) { .bichat-record { padding-block: 0.25rem; } }
+.bichat-records { position: absolute; inset-block: 0; right: 0; display: flex; width: min(60rem, 100%); flex-direction: column; border-block: 0; border-right: 0; border-radius: 0; background-color: var(--bichat-color-surface); }
+@media (min-width: 40rem) { .bichat-records { width: min(60rem, calc(100% - 3rem)); } }
+@media (max-width: 40rem) { .bichat-records { border-left: 0; } .bichat-record { padding-block: 0.25rem; } }
 
 /* --- State --- */
 .bichat-dot { display: inline-block; flex-shrink: 0; width: 0.4375rem; height: 0.4375rem; border-radius: 50%; background-color: var(--bichat-color-text-muted); }

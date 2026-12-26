@@ -4,8 +4,9 @@
  * @internal — Not part of the public API. Consumed by HttpDataSource.
  */
 import type { BichatRPC } from './rpc.generated';
-import type { SessionArtifact } from '../types';
+import type { FigureRecords, SessionArtifact } from '../types';
 import { validateAttachmentFile, validateFileCount } from '../utils/fileUtils';
+import { parseRecordLinks } from '../utils/tableSpec';
 import { toSessionArtifact, type RPCArtifact } from './mappers';
 import type { CoreUploadResponse } from './AttachmentUploader';
 // ---------------------------------------------------------------------------
@@ -77,4 +78,31 @@ export async function renameSessionArtifact(callRPC: RPCCaller, artifactId: stri
 }
 export async function deleteSessionArtifact(callRPC: RPCCaller, artifactId: string): Promise<void> {
     await callRPC('bichat.artifact.delete', { id: artifactId });
+}
+/** The records behind a figure. The server finds them from the stored table; only a reference is sent. */
+export async function fetchFigureRecords(callRPC: RPCCaller, artifactId: string, row: number, measure: string): Promise<FigureRecords> {
+    const data = await callRPC('bichat.artifact.records', { id: artifactId, row, measure });
+    const known = ['ok', 'forbidden', 'definition_changed'] as const;
+    return {
+        status: known.find((status) => status === data.status) ?? 'unavailable',
+        table: {
+            id: `${artifactId}:${row}:${measure}`,
+            query: '',
+            columns: data.columns ?? [],
+            headers: data.headers ?? [],
+            columnTypes: data.columnTypes ?? undefined,
+            rows: data.rows ?? [],
+            totalRows: data.count,
+            pageSize: 25,
+            truncated: false,
+            recordLinks: parseRecordLinks(data.recordLinks),
+            recordUrls: data.recordUrls ?? undefined,
+        },
+        count: data.count,
+        limit: data.limit,
+        total: Number(data.total),
+        figure: Number(data.figure),
+        matches: data.matches,
+        unit: data.unit,
+    };
 }

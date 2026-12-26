@@ -105,8 +105,9 @@ function parseRenderTableDataFromObject(parsed: Record<string, unknown>, fallbac
         readPositiveInteger(parsed.rowCount) ||
         rows.length;
     const pageSize = readPositiveInteger(parsed.page_size) || readPositiveInteger(parsed.pageSize) || 25;
-    const query = readString(parsed.query) || readString(parsed.sql);
-    if (!query) {
+    // A report has a plan instead of a query.
+    const query = readString(parsed.query) || readString(parsed.sql) || '';
+    if (!query && !isRecord(parsed.report_plan)) {
         return null;
     }
     return {
@@ -125,6 +126,7 @@ function parseRenderTableDataFromObject(parsed: Record<string, unknown>, fallbac
         exportPrompt: readString(parsed.export_prompt) || readString(parsed.exportPrompt) || undefined,
         recordLinks: parseRecordLinks(parsed.record_links),
         recordUrls: parseRecordUrls(parsed.record_urls),
+        recordFigures: Array.isArray(parsed.record_figures) ? parsed.record_figures.map(readString).filter((name): name is string => name !== null) : undefined,
     };
 }
 export function parseRenderTableDataFromJsonString(json: string, fallbackId: string): RenderTableData | null {

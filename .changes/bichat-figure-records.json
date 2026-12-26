@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "BiChat reports show an interactive table whose figures open the records behind them: reporting.Dataset.Records declares the record view, Catalog.CompileRecords narrows the stored plan to the group, and bichat.artifact.records returns the rows, count and total with a notice when the data has changed (bichatrpc.WithReportRecords)."
+}

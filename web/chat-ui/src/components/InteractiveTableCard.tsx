@@ -3,7 +3,7 @@ import { For, Show, createEffect, createSignal, createMemo, on, onCleanup, onMou
 import { CaretLeft, CaretRight } from '../icons';
 import type { RenderTableData } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
-import { useDataTable, type DataTableOptions } from '../hooks/useDataTable';
+import { useDataTable, type ColumnMeta, type DataTableOptions } from '../hooks/useDataTable';
 import { formatNumber } from '../utils/format';
 import { recordUrl, safeUrl } from '../utils/safeUrl';
 import { TableExportButton } from './TableExportButton';
@@ -19,6 +19,7 @@ import { createAnswerCopy } from '../hooks/createAnswerCopy';
 import { copiedTable } from '../utils/tableCopy';
 import { describeRow } from '../utils/rowQuestion';
 import { tableChartPlan } from '../utils/tableChart';
+import { FigureRecordsDrawer, useFigureRecords, type OpenedFigure } from './FigureRecordsDrawer';
 /** External container control. When provided, the card runs in embedded mode. */
 export interface TableCardHost {
     onToggleFullscreen: () => void;
@@ -31,12 +32,25 @@ interface InteractiveTableCardProps {
     options?: DataTableOptions;
     /** When provided, the card runs in embedded mode — strips outer chrome, hides the title, delegates fullscreen to the host. */
     host?: TableCardHost;
+    /** False hides the export button. */
+    exportable?: boolean;
 }
 export function InteractiveTableCard(props: InteractiveTableCardProps) {
     const { t, locale } = useTranslation();
     const dt = useDataTable(() => props.table, { ...props.options, format: { locale, yes: t('BiChat.DataTable.Yes'), no: t('BiChat.DataTable.No') } });
     const [expanded, setExpanded] = createSignal(false);
     const [totals, setTotals] = createSignal(false);
+    const fetchRecords = useFigureRecords();
+    const [figure, setFigure] = createSignal<OpenedFigure | null>(null);
+    const openRecords = (row: unknown[], column: ColumnMeta) => {
+        const { artifactId, recordFigures } = props.table;
+        if (!fetchRecords || !artifactId || !recordFigures?.includes(column.name) || !Number.isFinite(Number(row[column.index] ?? NaN)))
+            return undefined;
+        return () => setFigure({
+            artifactId, row: dt.rowPlace(row), measure: column.name, title: column.header,
+            group: dt.columns.filter((other) => !recordFigures.includes(other.name)).map((other) => ({ label: other.header, value: dt.formatCell(row[other.index], other.index).display })),
+        });
+    };
     const fullscreen = () => props.host ? props.host.isFullscreen : expanded();
     const title = () => props.table.title || t('BiChat.Table.QueryResults');
     const loaded = () => props.table.rows.length;
@@ -92,7 +106,7 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
             <p class="bichat-meta m-0" aria-live="polite">{rowCount()}</p>
           </div>
           <Show when={loaded() > 0}><DataTableToolbar columns={dt.columns} searchQuery={dt.searchQuery} onSearchChange={dt.setSearchQuery} onToggleColumnVisibility={dt.toggleColumnVisibility} onResetColumnVisibility={dt.resetColumnVisibility} onCopyTable={() => copyTable(copied(), dt.getTableAsTSV())} onToggleChart={chartPlan() || charted() ? () => setCharted((value) => !value) : undefined} chartVisible={charted()} onToggleTotals={dt.columnStats.size > 0 && !charted() ? () => setTotals((value) => !value) : undefined} totalsVisible={totals()} onExpand={fullscreen() ? undefined : () => props.host ? props.host.onToggleFullscreen() : setExpanded(true)}>
-            <TableExportButton onClick={exportTable} disabled={exportDisabled()} disabledTooltip={props.sendDisabled ? t('BiChat.Table.PleaseWait') : t('BiChat.Table.ExportUnavailable')}/>
+            <Show when={props.exportable !== false}><TableExportButton onClick={exportTable} disabled={exportDisabled()} disabledTooltip={props.sendDisabled ? t('BiChat.Table.PleaseWait') : t('BiChat.Table.ExportUnavailable')}/></Show>
           </DataTableToolbar></Show>
         </header>
         <Show when={!charted()} fallback={<TableChart plan={chartPlan()} table={props.table} view={dt} title={title()} isFullscreen={fullscreen()}/>}>
@@ -107,7 +121,7 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
                     </Show>
                   </td></tr>}>{(row, rowIndex) => (<tr>
                   <Show when={numbered()}><td class="bichat-num bichat-text-3" data-sticky style={{ left: '0' }}>{count((dt.page - 1) * dt.pageSize + rowIndex() + 1)}</td></Show>
-                  <For each={dt.visibleColumns}>{(column, index) => <DataTableCell formatted={dt.formatCell(row[column.index], column.index)} alignment={dt.getCellAlignment(column.index)} width={column.width} onCopy={copy} recordHref={recordUrl(props.table.recordUrls?.[column.name]?.[dt.rowPlace(row)])} isSticky={index() === 0} stickyOffset={numbered() ? ROW_NUMBER_WIDTH : '0'}/>}</For>
+                  <For each={dt.visibleColumns}>{(column, index) => <DataTableCell formatted={dt.formatCell(row[column.index], column.index)} alignment={dt.getCellAlignment(column.index)} width={column.width} onCopy={copy} recordHref={recordUrl(props.table.recordUrls?.[column.name]?.[dt.rowPlace(row)])} onOpenRecords={openRecords(row, column)} isSticky={index() === 0} stickyOffset={numbered() ? ROW_NUMBER_WIDTH : '0'}/>}</For>
                   <Show when={asking()}><td class="bichat-row-tools"><Show when={describeRow(dt.columns, row, dt.formatCell)}>{(described) => <DataTableRowMenu row={described()} tableTitle={title()} onSendMessage={props.onSendMessage!} sendDisabled={props.sendDisabled}/>}</Show></td></Show>
                 </tr>)}</For>
             </tbody>
@@ -134,5 +148,6 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
           </footer>
         </Show>
       </section>
+      <Show when={figure()} keyed>{(opened) => <FigureRecordsDrawer figure={opened} onClose={() => setFigure(null)}/>}</Show>
     </Expandable>);
 }
