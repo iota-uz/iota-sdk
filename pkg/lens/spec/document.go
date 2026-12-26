@@ -269,6 +269,11 @@ type TableColumnSpec struct {
 	Formula *formula.Spec `json:"formula,omitempty"`
 	// SecondaryAction renders a compact icon link beside the cell content.
 	SecondaryAction *TableColumnSecondaryAction `json:"secondaryAction,omitempty"`
+	// Group names the section of the column picker this column is listed under.
+	Group Text `json:"group,omitzero"`
+	// Hidden leaves the column out of the reader's first view; the column
+	// picker offers it and exports carry it regardless.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // TableColumnSecondaryAction is an icon link rendered beside a column's cell.

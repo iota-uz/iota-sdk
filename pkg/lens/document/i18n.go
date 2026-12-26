@@ -576,6 +576,10 @@ const (
 	I18nTableSmallSampleShort  = "table.smallSampleShort"
 	I18nTableTotal             = "table.total"
 	I18nTableNotSummable       = "table.notSummable"
+	I18nTableColumns           = "table.columns"
+	I18nTableColumnsOther      = "table.columnsOther"
+	I18nTableColumnsReset      = "table.columnsReset"
+	I18nTableColumnsShowAll    = "table.columnsShowAll"
 	I18nTableBooleanYes        = "table.boolean.yes"
 	I18nTableBooleanNo         = "table.boolean.no"
 	I18nShareCopied            = "share.copied"
@@ -937,7 +941,7 @@ func RuntimeI18nKeys() []string {
 		I18nRuntimeDismiss, I18nRuntimeLoadError, I18nRuntimeRetry, I18nRuntimeSlowLoad,
 		I18nTableActions, I18nTableEmptyPage, I18nTableLoadingPage, I18nTableNext, I18nTableOpenRecord,
 		I18nTablePage, I18nTablePages, I18nTablePrevious, I18nTableRowCount, I18nTableSearch, I18nTableSearchPlaceholder, I18nTableScrollLeft, I18nTableScrollRight,
-		I18nTableSmallSample, I18nTableSmallSampleShort, I18nTableTotal, I18nTableNotSummable, I18nTableBooleanYes, I18nTableBooleanNo, I18nTableScrollRegion, I18nTableFilteredTotal, I18nTableAllRowsTotal, I18nTableFilteredRowCount,
+		I18nTableSmallSample, I18nTableSmallSampleShort, I18nTableTotal, I18nTableNotSummable, I18nTableColumns, I18nTableColumnsOther, I18nTableColumnsReset, I18nTableColumnsShowAll, I18nTableBooleanYes, I18nTableBooleanNo, I18nTableScrollRegion, I18nTableFilteredTotal, I18nTableAllRowsTotal, I18nTableFilteredRowCount,
 		I18nShareCopied, I18nShareCopy, I18nShareError,
 		I18nSemanticsEvidence, I18nSemanticsPartn, I18nSemanticsRecon, I18nSemanticsSeries,
 		I18nAvailConfig, I18nAvailEmptySource, I18nAvailUnavailable,

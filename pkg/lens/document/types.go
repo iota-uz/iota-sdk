@@ -1057,6 +1057,11 @@ type TableColumn struct {
 	Formula *Formula `json:"formula,omitempty"`
 	// SecondaryAction is a compact icon link beside the cell's primary content.
 	SecondaryAction *TableColumnSecondaryAction `json:"secondaryAction,omitempty"`
+	// Group names the section of the column picker this column is listed under.
+	Group string `json:"group,omitempty"`
+	// Hidden leaves the column out of the reader's first view. The column picker
+	// offers it, and exports carry it regardless.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // TableActionIcon names a built-in glyph for a column's secondary action.

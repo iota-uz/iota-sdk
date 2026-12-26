@@ -5,7 +5,7 @@ import { parseDocument } from '../contract'
 import { DashboardPanels } from '../DashboardPanels'
 import { DashboardRuntimeProvider, DocumentProvider } from '../runtime'
 import * as runtime from '../runtime'
-import { menuOffset, menuPlacement, menuShift } from './useMenuButton'
+import { menuOffset, menuPlacement, menuRoom, menuShift } from './useMenuButton'
 
 afterEach(() => {
   cleanup()
@@ -95,6 +95,23 @@ describe('menu placement', () => {
       .toBe('end')
     expect(menuPlacement({ left: 20, right: 60, top: 100, bottom: 128 }, menu, viewport, 'end').align)
       .toBe('start')
+  })
+
+  it('opens a menu taller than both sides where there is more room, and keeps it on screen', () => {
+    const tall = { width: 200, height: 600 }
+    for (const [trigger, side] of [
+      [{ left: 600, right: 640, top: 380, bottom: 408 }, 'down'],
+      [{ left: 600, right: 640, top: 500, bottom: 528 }, 'up'],
+    ] as const) {
+      const placement = menuPlacement(trigger, tall, viewport, 'end')
+      expect(placement.side).toBe(side)
+      const room = menuRoom({ top: trigger.top, bottom: trigger.bottom }, viewport, side)
+      const { top } = menuOffset(trigger, { ...tall, height: room }, placement, 0)
+      expect(top).toBeGreaterThanOrEqual(8)
+      expect(top + room).toBeLessThanOrEqual(viewport.height - 8)
+      // Once capped, the menu measures as its room and has to stay on its side.
+      expect(menuPlacement(trigger, { ...tall, height: room }, viewport, 'end').side).toBe(side)
+    }
   })
 
   it('resolves the placement to viewport coordinates the portal can use', () => {

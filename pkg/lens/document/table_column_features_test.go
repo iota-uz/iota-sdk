@@ -269,3 +269,25 @@ func mustMarshalField(t *testing.T, encoded []byte, field string) string {
 	require.True(t, ok, "missing %s in %s", field, encoded)
 	return string(raw)
 }
+
+func TestBuild_TableColumnSectionsAndInitialVisibility(t *testing.T) {
+	t.Parallel()
+	table := panel.Table("products-table", "Products", "products").IDField("id").Columns(
+		panel.TableColumn{Field: "product", Label: "Product"},
+		panel.TableColumn{Field: "loss_ratio", Label: "Loss ratio"}.InGroup("Quality").HiddenByDefault(),
+	).Terminal().Build()
+
+	doc := buildLossRatioDocument(t, table)
+	wirePanel := doc.Panels[0]
+	require.Equal(t, "Quality", wirePanel.Columns[1].Group)
+	require.True(t, wirePanel.Columns[1].Hidden)
+	require.Contains(t, columnNames(doc.Frames[wirePanel.Frame].Columns), "loss_ratio",
+		"a column held back from the first view still ships its data, so switching it on needs no request")
+
+	wirePanel.Columns[0].Hidden = true
+	require.ErrorContains(t, doc.Validate(), "names the rows and cannot be hidden")
+
+	wirePanel.Columns[0].Hidden = false
+	wirePanel.Columns[1].Label = " "
+	require.ErrorContains(t, doc.Validate(), "needs a field and a label to be hidden by default")
+}

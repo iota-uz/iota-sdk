@@ -85,8 +85,7 @@ it('keeps compact horizontal overflow controls clear of table values', () => {
   expect(styles).toContain('width: calc(100% + var(--lens-table-sticky-width, 0px) + 2rem)')
   expect(styles).toContain('@media (min-width: 769px)')
   expect(styles).toContain('grid-template-columns: minmax(0, 1fr)')
-  expect(styles).toContain('max-width: 10rem')
-  expect(styles).toContain('min-width: 7rem')
+  expect(styles).toMatch(/\.lens-table-wide :is\(th, td\):first-child \{\s+max-width: 11rem;/)
 })
 
 it('wraps custom comparison dates without widening narrow dashboards', () => {
@@ -194,6 +193,28 @@ describe('TablePanel columns', () => {
     expect(screen.queryByText('—', { selector: '.lens-table-delta-pct' })).toBeNull()
   })
 
+  it('grows negative bars away from the zero their column shares', () => {
+    const signed = structuredClone(columnsDocument)
+    const frame = signed.frames['profitability:root']!
+    const bar = columnsPanel.columns!.find((column) => column.cell.kind === 'bar')!
+    const index = frame.columns.findIndex(({ name }) => name === bar.field)
+    frame.rows = [200, -100, 0].map((value) => frame.rows[0]!.map((cell, position) => (position === index ? value : cell)))
+    const { container } = render(() =>
+      <div class="lens-root">
+        <DocumentProvider initialDocument={signed}>
+          <DashboardRuntimeProvider locale="en">{() => <TablePanel panel={columnsPanel} />}</DashboardRuntimeProvider>
+        </DocumentProvider>
+      </div>,
+    )
+    const [up, down, ...rest] = container.querySelectorAll<HTMLElement>('.lens-table-bar-fill')
+    expect(rest).toHaveLength(0)
+    expect(Number.parseFloat(up!.style.left)).toBeCloseTo(100 / 3, 1)
+    expect(Number.parseFloat(up!.style.width)).toBeCloseTo(200 / 3, 1)
+    expect(Number.parseFloat(down!.style.right)).toBeCloseTo(200 / 3, 1)
+    expect(Number.parseFloat(down!.style.width)).toBeCloseTo(100 / 3, 1)
+    expect(down).toHaveClass('lens-table-bar-fill-negative')
+  })
+
   it('renders declared columns in order with labels, bar/delta cells, and per-column leaf links', () => {
     const { container } = render(() =>
       <div class="lens-root">
@@ -215,13 +236,15 @@ describe('TablePanel columns', () => {
     expect(screen.queryByText('top-secret')).toBeNull()
     expect(screen.queryByText('hidden-note')).toBeNull()
 
-    // Bar cells grow from the track midpoint, so the max value fills one half
-    // and the sign decides which half.
+    // Nothing in the column is negative, so zero is the track's left edge and
+    // the largest value fills the whole of it.
     const fills = container.querySelectorAll<HTMLElement>('.lens-table-bar-fill')
     expect(fills).toHaveLength(2)
-    expect(fills[0]?.style.width).toBe('50%')
-    expect(fills[0]?.style.left).toBe('50%')
-    expect(fills[1]?.style.width).toBe('25%')
+    expect(fills[0]?.style.width).toBe('100%')
+    expect(fills[0]?.style.left).toBe('0%')
+    expect(fills[1]?.style.width).toBe('50%')
+    expect(fills[1]?.style.left).toBe('0%')
+    expect(container.querySelector('.lens-table-bar-zero')).toBeNull()
 
     // Delta cell colors the secondary percentage by sign.
     expect(container.querySelector('.lens-table-delta-pct-negative')).not.toBeNull()
@@ -253,7 +276,7 @@ describe('TablePanel columns', () => {
       frames: {
         'profitability:root': {
           ...columnsDocument.frames['profitability:root']!,
-          rows: Array.from({ length: 12 }, (_, index) => [
+          rows: Array.from({ length: 21 }, (_, index) => [
             String(index), `Client ${index}`, 1_000_000, 0, 0, `/clients/${index}`, '',
           ]),
         },
@@ -271,7 +294,7 @@ describe('TablePanel columns', () => {
     )
 
     expect(container.querySelector('.lens-table-footer')).not.toBeNull()
-    expect(screen.getByText('12 rows')).toBeDefined()
+    expect(screen.getByText('21 rows')).toBeDefined()
   })
 })
 
@@ -403,7 +426,7 @@ const groupPanel: Panel = {
 }
 
 function groupedDocument(): DashboardDocument {
-  const normal = Array.from({ length: 11 }, (_, index) => [`Live ${index + 1}`, index + 1, ''])
+  const normal = Array.from({ length: 20 }, (_, index) => [`Live ${index + 1}`, index + 1, ''])
   return {
     ...columnsDocument,
     snapshotId: 'grouped-snapshot',
@@ -444,8 +467,8 @@ describe('TablePanel discontinued grouping', () => {
     const toggle = screen.getByRole('button', { name: /Discontinued products \(1\)/ })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
 
-    // The footer counts the 12 real rows (11 live + 1 member), not the toggle.
-    expect(screen.getByText('12 rows')).toBeInTheDocument()
+    // The footer counts the 21 real rows (20 live + 1 member), not the toggle.
+    expect(screen.getByText('21 rows')).toBeInTheDocument()
 
     // Expanding reveals the member and flips aria-expanded. The row list is
     // rebuilt on toggle, so the expanded state is read from the fresh node.
@@ -655,7 +678,7 @@ describe('TablePanel server readability features', () => {
     expect(scroller.scrollLeft).toBe(388)
     expect(scrollFrame).toHaveAttribute('data-overflow-right', 'false')
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search table' }), { target: { value: 'motor' } })
+    fireEvent.input(screen.getByRole('searchbox', { name: 'Search table' }), { target: { value: 'motor' } })
     await waitFor(() => expect(requests.at(-1)?.panels[0]?.search).toBe('motor'))
     expect(requests.at(-1)?.panels[0]?.sort).toEqual({ field: 'paid', direction: 'asc' })
     await waitFor(() => expect(screen.queryByText('Travel')).not.toBeInTheDocument())

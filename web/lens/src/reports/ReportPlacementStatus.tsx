@@ -1,5 +1,6 @@
 import { createMemo, Show } from 'solid-js'
 import { useDashboard, useDocumentState, usePanelFrames, useTranslate, type PanelFrameState } from '../runtime'
+import { dateFormat } from '../runtime/intl'
 
 export type PlacementFreshness =
   | { state: 'failed'; failed: PanelFrameState[] }
@@ -26,9 +27,9 @@ export function formatCalculatedAt(at: number, locale: string, timeZone?: string
   // dateStyle/timeStyle cannot carry a zone name, so the fields are explicit.
   const options: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
   try {
-    return new Intl.DateTimeFormat(locale, { ...options, timeZone: timeZone || undefined, timeZoneName: 'short' }).format(at)
+    return dateFormat(locale, { ...options, timeZone: timeZone || undefined, timeZoneName: 'short' }).format(at)
   } catch {
-    return new Intl.DateTimeFormat(locale, { ...options, timeZoneName: 'short' }).format(at)
+    return dateFormat(locale, { ...options, timeZoneName: 'short' }).format(at)
   }
 }
 

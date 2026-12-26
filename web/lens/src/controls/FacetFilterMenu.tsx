@@ -83,7 +83,7 @@ function FacetPane(props: {
         <input
           aria-label={translate('filter.facet.search', 'Search options')}
           class="lens-facet-search"
-          onChange={(event) => setSearch(event.target.value)}
+          onInput={(event) => setSearch(event.currentTarget.value)}
           placeholder={translate('filter.facet.searchIn', 'Search {facet}', { facet: props.filter.label ?? '' })}
           type="search"
           value={search()}

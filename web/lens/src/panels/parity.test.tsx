@@ -357,7 +357,7 @@ describe('table parity treatments', () => {
     expect(screen.getAllByText('Open')).toHaveLength(2)
 
     // The panel-level leaf action reaches the DOM in columns mode.
-    const openRecord = screen.getAllByText('Open record')
+    const openRecord = screen.getAllByRole('link', { name: 'Open record' })
     expect(openRecord).toHaveLength(2)
     expect(openRecord[0]).toHaveAttribute('href', expect.stringContaining('/groups/a'))
   })
@@ -786,14 +786,12 @@ describe('chart legend series toggle', () => {
   })
 
   it('answers hide-all with an empty state that offers the way back', async () => {
+    const channels = ['Direct', 'Broker', 'Inward', 'Partner', 'Agent', 'Bank', 'Online', 'Office', 'Retail']
     const frame: Frame = {
       ...pieFrame,
-      // Five rows, because bulk controls only appear past four: at four the
+      // Nine rows, because bulk controls only appear past eight: up to there the
       // legend is short enough to switch one row at a time.
-      rows: [
-        ['direct', 'Direct', 550], ['broker', 'Broker', 300], ['inward', 'Inward', 100],
-        ['partner', 'Partner', 50], ['other', 'Other', 25],
-      ],
+      rows: channels.map((name, index) => [name.toLowerCase(), name, 100 - index]),
     }
     const { container, inputs } = renderPie(frame)
     await waitFor(() => expect(inputs.length).toBeGreaterThan(0))
@@ -808,6 +806,6 @@ describe('chart legend series toggle', () => {
     expect(container.querySelector('.lens-plot-total')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Show all series' }))
-    await waitFor(() => expect(inputs.at(-1)?.frame.rows.map((row) => row[0])).toEqual(['direct', 'broker', 'inward', 'partner', 'other']))
+    await waitFor(() => expect(inputs.at(-1)?.frame.rows.map((row) => row[0])).toEqual(channels.map((name) => name.toLowerCase())))
   })
 })

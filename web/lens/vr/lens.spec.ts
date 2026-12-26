@@ -1,7 +1,17 @@
 import { expectChartsReady, expectFontsReady } from '@iota-uz/sdk/testing'
 import { expect, test, type Page } from '@playwright/test'
 
+// Every state a component has to stay tidy in: long and short names, huge and
+// tiny figures, one row and many. Captured in both widths and both themes.
+const componentStateStories = [
+  ['component-states--tables', 0],
+  ['component-states--stats', 0],
+  ['component-states--charts', 6],
+  ['component-states--tabs', 3],
+] as const
+
 const storyIds = [
+  ...componentStateStories.map(([storyId]) => storyId as string),
   'dashboard-polish--count-and-kpis',
   'scoped-filters--light',
   'scoped-filters--dark',
@@ -185,6 +195,8 @@ const storyIds = [
   'explore--narrow-card-deepest-path--dark',
   'explore--narrow-card-deepest-path--light',
   'explore--perspective-switching-on-a-segment',
+  'explore--record-overlay--light',
+  'explore--record-overlay-with-an-expansion--dark',
   'explore--segment-overlay-statistics--dark',
   'explore--segment-overlay-statistics--light',
   'filter-controls--calendar-dark',
@@ -518,6 +530,8 @@ const staticStories = [
   ['explore--table-as-the-last-level--light', 0],
   ['theme-auto--auto-follows-a-dark-application', 6],
   ['theme-auto--auto-follows-a-light-application', 6],
+  ['explore--record-overlay--light', 0],
+  ['explore--record-overlay-with-an-expansion--dark', 0],
   ['explore--segment-overlay-statistics--dark', 0],
   ['explore--segment-overlay-statistics--light', 0],
   ['dashboard-header--header-dark', 0],
@@ -749,6 +763,7 @@ test('VR manifest covers every Ladle story', async ({ request }) => {
     ...staticStories.map(([storyId]) => storyId),
     ...keyframeCovered,
     ...measuredStories,
+    ...componentStateStories.map(([storyId]) => storyId as string),
     'parity--metric-group-responsive',
     'dashboard-polish--count-and-kpis',
     // Captured at 390px by the save-form reach test.
@@ -793,6 +808,24 @@ for (const width of [1366, 390]) {
       await expect(page.locator('.lens-echarts-tooltip')).toContainText('город Ташкент')
       await screenshot(page, `dense-map-${width}-${theme}`, { pointer: 'keep', maxDiffPixels: 10 })
     })
+  }
+}
+
+for (const [storyId, canvasCount] of componentStateStories) {
+  for (const width of [1366, 390]) {
+    for (const theme of ['light', 'dark']) {
+      test(`${storyId} at ${width}px in ${theme}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await page.addInitScript((dark) => {
+          if (dark) document.addEventListener('readystatechange', () => document.documentElement.classList.add('dark'), { once: true })
+        }, theme === 'dark')
+        await openStory(page, storyId, canvasCount)
+        await expect(page.locator('.lens-root').first()).toHaveAttribute('data-theme', theme)
+        // Whatever the data, only a table's own frame may scroll sideways.
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+        await screenshot(page, `${storyId}-${width}-${theme}`, { maxDiffPixels: 40 })
+      })
+    }
   }
 }
 
@@ -940,7 +973,7 @@ async function tableFit(page: Page) {
     client: scroller.clientWidth,
     scroll: scroller.scrollWidth,
     spacer: scroller.querySelector('.lens-table-scroll-spacer') !== null,
-    actionWraps: (scroller.querySelector('tbody .lens-leaf-action')?.getBoundingClientRect().height ?? 0) > 30,
+    row: Math.min(...[...scroller.querySelectorAll('tbody tr')].map((row) => row.getBoundingClientRect().height)),
   }))
 }
 
@@ -975,7 +1008,9 @@ test('the wide drawer shows every column, the action included, at 1280px', async
   const frame = await table.locator('.lens-table-scroll-frame').boundingBox()
   const action = await table.locator('tbody .lens-leaf-action').first().boundingBox()
   expect(frame && action && action.x + action.width <= frame.x + frame.width).toBe(true)
-  expect((await tableFit(page)).actionWraps).toBe(true)
+  // The eye is a pointer target, and it does not make the row any taller.
+  expect(action!.width).toBeGreaterThanOrEqual(32)
+  expect((await tableFit(page)).row).toBeLessThanOrEqual(41)
 })
 
 test('a loading KPI cell shows a placeholder the size of the figure it stands in for', async ({ page }) => {

@@ -17,7 +17,8 @@ export interface HostPanelRendererProps {
  * error and stale states, retry, export and the placement menu. While the
  * first frame is loading (frame.isLoading without frame.data) the renderer
  * draws its own placeholder at its final size, so the card does not move
- * when the figure lands.
+ * when the figure lands. The frame also sets the figure in from the card's
+ * edges by the inset every other panel body keeps; the figure brings none.
  */
 export type HostPanelRenderer = Component<HostPanelRendererProps>
 
@@ -52,7 +53,11 @@ export function HostRenderedPanel(props: { panel: Panel }) {
           {translate('panel.renderer.unavailable', 'This view cannot be shown here. Its data is unchanged and can still be exported.')}
         </div>
       }>
-        {(resolved) => <Dynamic component={resolved()} panel={props.panel} frame={frame} options={props.panel.renderer?.options} />}
+        {(resolved) => (
+          <div class="lens-host-figure">
+            <Dynamic component={resolved()} panel={props.panel} frame={frame} options={props.panel.renderer?.options} />
+          </div>
+        )}
       </Show>
     </PanelFrame>
   )

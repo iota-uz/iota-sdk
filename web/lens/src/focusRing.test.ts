@@ -67,15 +67,15 @@ describe('one keyboard-focus ring', () => {
 
   it('keeps the inset variant able to win against the shared rule', () => {
     // A `.class:focus-visible` rule scores (0,2,0) and the shared ring scores
-    // (0,4,0), so the three inset rules this replaced were dead on arrival: they
+    // (0,4,0), so the inset rules this replaced were dead on arrival: they
     // described a ring the browser never drew. The variant has to match that
     // score and follow it in source order.
     const ring = declarations.indexOf(".lens-root :is(button, a, input, select, textarea, summary, [role='option'], [tabindex])")
-    const inset = declarations.indexOf('.lens-root :is(.lens-chart-host-drillable, .lens-table-scroll, .lens-table-overflow-edge)')
+    const inset = declarations.indexOf('.lens-root :is(.lens-chart-host-drillable, .lens-table-scroll, .lens-table-overflow-edge, .lens-tabstrip-tab)')
     expect(ring).toBeGreaterThan(-1)
     expect(inset).toBeGreaterThan(ring)
-    // Nothing may go back to a bare per-element focus rule for these three.
-    for (const element of ['.lens-chart-host-drillable', '.lens-table-scroll', '.lens-table-overflow-edge']) {
+    // Nothing may go back to a bare per-element focus rule for these.
+    for (const element of ['.lens-chart-host-drillable', '.lens-table-scroll', '.lens-table-overflow-edge', '.lens-tabstrip-tab']) {
       expect(declarations).not.toContain(`${element}:focus-visible {`)
     }
   })

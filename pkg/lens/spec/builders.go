@@ -688,6 +688,19 @@ func (c TableColumnSpec) Heatmap() TableColumnSpec {
 	return c
 }
 
+// InGroup lists the column under a named section of the column picker.
+func (c TableColumnSpec) InGroup(name string) TableColumnSpec {
+	c.Group = LiteralText(name)
+	return c
+}
+
+// HiddenByDefault leaves the column out of the reader's first view; the column
+// picker offers it and exports carry it regardless.
+func (c TableColumnSpec) HiddenByDefault() TableColumnSpec {
+	c.Hidden = true
+	return c
+}
+
 // LowSample qualifies values backed by fewer than minimum observations.
 func (c TableColumnSpec) LowSample(sampleSizeField string, minimum int) TableColumnSpec {
 	c.SampleSizeField = sampleSizeField

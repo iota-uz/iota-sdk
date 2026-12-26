@@ -601,6 +601,11 @@ type TableColumn struct {
 	// SecondaryAction renders a compact icon link beside the cell's primary
 	// content, e.g. a product's policy registry next to its analytics link.
 	SecondaryAction *TableColumnSecondaryAction
+	// Group names the section of the column picker this column is listed under.
+	Group string
+	// Hidden leaves the column out of the reader's first view; the column
+	// picker offers it and exports carry it regardless.
+	Hidden bool
 }
 
 // TableActionIcon names a built-in glyph for a table column's secondary action.
@@ -663,6 +668,21 @@ func (c TableColumn) Clamp(lines int) TableColumn {
 // Heatmap opts a numeric column into a value-intensity background.
 func (c TableColumn) Heatmap() TableColumn {
 	c.Heat = true
+	return c
+}
+
+// InGroup lists the column under a named section of the column picker.
+func (c TableColumn) InGroup(name string) TableColumn {
+	c.Group = name
+	return c
+}
+
+// HiddenByDefault leaves the column out of the reader's first view; the column
+// picker offers it and exports carry it regardless. It needs a field and a
+// label to be offered by. The source-data table of an explorer is an audit of
+// the figure and always prints every column.
+func (c TableColumn) HiddenByDefault() TableColumn {
+	c.Hidden = true
 	return c
 }
 
