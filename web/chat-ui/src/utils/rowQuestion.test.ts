@@ -18,4 +18,13 @@ describe('a row in words', () => {
     expect(describeWith([column(0, 'id', 'ID')], [5])).toBeNull();
     expect(describeWith([column(0, 'name', 'Клиент')], ['Иванов'])).toEqual({ text: 'Клиент: Иванов', hasNumber: false });
   });
+  it('knows ids by their name or header and keeps business columns that only look like them', () => {
+    // False green: each id carries its own value, and every business value must be in the text as well.
+    const kept: Array<[string, string]> = [['paid', 'Выплачено'], ['claims_paid', 'Paid'], ['unpaid', 'Unpaid'], ['is_valid', 'Valid'], ['kind', 'Вид']];
+    const dropped: Array<[string, string]> = [['id_filiala', 'Подразделение'], ['branch', 'ID подразделения'], ['b2', 'Филиал (ID)'], ['b3', 'Filial identifikatori'], ['b4', 'Филиал идентификатори'], ['branchId', 'Branch'], ['b5', 'policyID']];
+    const names = [...kept, ...dropped];
+    const row = describeWith(names.map(([name, header], index) => column(index, name, header, 'number')), names.map((_, index) => 900 + index))!;
+    expect(row.text).toBe(kept.map(([, header], index) => `${header}: ${900 + index}`).join('; '));
+    expect(row.hasNumber).toBe(true);
+  });
 });

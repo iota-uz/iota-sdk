@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columnDecimals, formatCellValue, inferColumnType, parseCellDate } from './columnTypes';
+import { columnDecimals, formatCellValue, inferColumnType, parseCellDate, readNumber } from './columnTypes';
 
 const plain = (text: string) => text.replace(/[\u00a0\u202f]/g, ' ');
 
@@ -54,5 +54,21 @@ describe('column types', () => {
   it('does not move a midnight date to another day', () => {
     expect(formatCellValue('2026-09-22T00:00:00Z', 'date', { locale: 'ru' }).display).toBe('22.09.2026');
     expect(formatCellValue('2026-09-22', 'date', { locale: 'ru' }).display).toBe('22.09.2026');
+  });
+
+  it('tells a numbered thing from a count of things', () => {
+    // False green: refusing every «number» would pass the first list, so real counts stand next to it.
+    for (const header of ['Policy Number', 'policy_number', 'contractNumber', 'Claim number', 'Series number', 'Договор\ncontract_number', 'policyId', 'branchID', 'ID филиала', 'Филиал (ID)', 'id_branch'])
+      expect(inferColumnType([10234, 10235], undefined, header), header).toBe('string');
+    for (const header of ['Number of policies', 'Claims number', 'Total number', 'number_of_policies', 'Полисы\nnumber', 'premium_paid', 'claims_paid', 'is_valid', 'Paid', 'PAID'])
+      expect(inferColumnType([10234, 10235], undefined, header), header).toBe('number');
+  });
+
+  it('reads written numbers and never guesses', () => {
+    // False green: NaN is not equal to null, so an unreadable value must be null itself.
+    for (const [written, value] of [['1 234,56', 1234.56], ['1\u00a0234\u202f567', 1234567], ['12,4%', 12.4], ['1,234.56', 1234.56], ['1,234,567', 1234567], ['−5', -5], ['0', 0], [7.5, 7.5]] as const)
+      expect(readNumber(written), String(written)).toBe(value);
+    for (const unknown of ['1,234', '—', 'N/A', '', '5–7', '12 шт', null, undefined, NaN, Infinity, true])
+      expect(readNumber(unknown), String(unknown)).toBeNull();
   });
 });

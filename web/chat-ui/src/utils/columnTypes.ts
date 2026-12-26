@@ -17,6 +17,14 @@ const URL_PATTERN = /^https?:\/\//i;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?)?(?:\s+[A-Z]{3,4})?)?$/;
 // Numbers under these headers name a thing or a person. Separators and totals would be wrong for them.
 const IDENTIFIER_HEADER = /(^|[\s_.,(/-])(id|ids|uuid|code|phone|tel|zip|inn|tin|pinfl|jshshir|stir|mfo|kod|telefon|raqam|raqami|hisob|ид|код|номер|тел|телефон|инн|пинфл|жшшир|стир|мфо|окэд|счет|счёт|р\/с|рақам|рақами|ҳисоб)(?=$|[\s_.,)/:-])|(^|[\s_])no\.?$|№|^#/i;
+const ID_WORDS = new Set(['id', 'ids', 'uuid', 'uuids', 'guid', 'guids', 'identifier', 'identifikator', 'identifikatori', 'ид', 'идентификатор', 'идентификатори']);
+/** «policyId», «id_filiala», «Филиал (ID)» — but not «paid» or «is_valid»: only a whole word counts. */
+export const namesIdentifier = (text: string) => text.replace(/(\p{Ll}|\d)(\p{Lu})/gu, '$1 $2').toLowerCase().split(/[^\p{L}]+/u).some((word) => ID_WORDS.has(word));
+/** «Policy Number» names a policy, «Number of policies», «Claims number» and «Total number» count them. */
+function namesNumbered(text: string): boolean {
+    const word = /([a-z]+)[\s_]+number\.?$/i.exec(text.replace(/([a-z])([A-Z])/g, '$1 $2').trim())?.[1].toLowerCase();
+    return word !== undefined && !(/[^s]s$/.test(word) && word !== 'series') && !/(ed|paid|sold|total|average|avg|mean|max|min|maximum|minimum|overall|net|new|active|open|number|daily|monthly|yearly|annual)$/.test(word);
+}
 const YEAR_HEADER = /(^|[\s_.,(/-])(year|yil|год|йил)(?=$|[\s_.,)/:-])/i;
 /** Go writes a missing time as its zero time. */
 const ZERO_DATE = /^0001-01-01/;
@@ -26,12 +34,26 @@ export const isBlank = (value: unknown) => value === null || value === undefined
 const isNumeric = (value: unknown) => typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value)));
 /** Phone numbers, personal numbers, cards and accounts: recognisable by their digits alone. */
 const looksLikeIdentifier = (value: unknown) => /^(998\d{9}|\d{14}|\d{16,}|0\d+)$/.test(String(value).trim());
+/** A number however it is written: 1234.56, «1 234,56», «12,4%», «1,234.56». Null when it cannot be told: «1,234» may be either. */
+export function readNumber(value: unknown): number | null {
+    if (typeof value === 'number')
+        return Number.isFinite(value) ? value : null;
+    if (typeof value !== 'string')
+        return null;
+    const text = value.trim().replace(/\s*%$/, '').replace(/[−–](?=\d)/, '-').replace(/[\u00a0\u202f]/g, ' ');
+    if (/^[+-]?(\d+(\.\d+)?|\.\d+)(e[+-]?\d+)?$/i.test(text))
+        return Number(text);
+    if (/^[+-]?\d{1,3}( \d{3})+([.,]\d+)?$/.test(text) || /^[+-]?\d+,(\d{1,2}|\d{4,})$/.test(text))
+        return Number(text.replace(/ /g, '').replace(',', '.'));
+    return /^[+-]?\d{1,3}(,\d{3})+\.\d+$/.test(text) || /^[+-]?\d{1,3}(,\d{3}){2,}$/.test(text) ? Number(text.replace(/,/g, '')) : null;
+}
 const isYear = (value: unknown) => /^(19|20)\d{2}$/.test(String(value).trim());
+/** `header` is what the column is called, one name per line. */
 export function inferColumnType(values: unknown[], backendHint?: string, header = ''): ColumnType {
     const sample = values.filter((value) => !isBlank(value)).slice(0, MAX_SAMPLE);
     const every = (test: (value: unknown) => boolean) => sample.length > 0 && sample.every(test);
     if (backendHint === 'number' || (!backendHint && every(isNumeric)))
-        return IDENTIFIER_HEADER.test(header) || every(looksLikeIdentifier) || (YEAR_HEADER.test(header) && every(isYear)) ? 'string' : 'number';
+        return IDENTIFIER_HEADER.test(header) || namesIdentifier(header) || header.split('\n').some(namesNumbered) || every(looksLikeIdentifier) || (YEAR_HEADER.test(header) && every(isYear)) ? 'string' : 'number';
     if (backendHint)
         return backendHint === 'boolean' || backendHint === 'date' ? backendHint : every((value) => URL_PATTERN.test(String(value))) ? 'url' : 'string';
     if (sample.length === 0)

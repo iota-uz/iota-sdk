@@ -97,7 +97,7 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
     const columnBase = createMemo(() => table().columns.map((name, index) => {
         const values = table().rows.map((row) => row[index]);
         const header = table().headers[index] || name;
-        const type = inferColumnType(values, table().columnTypes?.[index], header === name ? name : `${header} ${name}`);
+        const type = inferColumnType(values, table().columnTypes?.[index], header === name ? name : `${header}\n${name}`);
         return { index, name, header, type, decimals: type === 'number' ? columnDecimals(values) : 0 };
     }));
     // Identifiers only carry the links of their neighbours.
