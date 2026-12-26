@@ -91,7 +91,8 @@ export function MessageInput(input: MessageInputProps & {
     };
 
     // --- Slash commands ---
-    const isSlash = () => props.message.trimStart().startsWith('/');
+    // Text after the name is not a choice from the list any more: it goes to the check of the command.
+    const isSlash = () => /^\s*\/\S*\s*$/.test(props.message);
     const query = createMemo(() => props.message.trimStart().slice(1).split(/\s+/)[0]?.toLowerCase() ?? '');
     const commands = createMemo(() => SLASH_COMMANDS.filter((command) => (command.name !== '/debug' || props.debugAllowed)
         && (command.name.slice(1).startsWith(query()) || t(command.titleKey).toLowerCase().split(/\s+/).some((word) => word.startsWith(query())))));

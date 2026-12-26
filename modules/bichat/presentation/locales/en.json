@@ -617,6 +617,7 @@
       "ErrorNoAttachments": "Commands cannot be sent with files",
       "CompactTitle": "Shorten the chat history",
       "ClearTitle": "Clear the chat",
+      "ClearConfirmTitle": "Clear the chat?",
       "DebugTitle": "Answer debugging"
     },
     "DateGroup": {

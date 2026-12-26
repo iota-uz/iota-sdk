@@ -617,6 +617,7 @@
       "ErrorNoAttachments": "Команды не поддерживают вложения",
       "CompactTitle": "Сократить историю чата",
       "ClearTitle": "Очистить чат",
+      "ClearConfirmTitle": "Очистить чат?",
       "DebugTitle": "Отладка ответов"
     },
     "DateGroup": {

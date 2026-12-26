@@ -58,6 +58,7 @@ export interface InputState {
     message: string;
     inputError: string | null;
     messageQueue: QueuedMessage[];
+    clearRequested: boolean;
 }
 export interface ChatMachineState {
     session: SessionState;
@@ -135,6 +136,10 @@ export interface InputSnapshot {
     enqueueMessage: (content: string, attachments: Attachment[]) => boolean;
     removeQueueItem: (index: number) => void;
     updateQueueItem: (index: number, content: string) => void;
+    /** «/clear» was entered and waits for confirmClear or cancelClear. ChatSession asks the reader itself. */
+    clearRequested: boolean;
+    confirmClear: () => Promise<void>;
+    cancelClear: () => void;
 }
 // ---------------------------------------------------------------------------
 // Internal helpers

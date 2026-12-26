@@ -727,6 +727,8 @@ export interface ChatMessagingStateValue {
     activeSteps: ActivityStep[];
     showActivityTrace: boolean;
     showTypingIndicator: boolean;
+    /** An answer to this chat is being written in another tab or on another device. */
+    generationInProgress?: boolean;
     sendMessage: (content: string, attachments?: Attachment[]) => Promise<void>;
     handleRegenerate?: (turnId: string, model?: string) => Promise<void>;
     handleEdit?: (turnId: string, newContent: string) => Promise<void>;
@@ -754,6 +756,10 @@ export interface ChatInputStateValue {
     enqueueMessage: (content: string, attachments: Attachment[]) => boolean;
     removeQueueItem: (index: number) => void;
     updateQueueItem: (index: number, content: string) => void;
+    /** «/clear» was entered and waits for confirmClear or cancelClear. ChatSession asks the reader itself. */
+    clearRequested: boolean;
+    confirmClear: () => Promise<void>;
+    cancelClear: () => void;
 }
 // ============================================================================
 // Combined Context Value (backwards compatible)

@@ -16,6 +16,7 @@ import { useTranslation } from '../hooks/useTranslation';
 import { announceSessionsUpdated } from '../hooks/useSidebarSessions';
 import { ArtifactsDock } from './ArtifactsDock';
 import { SessionMembersModal } from './SessionMembersModal';
+import { ConfirmModal } from './ConfirmModal';
 import { FigureRecordsProvider } from './FigureRecordsDrawer';
 import Alert from './Alert';
 import { StreamError } from './StreamError';
@@ -217,6 +218,7 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
         </Show>
       </div>
       <Show when={canShare()}><SessionMembersModal isOpen={membersOpen()} sessionId={chat.session?.id} dataSource={props.dataSource} onClose={() => { setMembersOpen(false); loadMembers(chat.session?.id); }}/></Show>
+      <ConfirmModal isOpen={composer.clearRequested} isDanger title={t('BiChat.Slash.ClearConfirmTitle')} message={t('BiChat.Slash.ClearDescription')} confirmText={t('BiChat.Slash.ClearTitle')} onCancel={composer.cancelClear} onConfirm={() => void composer.confirmClear()}/>
     </section>);
 }
 export function ChatSession(props: ChatSessionProps) {

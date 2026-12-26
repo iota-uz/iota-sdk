@@ -617,6 +617,7 @@
       "ErrorNoAttachments": "Buyruqni fayllar bilan birga yuborib bo'lmaydi",
       "CompactTitle": "Suhbat tarixini qisqartirish",
       "ClearTitle": "Suhbatni tozalash",
+      "ClearConfirmTitle": "Suhbat tozalansinmi?",
       "DebugTitle": "Javoblarni tekshirish rejimi"
     },
     "DateGroup": {

@@ -145,6 +145,8 @@ export class ChatMachine {
     readonly enqueueMessage: (content: string, attachments: Attachment[]) => boolean;
     readonly removeQueueItem: (index: number) => void;
     readonly updateQueueItem: (index: number, content: string) => void;
+    readonly confirmClear: () => Promise<void>;
+    readonly cancelClear: () => void;
     readonly setReasoningEffort: (effort: string) => void;
     readonly setModel: (model: string | undefined) => void;
     private readonly translate: NonNullable<ChatMachineConfig["translate"]>;
@@ -195,6 +197,7 @@ export class ChatMachine {
                 message: "",
                 inputError: null,
                 messageQueue: [],
+                clearRequested: false,
             },
         };
         // Bind all public methods once (stable references)
@@ -219,6 +222,8 @@ export class ChatMachine {
         this.enqueueMessage = this._enqueueMessage.bind(this);
         this.removeQueueItem = this._removeQueueItem.bind(this);
         this.updateQueueItem = this._updateQueueItem.bind(this);
+        this.confirmClear = this._confirmClear.bind(this);
+        this.cancelClear = this._cancelClear.bind(this);
         this.setReasoningEffort = this._setReasoningEffort.bind(this);
         this.setModel = this._setModel.bind(this);
     }
@@ -272,6 +277,8 @@ export class ChatMachine {
         this.state.session.fetching = Boolean(id && id !== "new");
         this._hydrateDebugModeForSession(id);
         this._notifySession();
+        // The question was about the chat that has just been left.
+        this._updateInput({ clearRequested: false });
         // Reset queue for new session
         if (!id || id === "new") {
             this._updateInput({ messageQueue: [] });
@@ -359,6 +366,8 @@ export class ChatMachine {
                 enqueueMessage: this.enqueueMessage,
                 removeQueueItem: this.removeQueueItem,
                 updateQueueItem: this.updateQueueItem,
+                confirmClear: this.confirmClear,
+                cancelClear: this.cancelClear,
             });
             this.lastInputSnapshotVersion = this.inputSnapshotVersion;
         }
@@ -989,27 +998,8 @@ export class ChatMachine {
             return true;
         }
         if (command.name === "/clear") {
-            this._updateInput({ message: "" });
-            this._updateMessaging({ loading: true, streamingContent: "" });
-            try {
-                await this.dataSource.clearSessionHistory(curSessionId);
-                const result = await this.dataSource.fetchSession(curSessionId);
-                if (result) {
-                    this._updateSession({ session: result.session });
-                    this._setTurnsFromFetch(result.turns, result.pendingQuestion || null);
-                }
-                else {
-                    this._setTurnsFromFetch([], null);
-                }
-                this._updateMessaging({ codeOutputs: [] });
-            }
-            catch (err) {
-                const normalized = normalizeRPCError(err, "Failed to clear session history");
-                this._updateInput({ inputError: errorCauseText(err, this.translate, normalized.userMessage) });
-            }
-            finally {
-                this._updateMessaging({ loading: false, isStreaming: false });
-            }
+            // Typed, picked, queued or sent by the host: every way ends here, so the question is asked here.
+            this._updateInput({ message: "", clearRequested: true });
             return true;
         }
         if (command.name === "/compact") {
@@ -1345,6 +1335,44 @@ export class ChatMachine {
     /**
      * Internal entry point with options (for regenerate/edit).
      */
+    private _cancelClear(): void {
+        this._updateInput({ clearRequested: false });
+    }
+    private async _confirmClear(): Promise<void> {
+        const sessionId = this.state.session.currentSessionId;
+        if (!this.state.input.clearRequested || !sessionId) {
+            return;
+        }
+        const epoch = this.viewEpoch;
+        this._updateInput({ clearRequested: false });
+        this._updateMessaging({ loading: true, streamingContent: "" });
+        try {
+            await this.dataSource.clearSessionHistory(sessionId);
+            const result = await this.dataSource.fetchSession(sessionId);
+            if (!this._isCurrentEpoch(epoch)) {
+                return;
+            }
+            if (result) {
+                this._updateSession({ session: result.session });
+                this._setTurnsFromFetch(result.turns, result.pendingQuestion || null);
+            }
+            else {
+                this._setTurnsFromFetch([], null);
+            }
+            this._updateMessaging({ codeOutputs: [] });
+        }
+        catch (err) {
+            const normalized = normalizeRPCError(err, "Failed to clear session history");
+            if (this._isCurrentEpoch(epoch)) {
+                this._updateInput({ inputError: errorCauseText(err, this.translate, normalized.userMessage) });
+            }
+        }
+        finally {
+            if (this._isCurrentEpoch(epoch)) {
+                this._updateMessaging({ loading: false, isStreaming: false });
+            }
+        }
+    }
     private async _sendMessageDirect(content: string, attachments: Attachment[], options?: SendMessageOptions): Promise<void> {
         return this._sendMessageCore(content, attachments, options);
     }

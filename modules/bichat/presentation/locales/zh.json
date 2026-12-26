@@ -617,6 +617,7 @@
       "ErrorNoAttachments": "命令不能与文件一起发送",
       "CompactTitle": "精简聊天记录",
       "ClearTitle": "清空聊天",
+      "ClearConfirmTitle": "清空聊天？",
       "DebugTitle": "回答调试"
     },
     "DateGroup": {

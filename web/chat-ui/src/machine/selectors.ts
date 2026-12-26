@@ -71,11 +71,12 @@ export function deriveMessagingSnapshot(state: ChatMachineState, methods: Pick<M
         ...methods,
     };
 }
-export function deriveInputSnapshot(state: ChatMachineState, methods: Pick<InputSnapshot, 'setMessage' | 'setInputError' | 'handleSubmit' | 'handleUnqueue' | 'enqueueMessage' | 'removeQueueItem' | 'updateQueueItem'>): InputSnapshot {
+export function deriveInputSnapshot(state: ChatMachineState, methods: Pick<InputSnapshot, 'setMessage' | 'setInputError' | 'handleSubmit' | 'handleUnqueue' | 'enqueueMessage' | 'removeQueueItem' | 'updateQueueItem' | 'confirmClear' | 'cancelClear'>): InputSnapshot {
     return {
         message: state.input.message,
         inputError: state.input.inputError,
         messageQueue: state.input.messageQueue,
+        clearRequested: state.input.clearRequested,
         ...methods,
     };
 }

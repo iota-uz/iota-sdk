@@ -617,6 +617,7 @@
       "ErrorNoAttachments": "Comandos não podem ser enviados com arquivos",
       "CompactTitle": "Resumir o histórico do chat",
       "ClearTitle": "Limpar o chat",
+      "ClearConfirmTitle": "Limpar o chat?",
       "DebugTitle": "Depuração das respostas"
     },
     "DateGroup": {
