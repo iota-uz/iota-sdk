@@ -37,15 +37,17 @@ function AttachmentCard(props: AttachmentCardProps) {
     const preview = createMemo(() => imagePreview(props.attachment));
     const showImage = () => preview() !== '' && !failed();
     const visual = createMemo(() => getFileVisual(props.attachment.mimeType, props.attachment.filename));
+    // A long name is cut before its extension, which says what the file is.
+    const name = createMemo(() => /^(.+?)(\.[^.\s]{1,5})?$/.exec(props.attachment.filename)?.slice(1) ?? [props.attachment.filename]);
     const thumbnail = () => (<Show when={showImage()} fallback={<span class="bichat-fill bichat-text-2 flex h-9 w-9 items-center justify-center rounded-md">{visual().icon({ size: 18 })}</span>}>
       <img src={preview()} alt="" onError={() => setFailed(true)} class="bichat-fill h-9 w-9 rounded-md object-cover"/>
     </Show>);
-    return (<li class="bichat-card flex min-w-0 max-w-full items-center gap-2.5 p-1.5" classList={{ 'pr-3': !props.onRemove }} style={{ width: '15rem' }}>
+    return (<li class="bichat-file" style={{ 'padding-right': props.onRemove ? undefined : '0.75rem' }}>
       <Show when={showImage() && props.onView} fallback={<span class="shrink-0">{thumbnail()}</span>}>
-        <button type="button" onClick={() => props.onView?.()} class="shrink-0 cursor-zoom-in rounded-md" aria-label={t('BiChat.Attachment.View', { name: props.attachment.filename })}>{thumbnail()}</button>
+        <button type="button" onClick={() => props.onView?.()} class="shrink-0 cursor-zoom-in rounded-md" aria-label={t('BiChat.Attachment.View', { name: props.attachment.filename })} title={t('BiChat.Attachment.View', { name: props.attachment.filename })}>{thumbnail()}</button>
       </Show>
       <span class="min-w-0 flex-1">
-        <span class="bichat-label bichat-text block truncate" title={props.attachment.filename}>{props.attachment.filename}</span>
+        <span class="bichat-label bichat-text flex" title={props.attachment.filename}><span class="truncate">{name()[0]}</span><span class="shrink-0">{name()[1]}</span></span>
         <Show when={props.attachment.sizeBytes > 0}><span class="bichat-meta block">{formatFileSize(props.attachment.sizeBytes, locale)}</span></Show>
       </span>
       <Show when={props.onRemove}>
@@ -54,7 +56,7 @@ function AttachmentCard(props: AttachmentCardProps) {
     </li>);
 }
 function PendingCard() {
-    return (<li class="bichat-card flex items-center gap-2.5 p-1.5" style={{ width: '15rem' }} aria-hidden="true">
+    return (<li class="bichat-file" aria-hidden="true">
       <span class="bichat-skeleton h-9 w-9 shrink-0"/>
       <span class="flex-1 space-y-1.5"><span class="bichat-skeleton block h-3 w-28"/><span class="bichat-skeleton block h-2.5 w-14"/></span>
     </li>);

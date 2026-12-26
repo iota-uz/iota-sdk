@@ -1,7 +1,7 @@
 /** One chat in a list: opens it on click, everything else is in the row menu. */
 import { For, Show, createMemo, createSignal, mergeProps } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
-import { Archive, ArrowUUpLeft, ArrowsClockwise, DotsThree, PencilSimple, PushPin, PushPinSlash, Trash, UsersThree, type IconComponent } from '../icons';
+import { Archive, ArrowUUpLeft, ArrowsClockwise, DotsThree, PencilSimple, PushPin, PushPinSlash, ShareNetwork, Trash, UsersThree, type IconComponent } from '../icons';
 import { Menu, MenuButton, MenuItem, MenuItems } from './Menu';
 import { RenameField } from './EditableText';
 import type { Session } from '../types';
@@ -43,9 +43,10 @@ export default function SessionItem(input: SessionItemProps) {
     const generating = () => !props.session.title?.trim();
     const title = createMemo(() => generating() ? t('BiChat.Common.Generating') : sessionTitle(props.session.title, t));
     const shared = () => Boolean(props.session.isGroup || (props.session.memberCount ?? 0) > 1 || props.session.access?.role === 'editor' || props.session.access?.role === 'viewer');
+    const sharedLabel = () => t(props.session.isGroup ? 'BiChat.Sidebar.GroupChat' : 'BiChat.Sidebar.SharedWithYou');
     const details = createMemo(() => [
         title(),
-        shared() ? t(props.session.isGroup ? 'BiChat.Sidebar.GroupChat' : 'BiChat.Sidebar.SharedWithYou') : '',
+        shared() ? sharedLabel() : '',
         ROLE_KEYS[props.session.access?.role ?? ''] ? t(ROLE_KEYS[props.session.access!.role]) : '',
         formatDateTime(props.session.updatedAt, locale),
     ].filter(Boolean).join('\n'));
@@ -83,7 +84,7 @@ export default function SessionItem(input: SessionItemProps) {
             <span class="truncate" classList={{ 'bichat-text-3': generating() }}>{title()}</span>
             <Show when={props.subtitle}><span class="bichat-meta truncate">{props.subtitle}</span></Show>
           </span>
-          <Show when={shared()}><span class="bichat-text-3 shrink-0"><UsersThree size={14}/></span></Show>
+          <Show when={shared()}><span class="bichat-text-3 shrink-0" role="img" aria-label={sharedLabel()}><Show when={props.session.isGroup} fallback={<ShareNetwork size={14}/>}><UsersThree size={14}/></Show></span></Show>
           <Show when={props.mode === 'archived'}><span class="bichat-meta shrink-0">{formatRelativeTime(props.session.updatedAt, t, locale)}</span></Show>
         </button>
         <Show when={actions().length > 0}>

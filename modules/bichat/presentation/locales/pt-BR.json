@@ -86,7 +86,8 @@
       "Synthesizing": "Sintetizando",
       "Computing": "Calculando",
       "WorkingOnIt": "Trabalhando nisso",
-      "AriaLabel": "IA está {{verb}}"
+      "AriaLabel": "IA está {{verb}}",
+      "Done": "Analisou o pedido"
     },
     "Tools": {
       "sql_execute": "Consultando banco de dados",
@@ -107,7 +108,7 @@
       "export_to_pdf": "Exportando para PDF",
       "artifact_reader": "Lendo arquivo enviado",
       "ask_user_question": "Solicitando sua entrada",
-      "task": "Delegando para {{agent}}",
+      "task": "Delegando: {{agent}}",
       "get_current_time": "Obtendo horário atual",
       "render_table": "Construindo tabela interativa"
     },
@@ -253,7 +254,6 @@
       "RenameChat": "Renomear chat",
       "RegenerateTitle": "Regenerar título",
       "ArchiveChat": "Arquivar chat",
-      "ArchiveChatSession": "Arquivar sessão de chat",
       "ArchiveChatMessage": "Arquivar este chat? Você pode restaurá-lo mais tarde na seção Chats arquivados.",
       "ArchiveButton": "Arquivar",
       "MyChats": "Meus chats",
@@ -279,11 +279,8 @@
     "Welcome": {
       "QuickStart": "Início Rápido",
       "Disclaimer": "Com tecnologia de IA. Erros são possíveis.",
-      "Prompt1Category": "Análise de Dados",
       "Prompt1Text": "Mostre-me um resumo das métricas principais",
-      "Prompt2Category": "Relatórios",
       "Prompt2Text": "Gere um relatório para o período atual",
-      "Prompt3Category": "Insights",
       "Prompt3Text": "Quais tendências você consegue identificar nos dados?",
       "Title": "Como posso ajudar?",
       "Description": "Pergunte sobre seus dados com suas palavras."
@@ -500,23 +497,23 @@
       "OpenAPIKeys": "Abrir as chaves de API",
       "OpenStatus": "Ver o status da OpenAI",
       "ProviderBalance": {
-        "Title": "O saldo da OpenAI acabou",
-        "Details": "As solicitações de IA estão indisponíveis porque a conta da API da OpenAI está sem saldo."
+        "Title": "A IA está temporariamente indisponível",
+        "Details": "A conta do serviço de IA está sem saldo."
       },
       "ProviderBilling": {
-        "Title": "Limite de cobrança da OpenAI atingido",
-        "Details": "A organização ou o projeto atingiu um limite de gasto ou de uso da OpenAI."
+        "Title": "Limite de gastos com IA atingido",
+        "Details": "A organização ou o projeto atingiu um limite de gasto ou de uso."
       },
       "ProviderAuth": {
-        "Title": "As credenciais da OpenAI precisam de atenção",
+        "Title": "As credenciais do serviço de IA precisam de atenção",
         "Details": "A chave de API, a participação na organização ou a configuração de acesso por IP é inválida."
       },
       "ProviderAccess": {
-        "Title": "O acesso à OpenAI está restrito",
+        "Title": "O acesso ao serviço de IA está restrito",
         "Details": "A conta, a rede ou a região atual não pode fazer esta solicitação."
       },
       "ProviderRateLimit": {
-        "Title": "A OpenAI está recebendo solicitações demais",
+        "Title": "Solicitações demais ao serviço de IA",
         "Details": "Aguarde um pouco e tente novamente. Tentativas repetidas podem aumentar a espera."
       },
       "ProviderContextLimit": {
@@ -524,19 +521,19 @@
         "Details": "Inicie uma conversa mais curta, remova anexos grandes ou compacte o contexto atual."
       },
       "ProviderRequest": {
-        "Title": "A configuração da solicitação à OpenAI é inválida",
+        "Title": "A configuração da solicitação à IA é inválida",
         "Details": "Um administrador do sistema precisa verificar o modelo e a configuração."
       },
       "ProviderConnection": {
-        "Title": "Não foi possível acessar a OpenAI",
+        "Title": "Não foi possível acessar o serviço de IA",
         "Details": "O tempo da solicitação esgotou ou a conexão foi interrompida. Tente novamente."
       },
       "ProviderUnavailable": {
-        "Title": "A OpenAI está temporariamente indisponível",
-        "Details": "O provedor não concluiu a solicitação. Tente novamente em breve."
+        "Title": "O serviço de IA está temporariamente indisponível",
+        "Details": "Tente novamente em breve."
       },
       "ProviderIncomplete": {
-        "Title": "A OpenAI retornou uma resposta incompleta",
+        "Title": "A resposta está incompleta",
         "Details": "A resposta parcial foi mantida. Continue ou tente novamente para concluí-la."
       }
     },

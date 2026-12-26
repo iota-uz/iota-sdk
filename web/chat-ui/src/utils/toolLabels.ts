@@ -8,7 +8,7 @@ type TranslateFn = (key: string, params?: Record<string, string | number | boole
 const ACRONYMS = new Set(['sql', 'kb', 'pdf', 'api', 'csv', 'http', 'url', 'id']);
 function humanizeToolName(name: string): string {
     return name
-        .split('_')
+        .split(/[_-]/)
         .map((word) => (ACRONYMS.has(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
         .join(' ');
 }
@@ -38,6 +38,12 @@ export function getToolLabel(t: TranslateFn, name: string, args?: string, prefix
     // 3. Humanise fallback
     return humanizeToolName(name);
 }
+/** A subagent's name: `BiChat.Agents.{name}` when the host translates it, else the name in words. */
+export function getAgentLabel(t: TranslateFn, name: string): string {
+    const key = `BiChat.Agents.${name}`;
+    const label = t(key);
+    return label === key ? humanizeToolName(name) : label;
+}
 /**
  * Extract interpolation params from tool arguments for specific tools.
  */
@@ -45,7 +51,7 @@ function parseToolParams(name: string, args?: string): Record<string, string> | 
     if (name === 'task' && args) {
         try {
             const parsed = JSON.parse(args) as Record<string, unknown>;
-            return { agent: String(parsed.description ?? parsed.subagent_type ?? 'specialist') };
+            return { agent: String(parsed.description ?? String(parsed.subagent_type ?? 'specialist').replace(/[_-]/g, ' ')) };
         }
         catch {
             return { agent: 'specialist' };

@@ -4,6 +4,7 @@ import { CopyButton } from './CopyButton';
 import { Timestamp } from './Timestamp';
 import { useTranslation } from '../hooks/useTranslation';
 const MarkdownRenderer = lazy(() => import('./MarkdownRenderer').then((module) => ({ default: module.MarkdownRenderer })));
+const COLLAPSED_LINES = 6;
 const COLLAPSED_HEIGHT = 144;
 interface SystemMessageProps {
     content: string;
@@ -36,7 +37,7 @@ export function SystemMessage(input: SystemMessageProps) {
         <Show when={!props.hideTimestamp}><Timestamp date={props.createdAt}/></Show>
         <Show when={!props.hideActions}><CopyButton text={props.content} onCopy={props.onCopy}/></Show>
       </div>
-      <div id={contentId} class="overflow-hidden" style={{ 'max-height': clipped() ? `${COLLAPSED_HEIGHT}px` : undefined, 'mask-image': clipped() ? 'linear-gradient(to bottom, #000 60%, transparent)' : undefined }}>
+      <div id={contentId} class="overflow-hidden" style={clipped() ? { display: '-webkit-box', '-webkit-box-orient': 'vertical', '-webkit-line-clamp': COLLAPSED_LINES } : undefined}>
         <div ref={content} class="prose text-[13px] bichat-text-2">
           <Suspense fallback={<p class="bichat-meta">{t('BiChat.System.LoadingSummary')}</p>}><MarkdownRenderer content={props.content} sendDisabled/></Suspense>
         </div>

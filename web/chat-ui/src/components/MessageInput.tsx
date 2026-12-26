@@ -76,7 +76,9 @@ export function MessageInput(input: MessageInputProps & {
 
     const queue = () => props.messageQueue ?? [];
     const hasText = () => props.message.trim() !== '';
-    const canSubmit = () => !props.disabled && hasText() && pendingFiles() === 0;
+    // Files alone are not a question. The button stays live and says what is missing.
+    const needsText = () => !hasText() && attachments().length > 0;
+    const canSubmit = () => !props.disabled && (hasText() || needsText()) && pendingFiles() === 0;
     const showStop = () => Boolean(props.isStreaming && props.onCancelStreaming);
     const dragging = () => dragDepth() > 0;
     const errorText = () => error() ?? (props.commandError ? t(props.commandError) : '');
@@ -215,8 +217,10 @@ export function MessageInput(input: MessageInputProps & {
         if (composing || props.disabled || pendingFiles() > 0)
             return;
         if (!hasText()) {
-            if (attachments().length > 0)
+            if (needsText()) {
                 setError(t('BiChat.Input.TextRequired'));
+                textarea.focus();
+            }
             return;
         }
         setCommandsDismissed(true);
@@ -300,7 +304,7 @@ export function MessageInput(input: MessageInputProps & {
             <AttachmentGrid className="px-3 pt-3" attachments={attachments()} pendingCount={pendingFiles()} maxCapacity={props.maxFiles} onRemove={(index) => { setAttachments((current) => current.filter((_, i) => i !== index)); setError(null); }} onView={viewImage}/>
           </Show>
           <div class="flex px-3.5 pt-3">
-            <textarea data-testid="bichat-message-input" ref={textarea} value={props.message} onInput={(event) => { props.onMessageChange(event.currentTarget.value); clearError(); }} onKeyDown={onKeyDown} onPaste={onPaste} onCompositionStart={() => { composing = true; }} onCompositionEnd={() => { composing = false; }} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); setCommandsDismissed(true); }} placeholder={props.placeholder || t('BiChat.Input.Placeholder')} class="bichat-composer-input bichat-body block w-full resize-none p-0" rows={1} disabled={props.disabled} aria-label={t('BiChat.Input.MessageInput')} aria-controls={commandsOpen() ? listId : undefined} aria-activedescendant={commandsOpen() && commands().length > 0 ? `${listId}-${activeCommand()}` : undefined}/>
+            <textarea data-testid="bichat-message-input" ref={textarea} value={props.message} onInput={(event) => { props.onMessageChange(event.currentTarget.value); clearError(); }} onKeyDown={onKeyDown} onPaste={onPaste} onCompositionStart={() => { composing = true; }} onCompositionEnd={() => { composing = false; }} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); setCommandsDismissed(true); }} placeholder={needsText() ? t('BiChat.Input.TextRequired') : props.placeholder || t('BiChat.Input.Placeholder')} class="bichat-composer-input bichat-body block w-full resize-none p-0" rows={1} disabled={props.disabled} aria-label={t('BiChat.Input.MessageInput')} aria-controls={commandsOpen() ? listId : undefined} aria-activedescendant={commandsOpen() && commands().length > 0 ? `${listId}-${activeCommand()}` : undefined}/>
           </div>
           <div class="flex items-center gap-1 p-2">
             <input ref={fileInput} type="file" accept={ATTACHMENT_ACCEPT_ATTRIBUTE} multiple onChange={(event) => { void addFiles(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ''; }} class="hidden" aria-label={t('BiChat.Input.FileInput')}/>

@@ -13,7 +13,7 @@ export interface UserAvatarProps {
     /** Additional CSS classes */
     className?: string;
 }
-const SIZES = { xs: ['1.5rem', '0.625rem'], sm: ['1.75rem', '0.6875rem'], md: ['2.25rem', '0.8125rem'], lg: ['2.75rem', '0.9375rem'] } as const;
+const SIZES = { xs: ['1.5rem', '0.75rem'], sm: ['1.75rem', '0.75rem'], md: ['2.25rem', '0.8125rem'], lg: ['2.75rem', '0.9375rem'] } as const;
 export function UserAvatar(input: UserAvatarProps) {
     const props = mergeProps({ size: 'md' as const, className: '' }, input);
     const name = () => `${props.firstName} ${props.lastName}`.trim();

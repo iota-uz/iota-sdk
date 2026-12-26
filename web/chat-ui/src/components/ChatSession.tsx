@@ -78,6 +78,7 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
     const composerDisabled = () => isOpenQuestionStatus(messaging.pendingQuestion?.status);
     const isLoading = () => chat.fetching && messaging.turns.length === 0 && !chat.session;
     const isWelcome = () => !chat.session && messaging.turns.length === 0 && !chat.error;
+    const loadFailed = () => Boolean(chat.error && !chat.session && activeSessionId());
     const activeSessionId = () => chat.session?.id ?? (chat.currentSessionId && chat.currentSessionId !== 'new' ? chat.currentSessionId : undefined);
 
     // --- Archive ---
@@ -153,8 +154,9 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
     </>);
     const composerView = (containerClass?: string) => {
         // Read once: every read of a JSX prop mounts another copy of the host's component.
-        const inputHeader = children(() => readOnly() ? undefined : props.inputHeaderSlot);
-        return (<Show when={!readOnly()}>
+        const hidden = () => readOnly() || loadFailed();
+        const inputHeader = children(() => hidden() ? undefined : props.inputHeaderSlot);
+        return (<Show when={!hidden()}>
         <Show when={inputHeader()}><div class={containerClass ? 'pt-6' : 'px-4 pt-2'}><div class="bichat-column">{inputHeader()}</div></div></Show>
         <MessageInput ref={(handle) => { composerRef = handle; }} message={composer.message} loading={messaging.loading} isStreaming={messaging.isStreaming} fetching={chat.fetching} disabled={composerDisabled()} commandError={composer.inputError} onClearCommandError={() => composer.setInputError(null)} debugMode={chat.debugMode} debugSessionUsage={chat.sessionDebugUsage} debugLimits={chat.debugLimits} onMessageChange={composer.setMessage} onSubmit={composer.handleSubmit} messageQueue={composer.messageQueue} onUnqueue={composer.handleUnqueue} onRemoveQueueItem={composer.removeQueueItem} onUpdateQueueItem={composer.updateQueueItem} onCancelStreaming={messaging.cancel} reasoningEffortOptions={chat.reasoningEffortOptions} reasoningEffort={chat.reasoningEffort} onReasoningEffortChange={chat.setReasoningEffort} containerClassName={containerClass && inputHeader() ? 'pt-2' : containerClass}/>
       </Show>);
@@ -162,7 +164,7 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
     const welcome = () => (<div class="bichat-welcome" data-testid="bichat-welcome">
         <div class="bichat-column">
           <Show when={props.welcomeSlot} fallback={<WelcomeContent title={t('BiChat.Welcome.Title')} description={t('BiChat.Welcome.Description')} onPromptSelect={(prompt) => { composer.setMessage(prompt); composerRef?.focus(); }} disabled={messaging.loading || composerDisabled()}/>}>{(slot) => slot()}</Show>
-          <Show when={messaging.streamError}>{(error) => <div class="pt-4"><StreamError error={error()} compact onRetry={messaging.streamErrorRetryable ? () => void messaging.retryLastMessage() : undefined} onDismiss={messaging.clearStreamError}/></div>}</Show>
+          <Show when={messaging.streamError}>{(error) => <div class="pt-4"><StreamError error={error()} compact showProviderLink={chat.debugMode} onRetry={messaging.streamErrorRetryable ? () => void messaging.retryLastMessage() : undefined} onDismiss={messaging.clearStreamError}/></div>}</Show>
           <div class="bichat-welcome-foot">
             {composerView('pt-6')}
             <p class="bichat-meta m-0 mt-3 text-center">{t('BiChat.Welcome.Disclaimer')}</p>

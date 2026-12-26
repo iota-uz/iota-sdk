@@ -10,15 +10,16 @@ interface WelcomeContentProps {
     disabled?: boolean;
     /** Custom prompts to replace the default i18n prompts. Icons cycle from defaults if not provided. */
     prompts?: Array<{
-        category: string;
+        /** A short line under the question, when the question alone is not enough. */
+        category?: string;
         text: string;
         icon?: IconComponent;
     }>;
 }
 const DEFAULT_PROMPTS = [
-    { categoryKey: 'BiChat.Welcome.Prompt1Category', textKey: 'BiChat.Welcome.Prompt1Text', icon: ChartBar, category: 'Data Analysis', text: 'Show me a summary of key metrics' },
-    { categoryKey: 'BiChat.Welcome.Prompt2Category', textKey: 'BiChat.Welcome.Prompt2Text', icon: FileText, category: 'Reports', text: 'Generate a report for the current period' },
-    { categoryKey: 'BiChat.Welcome.Prompt3Category', textKey: 'BiChat.Welcome.Prompt3Text', icon: Lightbulb, category: 'Insights', text: 'What trends can you identify in the data?' },
+    { textKey: 'BiChat.Welcome.Prompt1Text', icon: ChartBar, text: 'Show me a summary of key metrics' },
+    { textKey: 'BiChat.Welcome.Prompt2Text', icon: FileText, text: 'Generate a report for the current period' },
+    { textKey: 'BiChat.Welcome.Prompt3Text', icon: Lightbulb, text: 'What trends can you identify in the data?' },
 ];
 function WelcomeContent(props: WelcomeContentProps) {
     const { t } = useTranslation();
@@ -28,7 +29,7 @@ function WelcomeContent(props: WelcomeContentProps) {
     };
     const prompts = createMemo(() => props.prompts?.length
         ? props.prompts.map((prompt, index) => ({ ...prompt, icon: prompt.icon ?? DEFAULT_PROMPTS[index % DEFAULT_PROMPTS.length].icon }))
-        : DEFAULT_PROMPTS.map((prompt) => ({ category: textOr(prompt.categoryKey, prompt.category), text: textOr(prompt.textKey, prompt.text), icon: prompt.icon })));
+        : DEFAULT_PROMPTS.map((prompt) => ({ category: undefined, text: textOr(prompt.textKey, prompt.text), icon: prompt.icon })));
     return (<div class="bichat-column">
       <Show when={props.title}><h1 class="bichat-welcome-title">{props.title}</h1></Show>
       <Show when={props.description}><p class="bichat-body bichat-text-2 m-0 mt-2" style={{ 'max-width': '65ch' }}>{props.description}</p></Show>
@@ -39,7 +40,7 @@ function WelcomeContent(props: WelcomeContentProps) {
               <span class="bichat-text-3 mt-0.5 shrink-0"><Dynamic component={prompt.icon} size={18}/></span>
               <span class="min-w-0">
                 <span class="bichat-text block">{prompt.text}</span>
-                <span class="bichat-meta block">{prompt.category}</span>
+                <Show when={prompt.category}><span class="bichat-meta block">{prompt.category}</span></Show>
               </span>
             </button>
           </li>)}</For>

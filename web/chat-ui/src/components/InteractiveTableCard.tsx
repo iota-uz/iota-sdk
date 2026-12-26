@@ -67,9 +67,9 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
             <Show when={!props.host && !fullscreen()}><h4 class="bichat-card-title">{title()}</h4></Show>
             <p class="bichat-meta m-0" aria-live="polite">{rowCount()}</p>
           </div>
-          <DataTableToolbar columns={dt.columns} searchQuery={dt.searchQuery} onSearchChange={dt.setSearchQuery} onToggleColumnVisibility={dt.toggleColumnVisibility} onResetColumnVisibility={dt.resetColumnVisibility} onCopyTable={() => copy(dt.getTableAsTSV())} onToggleTotals={dt.columnStats.size > 0 ? () => setTotals((value) => !value) : undefined} totalsVisible={totals()} onExpand={fullscreen() ? undefined : () => props.host ? props.host.onToggleFullscreen() : setExpanded(true)}>
+          <Show when={loaded() > 0}><DataTableToolbar columns={dt.columns} searchQuery={dt.searchQuery} onSearchChange={dt.setSearchQuery} onToggleColumnVisibility={dt.toggleColumnVisibility} onResetColumnVisibility={dt.resetColumnVisibility} onCopyTable={() => copy(dt.getTableAsTSV())} onToggleTotals={dt.columnStats.size > 0 ? () => setTotals((value) => !value) : undefined} totalsVisible={totals()} onExpand={fullscreen() ? undefined : () => props.host ? props.host.onToggleFullscreen() : setExpanded(true)}>
             <TableExportButton onClick={exportTable} disabled={exportDisabled()} disabledTooltip={props.sendDisabled ? t('BiChat.Table.PleaseWait') : t('BiChat.Table.ExportUnavailable')}/>
-          </DataTableToolbar>
+          </DataTableToolbar></Show>
         </header>
         <div class={`min-w-0 overflow-auto ${fullscreen() ? 'min-h-0 flex-1' : 'max-h-[26rem]'}`} tabIndex={0} role="group" aria-label={title()}>
           <table class="bichat-table">

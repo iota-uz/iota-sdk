@@ -42,12 +42,12 @@ export function MCPUndoBanner(props: MCPUndoBannerProps) {
   };
 
   return (
-    <div role="status" class={`bichat-card my-2 flex items-center gap-3 px-4 py-2.5 ${props.class ?? ''}`} data-mcp-operation={props.operationId}>
+    <div role="status" class={`bichat-card my-2 flex max-w-xl items-center gap-3 px-4 py-2.5 ${props.class ?? ''}`} data-mcp-operation={props.operationId}>
       <div class="min-w-0 flex-1 space-y-0.5">
         <p class="bichat-note m-0">
           <span class={`bichat-dot ${state() === 'undone' ? '' : 'bichat-dot--success'}`} aria-hidden="true"/>
           <span class="min-w-0 break-words">
-            <span class="bichat-text font-medium">{state() === 'undone' ? t('undone') : t('applied')}</span>{' '}
+            <span class="bichat-text font-medium">{state() === 'undone' ? t('undone') : t('applied')}</span>{' · '}
             <span>{props.summary}</span>
           </span>
         </p>

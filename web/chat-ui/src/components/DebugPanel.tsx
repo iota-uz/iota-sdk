@@ -2,21 +2,14 @@
 import { For, Show } from 'solid-js';
 import { CaretRight } from '../icons';
 import type { DebugTrace, StreamToolPayload } from '../types';
+import { safeUrl } from '../utils/safeUrl';
 import { hasDebugTrace, hasMeaningfulUsage } from '../utils/debugTrace';
 import { calculateCompletionTokensPerSecond, formatDuration, formatGenerationDuration } from '../utils/debugMetrics';
+import { useTranslation } from '../hooks/useTranslation';
 import { formatNumber } from '../utils/format';
 import { CopyButton } from './CopyButton';
 export interface DebugPanelProps {
     trace?: DebugTrace;
-}
-function httpUrl(value: string | undefined): string | undefined {
-    try {
-        const url = new URL(value?.trim() ?? '');
-        return ['http:', 'https:'].includes(url.protocol) ? url.href : undefined;
-    }
-    catch {
-        return undefined;
-    }
 }
 function DebugText(props: {
     label: string;
@@ -48,6 +41,7 @@ function DebugTool(props: {
     </details>);
 }
 export function DebugPanel(props: DebugPanelProps) {
+    const { locale } = useTranslation();
     const trace = () => props.trace && hasDebugTrace(props.trace) ? props.trace : undefined;
     const rows = (): Array<[
         label: string,
@@ -59,13 +53,13 @@ export function DebugPanel(props: DebugPanelProps) {
         const usage = hasMeaningfulUsage(current.usage) ? current.usage : undefined;
         const speed = calculateCompletionTokensPerSecond(current.usage, current.generationMs);
         const attempt = current.attempts?.at(-1);
-        const count = (value: number | undefined) => value ? formatNumber(value, 'en') : '';
+        const count = (value: number | undefined) => value ? formatNumber(value, locale) : '';
         const entries: Array<[
             string,
             string
         ]> = [
             ['Model', [attempt?.model, attempt?.provider, attempt?.finishReason].filter(Boolean).join(' · ')],
-            ['Generation', [current.generationMs ? formatGenerationDuration(current.generationMs) : '', speed === null ? '' : `${speed.toFixed(1)} tok/s`].filter(Boolean).join(' · ')],
+            ['Generation', [current.generationMs ? formatGenerationDuration(current.generationMs) : '', speed === null ? '' : `${formatNumber(speed, locale, { maximumFractionDigits: 1 })} tok/s`].filter(Boolean).join(' · ')],
             ['Prompt tokens', count(usage?.promptTokens)],
             ['Completion tokens', count(usage?.completionTokens)],
             ['Cached tokens', count(usage?.cachedTokens)],
@@ -89,7 +83,7 @@ export function DebugPanel(props: DebugPanelProps) {
             <For each={rows()}>{([label, value]) => <><dt>{label}</dt><dd>{value}</dd></>}</For>
             <For each={ids()}>{([label, value]) => <><dt>{label}</dt><dd class="flex min-w-0 items-center gap-1"><span class="truncate font-mono" title={value}>{value}</span><CopyButton text={value} label={`Copy ${label.toLowerCase()} ID`}/></dd></>}</For>
           </dl>
-          <Show when={httpUrl(current().traceUrl)}>{(url) => <a href={url()} target="_blank" rel="noopener noreferrer" class="bichat-link bichat-label self-start">Open in Langfuse</a>}</Show>
+          <Show when={safeUrl(current().traceUrl)}>{(url) => <a href={url()} target="_blank" rel="noopener noreferrer" class="bichat-link bichat-label self-start">Open in Langfuse</a>}</Show>
           <DebugText label="Reasoning" text={current().thinking}/>
           <Show when={current().tools.length > 0}>
             <div>

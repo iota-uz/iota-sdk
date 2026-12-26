@@ -3,7 +3,7 @@ import { CaretRight, Check, X } from '../icons';
 import type { ActivityStep } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 import { formatDuration } from '../utils/format';
-import { getToolLabel } from '../utils/toolLabels';
+import { getAgentLabel, getToolLabel } from '../utils/toolLabels';
 import { groupSteps } from '../utils/activitySteps';
 export interface ActivityTraceProps {
     thinkingContent: string;
@@ -20,7 +20,7 @@ function lastThought(content: string): string {
 function StepItem(props: { step: ActivityStep; toolLabelPrefix?: string }) {
     const { t, locale } = useTranslation();
     const label = () => props.step.type === 'thinking'
-        ? t('BiChat.Thinking.Thinking')
+        ? t(props.step.status === 'completed' ? 'BiChat.Thinking.Done' : 'BiChat.Thinking.Thinking')
         : getToolLabel(t, props.step.toolName, props.step.arguments, props.toolLabelPrefix);
     const statusKey = () => props.step.status === 'failed' ? 'BiChat.Activity.Failed' : props.step.status === 'completed' ? 'BiChat.Activity.Completed' : 'BiChat.Activity.InProgress';
     return (<li class="flex min-w-0 items-center gap-2 py-0.5">
@@ -36,12 +36,13 @@ function StepItem(props: { step: ActivityStep; toolLabelPrefix?: string }) {
     </li>);
 }
 function AgentGroup(props: { agentName: string; steps: ActivityStep[]; toolLabelPrefix?: string }) {
+    const { t } = useTranslation();
     const [open, setOpen] = createSignal(true);
     const done = () => props.steps.filter(step => step.status !== 'active').length;
     return (<li>
       <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open()} class="bichat-row flex items-center gap-2 py-0.5 pr-2 bichat-text-2">
         <span class="flex w-3.5 justify-center"><CaretRight size={11} weight="bold" class={`transition-transform duration-150 ${open() ? 'rotate-90' : ''}`}/></span>
-        {props.agentName}
+        {getAgentLabel(t, props.agentName)}
         <span class="bichat-meta">{done()}/{props.steps.length}</span>
       </button>
       <Show when={open()}>

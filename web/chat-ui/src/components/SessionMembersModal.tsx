@@ -179,7 +179,7 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
                     </Show>
                   </div>
                   <RoleSelect value={role()} label={t('BiChat.Share.RoleLabel')} disabled={saving()} onChange={setRole}/>
-                  <button type="submit" disabled={saving() || !picked()} class="bichat-btn bichat-btn--primary">{t('BiChat.Share.Add')}</button>
+                  <button type="submit" disabled={saving() || !picked()} class="bichat-btn bichat-btn--primary bichat-btn--field">{t('BiChat.Share.Add')}</button>
                 </form>
                 <Show when={error()}><p class="bichat-note m-0" role="alert"><span class="bichat-dot bichat-dot--error" aria-hidden="true"/>{error()}</p></Show>
                 <section class="flex min-h-0 flex-col">
@@ -191,12 +191,14 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
                 }}>{t('BiChat.Alert.Retry')}</button></div>
                     </Show>}>
                     <ul class="m-0 max-h-72 list-none overflow-y-auto p-0">
-                      <For each={members()} fallback={<li class="bichat-label bichat-text-2 py-2">{t('BiChat.Share.Empty')}</li>}>{(member) => (<li class="flex min-h-11 items-center gap-3">
+                      <For each={members()} fallback={<li class="bichat-label bichat-text-2 py-2">{t('BiChat.Share.Empty')}</li>}>{(member) => (<li class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1">
                           <UserAvatar firstName={member.user.firstName} lastName={member.user.lastName} initials={member.user.initials} size="sm"/>
-                          <span class="bichat-label bichat-text min-w-0 flex-1 break-words">{fullName(member.user)}</span>
+                          <span class="bichat-label bichat-text min-w-0 flex-1 basis-40 break-words">{fullName(member.user)}</span>
                           <Show when={member.role !== 'owner'} fallback={<span class="bichat-label bichat-text-3">{t('BiChat.Share.RoleOwner')}</span>}>
+                            <span class="ml-auto flex items-center gap-1">
                             <RoleSelect value={member.role as EditableRole} label={`${t('BiChat.Share.RoleLabel')}: ${fullName(member.user)}`} disabled={saving()} onChange={(next) => void save(() => props.dataSource.updateSessionMemberRole!(props.sessionId!, member.user.id, next), 'BiChat.Share.UpdateFailed')}/>
                             <button type="button" disabled={saving()} onClick={() => setRemoving(member)} class="bichat-icon-btn bichat-icon-btn--sm" aria-label={`${t('BiChat.Share.Remove')}: ${fullName(member.user)}`} title={t('BiChat.Share.Remove')}><Trash size={16}/></button>
+                            </span>
                           </Show>
                         </li>)}</For>
                     </ul>

@@ -22,7 +22,7 @@ export function DataTableHeader(props: DataTableHeaderProps) {
     const { t } = useTranslation();
     return (<thead>
       <tr>
-        <Show when={props.showRowNumbers}><th scope="col" class="bichat-num" data-sticky style={{ left: '0', width: ROW_NUMBER_WIDTH }}>{t('BiChat.DataTable.RowNumber')}</th></Show>
+        <Show when={props.showRowNumbers}><th scope="col" class="bichat-num" data-sticky style={{ left: '0', width: ROW_NUMBER_WIDTH, 'min-width': ROW_NUMBER_WIDTH }}>{t('BiChat.DataTable.RowNumber')}</th></Show>
         <For each={props.columns}>{(column, index) => <HeaderCell column={column} sticky={index() === 0} offset={props.showRowNumbers ? ROW_NUMBER_WIDTH : '0'} sort={props.sort} onToggleSort={props.onToggleSort} onColumnResize={props.onColumnResize} onToggleVisibility={props.onToggleVisibility} onSendMessage={props.onSendMessage} sendDisabled={props.sendDisabled}/>}</For>
       </tr>
     </thead>);

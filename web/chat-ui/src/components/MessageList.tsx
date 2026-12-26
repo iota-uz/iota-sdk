@@ -70,10 +70,10 @@ export function MessageList(props: MessageListProps) {
         });
         return (<>
           <Show when={startsDay()}><DateSeparator date={new Date(turn().createdAt)}/></Show>
-          <TurnBubble turn={turn()} isLastTurn={isLast()} renderUserTurn={props.renderUserTurn} renderAssistantTurn={props.renderAssistantTurn} userTurnProps={{ allowEdit: !props.readOnly && isLast(), showAuthorName: Boolean(session.session?.isGroup), hideAvatar: true }} assistantTurnProps={props.readOnly ? { allowRegenerate: false } : undefined}/>
+          <TurnBubble turn={turn()} isLastTurn={isLast()} renderUserTurn={props.renderUserTurn} renderAssistantTurn={props.renderAssistantTurn} userTurnProps={{ allowEdit: !props.readOnly && isLast() && !messaging.loading && !messaging.isStreaming, showAuthorName: Boolean(session.session?.isGroup), hideAvatar: true }} assistantTurnProps={props.readOnly ? { allowRegenerate: false } : undefined}/>
           <Show when={isLast() && messaging.streamError}>
             <div class="min-w-0" data-testid="bichat-turn-error">
-              <StreamError error={messaging.streamError!} compact onRetry={messaging.streamErrorRetryable ? () => void messaging.retryLastMessage() : undefined} onDismiss={messaging.clearStreamError}/>
+              <StreamError error={messaging.streamError!} compact showProviderLink={session.debugMode} onRetry={messaging.streamErrorRetryable ? () => void messaging.retryLastMessage() : undefined} onDismiss={messaging.clearStreamError}/>
             </div>
           </Show>
         </>);

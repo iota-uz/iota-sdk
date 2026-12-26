@@ -40,6 +40,8 @@ export interface SidebarProps {
     onSessionSelect: (sessionId: string) => void;
     onNewChat: () => void;
     onArchivedView?: () => void;
+    /** The archive is the page open now. */
+    archivedActive?: boolean;
     activeSessionId?: string;
     creating?: boolean;
     showAllChatsTab?: boolean;
@@ -125,7 +127,7 @@ export default function Sidebar(input: SidebarProps) {
       <button type="button" class="bichat-icon-btn" onClick={openSearch} aria-label={t('BiChat.Sidebar.SearchChats')} title={t('BiChat.Sidebar.SearchChats')}><MagnifyingGlass size={18}/></button>
       <div class="mt-auto flex flex-col gap-1">
         <Show when={props.showAllChatsTab}><button type="button" class="bichat-icon-btn" onClick={() => { setTab(allChats() ? 'my-chats' : 'all-chats'); setCollapsed(false); }} aria-label={t(allChats() ? 'BiChat.Sidebar.MyChats' : 'BiChat.Sidebar.AllChats')} title={t(allChats() ? 'BiChat.Sidebar.MyChats' : 'BiChat.Sidebar.AllChats')}><Show when={allChats()} fallback={<Users size={18}/>}><ChatCircle size={18}/></Show></button></Show>
-        <Show when={props.onArchivedView}><button type="button" class="bichat-icon-btn" onClick={() => props.onArchivedView?.()} aria-label={t('BiChat.Sidebar.ArchivedChats')} title={t('BiChat.Sidebar.ArchivedChats')}><Archive size={18}/></button></Show>
+        <Show when={props.onArchivedView}><button type="button" class="bichat-icon-btn" aria-current={props.archivedActive ? 'page' : undefined} onClick={() => props.onArchivedView?.()} aria-label={t('BiChat.Sidebar.ArchivedChats')} title={t('BiChat.Sidebar.ArchivedChats')}><Archive size={18}/></button></Show>
       </div>
     </div>);
     const myChats = () => (<>
@@ -186,7 +188,7 @@ export default function Sidebar(input: SidebarProps) {
                 <Show when={props.showAllChatsTab}>
                   <button type="button" class="bichat-menu-item" onClick={() => setTab(allChats() ? 'my-chats' : 'all-chats')}><Show when={allChats()} fallback={<Users size={16}/>}><ChatCircle size={16}/></Show>{t(allChats() ? 'BiChat.Sidebar.MyChats' : 'BiChat.Sidebar.AllChats')}</button>
                 </Show>
-                <Show when={props.onArchivedView}><button type="button" class="bichat-menu-item" onClick={() => props.onArchivedView?.()}><Archive size={16}/>{t('BiChat.Sidebar.ArchivedChats')}</button></Show>
+                <Show when={props.onArchivedView}><button type="button" class="bichat-menu-item" aria-current={props.archivedActive ? 'page' : undefined} onClick={() => props.onArchivedView?.()}><Archive size={16}/>{t('BiChat.Sidebar.ArchivedChats')}</button></Show>
               </div>
             </Show>
           </div>

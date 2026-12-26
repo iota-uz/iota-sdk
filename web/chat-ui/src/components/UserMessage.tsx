@@ -107,7 +107,7 @@ const defaultClassNames: Required<UserMessageClassNames> = {
     avatar: 'bichat-avatar h-8 w-8 text-xs',
     bubble: 'bichat-bubble max-w-[min(100%,36rem)] min-w-0',
     content: 'whitespace-pre-wrap break-words bichat-body',
-    attachments: 'bichat-user-files mb-1 max-w-[36rem]',
+    attachments: 'bichat-user-files mb-1',
     actions: 'bichat-actions bichat-actions--quiet',
     actionButton: 'bichat-icon-btn bichat-icon-btn--sm',
     timestamp: 'mr-1 bichat-meta',

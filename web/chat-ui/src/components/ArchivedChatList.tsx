@@ -91,7 +91,7 @@ export default function ArchivedChatList(input: ArchivedChatListProps) {
     const groups = createMemo(() => groupSessionsByDate(matching(), t));
     return (<div class={`bichat-page flex min-h-0 min-w-0 flex-1 flex-col ${props.className}`}>
       <header class="bichat-header">
-        <button type="button" onClick={() => props.onBack()} class="bichat-icon-btn" aria-label={t('BiChat.Archived.BackToChats')} title={t('BiChat.Archived.BackToChats')}><ArrowLeft size={18}/></button>
+        <button type="button" onClick={() => props.onBack()} class="bichat-icon-btn bichat-header-back" aria-label={t('BiChat.Archived.BackToChats')} title={t('BiChat.Archived.BackToChats')}><ArrowLeft size={18}/></button>
         <h1 class="bichat-header-title">{t('BiChat.Archived.Title')}</h1>
       </header>
       <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">

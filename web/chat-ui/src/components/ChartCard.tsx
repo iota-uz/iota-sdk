@@ -121,7 +121,7 @@ export function ChartCard(props: ChartCardProps) {
     const expand = () => props.host?.onToggleFullscreen ? props.host.onToggleFullscreen() : setExpanded(true);
     return (<Expandable expanded={!props.host && expanded()} title={title()} onCollapse={() => setExpanded(false)}>
       <section ref={card} class={`bichat-chart relative flex w-full min-w-0 flex-col ${fullscreen() ? 'min-h-0 flex-1' : ''} ${props.host || fullscreen() ? '' : 'bichat-card'}`} data-testid="bichat-chart-card" aria-label={title()}>
-        <header class="bichat-card-head">
+        <header class="bichat-card-head" style={props.host ? { 'padding-block': '0.25rem 0' } : undefined}>
           <h4 class={`bichat-card-title min-w-0 flex-1 ${fullscreen() || props.host ? 'bichat-sr-only' : ''}`}>{title()}</h4>
           <Show when={hasData()}>
             <div class="bichat-table-tools">

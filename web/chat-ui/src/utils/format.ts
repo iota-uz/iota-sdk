@@ -20,7 +20,7 @@ export function numberFormat(locale: string, options: Intl.NumberFormatOptions):
 /** Grouping by spaces and a decimal comma for ru/uz; the usual comma and point for English. */
 export function formatNumber(value: number, locale?: string, options: Intl.NumberFormatOptions = {}): string {
     const base = isEnglish(locale) ? 'en-GB' : 'ru-RU';
-    return numberFormat(base, { maximumFractionDigits: 2, ...options }).format(value);
+    return numberFormat(base, { maximumFractionDigits: 2, useGrouping: 'always', ...options } as Intl.NumberFormatOptions).format(value);
 }
 const pad = (value: number) => String(value).padStart(2, '0');
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

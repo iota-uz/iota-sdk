@@ -401,8 +401,8 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 }
 
 /* Keyboard focus. An outline follows each control's own radius and never moves layout. */
-:where(.bichat-session, .bichat-app, .bichat-dialog, .bichat-menu, bi-chat-root) :where(button, a, input, textarea, select, summary, [role="button"], [role="menuitem"], [role="tab"], [tabindex]:not([tabindex="-1"])):focus-visible,
-:where(.bichat-btn, .bichat-icon-btn, .bichat-link, .bichat-row, .bichat-tab, .bichat-check):focus-visible {
+:where(.bichat-session, .bichat-app, .bichat-layout, .bichat-sidebar, .bichat-dialog, .bichat-menu, bi-chat-root) :where(button, a, input, textarea, select, summary, [role="button"], [role="menuitem"], [role="tab"], [tabindex]:not([tabindex="-1"])):focus-visible,
+:where(.bichat-btn, .bichat-icon-btn, .bichat-link, .bichat-row, .bichat-row-main, .bichat-group-toggle, .bichat-prompt, .bichat-tab, .bichat-check):focus-visible {
   outline: 2px solid var(--bichat-ring-color);
   outline-offset: 2px;
 }
@@ -442,17 +442,19 @@ bi-chat-root [role="button"][aria-disabled="true"] {
   transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
 }
 .bichat-btn:hover { background-color: var(--bichat-color-hover); }
-.bichat-btn:active { background-color: var(--bichat-color-active); }
+.bichat-btn:active, .bichat-btn[aria-expanded="true"], .bichat-btn[aria-pressed="true"] { background-color: var(--bichat-color-active); }
 .bichat-btn--primary { background-color: var(--bichat-color-accent); color: #ffffff; }
 .bichat-btn--primary:hover, .bichat-btn--primary:active { background-color: var(--bichat-color-accent-hover); }
 .bichat-btn--secondary { border-color: var(--bichat-color-border); background-color: var(--bichat-color-surface); }
 .bichat-btn--secondary:hover { background-color: var(--bichat-color-surface); background-image: linear-gradient(var(--bichat-color-hover), var(--bichat-color-hover)); }
 .bichat-btn--toolbar { min-width: 0; min-height: 2rem; padding-inline: 0.5rem; font-weight: 400; }
 .bichat-btn--quiet { color: var(--bichat-color-text-secondary); }
-.bichat-btn--quiet:hover { color: var(--bichat-color-text); }
+.bichat-btn--quiet:hover, .bichat-btn--quiet[aria-expanded="true"], .bichat-btn--quiet[aria-pressed="true"] { color: var(--bichat-color-text); }
 .bichat-btn--danger { background-color: var(--bichat-color-error-600); color: #ffffff; }
 .bichat-btn--danger:hover, .bichat-btn--danger:active { background-color: var(--bichat-color-error-700); }
 .bichat-btn:disabled, .bichat-btn[aria-disabled="true"] { cursor: not-allowed; opacity: 0.45; }
+.bichat-btn--primary:disabled { background-color: var(--bichat-color-bg-muted); color: var(--bichat-color-text-muted); opacity: 1; }
+.bichat-btn--field { min-height: 2.25rem; }
 
 .bichat-icon-btn {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
@@ -461,7 +463,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
   transition: background-color 120ms ease-out, color 120ms ease-out;
 }
 .bichat-icon-btn--sm { width: 1.75rem; height: 1.75rem; border-radius: var(--bichat-radius-md); }
-.bichat-icon-btn:hover, .bichat-icon-btn[aria-haspopup][aria-expanded="true"], .bichat-icon-btn[aria-pressed="true"] { background-color: var(--bichat-color-hover); color: var(--bichat-color-text); }
+.bichat-icon-btn:hover, .bichat-icon-btn[aria-haspopup][aria-expanded="true"], .bichat-icon-btn[aria-pressed="true"], .bichat-icon-btn[aria-current="page"] { background-color: var(--bichat-color-hover); color: var(--bichat-color-text); }
 .bichat-icon-btn:active { background-color: var(--bichat-color-active); }
 .bichat-icon-btn:disabled { cursor: not-allowed; opacity: 0.4; }
 .bichat-icon-btn--done, .bichat-icon-btn--done:hover { color: var(--bichat-color-success-text); }
@@ -505,7 +507,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
   font-size: 0.8125rem; line-height: 1.25rem; text-align: left; text-decoration: none; cursor: pointer;
 }
 .bichat-menu-item > svg { flex-shrink: 0; color: var(--bichat-color-text-muted); }
-.bichat-menu-item:hover, .bichat-menu-item:focus, .bichat-menu-item[data-active="true"] { background-color: var(--bichat-color-hover); outline: none; }
+.bichat-menu-item:hover, .bichat-menu-item:focus, .bichat-menu-item[data-active="true"], .bichat-menu-item[aria-current="page"] { background-color: var(--bichat-color-hover); outline: none; }
 .bichat-menu-item--danger, .bichat-menu-item--danger > svg { color: var(--bichat-color-danger-text); }
 .bichat-menu-item:disabled { cursor: not-allowed; opacity: 0.45; }
 .bichat-menu-sep { height: 1px; margin: 0.25rem 0.375rem; background-color: var(--bichat-color-border-subtle); }
@@ -535,11 +537,18 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 
 /* --- Conversation --- */
 .bichat-bubble { padding: 0.625rem 0.875rem; border-radius: var(--bichat-radius-xl); background-color: var(--bichat-color-user-bubble-bg); color: var(--bichat-color-user-bubble-text); }
+.bichat-user-files { max-width: min(100%, 36rem); }
 .bichat-user-files ul { justify-content: flex-end; }
 .bichat-actions { display: flex; align-items: center; gap: 0.125rem; min-height: 1.75rem; }
 @media (hover: hover) and (pointer: fine) {
   .bichat-actions--quiet { margin-bottom: -0.75rem; opacity: 0; transition: opacity 120ms ease-out; }
   .group:hover > * > .bichat-actions--quiet, .group:hover > .bichat-actions--quiet, .bichat-actions--quiet:focus-within { opacity: 1; }
+}
+
+.bichat-file { display: flex; align-items: center; gap: 0.625rem; width: max-content; min-width: 12rem; max-width: min(100%, 20rem); padding: 0.375rem; border: 1px solid var(--bichat-color-border); border-radius: var(--bichat-radius-lg); background-color: var(--bichat-color-surface); }
+@media (max-width: 40rem) {
+  .bichat-bubble { max-width: 88%; }
+  .bichat-file { width: 100%; max-width: 100%; }
 }
 
 /* --- Sidebar rows --- */
@@ -558,7 +567,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-table tbody tr:hover > * { background-color: var(--bichat-color-hover); }
 .bichat-table tfoot td { border-bottom: 0; border-top: 1px solid var(--bichat-color-border); color: var(--bichat-color-text); font-weight: 500; }
 .bichat-table tbody tr:last-child td { border-bottom: 0; }
-.bichat-num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.bichat-num, .bichat-table th.bichat-num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
 /* --- Tabs --- */
 .bichat-tab { position: relative; padding: 0.5rem 0.125rem; border: 0; background: transparent; color: var(--bichat-color-text-muted); font-size: 0.8125rem; line-height: 1.25rem; font-weight: 500; white-space: nowrap; cursor: pointer; }
@@ -638,7 +647,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
   background-color: var(--bichat-color-surface-raised); color: var(--bichat-color-text);
   box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.16), 0 2px 6px -2px rgb(0 0 0 / 0.08);
 }
-.bichat-badge { position: absolute; top: -0.125rem; right: -0.125rem; min-width: 0.875rem; height: 0.875rem; padding-inline: 0.1875rem; border-radius: 0.4375rem; background-color: var(--bichat-color-accent); color: #ffffff; font-size: 0.625rem; font-weight: 600; line-height: 0.875rem; text-align: center; }
+.bichat-badge { position: absolute; top: -0.25rem; right: -0.25rem; min-width: 1rem; height: 1rem; padding-inline: 0.25rem; border-radius: 0.5rem; background-color: var(--bichat-color-accent); color: #ffffff; font-size: 0.75rem; font-weight: 500; line-height: 1rem; text-align: center; }
 .bichat-segmented { display: inline-flex; gap: 0.125rem; padding: 0.125rem; border-radius: var(--bichat-radius-md); background-color: var(--bichat-color-bg-muted); }
 .bichat-segmented > button { padding: 0.25rem 0.625rem; border: 0; border-radius: calc(var(--bichat-radius-md) - 0.125rem); background: transparent; color: var(--bichat-color-text-muted); font: inherit; font-size: 0.8125rem; line-height: 1.125rem; cursor: pointer; }
 .bichat-segmented > button:hover { color: var(--bichat-color-text); }
@@ -649,7 +658,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-option { display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; padding: 0.25rem 0.5rem; margin-inline: -0.5rem; border-radius: var(--bichat-radius-md); color: var(--bichat-color-text); font-size: 0.875rem; line-height: 1.375rem; }
 label.bichat-option { cursor: pointer; }
 label.bichat-option:hover { background-color: var(--bichat-color-hover); }
-.bichat-facts { display: grid; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0; font-size: 0.8125rem; line-height: 1.25rem; }
+.bichat-facts { display: grid; align-items: center; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0; font-size: 0.8125rem; line-height: 1.25rem; }
 .bichat-facts > dt { color: var(--bichat-color-text-muted); }
 .bichat-facts > dd { margin: 0; color: var(--bichat-color-text); font-variant-numeric: tabular-nums; }
 .bichat-disclosure > summary { cursor: pointer; list-style: none; }
@@ -676,6 +685,12 @@ label.bichat-option:hover { background-color: var(--bichat-color-hover); }
 .bichat-table thead th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 var(--bichat-color-border); border-bottom: 0; }
 .bichat-table [data-sticky] { position: sticky; z-index: 1; background-color: var(--bichat-color-surface); }
 .bichat-table thead th[data-sticky] { z-index: 3; }
+/* On a phone only the first column stays: with the row numbers there would be no room for the data. */
+@media (max-width: 40rem) {
+  .bichat-table .bichat-num[data-sticky] { position: static; }
+  .bichat-table [data-sticky] { left: 0 !important; }
+  .bichat-table [data-sticky] .bichat-cell { max-width: 9rem; }
+}
 .bichat-table tbody tr:hover > [data-sticky] { background-color: var(--bichat-color-surface); background-image: linear-gradient(var(--bichat-color-hover), var(--bichat-color-hover)); }
 .bichat-table tfoot td { background-color: var(--bichat-color-surface); }
 .bichat-table tfoot tr + tr td { border-top: 0; }
@@ -708,7 +723,8 @@ label.bichat-option:hover { background-color: var(--bichat-color-hover); }
   .bichat-btn { min-height: 2.5rem; }
   .bichat-icon-btn, .bichat-composer-send { width: 2.5rem; height: 2.5rem; }
   .bichat-icon-btn--sm { width: 2.25rem; height: 2.25rem; }
-  .bichat-menu-item { min-height: 2.5rem; }
+  .bichat-menu-item, .bichat-row-main { min-height: 2.5rem; }
+  .bichat-segmented > button, .bichat-group-toggle, .bichat-th-sort { min-height: 2.25rem; }
   .bichat-input, .bichat-composer-input { font-size: 1rem; }
 }
 

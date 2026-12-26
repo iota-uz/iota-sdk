@@ -12,7 +12,8 @@ for (const theme of ['light', 'dark']) {
  test(`every component renders in ${theme} mode without raw keys`, async ({ page }) => {
   const errors = await open(page, `theme=${theme}`);
   await expect(page.locator('[data-gallery=markdown] table')).toBeVisible();
-  await expect(page.locator('.apexcharts-svg')).toHaveCount(4);
+  // The chart in the closed tab is drawn when the tab opens.
+  await expect(page.locator('.apexcharts-svg')).toHaveCount(3);
   await expect(page.getByText(/BiChat\./)).toHaveCount(0);
   expect(errors).toEqual([]);
  });
@@ -24,6 +25,10 @@ test('a phone never scrolls sideways', async ({ page }) => {
   await open(page, query);
   await expect(page.locator('main header').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth), query).toBeLessThanOrEqual(390);
+  // Falsely green without this: the message list clips what sticks out of it.
+  const files = page.locator('.bichat-user-files li');
+  if (await files.count() > 0)
+   expect((await files.first().boundingBox())!.x, query).toBeGreaterThanOrEqual(0);
  }
 });
 
@@ -72,4 +77,23 @@ test('dialogs start on the field that matters and close with Escape', async ({ p
  await expect(dialog.getByRole('combobox', { name: /Добавить/ })).toBeFocused();
  await page.keyboard.press('Escape');
  await expect(dialog).toHaveCount(0);
+});
+
+test('a chat menu opens above the phone drawer', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ await open(page, 'screen=chat');
+ await page.getByRole('button', { name: /меню|панель/i }).first().click();
+ const drawer = page.getByRole('dialog');
+ await drawer.getByTestId('sidebar-session-s1').hover();
+ await drawer.getByTestId('sidebar-session-options-s1').click();
+ await page.getByTestId('sidebar-session-rename-s1').click({ timeout: 3000 });
+ await expect(drawer.getByRole('textbox', { name: 'Переименовать чат' })).toBeFocused();
+});
+
+test('files without a question are not sent and the composer says why', async ({ page }) => {
+ await open(page, 'screen=chat');
+ await page.locator('input[type=file]').first().setInputFiles({ name: 'реестр.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b') });
+ await page.getByRole('button', { name: 'Отправить сообщение' }).click();
+ await expect(page.getByRole('alert')).toContainText('Напишите, что сделать с файлами');
+ await expect(page.getByTestId('bichat-message-input')).toBeFocused();
 });

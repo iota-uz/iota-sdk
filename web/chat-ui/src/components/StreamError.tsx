@@ -1,5 +1,5 @@
 import { createMemo, Show } from 'solid-js';
-import { ArrowClockwise, ArrowSquareOut, X } from '../icons';
+import { ArrowClockwise, ArrowSquareOut, CaretRight, X } from '../icons';
 import { useTranslation } from '../hooks/useTranslation';
 const OPENAI_BILLING_URL = 'https://platform.openai.com/settings/organization/billing/overview';
 const OPENAI_API_KEYS_URL = 'https://platform.openai.com/api-keys';
@@ -135,6 +135,8 @@ interface StreamErrorProps {
     onDismiss?: () => void;
     /** Whether to show compact mode (less padding) */
     compact?: boolean;
+    /** Links to the provider's console and status page. They help an administrator, not a chat user. */
+    showProviderLink?: boolean;
 }
 export function StreamError(props: StreamErrorProps) {
     const { t } = useTranslation();
@@ -147,8 +149,8 @@ export function StreamError(props: StreamErrorProps) {
           <p>{t(provider()?.descriptionKey ?? 'BiChat.StreamError.Unknown.Details')}</p>
           <Show when={provider()?.adminAction}><p>{t('BiChat.StreamError.AdminAction')}</p></Show>
           <Show when={!provider() && props.error}>
-            <details class="mt-1">
-              <summary class="inline-block cursor-pointer select-none bichat-meta">{t('BiChat.StreamError.TechnicalDetails')}</summary>
+            <details class="bichat-disclosure mt-1">
+              <summary class="bichat-meta inline-flex select-none items-center gap-1"><CaretRight size={11} class="bichat-disclosure-caret"/>{t('BiChat.StreamError.TechnicalDetails')}</summary>
               <pre class="m-0 mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{props.error}</pre>
             </details>
           </Show>
@@ -159,7 +161,7 @@ export function StreamError(props: StreamErrorProps) {
             <Show when={props.onRegenerate}>
               <button type="button" onClick={() => props.onRegenerate?.()} class="bichat-btn">{t('BiChat.StreamError.Regenerate')}</button>
             </Show>
-            <Show when={provider()?.action}>{action => (<a href={action().href} target="_blank" rel="noreferrer" class="bichat-btn">{t(action().labelKey)}<ArrowSquareOut size={14}/></a>)}</Show>
+            <Show when={props.showProviderLink && provider()?.action}>{action => (<a href={action().href} target="_blank" rel="noreferrer" class="bichat-btn">{t(action().labelKey)}<ArrowSquareOut size={14}/></a>)}</Show>
           </div>
         </div>
       </div>

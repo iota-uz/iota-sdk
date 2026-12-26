@@ -20,7 +20,7 @@ export function ReasoningEffortSelector(props: ReasoningEffortSelectorProps) {
     const label = () => t('BiChat.Input.ReasoningEffort');
     return (<Menu as="div" className="relative min-w-0">
       <MenuButton disabled={props.disabled} className="bichat-btn bichat-btn--quiet bichat-btn--toolbar" aria-label={`${label()}: ${optionLabel(props.value ?? '')}`} title={label()}>
-        <span class="bichat-text-3 hidden sm:inline">{label()}</span>
+        <span class="bichat-text-3">{label()}</span>
         <span class="truncate">{optionLabel(props.value ?? '')}</span>
         <CaretDown size={12}/>
       </MenuButton>

@@ -86,7 +86,8 @@
       "Synthesizing": "合成中",
       "Computing": "计算中",
       "WorkingOnIt": "正在处理",
-      "AriaLabel": "AI正在{{verb}}"
+      "AriaLabel": "AI正在{{verb}}",
+      "Done": "已完成思考"
     },
     "Tools": {
       "sql_execute": "正在查询数据库",
@@ -107,7 +108,7 @@
       "export_to_pdf": "正在导出到PDF",
       "artifact_reader": "正在读取上传文件",
       "ask_user_question": "正在询问您",
-      "task": "正在委派给{{agent}}",
+      "task": "委派：{{agent}}",
       "get_current_time": "获取当前时间",
       "render_table": "构建交互式表格"
     },
@@ -253,7 +254,6 @@
       "RenameChat": "重命名聊天",
       "RegenerateTitle": "重新生成标题",
       "ArchiveChat": "归档聊天",
-      "ArchiveChatSession": "归档聊天会话",
       "ArchiveChatMessage": "归档此聊天？您可以稍后从已归档聊天中恢复。",
       "ArchiveButton": "归档",
       "MyChats": "我的聊天",
@@ -279,11 +279,8 @@
     "Welcome": {
       "QuickStart": "快速入门",
       "Disclaimer": "由AI驱动，可能存在错误。",
-      "Prompt1Category": "数据分析",
       "Prompt1Text": "显示关键指标摘要",
-      "Prompt2Category": "报告",
       "Prompt2Text": "生成当前期间的报告",
-      "Prompt3Category": "洞察",
       "Prompt3Text": "您能在数据中识别哪些趋势？",
       "Title": "需要什么帮助？",
       "Description": "用自己的话询问您的数据。"
@@ -500,23 +497,23 @@
       "OpenAPIKeys": "打开 API 密钥",
       "OpenStatus": "查看 OpenAI 状态",
       "ProviderBalance": {
-        "Title": "OpenAI 余额已用完",
-        "Details": "OpenAI API 账户没有余额，AI 请求暂时不可用。"
+        "Title": "AI 暂时不可用",
+        "Details": "AI 服务账户余额已用完。"
       },
       "ProviderBilling": {
-        "Title": "已达到 OpenAI 账单上限",
-        "Details": "组织或项目已达到 OpenAI 的消费或用量上限。"
+        "Title": "已达到 AI 支出上限",
+        "Details": "组织或项目已达到消费或用量上限。"
       },
       "ProviderAuth": {
-        "Title": "OpenAI 凭据需要检查",
+        "Title": "AI 服务凭据需要检查",
         "Details": "API 密钥、组织成员资格或 IP 访问配置无效。"
       },
       "ProviderAccess": {
-        "Title": "OpenAI 访问受限",
+        "Title": "AI 服务访问受限",
         "Details": "当前账户、网络或地区无权发出此请求。"
       },
       "ProviderRateLimit": {
-        "Title": "OpenAI 收到的请求过多",
+        "Title": "AI 服务请求过多",
         "Details": "请稍等片刻后重试。反复重试可能会延长等待时间。"
       },
       "ProviderContextLimit": {
@@ -524,19 +521,19 @@
         "Details": "请开始较短的对话，移除较大的附件，或压缩当前上下文。"
       },
       "ProviderRequest": {
-        "Title": "OpenAI 请求配置无效",
+        "Title": "AI 请求配置无效",
         "Details": "系统管理员需要检查所选模型和请求配置。"
       },
       "ProviderConnection": {
-        "Title": "无法连接 OpenAI",
+        "Title": "无法连接 AI 服务",
         "Details": "请求超时或连接中断。请重试。"
       },
       "ProviderUnavailable": {
-        "Title": "OpenAI 暂时不可用",
-        "Details": "服务商未能完成请求。请稍后重试。"
+        "Title": "AI 服务暂时不可用",
+        "Details": "请稍后重试。"
       },
       "ProviderIncomplete": {
-        "Title": "OpenAI 返回了不完整的回答",
+        "Title": "回答不完整",
         "Details": "已保留部分回答。请继续或重试以完成。"
       }
     },

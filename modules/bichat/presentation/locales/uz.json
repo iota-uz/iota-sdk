@@ -86,7 +86,8 @@
       "Synthesizing": "Sintez qilmoqda",
       "Computing": "Hisoblashmoqda",
       "WorkingOnIt": "Ustida ishlamoqda",
-      "AriaLabel": "SI: {{verb}}"
+      "AriaLabel": "SI: {{verb}}",
+      "Done": "O'ylab chiqdi"
     },
     "Tools": {
       "sql_execute": "Ma'lumotlar bazasiga so'rov yuborilmoqda",
@@ -107,7 +108,7 @@
       "export_to_pdf": "PDFga eksport qilinmoqda",
       "artifact_reader": "Yuklangan fayl o'qilmoqda",
       "ask_user_question": "Savol berilmoqda",
-      "task": "Delegatsiya — {{agent}}",
+      "task": "Topshiryapman: {{agent}}",
       "get_current_time": "Joriy vaqtni olish",
       "render_table": "Interaktiv jadval yaratish"
     },
@@ -253,7 +254,6 @@
       "RenameChat": "Chatni qayta nomlash",
       "RegenerateTitle": "Sarlavhani qayta yaratish",
       "ArchiveChat": "Chatni arxivlash",
-      "ArchiveChatSession": "Chat sessiyasini arxivlash",
       "ArchiveChatMessage": "Ushbu chatni arxivlash? Keyinroq Arxivlangan chatlar bo'limidan qayta tiklash mumkin.",
       "ArchiveButton": "Arxivlash",
       "MyChats": "Mening chatlarim",
@@ -279,11 +279,8 @@
     "Welcome": {
       "QuickStart": "Tezkor boshlash",
       "Disclaimer": "Sun'iy intellekt asosida ishlaydi. Xatolar bo'lishi mumkin.",
-      "Prompt1Category": "Ma'lumotlar tahlili",
       "Prompt1Text": "Asosiy ko'rsatkichlar bo'yicha xulosani ko'rsating",
-      "Prompt2Category": "Hisobotlar",
       "Prompt2Text": "Joriy davr uchun hisobot yarating",
-      "Prompt3Category": "Tahlillar",
       "Prompt3Text": "Ma'lumotlarda qanday tendentsiyalarni aniqlash mumkin?",
       "Title": "Qanday yordam beray?",
       "Description": "Ma'lumotlar haqida o'z so'zlaringiz bilan so'rang."
@@ -495,23 +492,23 @@
       "OpenAPIKeys": "API kalitlarini ochish",
       "OpenStatus": "OpenAI holatini tekshirish",
       "ProviderBalance": {
-        "Title": "OpenAI balansidagi mablag' tugadi",
-        "Details": "OpenAI API hisobida mablag' qolmagani sababli AI so'rovlari vaqtincha ishlamaydi."
+        "Title": "AI vaqtincha ishlamayapti",
+        "Details": "AI xizmati hisobida mablag' tugadi."
       },
       "ProviderBilling": {
-        "Title": "OpenAI moliyaviy limiti tugadi",
+        "Title": "AI xarajatlari limiti tugadi",
         "Details": "Tashkilot yoki loyiha xarajat yoxud foydalanish limitiga yetdi."
       },
       "ProviderAuth": {
-        "Title": "OpenAI ruxsatlarini tekshirish kerak",
+        "Title": "AI xizmatiga ruxsatni tekshirish kerak",
         "Details": "API kaliti, tashkilot a'zoligi yoki ruxsat etilgan IP sozlamasi noto'g'ri."
       },
       "ProviderAccess": {
-        "Title": "OpenAI xizmatiga kirish cheklangan",
+        "Title": "AI xizmatiga kirish cheklangan",
         "Details": "Joriy hisob, tarmoq yoki hudud bu so'rovni yubora olmaydi."
       },
       "ProviderRateLimit": {
-        "Title": "OpenAI so'rovlari juda ko'p",
+        "Title": "AI xizmatiga so'rovlar juda ko'p",
         "Details": "Biroz kuting va qayta urinib ko'ring."
       },
       "ProviderContextLimit": {
@@ -519,19 +516,19 @@
         "Details": "Qisqaroq suhbat boshlang, katta fayllarni olib tashlang yoki kontekstni qisqartiring."
       },
       "ProviderRequest": {
-        "Title": "OpenAI so'rovi noto'g'ri sozlangan",
+        "Title": "AI so'rovi noto'g'ri sozlangan",
         "Details": "Tizim administratori model va so'rov parametrlarini tekshirishi kerak."
       },
       "ProviderConnection": {
-        "Title": "OpenAI bilan aloqa o'rnatilmadi",
+        "Title": "AI xizmati bilan aloqa yo'q",
         "Details": "So'rov vaqti tugadi yoki aloqa uzildi. Qayta urinib ko'ring."
       },
       "ProviderUnavailable": {
-        "Title": "OpenAI vaqtincha ishlamayapti",
-        "Details": "Provayder so'rovni yakunlay olmadi. Birozdan so'ng qayta urinib ko'ring."
+        "Title": "AI xizmati vaqtincha ishlamayapti",
+        "Details": "Birozdan so'ng qayta urinib ko'ring."
       },
       "ProviderIncomplete": {
-        "Title": "OpenAI javobi to'liq emas",
+        "Title": "Javob to'liq emas",
         "Details": "Javobning olingan qismi saqlandi. Davom ettiring yoki qayta urinib ko'ring."
       },
       "Unknown": {
