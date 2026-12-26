@@ -18,6 +18,7 @@ templ Recovery(p *RecoveryProps) {
 			@composables.CSRFTokenField()
 			<input type="hidden" name="NextURL" value={ p.NextURL }/>
 			@twofactorsetup.CodeField(true, 0)
+			<p class="text-sm text-200">{ t("TwoFactor.Verify.RecoveryCodeHelp") }</p>
 			@twofactorsetup.Submit(t("TwoFactor.Verify.VerifyRecoveryCode"))
 		</form>
 		<a href={ templ.URL("/login/2fa/verify?next=" + url.QueryEscape(p.NextURL)) } class="text-sm font-medium text-brand-600 dark:text-brand-400">{ t("TwoFactor.Verify.EnterCode") }</a>
