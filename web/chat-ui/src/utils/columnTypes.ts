@@ -40,10 +40,11 @@ const isNumeric = (value: unknown) => typeof value === 'number' || (typeof value
 const looksLikeIdentifier = (value: unknown) => /^(998\d{9}|\d{14}|\d{16,}|0\d+)$/.test(String(value).trim());
 /** A number however it is written: 1234.56, «1 234,56», «12,4%», «1,234.56». Null when it cannot be told: «1,234» may be either. */
 export function readNumber(value: unknown): number | null {
-    if (typeof value === 'number')
-        return Number.isFinite(value) ? value : null;
-    if (typeof value !== 'string')
-        return null;
+    const number = typeof value === 'number' ? value : typeof value === 'string' ? readWritten(value) : null;
+    // «1e309» is written like a number and reads as infinity.
+    return number !== null && Number.isFinite(number) ? number : null;
+}
+function readWritten(value: string): number | null {
     const text = value.trim().replace(/\s*%$/, '').replace(/[−–](?=\d)/, '-').replace(/[\u00a0\u202f]/g, ' ');
     if (/^[+-]?(\d+(\.\d+)?|\.\d+)(e[+-]?\d+)?$/i.test(text))
         return Number(text);

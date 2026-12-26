@@ -73,5 +73,9 @@ describe('column types', () => {
       expect(readNumber(written), String(written)).toBe(value);
     for (const unknown of ['1,234', '—', 'N/A', '', '5–7', '12 шт', null, undefined, NaN, Infinity, true])
       expect(readNumber(unknown), String(unknown)).toBeNull();
+    // Too large for a number: the reader would get an infinite bar.
+    for (const huge of ['1e309', '-1e309', '9'.repeat(400), `1${' 000'.repeat(110)}`, `1${',000'.repeat(110)}`])
+      expect(readNumber(huge), huge.slice(0, 12)).toBeNull();
+    expect(readNumber('1e308')).toBe(1e308);
   });
 });

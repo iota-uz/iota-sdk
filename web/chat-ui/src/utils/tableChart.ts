@@ -33,8 +33,9 @@ const UNITS: Array<[string, RegExp]> = [
 ];
 const SCALES: Array<[string, RegExp]> = [
     ['thousand', /(^|[^а-яё])тыс|(^|[^a-z])(thousand|ming)(?![a-z])|(^|[^а-яё])минг(?![а-яё])/i],
-    ['million', /(^|[^а-яё])млн|(^|[^a-z])(mln|million)(?![a-z])/i],
-    ['billion', /(^|[^а-яё])(млрд|миллиард)|(^|[^a-z])(mlrd|bln|billion|milliard)(?![a-z])/i],
+    ['million', /(^|[^а-яё])(млн|миллион)|(^|[^a-z])(mln|million)(?![a-z])/i],
+    ['billion', /(^|[^а-яё])(млрд|миллиард)|(^|[^a-z])(mlrd|bln|bn|billion|milliard)(?![a-z])/i],
+    ['trillion', /(^|[^а-яё])(трлн|триллион)|(^|[^a-z])(trln|trillion)(?![a-z])/i],
 ];
 /** The unit a header or a value names, with its scale: «млн сум» and «сум» are not the same axis. */
 export function unitOf(text: string): string | undefined {
@@ -91,8 +92,9 @@ function namesMeasures(names: string[]): boolean {
 /** `loadedRows` is the whole table: a search must not turn «1…n» into a measure. */
 export function tableChartPlan(columns: ColumnMeta[], shownRows: unknown[][], loadedRows = shownRows): TableChartPlan | null {
     const visible = columns.filter((column) => column.visible);
-    const nameColumn = columns.find((column) => column.type !== 'number');
-    const isTotal = (row: unknown[]) => columns.some((column) => TOTAL_CELL.test(text(row[column.index]).replace(/[\s:.]+$/, '')) || (column === nameColumn && TOTAL_NAME.test(text(row[column.index]))));
+    // A total has no identifier, so its name may stand behind an empty cell; a comment that mentions a total stands behind a name.
+    const nameOf = (row: unknown[]) => text(row[columns.find((column) => column.type !== 'number' && !hasNoValue(row[column.index]))?.index ?? -1]);
+    const isTotal = (row: unknown[]) => TOTAL_NAME.test(nameOf(row)) || columns.some((column) => TOTAL_CELL.test(text(row[column.index]).replace(/[\s:.]+$/, '')));
     const rows = shownRows.filter((row) => !isTotal(row));
     if (rows.length < 2 || rows.length > MAX_POINTS)
         return null;

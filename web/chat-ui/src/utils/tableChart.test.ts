@@ -54,6 +54,24 @@ describe('a chart from a table', () => {
     const data = tableChartData(built, built.choices[0], 'Премии', (value, index) => formatCellValue(value, index ? 'number' : 'string', { locale: 'ru' }));
     expect(data).toMatchObject({ chartType: 'bar', labels: ['Ташкент', 'Бухара'], series: [{ name: 'Премия', data: [5, null] }] });
   });
+  it('keeps every scale on its own axis', () => {
+    // False green: two columns of one scale must still go together.
+    const rows = [['Ташкент', 5, 4], ['Бухара', 7, 1]];
+    for (const scale of ['трлн', 'триллион', 'млрд', 'миллион', 'млн', 'тыс.']) {
+      expect(plan(['Филиал', `Премии, ${scale} сум`, 'Выплаты, сум'], rows)!.choices[0], scale).toHaveLength(1);
+      expect(plan(['Филиал', `Премии, ${scale} сум`, `Выплаты, ${scale} сум`], rows)!.choices[0], scale).toHaveLength(2);
+    }
+    for (const scale of ['trillion', 'trln', 'billion', 'bn', 'million'])
+      expect(plan(['Branch', `Revenue, ${scale} USD`, 'Costs, USD'], rows)!.choices[0], scale).toHaveLength(1);
+  });
+  it('finds a named total behind an identifier', () => {
+    // False green: a comment that mentions a total must keep its row, also behind an identifier.
+    const total = (id: unknown) => plan(['ID филиала', 'Филиал', 'Премия'], [[101, 'Ташкент', 10], [102, 'Бухара', 20], [id, 'Итого по филиалам', 30]])!;
+    for (const id of [null, '', '—'])
+      expect(total(id)).toMatchObject({ totalsLeftOut: 1, label: { header: 'Филиал' } });
+    const noted = plan(['ID филиала', 'Филиал', 'Комментарий', 'Премия'], [[101, 'Ташкент', 'Итого: 3 акта', 5], [102, 'Бухара', 'Всего за год 2', 7]])!;
+    expect(noted.totalsLeftOut).toBe(0);
+  });
   it('notices missing dates', () => {
     // False green: months differ in length, and that alone must not count as a gap.
     const at = (...dates: string[]) => plan(['Дата', 'Полисы'], dates.map((date, index) => [date, index * 3]))!;
