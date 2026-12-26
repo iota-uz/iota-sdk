@@ -62,6 +62,7 @@ const parts: Record<string, () => JSX.Element> = {
  'empty-table': () => <ui.InteractiveTableCard table={{ ...data.table, id: 'tbl-empty', rows: [], totalRows: 0 }}/>,
  'chart-bar': () => <ui.ChartCard chartData={data.chart}/>,
  'chart-gaps': () => <ui.ChartCard chartData={data.gapChart}/>,
+ ...(params.has('markup') ? { 'chart-markup': () => <ui.ChartCard chartData={data.markupChart(params.get('markup') as never)}/> } : {}),
  'chart-donut': () => <ui.ChartCard chartData={data.donut}/>,
  'chart-empty': () => <ui.ChartCard chartData={{ ...data.chart, series: [] }}/>,
  'tabbed-charts': () => <ui.TabbedChartGroup charts={[data.lineChart, data.chart]}/>,

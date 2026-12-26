@@ -111,6 +111,8 @@ function columnLabelsFit(values: Array<number | null>, labels: string[], slot: n
     return values.every((value, index) => index === 0 || value === null || values[index - 1] === null || Math.abs(height(value) - height(values[index - 1]!)) > 16);
 }
 const readText = (value: unknown) => isRecord(value) && typeof value.text === 'string' && value.text.trim() ? value.text : undefined;
+/** ApexCharts writes the legend and the tooltip with innerHTML, and the names come from data and from the assistant. */
+const asHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
 export function chartOptions(data: ChartData, model: ChartModel, theme: ChartTheme, locale: string, width: number): ApexOptions {
     const narrow = width < NARROW;
     const source = data.options ?? {};
@@ -119,7 +121,7 @@ export function chartOptions(data: ChartData, model: ChartModel, theme: ChartThe
     const axisTitle = (text: string | undefined) => ({ text, style: { color: theme.muted, fontSize: '12px', fontWeight: 400 } });
     const compact = (value: unknown) => typeof value === 'number' ? compactNumber(value, locale) : String(value ?? '');
     const exact = valueFormatter(model, locale);
-    const full = (value: unknown) => typeof value === 'number' ? exact(value) : String(value ?? '');
+    const full = (value: unknown) => typeof value === 'number' ? exact(value) : asHtml(value);
     const pie = isPie(model.type);
     const bars = model.labels.length || model.series[0]?.data.length || 1;
     const line = model.type === 'line' || model.type === 'area';
@@ -164,16 +166,20 @@ export function chartOptions(data: ChartData, model: ChartModel, theme: ChartThe
             fontSize: '13px',
             fontFamily: 'inherit',
             labels: { colors: theme.text },
+            formatter: (name) => asHtml(name),
             markers: { size: 5, strokeWidth: 0, offsetX: -3 },
             itemMargin: { horizontal: 8, vertical: 3 },
         },
-        tooltip: { theme: theme.dark ? 'dark' : 'light', shared: !pie && !model.horizontal && model.type !== 'bar', intersect: model.type === 'bar', y: { formatter: full } },
+        tooltip: { theme: theme.dark ? 'dark' : 'light', shared: !pie && !model.horizontal && model.type !== 'bar', intersect: model.type === 'bar',
+            // A line passes the number of the point instead of its label.
+            x: { formatter: (value, point?: { dataPointIndex?: number }) => asHtml(model.labels[point?.dataPointIndex ?? -1] ?? value) },
+            y: { formatter: full, title: { formatter: (name) => name ? `${asHtml(name)}: ` : '' } } },
     };
     if (pie) {
         const total = model.series[0]?.data.reduce((sum, value) => sum + value, 0) || 1;
         return {
             ...common,
-            legend: { ...common.legend, formatter: (name, { seriesIndex }) => `${name} — ${formatNumber((model.series[0].data[seriesIndex] ?? 0) / total, locale, { style: 'percent', maximumFractionDigits: 1 })}` },
+            legend: { ...common.legend, formatter: (name, { seriesIndex }) => `${asHtml(name)} — ${formatNumber((model.series[0].data[seriesIndex] ?? 0) / total, locale, { style: 'percent', maximumFractionDigits: 1 })}` },
             labels: model.labels,
             stroke: { width: 2, colors: [theme.surface] },
             plotOptions: { pie: { expandOnClick: false, donut: { size: '62%' } } },

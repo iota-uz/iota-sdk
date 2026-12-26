@@ -83,6 +83,9 @@ export const productTable: RenderTableData = {
 };
 export const gapChart = { chartType: 'bar', title: 'Выплаты по месяцам', series: [{ name: 'Выплаты', data: [812, null, 0] }], labels: ['Июль', 'Август', 'Сентябрь'], height: 240 } as unknown as ChartData;
 export const chart: ChartData = { chartType: 'bar', title: 'Премии по месяцам, млн сум', series: [{ name: '2025', data: [812, 934, 1020, 988, 1105, 1240] }, { name: '2026', data: [901, 1012, 1188, 1141, 1296, 1402] }], labels: ['Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен'], height: 280 };
+/** Names that are markup: a chart must write them as text. */
+const markup = (name: string) => `${name}<img src=x onerror="window.injected=true">`;
+export const markupChart = (chartType: ChartData['chartType']): ChartData => ({ chartType, title: 'Разметка в названиях', series: chartType === 'donut' ? [{ name: 'Премия', data: [5, 7] }] : [{ name: markup('A'), data: [5, 7] }, { name: markup('B'), data: [3, 4] }], labels: [markup('Июль'), markup('Август')] });
 export const lineChart: ChartData = { chartType: 'line', title: 'Убыточность, %', series: [{ name: 'ОСАГО', data: [41, 44, 39, 47, 52, 49] }], labels: ['Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен'], height: 280 };
 export const donut: ChartData = { chartType: 'donut', title: 'Структура портфеля', series: [{ name: 'Премия', data: [52, 23, 14, 11] }], labels: ['ОСАГО', 'КАСКО', 'Имущество', 'Прочее'], height: 280 };
 

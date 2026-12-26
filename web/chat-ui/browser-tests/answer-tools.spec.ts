@@ -294,6 +294,24 @@ test('Escape closes the list of columns after all of them are shown again', asyn
  await expect(branches(page).getByRole('button', { name: 'Выбрать столбцы' })).toBeFocused();
 });
 
+for (const type of ['bar', 'line', 'donut']) test(`names in a ${type} chart are written as text`, async ({ page }) => {
+ // False green: without the tooltip nothing is inserted, so its text with the markup in it is required.
+ await page.goto(`/gallery.html?only=chart-markup&markup=${type}`);
+ const chart = page.locator('.apexcharts-canvas');
+ await expect(chart.locator('.apexcharts-legend-text').first()).toContainText('<img src=x');
+ const target = type === 'line' ? chart.locator('.apexcharts-grid') : chart.locator(type === 'bar' ? '.apexcharts-bar-area' : '.apexcharts-pie-area').first();
+ const box = (await target.boundingBox())!;
+ // The first point of a line is at its left end, and the ring of a donut at the right end of the first slice.
+ const x = box.x + (type === 'bar' ? box.width / 2 : type === 'line' ? 6 : box.width - 8);
+ await page.mouse.move(x - 2, box.y + box.height / 2);
+ await page.mouse.move(x, box.y + box.height / 2);
+ const tooltip = chart.locator('.apexcharts-tooltip.apexcharts-active');
+ await expect(tooltip).toContainText(type === 'donut' ? 'Июль<img src=x' : 'A<img src=x');
+ if (type !== 'donut') await expect(tooltip.locator('.apexcharts-tooltip-title')).toContainText('Июль<img src=x');
+ await expect(chart.locator('img')).toHaveCount(0);
+ expect(await page.evaluate(() => (window as unknown as { injected?: boolean }).injected)).toBeUndefined();
+});
+
 test('columns with one header are told apart, and a hidden one does not come back by itself', async ({ page }) => {
  // False green: any two options differ in value, so the drawn title must follow the second one.
  await page.goto('/gallery.html?only=table-results');
