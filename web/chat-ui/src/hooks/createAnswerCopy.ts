@@ -3,7 +3,7 @@ import { type ClipboardContent, writeClipboard } from '../utils/writeClipboard';
 import type { CopiedAnswer, CopyWords } from '../utils/answerClipboard';
 import type { CopiedTable } from '../utils/tableCopy';
 import { useTranslation } from './useTranslation';
-/** Formatted copying. Its Markdown code loads apart from the chat, before the first click: a browser may refuse a late write. */
+/** Formatted copying. Its Markdown code loads apart from the chat, before the first click. */
 export function createAnswerCopy() {
     const { t, locale } = useTranslation();
     const load = () => import('../utils/answerClipboard');
@@ -16,8 +16,12 @@ export function createAnswerCopy() {
         chart: t('BiChat.Chart.Title'),
         otherSlices: t('BiChat.Chart.RestOfSlices'),
     };
+    const build = (make: (module: Awaited<ReturnType<typeof load>>) => ClipboardContent) => ready ? make(ready) : load().then(make);
     return {
-        copyAnswer: async (answer: CopiedAnswer, write: (content: ClipboardContent) => Promise<void> | void = writeClipboard) => write((ready ?? await load()).answerClipboard(answer, words)),
-        copyTable: async (table: CopiedTable, text: string) => writeClipboard({ text: [text, ...table.notes].join('\n'), html: (ready ?? await load()).tableHtml(table) }),
+        copyAnswer: async (answer: CopiedAnswer, write?: (content: ClipboardContent) => Promise<void> | void) => {
+            const content = build((module) => module.answerClipboard(answer, words));
+            await (write ? write(await content) : writeClipboard(content));
+        },
+        copyTable: (table: CopiedTable, text: string) => writeClipboard(build((module) => ({ text: [text, ...table.notes].join('\n'), html: module.tableHtml(table) }))),
     };
 }

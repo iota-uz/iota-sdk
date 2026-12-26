@@ -2,7 +2,7 @@
 import { unified } from 'unified';
 import rehypeStringify from 'rehype-stringify';
 import type { ChartData, Citation } from '../types';
-import { chartModel, valueFormatter } from './chartOptions';
+import { chartModel, pointText, valueFormatter } from './chartOptions';
 import { type AstNode, markdownPipeline, nodeClasses, nodeText, prepareMarkdown, readCodeBlock } from './markdownTree';
 import { safeUrl } from './safeUrl';
 import type { CopiedTable } from './tableCopy';
@@ -62,7 +62,7 @@ function chartTable(data: ChartData, words: CopyWords): AstNode[] {
     const length = Math.max(0, ...model.series.map((series) => series.data.length));
     if (length === 0)
         return [];
-    const rows = Array.from({ length }, (_, index) => [model.labels[index] ?? String(index + 1), ...model.series.map((series) => series.data[index] === undefined ? '' : exact(series.data[index]))]);
+    const rows = Array.from({ length }, (_, index) => [model.labels[index] ?? String(index + 1), ...model.series.map((series) => pointText(series.data[index], exact, ''))]);
     return [heading(data.title || words.chart), tableNode([{ text: '', numeric: false }, ...model.series.map((series) => ({ text: series.name, numeric: true }))], rows)];
 }
 const SYMBOLS: Record<string, string> = { cdot: '·', times: '×', div: '÷', pm: '±', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', sum: 'Σ', Sigma: 'Σ', Delta: 'Δ', infty: '∞', to: '→', rightarrow: '→', quad: ' ', qquad: ' ', left: '', right: '' };

@@ -70,4 +70,10 @@ describe('answer on the clipboard', () => {
     expect(text).toBe('A\tB\nx\t1\n\nДоля a / b[1]\n\n1. Сноска');
     expect(readableMath('\\text{Убыточность} = \\frac{\\text{Выплаты} + 1}{P} \\times 100\\,\\%')).toBe('Убыточность = (Выплаты + 1) / P × 100 %');
   });
+  it('copies a missing chart value as missing and a zero as a zero', () => {
+    // False green: with the gap alone, a table that prints every value as a dash would pass.
+    const { text, html } = answerClipboard({ charts: [{ chartType: 'bar', title: 'Выплаты', labels: ['Июль', 'Август', 'Сентябрь'], series: [{ name: 'Сумма', data: [5, null, 0] as number[] }] }] }, words);
+    expect(text).toContain('Июль\t5\nАвгуст\t—\nСентябрь\t0');
+    expect([...parse(html).querySelectorAll('tbody td:last-child')].map((cell) => cell.textContent)).toEqual(['5', '', '0']);
+  });
 });
