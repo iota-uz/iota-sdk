@@ -1,6 +1,6 @@
 /** A chart with its data as a table, PNG download and a full-window view. */
 import ApexCharts, { type ApexOptions } from 'apexcharts';
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { type JSX, For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { ArrowsOut, ChartBar, DownloadSimple, Table as TableIcon } from '../icons';
 import type { ChartData } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
@@ -16,6 +16,12 @@ interface ChartCardProps {
     onExportError?: (error: string) => void;
     /** When provided, the card runs in embedded mode — strips outer chrome, fills container height in fullscreen. */
     host?: ChartCardHost;
+    /** Shown at the start of the header, before the buttons. */
+    leading?: JSX.Element;
+    /** What the reader must know about the data. It goes into the PNG as well. */
+    notes?: string[];
+    /** Leaves out the switch to a table for a host that has the table itself. */
+    hideTableSwitch?: boolean;
 }
 const DEFAULT_HEIGHT = 320;
 const NARROW = 480;
@@ -43,7 +49,7 @@ function readTheme(element: Element): ChartTheme {
         dark: element.closest('.dark, [data-theme="dark"]') !== null,
     };
 }
-async function drawPng(source: string, title: string, theme: ChartTheme, font: string): Promise<string> {
+async function drawPng(source: string, title: string, theme: ChartTheme, font: string, notes: string[] = []): Promise<string> {
     const image = new Image();
     image.src = source;
     await image.decode();
@@ -51,7 +57,7 @@ async function drawPng(source: string, title: string, theme: ChartTheme, font: s
     const pad = 32;
     const head = title ? 72 : pad;
     canvas.width = image.width + pad * 2;
-    canvas.height = image.height + head + pad;
+    canvas.height = image.height + head + pad + notes.length * 32;
     const context = canvas.getContext('2d')!;
     context.fillStyle = theme.surface;
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -59,6 +65,9 @@ async function drawPng(source: string, title: string, theme: ChartTheme, font: s
     context.font = `600 28px ${font}`;
     context.fillText(title, pad, 48, image.width);
     context.drawImage(image, pad, head);
+    context.fillStyle = theme.muted;
+    context.font = `400 22px ${font}`;
+    notes.forEach((note, index) => context.fillText(note, pad, head + image.height + 28 + index * 32, image.width));
     return canvas.toDataURL('image/png');
 }
 export function ChartCard(props: ChartCardProps) {
@@ -106,7 +115,7 @@ export function ChartCard(props: ChartCardProps) {
             if (!('imgURI' in result))
                 throw new Error('The chart did not return an image');
             const link = document.createElement('a');
-            link.href = await drawPng(result.imgURI, title(), theme()!, getComputedStyle(card!).fontFamily);
+            link.href = await drawPng(result.imgURI, title(), theme()!, getComputedStyle(card!).fontFamily, props.notes);
             link.download = `${title().replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 80)}.png`;
             link.click();
         }
@@ -123,9 +132,10 @@ export function ChartCard(props: ChartCardProps) {
       <section ref={card} class={`bichat-chart relative flex w-full min-w-0 flex-col ${fullscreen() ? 'min-h-0 flex-1' : ''} ${props.host || fullscreen() ? '' : 'bichat-card'}`} data-testid="bichat-chart-card" aria-label={title()}>
         <header class="bichat-card-head" style={props.host ? { 'padding-block': '0.25rem 0' } : undefined}>
           <h4 class={`bichat-card-title min-w-0 flex-1 ${fullscreen() || props.host ? 'bichat-sr-only' : ''}`}>{title()}</h4>
+          {props.leading}
           <Show when={hasData()}>
             <div class="bichat-table-tools">
-              <button type="button" onClick={() => setAsTable((value) => !value)} class="bichat-icon-btn bichat-icon-btn--sm" aria-label={asTable() ? t('BiChat.Chart.ShowChart') : t('BiChat.Chart.ShowTable')} title={asTable() ? t('BiChat.Chart.ShowChart') : t('BiChat.Chart.ShowTable')}><Show when={asTable()} fallback={<TableIcon size={16}/>}><ChartBar size={16}/></Show></button>
+              <Show when={!props.hideTableSwitch}><button type="button" onClick={() => setAsTable((value) => !value)} class="bichat-icon-btn bichat-icon-btn--sm" aria-label={asTable() ? t('BiChat.Chart.ShowChart') : t('BiChat.Chart.ShowTable')} title={asTable() ? t('BiChat.Chart.ShowChart') : t('BiChat.Chart.ShowTable')}><Show when={asTable()} fallback={<TableIcon size={16}/>}><ChartBar size={16}/></Show></button></Show>
               <button type="button" onClick={() => void exportPng()} disabled={exporting() || asTable()} class="bichat-icon-btn bichat-icon-btn--sm" aria-label={t('BiChat.Chart.DownloadPNG')} title={exporting() ? t('BiChat.Chart.Exporting') : t('BiChat.Chart.DownloadPNG')}><Show when={exporting()} fallback={<DownloadSimple size={16}/>}><span class="bichat-spinner"/></Show></button>
               <Show when={!fullscreen() && (!props.host || props.host.onToggleFullscreen)}>
                 <button type="button" onClick={expand} class="bichat-icon-btn bichat-icon-btn--sm" aria-label={t('BiChat.DataTable.Expand')} title={t('BiChat.DataTable.Expand')}><ArrowsOut size={16}/></button>
@@ -137,6 +147,7 @@ export function ChartCard(props: ChartCardProps) {
           <div class={`relative min-h-0 px-2 pb-2 ${fullscreen() ? 'flex-1' : ''} ${asTable() ? 'hidden' : ''}`} style={isPie(model().type) && !fullscreen() ? { 'max-width': '32rem' } : undefined}>
             <Show when={visible() && options()}>{(current) => <ApexChart options={current()} series={isPie(model().type) ? model().series[0].data : model().series} height={fullscreen() ? '100%' : props.chartData.height ?? DEFAULT_HEIGHT} onReady={(instance) => { chart = instance; }}/>}</Show>
           </div>
+          <For each={props.notes}>{(note) => <p class="bichat-meta m-0 px-3 pb-2" data-testid="bichat-chart-note">{note}</p>}</For>
           <Show when={asTable()}>
             <div class={`overflow-auto ${fullscreen() ? 'min-h-0 flex-1' : 'max-h-[26rem]'}`} tabIndex={0} role="group" aria-label={title()}>
               <table class="bichat-table">

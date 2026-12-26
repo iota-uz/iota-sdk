@@ -2,6 +2,7 @@ import { createSignal, createUniqueId, lazy, mergeProps, onCleanup, onMount, Sho
 import { CaretRight } from '../icons';
 import { CopyButton } from './CopyButton';
 import { Timestamp } from './Timestamp';
+import { createAnswerCopy } from '../hooks/createAnswerCopy';
 import { useTranslation } from '../hooks/useTranslation';
 const MarkdownRenderer = lazy(() => import('./MarkdownRenderer').then((module) => ({ default: module.MarkdownRenderer })));
 const COLLAPSED_LINES = 6;
@@ -9,13 +10,14 @@ const COLLAPSED_HEIGHT = 144;
 interface SystemMessageProps {
     content: string;
     createdAt: string;
-    onCopy?: (content: string) => Promise<void> | void;
+    onCopy?: (content: string, html?: string) => Promise<void> | void;
     hideActions?: boolean;
     hideTimestamp?: boolean;
 }
 export function SystemMessage(input: SystemMessageProps) {
     const props = mergeProps({ hideActions: false, hideTimestamp: false } as const, input);
     const { t } = useTranslation();
+    const answerCopy = createAnswerCopy();
     const [expanded, setExpanded] = createSignal(false);
     const [height, setHeight] = createSignal(0);
     const contentId = createUniqueId();
@@ -35,7 +37,7 @@ export function SystemMessage(input: SystemMessageProps) {
       <div class="mb-1 flex items-center gap-2">
         <h4 class="flex-1 bichat-section-label">{t('BiChat.System.ConversationSummary')}</h4>
         <Show when={!props.hideTimestamp}><Timestamp date={props.createdAt}/></Show>
-        <Show when={!props.hideActions}><CopyButton text={props.content} onCopy={props.onCopy}/></Show>
+        <Show when={!props.hideActions}><CopyButton onCopy={() => answerCopy.copyAnswer({ content: props.content }, props.onCopy && ((content) => props.onCopy!(content.text, content.html)))}/></Show>
       </div>
       <div id={contentId} class="overflow-hidden" style={clipped() ? { display: '-webkit-box', '-webkit-box-orient': 'vertical', '-webkit-line-clamp': COLLAPSED_LINES } : undefined}>
         <div ref={content} class="prose text-[13px] bichat-text-2">

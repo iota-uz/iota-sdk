@@ -1,7 +1,9 @@
-import { createComputed, createMemo, createSignal, on } from 'solid-js';
+import { createComputed, createMemo, createRoot, createSignal, on } from 'solid-js';
 import type { RenderTableData } from '../types';
 import { type CellFormatOptions, type ColumnType, type FormattedCell, columnDecimals, formatCellValue, inferColumnType, isBlank, parseCellDate } from '../utils/columnTypes';
 import { intlLocale } from '../utils/format';
+import { type CopiedTable, copiedTable } from '../utils/tableCopy';
+import type { TranslateParams } from './useTranslation';
 export interface ColumnMeta {
     index: number;
     name: string;
@@ -43,6 +45,8 @@ export interface UseDataTableReturn {
     totalFilteredRows: number;
     pageSizeOptions: number[];
     pageRows: unknown[][];
+    /** Every loaded row that matches the search, in the shown order. */
+    rows: unknown[][];
     setPage: (page: number) => void;
     setPageSize: (size: number) => void;
     sort: SortState | null;
@@ -156,6 +160,7 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
         get totalFilteredRows() { return rows().length; },
         get pageSizeOptions() { return pageSizeOptions(); },
         get pageRows() { return pageRows(); },
+        get rows() { return rows(); },
         get sort() { return sort(); },
         get searchQuery() { return searchQuery(); },
         get columnStats() { return columnStats(); },
@@ -208,4 +213,13 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
             return [shown.map((column) => clean(column.header)), ...rows().map((row) => shown.map((column) => cell(row, column)))].map((line) => line.join('\t')).join('\n');
         },
     };
+}
+/** A table without its card: every column, in the loaded order. */
+export function loadedTable(table: RenderTableData, t: (key: string, params?: TranslateParams) => string, locale: string): CopiedTable {
+    return createRoot((dispose) => {
+        const view = useDataTable(table, { format: { locale, yes: t('BiChat.DataTable.Yes'), no: t('BiChat.DataTable.No') } });
+        const copied = copiedTable(table, view, t, locale);
+        dispose();
+        return copied;
+    });
 }

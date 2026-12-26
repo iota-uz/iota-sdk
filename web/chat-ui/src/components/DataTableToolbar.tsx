@@ -1,5 +1,5 @@
 import { type JSX, For, Show } from 'solid-js';
-import { ArrowsOut, Check, Columns, MagnifyingGlass, X } from '../icons';
+import { ArrowsOut, ChartBar, Check, Columns, MagnifyingGlass, Table as TableIcon, X } from '../icons';
 import { Popover, PopoverButton, PopoverPanel } from './Menu';
 import type { ColumnMeta } from '../hooks/useDataTable';
 import { useTranslation } from '../hooks/useTranslation';
@@ -14,12 +14,16 @@ interface DataTableToolbarProps {
     /** Shows the totals button when the table has numbers to total. */
     onToggleTotals?: () => void;
     totalsVisible?: boolean;
+    /** Shows the switch between the table and its chart. */
+    onToggleChart?: () => void;
+    chartVisible?: boolean;
     onExpand?: () => void;
     children?: JSX.Element;
 }
 export function DataTableToolbar(props: DataTableToolbarProps) {
     const { t } = useTranslation();
     const hidden = () => props.columns.filter((column) => !column.visible).length;
+    const chartLabel = () => t(props.chartVisible ? 'BiChat.Chart.ShowTable' : 'BiChat.Chart.ShowChart');
     return (<div class="bichat-table-tools">
       <div class="bichat-table-search">
         <MagnifyingGlass size={14}/>
@@ -35,6 +39,9 @@ export function DataTableToolbar(props: DataTableToolbarProps) {
       </div>
       <Show when={props.onToggleTotals}>
         <button type="button" onClick={() => props.onToggleTotals?.()} aria-pressed={Boolean(props.totalsVisible)} class="bichat-btn bichat-btn--toolbar bichat-btn--quiet">{t('BiChat.DataTable.SummaryRow')}</button>
+      </Show>
+      <Show when={props.onToggleChart}>
+        <button type="button" data-testid="bichat-table-chart-toggle" onClick={() => props.onToggleChart?.()} class="bichat-icon-btn bichat-icon-btn--sm" aria-label={chartLabel()} title={chartLabel()}><Show when={props.chartVisible} fallback={<ChartBar size={16}/>}><TableIcon size={16}/></Show></button>
       </Show>
       {props.children}
       <Show when={props.columns.length > 1}>

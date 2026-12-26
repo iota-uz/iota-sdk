@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "BiChat (@iota-uz/sdk/chat-ui): copying an answer gives formatted text with its tables and chart data, and clean text for a plain field; a result table turns into a chart without asking the assistant; a row menu asks about that row; commands are named in plain words. The `/debug` command is offered and accepted only when the client context carries `extensions.debug.allowed`, which `BiChatApplet` fills from the debug mode authorizer: a host that builds its own context must add it. `AssistantMessage.onCopy` and `SystemMessage.onCopy` receive the text without Markdown marks and the HTML."
+}

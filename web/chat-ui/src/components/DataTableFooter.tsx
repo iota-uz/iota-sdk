@@ -6,6 +6,7 @@ interface DataTableFooterProps {
     visibleColumns: ColumnMeta[];
     stats: Map<number, ColumnStats>;
     showRowNumbers?: boolean;
+    showRowMenu?: boolean;
 }
 const ROWS: Array<[
     labelKey: string,
@@ -30,6 +31,7 @@ export function DataTableFooter(props: DataTableFooterProps) {
                 <Show when={stats()}>{(present) => formatNumber(value(present()), locale, digits(labelKey, column))}</Show>
               </td>);
             }}</For>
+          <Show when={props.showRowMenu}><td class="bichat-row-tools"/></Show>
         </tr>)}</For>
     </tfoot>);
 }

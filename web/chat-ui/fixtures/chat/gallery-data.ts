@@ -47,6 +47,21 @@ export const table: RenderTableData = {
  totalRows: 32, pageSize: 10, truncated: false, export: { url: '/export.xlsx', filename: 'premii.xlsx' },
 };
 export const secondTable: RenderTableData = { ...table, id: 'tbl-2', title: 'Выплаты', rows: table.rows.slice(0, 4), totalRows: 120, truncated: true, export: undefined, exportPrompt: 'Выгрузи выплаты в Excel' };
+/** Tables small enough to be drawn as charts: names with a total and part of the rows, and months. */
+export const branchTable: RenderTableData = {
+ id: 'tbl-branches', title: 'Премии и выплаты по филиалам', query: 'select …',
+ columns: ['branch', 'branch_id', 'policies', 'premium', 'payouts', 'ratio'], headers: ['Филиал', 'ID филиала', 'Договоры', 'Премии, сум', 'Выплаты, сум', 'Убыточность, %'],
+ rows: [
+  ['Ташкент', 70001, 1842, 4218450300.5, 1602300000, 38], ['Самарканд', 70002, 917, 1384220000, 712000000, 51.4], ['Фергана', 70003, 655, 842115900, 298400000, 35.4],
+  ['Бухара', 70004, 431, 508400000, 97300000, 19.1], ['Андижан', 70005, 402, 488150000, 301200000, 61.7], ['Нукус', 70006, 118, 96120400, null, null], ['Итого', null, 4365, 7537456600.5, 3011200000, 39.9],
+ ],
+ totalRows: 14, pageSize: 25, truncated: true,
+};
+export const monthTable: RenderTableData = {
+ id: 'tbl-months', title: 'Продажи по месяцам', query: 'select …', columns: ['month', 'policies'], headers: ['Месяц', 'Договоры ОСАГО'],
+ rows: [812, 934, 1020, 988, 1105, 1240, 1312, 1188, 1296, 1402, 1510, 1630].map((value, i) => [`2026-${String(12 - i).padStart(2, '0')}-01`, value]),
+ totalRows: 12, pageSize: 25, truncated: false,
+};
 export const chart: ChartData = { chartType: 'bar', title: 'Премии по месяцам, млн сум', series: [{ name: '2025', data: [812, 934, 1020, 988, 1105, 1240] }, { name: '2026', data: [901, 1012, 1188, 1141, 1296, 1402] }], labels: ['Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен'], height: 280 };
 export const lineChart: ChartData = { chartType: 'line', title: 'Убыточность, %', series: [{ name: 'ОСАГО', data: [41, 44, 39, 47, 52, 49] }], labels: ['Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен'], height: 280 };
 export const donut: ChartData = { chartType: 'donut', title: 'Структура портфеля', series: [{ name: 'Премия', data: [52, 23, 14, 11] }], labels: ['ОСАГО', 'КАСКО', 'Имущество', 'Прочее'], height: 280 };

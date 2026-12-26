@@ -1,17 +1,10 @@
 import { createMemo, Index, Show, type JSX } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { unified } from 'unified';
-import remarkParse from 'remark-parse';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import remarkRehype from 'remark-rehype';
 import rehypeKatex from 'rehype-katex';
 import { baseKatexOptions } from '@iota-uz/sdk-math-internal';
-import rehypeSanitize from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
-import { processCitations } from '../utils/citationProcessor';
-import { parseChartDataFromJsonString } from '../utils/chartSpec';
-import { normalizeLatexDelimiters } from '../utils/markdownMath';
+import { type AstNode, markdownPipeline, prepareMarkdown, readCodeBlock } from '../utils/markdownTree';
 import type { Citation } from '../types';
 import { TableWithExport } from './TableWithExport';
 import { ChartCard } from './ChartCard';
@@ -25,16 +18,8 @@ interface MarkdownRendererProps {
     copiedLabel?: string;
     exportLabel?: string;
 }
-interface AstNode {
-    type: string;
-    tagName?: string;
-    value?: string;
-    children?: AstNode[];
-    properties?: Record<string, unknown>;
-}
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath).use(remarkRehype).use(rehypeSanitize).use(rehypeKatex, { ...baseKatexOptions, output: 'mathml' });
+const parser = markdownPipeline().use(rehypeKatex, { ...baseKatexOptions, output: 'mathml' });
 const serializer = unified().use(rehypeStringify);
-function text(node: AstNode): string { return node.value ?? node.children?.map(text).join('') ?? ''; }
 function attributes(properties: Record<string, unknown> = {}) {
     return Object.fromEntries(Object.entries(properties).map(([key, value]) => [
         key === 'className' ? 'class' : key.startsWith('aria') || key.startsWith('data') ? key.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase()) : key,
@@ -51,12 +36,8 @@ function Code(props: {
     node: AstNode;
     options: MarkdownRendererProps;
 }) {
-    const child = createMemo(() => props.node.children?.find(node => node.tagName === 'code') ?? props.node);
-    const classes = createMemo(() => String((child().properties?.className as string[] | undefined)?.join(' ') ?? ''));
-    const language = createMemo(() => /language-([\w+-]+)/.exec(classes())?.[1] ?? 'text');
-    const value = createMemo(() => text(child()).replace(/\n$/, ''));
-    const chart = createMemo(() => language() === 'chart' || (language() === 'json' && value().includes('"chartType"')) ? parseChartDataFromJsonString(value(), 'Chart') : null);
-    return <Show when={chart()} keyed fallback={<CodeBlock language={language()} value={value()} copyLabel={props.options.copyLabel} copiedLabel={props.options.copiedLabel}/>}>{data => <ChartCard chartData={data}/>}</Show>;
+    const block = createMemo(() => readCodeBlock(props.node));
+    return <Show when={block().chart} keyed fallback={<CodeBlock language={block().language} value={block().value} copyLabel={props.options.copyLabel} copiedLabel={props.options.copiedLabel}/>}>{data => <ChartCard chartData={data}/>}</Show>;
 }
 function Node(props: {
     node: AstNode;
@@ -78,8 +59,7 @@ function Node(props: {
 }
 export function MarkdownRenderer(props: MarkdownRendererProps) {
     const tree = createMemo(() => {
-        const content = normalizeLatexDelimiters(processCitations(props.content, props.citations).content);
-        return parser.runSync(parser.parse(content)) as unknown as AstNode;
+        return parser.runSync(parser.parse(prepareMarkdown(props.content, props.citations))) as unknown as AstNode;
     });
     return <div class="markdown-content"><Nodes nodes={tree().children ?? []} options={props}/></div>;
 }
