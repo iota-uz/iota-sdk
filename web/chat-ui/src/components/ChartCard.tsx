@@ -4,7 +4,7 @@ import { type JSX, For, Show, createEffect, createMemo, createSignal, on, onClea
 import { ArrowsOut, ChartBar, DownloadSimple, Table as TableIcon } from '../icons';
 import type { ChartData } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
-import { chartModel, chartOptions, isPie, valueFormatter, type ChartTheme } from '../utils/chartOptions';
+import { chartModel, chartOptions, isPie, pointText, valueFormatter, type ChartTheme } from '../utils/chartOptions';
 import { Expandable } from './Expandable';
 /** External container control. When provided, the card runs in embedded mode. */
 export interface ChartCardHost {
@@ -24,7 +24,6 @@ interface ChartCardProps {
     hideTableSwitch?: boolean;
 }
 const DEFAULT_HEIGHT = 320;
-const NARROW = 480;
 function readTheme(element: Element): ChartTheme {
     const styles = getComputedStyle(element);
     // The canvas behind a PNG does not know CSS variables, so every colour is resolved here.
@@ -75,7 +74,7 @@ export function ChartCard(props: ChartCardProps) {
     let card: HTMLElement | undefined;
     let chart: ApexCharts | undefined;
     const [theme, setTheme] = createSignal<ChartTheme>();
-    const [narrow, setNarrow] = createSignal(false);
+    const [width, setWidth] = createSignal(0);
     // A chart in a hidden tab has no size to draw into, so it is drawn when the tab first opens.
     const [visible, setVisible] = createSignal(false);
     const [expanded, setExpanded] = createSignal(false);
@@ -87,7 +86,7 @@ export function ChartCard(props: ChartCardProps) {
     const exact = createMemo(() => valueFormatter(model(), locale));
     const rows = () => Array.from({ length: Math.max(...model().series.map((series) => series.data.length)) }, (_, index) => index);
     const hasData = () => model().series.some((series) => series.data.length > 0);
-    const options = createMemo(() => theme() && chartOptions(props.chartData, model(), theme()!, locale, narrow()));
+    const options = createMemo(() => theme() && chartOptions(props.chartData, model(), theme()!, locale, width()));
     onMount(() => {
         const read = () => card && setTheme(readTheme(card));
         read();
@@ -96,7 +95,8 @@ export function ChartCard(props: ChartCardProps) {
         const sizeObserver = new ResizeObserver(([entry]) => {
             if (entry.contentRect.width === 0)
                 return;
-            setNarrow(entry.contentRect.width < NARROW);
+            // In steps, so that dragging a window edge does not redraw the chart at every pixel.
+            setWidth(Math.floor((entry.contentRect.width - 16) / 20) * 20);
             setVisible(true);
         });
         if (card)
@@ -154,7 +154,7 @@ export function ChartCard(props: ChartCardProps) {
                 <thead><tr><th scope="col"/><For each={model().series}>{(series) => <th scope="col" class="bichat-num">{series.name}</th>}</For></tr></thead>
                 <tbody><For each={rows()}>{(row) => (<tr>
                     <td>{model().labels[row] ?? row + 1}</td>
-                    <For each={model().series}>{(series) => <td class="bichat-num">{series.data[row] === undefined ? '—' : exact()(series.data[row])}</td>}</For>
+                    <For each={model().series}>{(series) => <td class="bichat-num">{pointText(series.data[row], exact(), '—')}</td>}</For>
                   </tr>)}</For></tbody>
               </table>
             </div>
