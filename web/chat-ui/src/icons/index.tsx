@@ -26,6 +26,7 @@ export const ArrowsClockwise = (props: IconProps) => <Icon {...props} name="Arro
 export const ArrowsCounterClockwise = (props: IconProps) => <Icon {...props} name="ArrowsCounterClockwise"/>;
 export const ArrowsIn = (props: IconProps) => <Icon {...props} name="ArrowsIn"/>;
 export const ArrowsOut = (props: IconProps) => <Icon {...props} name="ArrowsOut"/>;
+export const Bell = (props: IconProps) => <Icon {...props} name="Bell"/>;
 export const Bookmark = (props: IconProps) => <Icon {...props} name="Bookmark"/>;
 export const Brain = (props: IconProps) => <Icon {...props} name="Brain"/>;
 export const Bug = (props: IconProps) => <Icon {...props} name="Bug"/>;

@@ -8,6 +8,7 @@ import DateGroupHeader from './DateGroupHeader';
 import { EmptyState } from './EmptyState';
 import AllChatsList from './AllChatsList';
 import { UnreadMark, unreadLabelKey } from './UnreadMark';
+import { AnswerNotificationSwitch } from './AnswerNotificationOffer';
 import { useAnswerSignals } from '../context/AnswerSignalsContext';
 import { ToastContainer } from './ToastContainer';
 import { sessionTitle } from '../utils/sessionTitle';
@@ -190,12 +191,13 @@ export default function Sidebar(input: SidebarProps) {
               <AllChatsList dataSource={props.dataSource} onSessionSelect={props.onSessionSelect} activeSessionId={props.activeSessionId}/>
             </Show>
             {props.footerSlot}
-            <Show when={props.showAllChatsTab || props.onArchivedView}>
+            <Show when={props.showAllChatsTab || props.onArchivedView || (signals && signals.notifications.state() !== 'unsupported')}>
               <div class="bichat-line-subtle space-y-0.5 border-t p-2">
                 <Show when={props.showAllChatsTab}>
                   <button type="button" class="bichat-menu-item" onClick={() => setTab(allChats() ? 'my-chats' : 'all-chats')}><Show when={allChats()} fallback={<Users size={16}/>}><ChatCircle size={16}/></Show>{t(allChats() ? 'BiChat.Sidebar.MyChats' : 'BiChat.Sidebar.AllChats')}</button>
                 </Show>
                 <Show when={props.onArchivedView}><button type="button" class="bichat-menu-item" aria-current={props.archivedActive ? 'page' : undefined} onClick={() => props.onArchivedView?.()}><Archive size={16}/>{t('BiChat.Sidebar.ArchivedChats')}</button></Show>
+                <AnswerNotificationSwitch/>
               </div>
             </Show>
           </div>

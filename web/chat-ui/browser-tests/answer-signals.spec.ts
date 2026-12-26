@@ -278,6 +278,61 @@ test('clearing the storage in another tab clears the marks here', async ({ page,
  await expect(marks(page)).toHaveCount(0);
 });
 
+test('the switch in the chat list turns notifications on after a refusal and off again', async ({ page, context }) => {
+ await prepare(context);
+ await page.clock.install();
+ await open(page);
+ await ask(page);
+ await page.clock.runFor(9_000);
+ await page.getByTestId('bichat-notify-decline').click();
+ const toggle = page.getByRole('switch', { name: 'Уведомления об ответах' });
+ await expect(toggle).toHaveAttribute('aria-checked', 'false');
+ // Falsely green if the page had asked by itself.
+ expect(await notes(page)).toEqual([]);
+ await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-checked', 'true');
+ expect(await notes(page)).toEqual([{ asked: true }]);
+ await expect(page.getByTestId('bichat-notify-offer')).toContainText('Пришлём уведомление');
+ await page.reload();
+ await expect(toggle).toHaveAttribute('aria-checked', 'true');
+ await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-checked', 'false');
+ await page.clock.runFor(30_000);
+ await expect(page.getByTestId('bichat-notify-offer')).toHaveCount(0);
+});
+
+test('where the browser blocks notifications the list says so instead of offering a switch', async ({ page, context }) => {
+ await prepare(context, 'denied');
+ await open(page);
+ // Falsely green if the note is always there: before the refusal it is a switch.
+ await expect(page.getByTestId('bichat-notify-blocked')).toHaveCount(0);
+ await page.getByTestId('bichat-notify-switch').click();
+ await expect(page.getByTestId('bichat-notify-blocked')).toContainText('Браузер их блокирует');
+ await expect(page.getByTestId('bichat-notify-switch')).toHaveCount(0);
+});
+
+test('a browser that refuses the calls breaks nothing', async ({ page, context }) => {
+ const errors: string[] = [];
+ page.on('pageerror', error => errors.push(error.message));
+ await prepare(context);
+ await context.addInitScript(() => {
+  const refuse = () => { throw new TypeError('Illegal constructor'); };
+  const Refusing = function () { localStorage.setItem('fixture.refused', 'true'); refuse(); };
+  Object.assign(Refusing, { permission: 'granted', requestPermission: async () => refuse() });
+  Object.defineProperty(window, 'Notification', { value: Refusing });
+ });
+ await open(page);
+ await page.getByTestId('bichat-notify-switch').click();
+ await expect(page.getByTestId('bichat-notify-switch')).toHaveAttribute('aria-checked', 'true');
+ await ask(page);
+ await hide(page, true);
+ await finish(page, 's1');
+ // Falsely green if no notification is tried at all.
+ await expect.poll(() => page.evaluate(() => localStorage.getItem('fixture.refused'))).toBe('true');
+ await expect(mark(page, 's1')).toBeVisible();
+ expect(errors).toEqual([]);
+});
+
 test('a failed answer says that it was interrupted', async ({ page, context }) => {
  await prepare(context);
  await open(page);
