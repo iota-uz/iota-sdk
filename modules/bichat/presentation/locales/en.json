@@ -607,6 +607,7 @@
     "Slash": {
       "CommandsList": "Commands",
       "ClearDescription": "Permanently deletes all messages and files of this chat.",
+      "ClearQueueDescription": "Unsent messages in the queue are deleted too.",
       "DebugDescription": "Shows or hides the request steps and token usage.",
       "CompactDescription": "Permanently replaces the messages with a short summary and deletes the files of the chat.",
       "NoMatches": "No matching commands",

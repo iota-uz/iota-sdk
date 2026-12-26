@@ -82,6 +82,10 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
     const messaging = useChatMessaging();
     const composer = useChatInput();
     const toConfirm = () => composer.commandToConfirm === '/compact' ? 'Compact' : 'Clear';
+    const deletes = () => {
+        const text = t(`BiChat.Slash.${toConfirm()}Description`);
+        return composer.commandToConfirm === '/clear' && composer.queuedBeforeCommand.length > 0 ? `${text} ${t('BiChat.Slash.ClearQueueDescription')}` : text;
+    };
     let composerRef: MessageInputRef | undefined;
 
     const isArchived = () => chat.session?.status === 'archived';
@@ -219,7 +223,7 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
         </Show>
       </div>
       <Show when={canShare()}><SessionMembersModal isOpen={membersOpen()} sessionId={chat.session?.id} dataSource={props.dataSource} onClose={() => { setMembersOpen(false); loadMembers(chat.session?.id); }}/></Show>
-      <ConfirmModal isOpen={composer.commandToConfirm !== null} isDanger title={t(`BiChat.Slash.${toConfirm()}ConfirmTitle`)} message={t(`BiChat.Slash.${toConfirm()}Description`)} confirmText={t(`BiChat.Slash.${toConfirm()}Title`)} onCancel={composer.cancelCommand} onConfirm={() => void composer.confirmCommand()}/>
+      <ConfirmModal isOpen={composer.commandToConfirm !== null} isDanger title={t(`BiChat.Slash.${toConfirm()}ConfirmTitle`)} message={deletes()} confirmText={t(`BiChat.Slash.${toConfirm()}Title`)} onCancel={composer.cancelCommand} onConfirm={() => void composer.confirmCommand()}/>
     </section>);
 }
 export function ChatSession(props: ChatSessionProps) {

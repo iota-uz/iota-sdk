@@ -254,21 +254,106 @@ describe('messages queued around a command', () => {
     expect(log).toEqual(['/clear', 'новое']);
     expect(view().turns).toEqual(['новое']);
   });
-  it('go on after a command that was refused or failed', async () => {
-    // False green: the refusals must stay readable, so the last one is compared after the queue has ended.
-    const { machine, queue, agree, log, view } = await open({ clearSessionHistory: async () => { throw new Error('offline'); } });
-    queue('/clear лишнее', 'первое', '/clear', 'второе');
-    await machine.sendMessage('начало');
+  it.each(['/clear', '/compact'])('stay paused when a typed %s is cancelled', async (command) => {
+    // False green: the queue must have stopped before the command and still be able to go, so an ordinary message moves it afterwards.
+    const { machine, queue, asked, log } = await open();
+    queue('старое');
+    await machine.sendMessage(command);
+    expect(asked()).toBe(command);
+    machine.getInputSnapshot().cancelCommand();
     await vi.runAllTimersAsync();
-    expect(log).toEqual(['начало', 'первое']);
-    expect(view().error).toBe('BiChat.Slash.ErrorNoArguments');
-    machine.getInputSnapshot().setMessage('Черновик');
+    expect(log).toEqual([]);
+    await machine.sendMessage('новое');
+    await vi.runAllTimersAsync();
+    expect(log).toEqual(['новое', 'старое']);
+  });
+  it('stay paused after a typed /compact', async () => {
+    // False green: the command itself must have run.
+    const { machine, queue, agree, log } = await open();
+    queue('старое');
+    await machine.sendMessage('/compact');
     await agree();
     await vi.runAllTimersAsync();
-    expect(log).toEqual(['начало', 'первое', 'второе']);
-    expect(view().error).toBeTruthy();
-    expect(view().error).not.toBe('BiChat.Slash.ErrorNoArguments');
-    expect(machine.getInputSnapshot().message).toBe('Черновик');
+    expect(log).toEqual(['/compact']);
+    expect(machine.getInputSnapshot().messageQueue).toHaveLength(1);
+  });
+  it.each([
+    ['has extra words', ['/clear лишнее', 'после'], {}, 'BiChat.Slash.ErrorNoArguments'],
+    ['is unknown', ['/стереть', 'после'], {}, 'BiChat.Slash.ErrorUnknownCommand'],
+    ['meets a new answer', ['/clear', 'после'], {}, 'BiChat.Slash.ErrorNewAnswer'],
+    ['/clear fails', ['/clear', 'после'], { clearSessionHistory: async () => { throw new Error('offline'); } }, /./],
+    ['/compact fails', ['/compact', 'после'], { compactSessionHistory: async () => { throw new Error('offline'); } }, /./],
+  ])('wait in sight when the command before them %s', async (reason, items, overrides, error) => {
+    // False green: the command must have been reached, so its own error is compared.
+    const { machine, queue, asked, agree, log, chats, view } = await open(overrides);
+    queue(...items);
+    await machine.sendMessage('начало');
+    await vi.runAllTimersAsync();
+    if (reason === 'meets a new answer') chats.s1.push(turn('s1', 'fresh'));
+    if (asked()) await agree();
+    await vi.runAllTimersAsync();
+    expect(log).toEqual(['начало']);
+    expect(view().error).toMatch(error);
+    expect(machine.getInputSnapshot().messageQueue.map((item) => item.content)).toEqual(['после']);
+  });
+  it.each([
+    ['fails', new Error('offline'), 1],
+    ['is stopped', new DOMException('stopped', 'AbortError'), 1],
+    ['is ready', undefined, 0],
+  ])('follow the summary of a queued /compact only when it %s', async (_, outcome, waiting) => {
+    // False green: the three outcomes share every step but the last, and one of them sends.
+    const { machine, queue, agree, log } = await open({ resumeStream: async () => { if (outcome) throw outcome; } });
+    queue('/compact', 'после');
+    await machine.sendMessage('начало');
+    await vi.runAllTimersAsync();
+    await agree();
+    await vi.runAllTimersAsync();
+    expect(log).toEqual(waiting ? ['начало', '/compact'] : ['начало', '/compact', 'после']);
+    expect(machine.getInputSnapshot().messageQueue).toHaveLength(waiting);
+  });
+  it('do not return to a chat cleared while another one was open', async () => {
+    // False green: the queue must be stored before the deletion ends, and what was written during it must stay.
+    const { machine, source, queue, agree } = await open();
+    const step = later<void>();
+    const clear = source.clearSessionHistory;
+    source.clearSessionHistory = async (id) => { await step.promise; return clear(id); };
+    queue('старое');
+    await machine.sendMessage('/clear');
+    const done = agree();
+    queue('новое');
+    await settle();
+    machine.setSessionId('s2');
+    await settle();
+    expect(sessionStorage.getItem('bichat.queue.s1')).toContain('старое');
+    step.resolve();
+    await done;
+    machine.setSessionId('s1');
+    await settle();
+    expect(machine.getInputSnapshot().messageQueue.map((item) => item.content)).toEqual(['новое']);
+  });
+  it('are named before a typed /clear deletes them', async () => {
+    // False green: a message that stands after a queued command stays, so it must not be named.
+    const { machine, queue } = await open();
+    queue('старое');
+    await machine.sendMessage('/clear');
+    expect(machine.getInputSnapshot().queuedBeforeCommand.map((item) => item.content)).toEqual(['старое']);
+    machine.getInputSnapshot().cancelCommand();
+    machine.getInputSnapshot().removeQueueItem(0);
+    queue('/clear', 'после');
+    await machine.sendMessage('начало');
+    await vi.runAllTimersAsync();
+    expect(machine.getInputSnapshot()).toMatchObject({ commandToConfirm: '/clear', queuedBeforeCommand: [] });
+  });
+  it('go on after a queued /debug', async () => {
+    // False green: without the permission the command is refused, so the debug mode must be on.
+    window.__APPLET_CONTEXT__ = { extensions: { debug: { allowed: true } } } as never;
+    const { machine, queue, log } = await open();
+    delete (window as { __APPLET_CONTEXT__?: unknown }).__APPLET_CONTEXT__;
+    queue('/debug', 'после');
+    await machine.sendMessage('начало');
+    await vi.runAllTimersAsync();
+    expect(machine.getSessionSnapshot().debugMode).toBe(true);
+    expect(log).toEqual(['начало', 'после']);
   });
   it('do not touch the text being typed when one of them fails', async () => {
     // False green: the queued message must really fail, so its error is required.
@@ -292,19 +377,35 @@ describe('messages queued around a command', () => {
     await agree();
     expect(view().turns).toEqual([]);
   });
-  it('wait for the answer from another tab that stopped the command', async () => {
-    // False green: the message must not be sent while that answer is written.
-    const { machine, source, queue, agree, log } = await open();
+  it('wait on when the answer from another tab that stopped the command has ended', async () => {
+    // False green: the end of that answer must have been noticed.
+    const { machine, source, queue, agree, log, view } = await open();
     queue('/clear', 'после');
     await machine.sendMessage('начало');
     await vi.advanceTimersByTimeAsync(10);
     source.getStreamStatus.mockImplementation(async () => ({ active: true, runId: 'another-tab' }));
     await agree();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(log).toEqual(['начало']);
+    expect(view().working).toBe(true);
     source.getStreamStatus.mockImplementation(async () => ({ active: false }));
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(log).toEqual(['начало', 'после']);
+    expect(view().working).toBe(false);
+    expect(log).toEqual(['начало']);
+    expect(machine.getInputSnapshot().messageQueue).toHaveLength(1);
+  });
+  it.each([['is ready', 'summary', ['начало', '/compact', 'после']], ['was lost', 'one', ['начало', '/compact']]])('follow a summary read by polling when it %s', async (_, last, sent) => {
+    // False green: the stream must have broken, so nothing may be sent before the polling ends.
+    const { machine, source, queue, agree, log, chats, view } = await open({ resumeStream: async (_id: string, _run: string, onChunk: (chunk: StreamChunk) => void) => { onChunk({ type: 'error', error: 'offline', errorSource: 'transport' } as StreamChunk); } });
+    queue('/compact', 'после');
+    await machine.sendMessage('начало');
+    await vi.advanceTimersByTimeAsync(10);
+    source.getStreamStatus.mockImplementationOnce(async () => ({ active: false })).mockImplementation(async () => ({ active: true, runId: 'compact-run' }));
+    await agree();
+    expect(view().working).toBe(true);
+    expect(log).toEqual(['начало', '/compact']);
+    chats.s1 = last === 'summary' ? [turn('s1', 'summary')] : [{ ...turn('s1', 'one'), assistantTurn: undefined } as ConversationTurn];
+    source.getStreamStatus.mockImplementation(async () => ({ active: false }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(log).toEqual(sent);
   });
 });
 describe('a chat created by its first message', () => {

@@ -505,6 +505,28 @@ test('/compact asks before it replaces the chat', async ({ page }) => {
  await expect.poll(ran).toEqual(['compact']);
 });
 
+test('/clear says that unsent messages are deleted too', async ({ page }) => {
+ // False green: a text that is always there says nothing, so /compact and an empty queue must not show it.
+ await page.goto('/gallery.html?screen=chat');
+ const input = page.getByTestId('bichat-message-input');
+ const dialog = page.getByRole('dialog');
+ const ask = async (command: string, named: boolean) => {
+  await input.fill(command);
+  await input.press('Enter');
+  await expect(dialog).toContainText(command === '/clear' ? 'без возможности восстановления' : 'Вернуть их будет нельзя');
+  await expect(dialog.getByText('Неотправленные сообщения из очереди тоже удалятся')).toHaveCount(named ? 1 : 0);
+  await dialog.getByRole('button', { name: 'Отмена' }).click();
+  await expect(dialog).toHaveCount(0);
+ };
+ await ask('/clear', false);
+ await page.evaluate(() => sessionStorage.setItem('bichat.queue.s1', JSON.stringify([{ content: 'Старое сообщение', attachments: [] }])));
+ await page.reload();
+ await expect(page.getByText('Старое сообщение')).toBeVisible();
+ await ask('/clear', true);
+ await ask('/compact', false);
+ await expect(page.getByText('Старое сообщение')).toBeVisible();
+});
+
 test('/clear and /compact wait for an answer from another tab', async ({ page }) => {
  // False green: the commands could be broken everywhere, so the tests above open the same dialog in a free chat.
  await page.goto('/gallery.html?screen=chat&mode=working');

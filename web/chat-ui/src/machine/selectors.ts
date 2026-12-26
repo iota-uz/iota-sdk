@@ -77,6 +77,7 @@ export function deriveInputSnapshot(state: ChatMachineState, methods: Pick<Input
         inputError: state.input.inputError,
         messageQueue: state.input.messageQueue,
         commandToConfirm: state.input.commandToConfirm,
+        queuedBeforeCommand: state.input.queuedBeforeCommand,
         ...methods,
     };
 }

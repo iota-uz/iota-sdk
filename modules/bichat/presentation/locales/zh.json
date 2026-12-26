@@ -607,6 +607,7 @@
     "Slash": {
       "CommandsList": "命令",
       "ClearDescription": "永久删除此聊天中的所有消息和文件。",
+      "ClearQueueDescription": "队列中未发送的消息也会被删除。",
       "DebugDescription": "显示或隐藏请求步骤和令牌用量。",
       "CompactDescription": "用简短摘要永久替换消息，并删除聊天中的文件。",
       "NoMatches": "无匹配命令",

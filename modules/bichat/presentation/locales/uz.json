@@ -607,6 +607,7 @@
     "Slash": {
       "CommandsList": "Buyruqlar",
       "ClearDescription": "Bu suhbatdagi barcha xabar va fayllar butunlay o'chiriladi.",
+      "ClearQueueDescription": "Navbatdagi yuborilmagan xabarlar ham o'chiriladi.",
       "DebugDescription": "So'rov bosqichlari va tokenlar sarfini ko'rsatadi yoki yashiradi.",
       "CompactDescription": "Yozishmalar o'rniga ularning qisqacha mazmuni qoladi, suhbat fayllari o'chiriladi. Ularni qaytarib bo'lmaydi.",
       "NoMatches": "Mos buyruqlar topilmadi",

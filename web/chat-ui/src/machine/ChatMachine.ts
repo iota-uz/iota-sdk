@@ -88,8 +88,6 @@ export class ChatMachine {
     private abortController: AbortController | null = null;
     private stopRequest: Promise<void> | undefined;
     private lastSendAttempt: LastSendAttempt | null = null;
-    /** What the queue held when the reader typed the command that now waits for a confirmation. */
-    private queuedBeforeCommand: QueuedMessage[] = [];
     /** Prevents fetchSession effect from clobbering state while stream is active. */
     private sendingSessionId: string | null = null;
     /**
@@ -200,6 +198,7 @@ export class ChatMachine {
                 inputError: null,
                 messageQueue: [],
                 commandToConfirm: null,
+                queuedBeforeCommand: [],
             },
         };
         // Bind all public methods once (stable references)
@@ -708,7 +707,6 @@ export class ChatMachine {
                             this._setTurnsFromFetch(result.turns, result.pendingQuestion ?? null);
                             this._announceShownOutcome(sessionId);
                             onRecovered?.();
-                            this._drainQueueIfReady(epoch);
                         }
                     })
                         .catch((err) => {
@@ -810,7 +808,7 @@ export class ChatMachine {
             }
         }
     }
-    private async _resumeAcceptedRunOrPoll(sessionId: string, runId: string): Promise<void> {
+    private async _resumeAcceptedRunOrPoll(sessionId: string, runId: string, onSuccess?: () => void): Promise<void> {
         setRunMarker(sessionId, runId);
         const epoch = this.viewEpoch;
         const previousAnswers = new Set(this.state.messaging.turns.map((turn) => turn.assistantTurn?.id));
@@ -825,10 +823,12 @@ export class ChatMachine {
                     streamError: null,
                     streamErrorRetryable: false,
                 });
+                onSuccess?.();
             }
         };
         try {
             await this._runResumeStream(sessionId, runId);
+            onSuccess?.();
         }
         catch (err) {
             if (this.disposed || !this._isCurrentEpoch(epoch)) {
@@ -986,7 +986,10 @@ export class ChatMachine {
                     console.error("Failed to refresh session for debug mode:", err);
                 }
             }
-            if (!queued && this._isCurrentEpoch(epoch)) {
+            if (queued) {
+                this._drainQueueIfReady(epoch);
+            }
+            else if (this._isCurrentEpoch(epoch)) {
                 this._updateInput({ message: "" });
             }
             return;
@@ -1002,8 +1005,9 @@ export class ChatMachine {
                 return;
             }
             // Typed, picked, queued or sent by the host: every way ends here, so the question is asked here.
-            this.queuedBeforeCommand = queued ? [] : this.state.input.messageQueue;
-            this._updateInput({ ...(queued ? {} : { message: "" }), commandToConfirm: command.name });
+            this._updateInput(queued
+                ? { commandToConfirm: command.name, queuedBeforeCommand: [] }
+                : { message: "", commandToConfirm: command.name, queuedBeforeCommand: this.state.input.messageQueue });
             return;
         }
         this._updateInput({ inputError: "BiChat.Slash.ErrorUnknownCommand" });
@@ -1295,12 +1299,21 @@ export class ChatMachine {
      */
     private _cancelCommand(): void {
         this._updateInput({ commandToConfirm: null });
-        this._drainQueueIfReady(this.viewEpoch);
+        this._continueQueueAfterCommand(this.viewEpoch);
     }
-    /** The chat is no longer the one the reader was asked about: nothing is deleted, and they are told why. */
+    /** A queue that already stood when the command was typed (after an error, a stop or a reload) goes on standing. */
+    private _continueQueueAfterCommand(epoch: number): void {
+        const { messageQueue, queuedBeforeCommand } = this.state.input;
+        if (!messageQueue.some((message) => queuedBeforeCommand.includes(message))) {
+            this._drainQueueIfReady(epoch);
+        }
+    }
+    /**
+     * The chat is no longer the one the reader was asked about: nothing is deleted, and they are told why.
+     * The queue stops here, as after any failed command: what follows was written for the changed chat.
+     */
     private _refuseCommand(reason: string): void {
         this._updateInput({ commandToConfirm: null, inputError: reason });
-        this._drainQueueIfReady(this.viewEpoch);
     }
     private async _confirmCommand(): Promise<void> {
         const sessionId = this.state.session.currentSessionId;
@@ -1309,11 +1322,12 @@ export class ChatMachine {
             return;
         }
         const epoch = this.viewEpoch;
+        let done = false;
         this._updateInput({ commandToConfirm: null, inputError: null });
         this._updateMessaging({ loading: true, isCompacting: command === "/compact", streamingContent: "" });
         try {
             if (await this._isHistoryAsShown(sessionId, epoch)) {
-                await (command === "/clear" ? this._clearHistory(sessionId, epoch) : this._compactHistory(sessionId, epoch));
+                done = await (command === "/clear" ? this._clearHistory(sessionId, epoch) : this._compactHistory(sessionId, epoch));
             }
         }
         catch (err) {
@@ -1325,7 +1339,9 @@ export class ChatMachine {
         finally {
             if (this._isCurrentEpoch(epoch)) {
                 this._updateMessaging({ isCompacting: false, loading: false, isStreaming: false });
-                this._drainQueueIfReady(epoch);
+                if (done) {
+                    this._continueQueueAfterCommand(epoch);
+                }
             }
         }
     }
@@ -1363,10 +1379,11 @@ export class ChatMachine {
         return turns.some((turn) => turn.assistantTurn && !shown.has(answer(turn))) ||
             Boolean(pendingQuestion && pendingQuestion.id !== this.state.messaging.pendingQuestion?.id);
     }
-    private async _compactHistory(sessionId: string, epoch: number): Promise<void> {
+    /** True when the summary is ready. A summary that is still awaited by polling continues the queue itself. */
+    private async _compactHistory(sessionId: string, epoch: number): Promise<boolean> {
         const accepted = await this.dataSource.compactSessionHistory(sessionId);
         if (!this._isCurrentEpoch(epoch)) {
-            return;
+            return false;
         }
         if (!accepted.runId) {
             throw new Error("Async compaction run metadata is missing");
@@ -1377,21 +1394,38 @@ export class ChatMachine {
             ], null),
             pendingQuestion: null,
         });
-        await this._resumeAcceptedRunOrPoll(sessionId, accepted.runId);
-        if (this._isCurrentEpoch(epoch) && !this.state.messaging.generationInProgress) {
+        let ready = false;
+        let polling = false;
+        await this._resumeAcceptedRunOrPoll(sessionId, accepted.runId, () => {
+            ready = true;
+            if (polling) {
+                this._continueQueueAfterCommand(epoch);
+            }
+        });
+        if (!this._isCurrentEpoch(epoch)) {
+            return false;
+        }
+        polling = this.state.messaging.generationInProgress;
+        if (!polling) {
             await this._showNewHistory(sessionId, epoch);
         }
+        return ready;
     }
-    private async _clearHistory(sessionId: string, epoch: number): Promise<void> {
+    private async _clearHistory(sessionId: string, epoch: number): Promise<boolean> {
+        const { queuedBeforeCommand } = this.state.input;
         await this.dataSource.clearSessionHistory(sessionId);
-        if (!this._isCurrentEpoch(epoch)) {
-            return;
+        // Messages left in the queue before the command belong to the deleted conversation, also when the reader has left it.
+        if (this.state.session.currentSessionId === sessionId) {
+            this._updateInput({ messageQueue: withoutMessages(this.state.input.messageQueue, queuedBeforeCommand) });
         }
-        // Messages left in the queue before the command belong to the deleted conversation.
-        this._updateInput({
-            messageQueue: this.state.input.messageQueue.filter((message) => !this.queuedBeforeCommand.includes(message)),
-        });
+        else {
+            saveQueue(sessionId, withoutMessages(loadQueue(sessionId), queuedBeforeCommand));
+        }
+        if (!this._isCurrentEpoch(epoch)) {
+            return false;
+        }
         await this._showNewHistory(sessionId, epoch);
+        return true;
     }
     private async _showNewHistory(sessionId: string, epoch: number): Promise<void> {
         const result = await this.dataSource.fetchSession(sessionId);
@@ -1425,7 +1459,6 @@ export class ChatMachine {
         }
         const trimmedContent = content.trim();
         if (trimmedContent.startsWith("/")) {
-            const epoch = this.viewEpoch;
             const command = parseSlashCommand(content);
             if (!command || (command.name === "/debug" && !this.state.session.debugAllowed)) {
                 this._updateInput({ inputError: "BiChat.Slash.ErrorUnknownCommand" });
@@ -1435,9 +1468,6 @@ export class ChatMachine {
             }
             else {
                 await this._executeSlashCommand(command, queued);
-            }
-            if (queued) {
-                this._drainQueueIfReady(epoch);
             }
             return;
         }
@@ -1930,6 +1960,17 @@ export class ChatMachine {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+/** Compared by content: a queue read from the storage holds other objects. */
+function withoutMessages(queue: QueuedMessage[], removed: QueuedMessage[]): QueuedMessage[] {
+    const left = removed.map((message) => JSON.stringify(message));
+    return queue.filter((message) => {
+        const index = left.indexOf(JSON.stringify(message));
+        if (index >= 0) {
+            left.splice(index, 1);
+        }
+        return index < 0;
+    });
+}
 function sessionDebugUsageEqual(a: SessionDebugUsage | null, b: SessionDebugUsage): boolean {
     if (!a) {
         return false;

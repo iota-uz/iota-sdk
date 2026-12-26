@@ -766,6 +766,8 @@ export interface ChatInputStateValue {
     updateQueueItem: (index: number, content: string) => void;
     /** A command that deletes messages was entered and waits for confirmCommand or cancelCommand. ChatSession asks the reader itself. */
     commandToConfirm: ConfirmedCommand | null;
+    /** What the queue held when commandToConfirm was typed. `/clear` deletes these messages too; empty for a command that came from the queue. */
+    queuedBeforeCommand: QueuedMessage[];
     confirmCommand: () => Promise<void>;
     cancelCommand: () => void;
 }

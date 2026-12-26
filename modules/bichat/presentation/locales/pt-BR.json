@@ -607,6 +607,7 @@
     "Slash": {
       "CommandsList": "Comandos",
       "ClearDescription": "Exclui permanentemente todas as mensagens e arquivos deste chat.",
+      "ClearQueueDescription": "As mensagens não enviadas da fila também serão excluídas.",
       "DebugDescription": "Mostra ou oculta as etapas da consulta e o uso de tokens.",
       "CompactDescription": "Substitui permanentemente as mensagens por um breve resumo e exclui os arquivos do chat.",
       "NoMatches": "Nenhum comando correspondente",
