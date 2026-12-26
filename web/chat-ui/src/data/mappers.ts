@@ -1028,10 +1028,11 @@ export function attachArtifactsToTurns(turns: ConversationTurn[], artifacts: Ses
         const key = dedupeKey(tableData);
         if (existing.some((t) => dedupeKey(t) === key)) {
             // Links and figures go by the place of a row, so the same query with other rows is not the same table.
-            const shown = existing.findIndex((t) => dedupeKey(t) === key && (!t.artifactId || t.artifactId === raw.id) && sameRows(t.rows, tableData.rows));
+            const same = existing.filter((t) => dedupeKey(t) === key && (!t.artifactId || t.artifactId === raw.id) && sameRows(t.rows, tableData.rows));
+            const shown = same.find((t) => t.rows.length === tableData.rows.length) ?? same[0];
             // The tool call has the export, the stored table has what this reader may open.
             const { artifactId, recordLinks, recordUrls, recordFigures } = tableData;
-            assistantTurn.renderTables = existing.map((t, i) => i === shown ? { ...t, artifactId, recordLinks, recordUrls, recordFigures } : t);
+            assistantTurn.renderTables = existing.map((t) => same.includes(t) && t.rows.length === shown.rows.length ? { ...t, artifactId, recordLinks, recordUrls, recordFigures } : t);
             continue;
         }
         assistantTurn.renderTables = [...existing, cloneRenderTableData(tableData)];

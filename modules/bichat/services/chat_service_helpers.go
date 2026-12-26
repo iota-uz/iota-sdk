@@ -3,8 +3,11 @@ package services
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"mime"
 	"net/url"
 	"path"
@@ -150,6 +153,18 @@ func toolArtifactDedupeKey(artifact types.ToolArtifact) string {
 	}
 	if len(parts[0]) == 0 && len(parts[1]) == 0 && len(parts[2]) == 0 {
 		return ""
+	}
+	if parts[2] == "" {
+		// Tables and charts have no file: two of them under one title are told
+		// apart by what they hold. A repeated call makes a new export file of the
+		// same table, so the file is not compared.
+		held := maps.Clone(artifact.Metadata)
+		delete(held, "export")
+		content, err := json.Marshal(held)
+		if err != nil {
+			content = fmt.Append(nil, held)
+		}
+		parts[2] = fmt.Sprintf("%x", sha256.Sum256(content))
 	}
 	return strings.Join(parts, "|")
 }

@@ -204,4 +204,13 @@ describe('attachArtifactsToTurns table artifacts', () => {
       expect(table.recordUrls?.number ?? []).toEqual(table.rows.map(([number]) => `/p/${String(number).slice(2)}`));
     expect(tables.length).toBeGreaterThan(0);
   });
+
+  it('gives both cards of a call made twice the links of the one table that is stored', () => {
+    // False green with one call: the second card is the one that used to stay without links.
+    const call = (id: string) => ({ id, name: 'render_table', arguments: '{}', result: JSON.stringify({ query: 'SELECT 1', columns: ['number'], headers: ['No'], rows: [['P-1']], total_rows: 1 }) });
+    const turns = [{ id: 't', sessionId: 's', createdAt: '', userTurn: { id: 'u', content: '', attachments: [], createdAt: '' }, assistantTurn: { id: 'a', role: MessageRole.Assistant, content: '', citations: [], artifacts: [], codeOutputs: [], lifecycle: 'complete', createdAt: '', toolCalls: [call('c1'), call('c2')] } }] as unknown as ConversationTurn[];
+    const stored: SessionArtifact = { id: 'art-1', sessionId: 's', messageId: 'a', type: 'table', name: 'T', sizeBytes: 0, createdAt: '', metadata: { query: 'SELECT 1', columns: ['number'], rows: [['P-1']], record_urls: { number: ['/p/1'] } } };
+    const tables = attachArtifactsToTurns(turns, [stored])[0].assistantTurn!.renderTables!;
+    expect(tables.map((table) => table.recordUrls?.number)).toEqual(tables.map(() => ['/p/1']));
+  });
 });
