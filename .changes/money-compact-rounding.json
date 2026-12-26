@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"money compact formatting moves to the next unit when rounding reaches 1000, so 999,999.99 shows as 1M instead of 1000K."}
