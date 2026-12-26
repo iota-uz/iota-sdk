@@ -444,7 +444,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-btn:hover { background-color: var(--bichat-color-hover); }
 .bichat-btn:active, .bichat-btn[aria-expanded="true"], .bichat-btn[aria-pressed="true"] { background-color: var(--bichat-color-active); }
 .bichat-btn--primary { background-color: var(--bichat-color-accent); color: #ffffff; }
-.bichat-btn--primary:hover, .bichat-btn--primary:active { background-color: var(--bichat-color-accent-hover); }
+.bichat-btn--primary:is(:hover, :active, [aria-expanded="true"]) { background-color: var(--bichat-color-accent-hover); }
 .bichat-btn--secondary { border-color: var(--bichat-color-border); background-color: var(--bichat-color-surface); }
 .bichat-btn--secondary:hover { background-color: var(--bichat-color-surface); background-image: linear-gradient(var(--bichat-color-hover), var(--bichat-color-hover)); }
 .bichat-btn--toolbar { min-width: 0; min-height: 2rem; padding-inline: 0.5rem; font-weight: 400; }
