@@ -54,7 +54,7 @@ func DashboardSkeleton(spec lens.DashboardSpec) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if strings.TrimSpace(row.Heading) != "" {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<div class=\"lens-skeleton-heading\"><span class=\"lens-shimmer lens-shimmer-label\" style=\"width:8rem\"></span> <span class=\"lens-skeleton-heading-rule\"></span></div>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<div class=\"lens-skeleton-heading\"><span class=\"lens-shimmer lens-shimmer-label\" style=\"width:8rem\"></span></div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -110,7 +110,7 @@ func dashboardSkeletonPanel(spec panel.Spec) templ.Component {
 		var templ_7745c5c3_Var3 string
 		templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.SanitizeStyleAttributeValues(skeletonSpanStyle(spec.Span))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/lens/render/solid/skeleton.templ`, Line: 45, Col: 65}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/lens/render/solid/skeleton.templ`, Line: 44, Col: 65}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 		if templ_7745c5c3_Err != nil {

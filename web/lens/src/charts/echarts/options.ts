@@ -1,5 +1,5 @@
 import type { EChartsOption } from 'echarts'
-import { compactChartLabelWidth, hideOutsidePieLabels } from '../../breakpoints'
+import { compactChartLabelWidth, hideOutsidePieLabels, namesSlicesOutside, stackedBarLabelWidth } from '../../breakpoints'
 import type { GeoJSONFeature, Presentation } from '../../contract'
 import { isVisualRegression } from '../../visualRegression'
 import { radialNodeKey, type ChartInput } from '../adapter'
@@ -11,6 +11,7 @@ import { measureTextWidth } from '../text'
 import type { EChartsTheme } from './theme'
 import { tooltipActionFooter, tooltipChrome, tooltipCopyButton } from './tooltip'
 import { buildDistributionOption, type DistributionInput } from './distributions'
+import { dateFormat } from '../../runtime/intl'
 
 type ChartValue = number | '-'
 
@@ -300,6 +301,10 @@ function baseOption(theme: EChartsTheme): EChartsOption {
     backgroundColor: 'transparent',
     color: theme.colors,
     textStyle: { color: theme.text, fontFamily: theme.fontFamily },
+    // Dates are written in UTC, so ticks are placed in it too: a tick on the
+    // reader's own midnight east of Greenwich falls in the previous UTC day, and
+    // the axis printed «Jan» under February's point.
+    useUTC: true,
   }
 }
 
@@ -668,12 +673,27 @@ export function donutSliceLabel(params: unknown, input: ChartInput): string {
   return `${text(record.name)}\n${value} · ${formattedShare}`
 }
 
+const dayMs = 86_400_000
+
+/**
+ * The closest two ticks may stand without printing one name twice: a month name
+ * on a fortnightly tick reads «Jan, Jan, Feb, Feb». Read off the labels
+ * themselves, because the field's format decides whether they name a day, a
+ * month or a year.
+ */
+function timeLabelStep(label: (value: number) => string): number | undefined {
+  const start = Date.UTC(2026, 0, 1)
+  // Half a day and a bit: a clock reads differently, on twelve hours or on twenty-four.
+  if (label(start) !== label(start + dayMs) || label(start) !== label(start + 0.55 * dayMs)) return undefined
+  return label(start) === label(Date.UTC(2026, 1, 1)) ? 365 * dayMs : 28 * dayMs
+}
+
 function timeLabel(input: ChartInput, field: string, value: number): string {
   const formatted = input.format(field, value)
   if (input.categoryFormatDefined) return formatted
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return formatted
-  return new Intl.DateTimeFormat(input.locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date)
+  return dateFormat(input.locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date)
 }
 
 /**
@@ -754,7 +774,10 @@ function pieOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
   const fill = input.presentation?.fill === true
   const sliceLabels = input.presentation?.sliceLabels
   const insideLabels = sliceLabels === 'percent' || sliceLabels === 'label'
-  const hideOutsideLabels = hideOutsidePieLabels(input.kind, input.viewportWidth, sliceLabels)
+  // A legend names every slice with its amount and share. Leader lines beside it
+  // would say the same again and take the room from the ring.
+  const hideOutsideLabels = (input.legendNamesSlices ?? hideOutsidePieLabels(input.kind, input.viewportWidth, sliceLabels))
+    || (input.presentation?.legend === 'below' && namesSlicesOutside(input.kind, sliceLabels))
   // Shares are resolved here, once, against the authoritative total — not left
   // to ECharts' `params.percent`, which can only ever normalize the rows it was
   // handed and so drifts as soon as anything is collapsed or hidden.
@@ -769,8 +792,8 @@ function pieOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
   // «Pa…» on every panel under ~1100px. Labels outside therefore buy their room
   // from the ring, once, instead of being truncated to fit what is left.
   const radius: [string, string] = donut
-    ? (fill ? ['54%', '92%'] : insideLabels ? ['50%', '82%'] : ['40%', '64%'])
-    : (fill ? ['0%', '92%'] : insideLabels ? ['0%', '82%'] : ['0%', '64%'])
+    ? (fill ? ['54%', '92%'] : insideLabels ? ['50%', '82%'] : hideOutsideLabels ? ['60%', '90%'] : ['40%', '64%'])
+    : (fill ? ['0%', '92%'] : insideLabels ? ['0%', '82%'] : hideOutsideLabels ? ['0%', '90%'] : ['0%', '64%'])
   const geometry: RingGeometry | undefined = input.viewportWidth
     ? {
       plotWidth: input.viewportWidth,
@@ -799,7 +822,10 @@ function pieOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
   const total = partitionTotal(points, input.frame.total)
   return {
     ...baseOption(theme),
-    graphic: donut ? partitionTotalGraphic(input, theme, total) : undefined,
+    // Nothing measured is still an answer: the ring of zeros names its zero.
+    graphic: donut
+      ? partitionTotalGraphic(input, theme, total ?? (points.some((point) => typeof point.value === 'number') ? 0 : undefined))
+      : undefined,
     tooltip: {
       trigger: 'item',
       ...tooltipChrome(theme),
@@ -822,10 +848,15 @@ function pieOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
       label: hideOutsideLabels ? { show: false } : label,
       labelLine: insideLabels || hideOutsideLabels ? { show: false } : { lineStyle: { color: theme.border } },
       ...compositionFocus(theme),
-      data: points.map((point, index) => {
+      // A ring divides a positive whole. A zero takes no part of it and a
+      // negative cannot, and ECharts still gave each an arc: two zeros drew two
+      // equal halves. They stay in the legend and in the data equivalent.
+      emptyCircleStyle: { color: theme.divider },
+      data: points.flatMap((point, index) => {
+        if (typeof point.value === 'number' && point.value <= 0) return []
         const item = dataItem(point, input, theme)
         const fill = pointColor(point, index, theme, input.rowColor)
-        return {
+        return [{
           ...item,
           name: point.category,
           share: shares[index],
@@ -836,7 +867,7 @@ function pieOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
             ...item.itemStyle,
             color: fill,
           },
-        }
+        }]
       }),
     }],
   }
@@ -1203,6 +1234,23 @@ export function clampedValueBounds(
   }
 }
 
+/**
+ * The end of an axis that values barely reach past zero.
+ *
+ * One small refund among payments of billions made the axis open a whole step
+ * below zero, and a sixth of the plot went to a bar nobody can see. The axis
+ * keeps just enough room there for the mark; `undefined` when the values are
+ * all on one side, or honestly on both.
+ */
+export function slightBound(values: readonly number[]): { min?: number; max?: number } | undefined {
+  const lowest = values.reduce((least, value) => Math.min(least, value), 0)
+  const highest = values.reduce((most, value) => Math.max(most, value), 0)
+  if (lowest === 0 || highest === 0) return undefined
+  if (-lowest < highest * slightShare) return { min: Math.min(lowest, -highest * slightRoom) }
+  if (highest < -lowest * slightShare) return { max: Math.max(highest, -lowest * slightRoom) }
+  return undefined
+}
+
 /** Every finite number in one frame column. */
 function columnValues(input: ChartInput, field: string | undefined): number[] {
   const index = columnIndex(input, field)
@@ -1268,6 +1316,13 @@ export function annotationsAtAxisValue(input: ChartInput, raw: unknown): string[
  */
 const maximumBarWidth = 96
 
+/** Values under this share of the opposite extreme are slight; the axis gives them at least `slightRoom`. */
+const slightShare = 0.05
+const slightRoom = 0.02
+
+/** The shortest a non-zero bar is drawn, in px: enough to be seen, too little to be read as a size. */
+const minimumBarLength = 2
+
 /**
  * Clear space between two neighbouring categories, as a share of the slot.
  *
@@ -1290,6 +1345,12 @@ const barCategoryGap = '28%'
 export const maximumLabelledMarks = 12
 
 /**
+ * A horizontal bar has its row to itself, so its value never meets a
+ * neighbour's; the limit is how many rows the plot grows to hold.
+ */
+export const maximumLabelledRows = 40
+
+/**
  * Whether this panel prints its values on the marks.
  *
  * Data labels are a producer-owned, explicit presentation decision. Runtime
@@ -1304,12 +1365,20 @@ export function shouldPrintDataLabels(options: {
   isBar: boolean
   stacked: boolean
   markCount: number
+  horizontal?: boolean
 }): boolean {
   // A stacked segment is bounded by its neighbours, not by the plot; its label
   // has nowhere to go but on top of the segment above it.
   if (options.stacked) return options.explicit === true
-  return options.explicit === true && options.markCount <= maximumLabelledMarks
+  return options.explicit === true && options.markCount <= (options.horizontal ? maximumLabelledRows : maximumLabelledMarks)
 }
+
+/** Room one tick label may claim: a long name is cut by the next tick, not given the axis. */
+const widestTickSlot = 80
+const narrowestTickSlot = 36
+const tickLabelGap = 10
+/** What the value axis and the plot's own insets take from the box. */
+const valueAxisAllowance = 72
 
 /**
  * The stride at which a category axis prints its ticks.
@@ -1318,11 +1387,13 @@ export function shouldPrintDataLabels(options: {
  * stacked over the same quarters — the premium bars and the ratio line beneath
  * them — labelled every third quarter and every second one respectively, and
  * could not be read against each other at all. Deriving the stride from the
- * category count and available width keeps equally sized panels on the same
- * domain aligned while leaving room for month/year labels on mobile.
+ * category count, its longest name and the width keeps equally sized panels on
+ * the same domain aligned while leaving room for month/year labels on mobile.
  */
-export function categoryTickBudget(plotWidth: number | undefined): number {
-  return plotWidth === undefined ? 8 : Math.max(1, Math.min(8, Math.floor((plotWidth - 96) / 80)))
+export function categoryTickBudget(plotWidth: number | undefined, longestLabel = widestTickSlot): number {
+  if (plotWidth === undefined) return 8
+  const slot = Math.max(narrowestTickSlot, Math.min(widestTickSlot, longestLabel + tickLabelGap))
+  return Math.max(1, Math.min(12, Math.round((plotWidth - valueAxisAllowance) / slot)))
 }
 
 export function categoryTickInterval(count: number, maximumTicks = 8): number {
@@ -1359,9 +1430,6 @@ export function categoryLabelWidth(plotWidth: number | undefined): number {
 export function categoryLabelLimit(plotWidth: number | undefined): number {
   return Math.max(8, Math.round(categoryLabelWidth(plotWidth) / 6.5))
 }
-
-/** Plot width (px) at which a horizontal bar hangs its names above the bars. */
-export const stackedBarLabelWidth = 480
 
 /**
  * Whether a horizontal bar chart prints each name above its bar instead of in a
@@ -1412,6 +1480,7 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
     isBar,
     stacked,
     markCount: points.filter((point) => typeof point.value === 'number').length,
+    horizontal,
   })
   const categoryColor = (category: string, index: number) =>
     input.rowColor?.(category, index)
@@ -1458,6 +1527,10 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
   const incompleteIsLast = periodShown && !isBar && (timeAxis
     ? timestamp(period!.category) === lastTimestamp
     : categories[categories.length - 1] === period!.category)
+  // Beside a bar of billions one of thousands rounds to no pixels at all and
+  // reads as a zero. It gets a hairline instead. Stacked segments are left
+  // exact: there a floor would push every segment above it.
+  const barFloor = isBar && !stacked && !timeAxis ? minimumBarLength : 0
   const seriesData = seriesNames.map((name) => (timeAxis
     ? points
       .filter((point): point is RowPoint & { timestamp: number } => point.series === name && point.timestamp !== undefined)
@@ -1476,8 +1549,11 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
       const distributed = colorByCategory
         ? categoryColor(category, categoryIndex)
         : colorBySequence ? sequenceColor(categoryIndex, categories.length) : undefined
+      // The floor under short bars would give a zero one too, and a zero has
+      // nothing to show: its mark stays for the pointer but is not painted.
+      const unpainted = barFloor > 0 && point.value === 0 ? { color: 'transparent' } : {}
       return incompletePeriodItem(
-        distributed ? { ...item, itemStyle: { ...item.itemStyle, color: distributed } } : item,
+        { ...item, itemStyle: { ...item.itemStyle, ...(distributed ? { color: distributed } : {}), ...unpainted } },
         point,
         input,
         theme,
@@ -1489,7 +1565,8 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
     : name || undefined
   const namedLineSeries = new Set([...lineSeries].flatMap((name) => [name, currentName(name) ?? name, `${name ? `${name} · ` : ''}${input.labels?.previous ?? 'Previous'}`]))
   const labelsAbove = namesAboveBars(input, stacked || seriesNames.length > 1)
-  const aboveLimit = Math.max(12, Math.round(((input.viewportWidth ?? 0) - 32) / 6.5))
+  const aboveWidth = Math.max(80, (input.viewportWidth ?? 0) - 48)
+  const aboveLimit = Math.max(12, Math.round(aboveWidth / 6.5))
   const nameAboveLabel = () => ({
     show: true,
     // Relative to the bar's own top-left corner, so the name sits just above
@@ -1500,8 +1577,11 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
     color: theme.mutedText,
     fontSize: theme.type.sm,
     formatter: (params: { name?: string; value?: unknown }) => {
-      const label = middleEllipsis(text(params.name), aboveLimit)
-      return dataLabels ? `${label} · ${compactFormatter(tooltipValue(params.value))}` : label
+      if (!dataLabels) return fitMiddle(text(params.name), aboveWidth, aboveLimit, theme)
+      // The name gives way, never the figure after it.
+      const figure = ` · ${compactFormatter(tooltipValue(params.value))}`
+      const room = Math.max(80, aboveWidth - measureTextWidth(figure, theme.type.sm, theme.fontFamily))
+      return `${fitMiddle(text(params.name), room, Math.max(12, aboveLimit - figure.length), theme)}${figure}`
     },
   })
   const valueLabel = (index: number) => ({
@@ -1513,6 +1593,7 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
       ? (horizontal ? 'right' as const : 'top' as const)
       : (index % 2 === 0 ? 'top' as const : 'bottom' as const),
     color: theme.text,
+    fontSize: theme.type.sm,
     formatter: (params: { value?: unknown }) => compactFormatter(tooltipValue(params.value)),
   })
   const dataLabelOption = (index: number, isLine: boolean) => {
@@ -1527,6 +1608,7 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
     stack: stacked && !lineSeries.has(name) ? 'total' : undefined,
     barWidth: isBar && !lineSeries.has(name) && barWidth ? barWidth : undefined,
     barMaxWidth: isBar && !lineSeries.has(name) && !barWidth ? maximumBarWidth : undefined,
+    barMinHeight: barFloor > 0 && !lineSeries.has(name) ? barFloor : undefined,
     barCategoryGap: isBar && !lineSeries.has(name) ? (labelsAbove ? '55%' : barCategoryGap) : undefined,
     // Bar length on a logarithmic axis communicates order of magnitude, not
     // the literal value. Print that value on the mark so restoring the scale
@@ -1826,10 +1908,13 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
       axisLabel: {
         color: theme.mutedText,
         width: nameWidth,
-        formatter: (value: string) => middleEllipsis(String(value), categoryLabelLimit(input.viewportWidth)),
+        formatter: (value: string) => fitMiddle(String(value), nameWidth, categoryLabelLimit(input.viewportWidth), theme),
         overflow: 'truncate' as const,
       },
     }
+  const longestTick = horizontal ? undefined : categories.reduce((longest, name) => (
+    Math.max(longest, measureTextWidth(String(name), theme.type.base, theme.fontFamily))
+  ), 0)
   const categoryAxis = {
     type: 'category' as const,
     data: categories,
@@ -1843,12 +1928,12 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
     ...axisStyle(theme),
     // One stride for a given number of categories, so two panels over the same
     // domain print the same grid.
-    ...(horizontal ? {} : { axisLabel: { color: theme.mutedText, interval: categoryTickInterval(categories.length, categoryTickBudget(input.viewportWidth)), hideOverlap: true } }),
+    ...(horizontal ? {} : { axisLabel: { color: theme.mutedText, interval: categoryTickInterval(categories.length, categoryTickBudget(input.viewportWidth, longestTick)), hideOverlap: true } }),
     ...(annotatedTicks.size > 0 && !horizontal
       ? {
         axisLabel: {
           color: theme.mutedText,
-          interval: categoryTickInterval(categories.length, categoryTickBudget(input.viewportWidth)), hideOverlap: true,
+          interval: categoryTickInterval(categories.length, categoryTickBudget(input.viewportWidth, longestTick)), hideOverlap: true,
           formatter: (value: string) => tickLabel(String(value)),
           rich: annotatedRich,
         },
@@ -1862,6 +1947,7 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
   const temporalAxis = {
     type: 'time' as const,
     splitNumber: categoryTickBudget(input.viewportWidth),
+    minInterval: timeLabelStep((value) => timeLabel(input, categoryField, value)),
     triggerEvent: true,
     ...axisStyle(theme),
     axisLabel: {
@@ -1903,8 +1989,27 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
     const format = field ? input.fieldFormats?.[field] : undefined
     return format?.kind === 'number' && format.precision === 0
   })
-  const min = clamped?.min
-  const max = clamped?.max
+  const overlaid = markLineData.length > 0 || movingAverages.length > 0 || Boolean(regression ?? annualized ?? forecast)
+  const edge = clamped || logarithmic || stacked || overlaid ? undefined : slightBound(
+    [...numericPointValues, ...(comparisonSeries.length > 0 ? columnValues(input, input.encoding.previous) : [])],
+  )
+  const min = clamped?.min ?? edge?.min
+  const max = clamped?.max ?? edge?.max
+  // A horizontal axis has no free corner for its unit: over the last tick it
+  // sat on that tick's label. The zero carries it instead.
+  const unitOnZero = horizontal && !logarithmic && Boolean(input.valueUnit)
+  // A labelled row prints its value past the bar's end, and the longest bar
+  // ends at the plot's edge.
+  const rowLabelRoom = 16 + Math.ceil(numericPointValues.reduce(
+    (widest, value) => Math.max(widest, measureTextWidth(compactFormatter(value), theme.type.sm, theme.fontFamily)), 0,
+  ))
+  // Names beside horizontal bars and values past them are taken out of the
+  // width the ticks have to share.
+  const besideBars = horizontal && !labelsAbove
+  const valueAxisWidth = input.viewportWidth === undefined
+    ? undefined
+    : input.viewportWidth - (besideBars ? nameWidth + (dataLabels ? rowLabelRoom : 0) : 0)
+  const tickFormatter = axisValueFormatter(input)
   // The ticks dropped the currency so that eight gridlines would not repeat it;
   // nothing was ever given it in exchange, which is how a revenue axis came to
   // read «35 млн» with the unit findable only by hovering a mark. It is stated
@@ -1914,12 +2019,12 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
     show: points.some((point) => typeof point.value === 'number' && point.value !== 0),
     logBase: logarithmic ? (input.valueAxis?.logBase || 10) : undefined,
     minInterval: integerTicks ? 1 : undefined,
-    min: integerTicks && min !== undefined ? Math.floor(min) : min,
-    max: logMaximum ?? (integerTicks && max !== undefined ? Math.ceil(max) : max),
+    min: integerTicks && min !== undefined && !edge ? Math.floor(min) : min,
+    max: logMaximum ?? (integerTicks && max !== undefined && !edge ? Math.ceil(max) : max),
     // A phone-width plot holds three labelled ticks, not five: the default
     // split printed labels that overlapped and `hideOverlap` then kept two.
-    ...(!logarithmic && input.viewportWidth ? { splitNumber: Math.max(2, Math.min(5, Math.floor(input.viewportWidth / 96))) } : {}),
-    ...(input.valueUnit
+    ...(!logarithmic && valueAxisWidth ? { splitNumber: Math.max(2, Math.min(5, Math.floor(valueAxisWidth / 96))) } : {}),
+    ...(input.valueUnit && !unitOnZero
       ? {
         name: input.valueUnit,
         nameLocation: 'end' as const,
@@ -1934,16 +2039,28 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
       }
       : {}),
     ...axisStyle(theme),
-    axisLabel: { color: theme.mutedText, formatter: axisValueFormatter(input), hideOverlap: true },
+    axisLabel: {
+      color: theme.mutedText,
+      formatter: unitOnZero
+        ? (value: unknown) => (value === 0 ? `0 ${input.valueUnit}` : tickFormatter(value))
+        : tickFormatter,
+      hideOverlap: true,
+      ...(edge?.min !== undefined ? { showMinLabel: false } : {}),
+      ...(edge?.max !== undefined ? { showMaxLabel: false } : {}),
+    },
+    ...(edge ? { splitLine: { ...axisStyle(theme).splitLine, showMinLine: edge.min === undefined, showMaxLine: edge.max === undefined } } : {}),
   }
 
   // One grid, described once. A reference line no longer reserves width for a
   // name it prints in the legend, so the line runs edge to edge.
   const gridInset = {
     left: 16,
-    right: horizontal ? (logarithmic ? 88 : 16) : 64,
+    // A bar's label is centred under the bar, inside the plot. A line's last
+    // label is centred on the plot's very edge and needs half its width beyond.
+    right: horizontal ? (logarithmic ? 88 : dataLabels && !labelsAbove ? rowLabelRoom : 16) : isBar ? barOverhang(categories, input, theme) : timeAxis ? 48 : 32,
     top: 24,
-    bottom: timeAxis ? 52 : horizontal ? 12 : 32,
+    // `containLabel` already adds the labels' own height to this.
+    bottom: timeAxis ? 44 : 10,
   }
   return {
     ...baseOption(theme),
@@ -1979,12 +2096,43 @@ function axisOption(input: ChartInput, theme: EChartsTheme): EChartsOption {
   }
 }
 
+/**
+ * Room right of a vertical bar chart: what the last name needs beyond its own
+ * bar. Under a wide bar it needs nothing, and a fixed allowance left the plot
+ * visibly off centre in its card.
+ */
+function barOverhang(categories: readonly string[], input: ChartInput, theme: EChartsTheme): number {
+  const last = categories.at(-1)
+  if (!last || !input.viewportWidth) return minimumInset
+  const band = Math.max(0, input.viewportWidth - valueLabelAllowance) / categories.length
+  const overhang = (measureTextWidth(last, theme.type.base, theme.fontFamily) - band) / 2
+  return Math.round(Math.max(minimumInset, Math.min(maximumOverhang, overhang + minimumInset / 2)))
+}
+
+const minimumInset = 16
+const maximumOverhang = 64
+const valueLabelAllowance = 80
+
 /** Preserve both identifying ends of long catalogue names on narrow axes. */
 export function middleEllipsis(value: string, limit = 36): string {
   if (value.length <= limit) return value
   const available = limit - 1
   const left = Math.ceil(available / 2)
   return `${value.slice(0, left)}…${value.slice(value.length - (available - left))}`
+}
+
+/**
+ * The same shortening, checked against the pixels it is drawn in. A limit in
+ * characters assumes one average glyph, and Cyrillic runs wider: the axis then
+ * clipped the already shortened name again and printed two ellipses.
+ */
+export function fitMiddle(value: string, width: number, limit: number, theme: EChartsTheme): string {
+  const fits = (candidate: string) => measureTextWidth(candidate, theme.type.base, theme.fontFamily) <= width
+  // A name that fits is never shortened, whatever the character estimate says.
+  if (fits(value)) return value
+  let length = Math.min(limit, value.length - 1)
+  while (length > 8 && !fits(middleEllipsis(value, length))) length -= 1
+  return middleEllipsis(value, length)
 }
 
 /** Clamp log whitespace to the next fifth of the leading magnitude. */

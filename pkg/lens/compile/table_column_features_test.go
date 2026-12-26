@@ -24,7 +24,7 @@ func TestCompilePanelCarriesTableColumnFormulaAndSecondaryAction(t *testing.T) {
 	item := lensspec.Table("products", "Products", "products").IDField("id").
 		Columns(
 			lensspec.Column("product", "Product").WithSecondaryAction(policies, "Open policies", "briefcase"),
-			lensspec.Column("loss_ratio", "Loss ratio").AlignRight().WithFormula(ratio),
+			lensspec.Column("loss_ratio", "Loss ratio").AlignRight().WithFormula(ratio).InGroup("Quality").HiddenByDefault(),
 		).
 		PinnedBottom("total").
 		RowGroupField("row_group").
@@ -46,6 +46,8 @@ func TestCompilePanelCarriesTableColumnFormulaAndSecondaryAction(t *testing.T) {
 	require.NotNil(t, compiled.Columns[1].Formula)
 	require.Equal(t, ratio, *compiled.Columns[1].Formula)
 	require.Nil(t, compiled.Columns[1].SecondaryAction)
+	require.Equal(t, "Quality", compiled.Columns[1].Group)
+	require.True(t, compiled.Columns[1].Hidden)
 
 	require.Equal(t, []string{"total"}, compiled.Presentation.PinnedBottomIDs)
 	require.Equal(t, "row_group", compiled.Presentation.RowGroupField)

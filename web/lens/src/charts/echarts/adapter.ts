@@ -5,10 +5,10 @@ import {
 import { init, registerMap, use as registerEChartsModules, type ECharts, type EChartsCoreOption } from 'echarts/core'
 import { LabelLayout, UniversalTransition } from 'echarts/features'
 import { CanvasRenderer } from 'echarts/renderers'
-import { compactChartLabelWidth } from '../../breakpoints'
+import { compactChartLabelWidth, stackedBarLabelWidth } from '../../breakpoints'
 import type { ChartAdapter, ChartAnchor, ChartEvents, ChartInput, ChartInstance } from '../adapter'
 import { nodeKeyFromEvent } from './events'
-import { annotationsAtAxisValue, buildChartOption, categoryTickBudget, categoryLabelLimit, stackedBarLabelWidth } from './options'
+import { annotationsAtAxisValue, buildChartOption, categoryLabelLimit } from './options'
 import { installTooltipCopyDelegate } from './tooltip'
 import { buildEChartsTheme } from './theme'
 
@@ -32,6 +32,15 @@ const axisTooltipGap = 12
 
 /** Clearance the bubble keeps from every viewport edge. */
 const axisTooltipViewportPadding = 8
+
+/** Width change after which a category axis settles its tick stride again. */
+const tickRebuildStep = 24
+
+/** How densely the option built for one width prints its horizontal axis. */
+function tickDecision(option: EChartsCoreOption): string {
+  const axis = option.xAxis as { splitNumber?: number; axisLabel?: { interval?: unknown } } | undefined
+  return `${String(axis?.axisLabel?.interval)}:${axis?.splitNumber}`
+}
 
 const optionalKinds = new Set<ChartInput['kind']>(['boxplot', 'heatmap', 'map'])
 let optionalModules: Promise<void> | undefined
@@ -160,6 +169,7 @@ export function createEChartsAdapter(initialize: ChartInitializer = init): Chart
       let readinessFrame: number | undefined
 
       let renderedWidth = element.clientWidth
+      let renderedTicks = ''
       const responsiveInput = (): ChartInput => {
         renderedWidth = element.clientWidth
         return { ...input, viewportWidth: renderedWidth }
@@ -198,6 +208,7 @@ export function createEChartsAdapter(initialize: ChartInitializer = init): Chart
         if (input.kind === 'map' && input.map) registerMap(input.map.name, input.map.geoJSON as unknown as Parameters<typeof registerMap>[1])
         const theme = buildEChartsTheme(element, input.theme)
         const option: EChartsCoreOption = buildChartOption(responsiveInput(), theme)
+        renderedTicks = tickDecision(option)
         hasRenderedOption = true
         beginRender()
         chart.setOption(option, { notMerge: false, replaceMerge: ['series', 'xAxis', 'yAxis'] })
@@ -344,8 +355,12 @@ export function createEChartsAdapter(initialize: ChartInitializer = init): Chart
         // width changes, keeps that off the per-pixel resize path.
         const labelDecision = (box: number) => input.kind === 'donut' || input.kind === 'pie'
           ? String(box < compactChartLabelWidth)
-          : input.kind === 'hbar' ? `${categoryLabelLimit(box)}:${box < stackedBarLabelWidth}` : String(categoryTickBudget(box))
-        const labelsChanged = labelDecision(renderedWidth) !== labelDecision(width)
+          : input.kind === 'hbar' ? `${categoryLabelLimit(box)}:${box < stackedBarLabelWidth}` : String(Math.floor(box / tickRebuildStep))
+        // The stride also depends on the longest category, so equal buckets do
+        // not make equal ticks: ask the option itself.
+        const ticksChanged = () => hasRenderedOption && input.kind !== 'donut' && input.kind !== 'pie' && input.kind !== 'hbar'
+          && tickDecision(buildChartOption({ ...input, viewportWidth: width }, buildEChartsTheme(element, input.theme))) !== renderedTicks
+        const labelsChanged = labelDecision(renderedWidth) !== labelDecision(width) || ticksChanged()
         appliedBox = { width, height }
         beginRender()
         chart.resize({ width, height })
@@ -373,6 +388,10 @@ export function createEChartsAdapter(initialize: ChartInitializer = init): Chart
       return {
         update(nextInput: ChartInput) {
           const selectionOnly = isSelectionOnlyChange(input, nextInput)
+          // A ranked list reserves a line per row, so rows coming back make the
+          // box taller at the same width. The next box is that answer, not the
+          // canvas feeding on itself; the guard resumes right after it.
+          if (nextInput.kind === 'hbar' && nextInput.frame.rows.length > input.frame.rows.length) appliedBox = undefined
           input = nextInput
           if (selectionOnly) restyleSelection()
           else render()

@@ -2,6 +2,7 @@ import type { Availability, FieldFormat, Frame, Panel, Formula } from '../contra
 import { buildKeyedJoin, columnIndex, finiteNumber, panelField } from '../panels/data'
 import { elementQuality } from '../panels/metricViews'
 import { formatFieldValue, formatFieldValueExact, rawValueText } from '../runtime/format'
+import { numberFormat } from '../runtime/intl'
 
 /** One variable of a formula, ready to show: its text, source and value. */
 export interface FormulaVariableView {
@@ -108,7 +109,7 @@ export function resolveFormulaVariables(
 export function parseLocalizedNumber(text: string, locale: string): number | undefined {
   const trimmed = text.trim()
   if (!/^[-\u2212]?[\d\s\u00a0\u202f.,]+$/.test(trimmed) || !/\d/.test(trimmed)) return undefined
-  const parts = new Intl.NumberFormat(locale).formatToParts(1234567.5)
+  const parts = numberFormat(locale).formatToParts(1234567.5)
   const decimal = parts.find((part) => part.type === 'decimal')?.value ?? '.'
   const group = parts.find((part) => part.type === 'group')?.value ?? ','
   let body = trimmed.replace(/[\s\u00a0\u202f]/g, '').replace('\u2212', '-')

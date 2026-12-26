@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@solidjs/testing-library'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { DashboardDocument, Frame, LayoutGroup, LayoutItem, Panel } from './contract'
 import { DashboardPanels } from './DashboardPanels'
@@ -293,6 +293,26 @@ describe('metric group context', () => {
     ))
 
     expect(screen.getByText('Coverage basis · all earning cohorts')).toHaveClass('lens-stat-metric-caption')
+  })
+})
+
+describe('metric strip figures', () => {
+  it('sizes every figure of a strip by the longest one', async () => {
+    const group: LayoutGroup = { id: 'hero', kind: 'metrics', span: 12, layout: 'columns' }
+    const { container } = renderDocument(documentWith(
+      [statPanel('metric-a', 'Metric A'), statPanel('metric-b', 'Metric B')],
+      { 'metric-a:root': statFrame(1_248_210_554), 'metric-b:root': statFrame(3) },
+      { rows: [{ panels: [
+        { panelId: 'metric-a', span: 6, groups: [group] },
+        { panelId: 'metric-b', span: 6, groups: [group] },
+      ] }] },
+    ))
+
+    await waitFor(() => {
+      const figures = [...container.querySelectorAll<HTMLElement>('.lens-stat-metric-value')]
+      expect(figures.map((figure) => figure.style.getPropertyValue('--lens-figure-ch')))
+        .toEqual([String('1,248,210,554'.length), String('1,248,210,554'.length)])
+    })
   })
 })
 

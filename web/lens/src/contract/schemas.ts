@@ -851,6 +851,8 @@ export const TableColumnSchema: z.ZodType<Contract.TableColumn> = z.lazy(() => z
   shareOf: z.string().optional(),
   formula: z.lazy(() => FormulaSchema).optional(),
   secondaryAction: z.lazy(() => TableColumnSecondaryActionSchema).optional(),
+  group: z.string().optional(),
+  hidden: z.boolean().optional(),
 }).strict())
 
 export const TableColumnSecondaryActionSchema: z.ZodType<Contract.TableColumnSecondaryAction> = z.object({
