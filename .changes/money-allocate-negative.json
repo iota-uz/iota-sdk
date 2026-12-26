@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"money.Allocate splits a negative amount like a positive one: leftover minor units go to the first parties, and every party is rounded toward zero."}
