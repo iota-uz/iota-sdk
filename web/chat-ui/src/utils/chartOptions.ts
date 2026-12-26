@@ -46,9 +46,20 @@ export function valueFormatter(model: ChartModel, locale: string): (value: numbe
 }
 /** Short axis and bar labels: «1,2 млн», «11,3 млрд». */
 export function compactNumber(value: number, locale: string): string {
-    if (Math.abs(value) < 10000)
+    if (Math.abs(value) <= 10000)
         return formatNumber(value, locale, { maximumFractionDigits: Math.abs(value) < 1 ? 4 : 2 });
     return numberFormat(intlLocale(locale), { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+}
+/** An axis from zero in round steps that leaves room for the label above the tallest bar. */
+export function scaleAboveLabels(values: number[]): { min: number; max: number; tickAmount: number } | undefined {
+    const highest = Math.max(...values);
+    if (!(highest > 0) || values.some((value) => value < 0))
+        return undefined;
+    const rough = highest / 4;
+    const magnitude = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((size) => size >= rough)!;
+    const tickAmount = Math.ceil(highest * 1.1 / step);
+    return { min: 0, max: Number((step * tickAmount).toPrecision(12)), tickAmount };
 }
 const readText = (value: unknown) => isRecord(value) && typeof value.text === 'string' && value.text.trim() ? value.text : undefined;
 export function chartOptions(data: ChartData, model: ChartModel, theme: ChartTheme, locale: string, narrow: boolean): ApexOptions {
@@ -64,6 +75,7 @@ export function chartOptions(data: ChartData, model: ChartModel, theme: ChartThe
     const labelBars = model.type === 'bar' && model.series.length === 1 && bars <= 12;
     const line = model.type === 'line' || model.type === 'area';
     const logarithmic = data.logarithmic === true && !model.series.some((series) => series.data.some((value) => value <= 0));
+    const scale = labelBars && !model.horizontal && !logarithmic ? scaleAboveLabels(model.series[0].data) : undefined;
     const common: ApexOptions = {
         chart: {
             type: model.type,
@@ -145,6 +157,7 @@ export function chartOptions(data: ChartData, model: ChartModel, theme: ChartThe
             opposite: axis.opposite === true,
             min: typeof axis.min === 'number' ? axis.min : undefined,
             max: typeof axis.max === 'number' ? axis.max : undefined,
+            ...(typeof axis.min === 'number' || typeof axis.max === 'number' ? {} : scale),
             logarithmic,
             title: axisTitle(readText(axis.title)),
             labels: model.horizontal ? { style: labelStyle, maxWidth: narrow ? 120 : 220 } : valueLabels,

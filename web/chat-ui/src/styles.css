@@ -659,7 +659,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-option { display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; padding: 0.25rem 0.5rem; margin-inline: -0.5rem; border-radius: var(--bichat-radius-md); color: var(--bichat-color-text); font-size: 0.875rem; line-height: 1.375rem; }
 label.bichat-option { cursor: pointer; }
 label.bichat-option:hover { background-color: var(--bichat-color-hover); }
-.bichat-facts { display: grid; align-items: center; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0; font-size: 0.8125rem; line-height: 1.25rem; }
+.bichat-facts { display: grid; align-items: center; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr); gap: 0.25rem 1rem; font-size: 0.8125rem; line-height: 1.25rem; }
 .bichat-facts > dt { color: var(--bichat-color-text-muted); }
 .bichat-facts > dd { margin: 0; color: var(--bichat-color-text); font-variant-numeric: tabular-nums; }
 .bichat-disclosure > summary { cursor: pointer; list-style: none; }
