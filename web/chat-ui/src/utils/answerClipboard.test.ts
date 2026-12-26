@@ -70,6 +70,14 @@ describe('answer on the clipboard', () => {
     expect(text).toBe('A\tB\nx\t1\n\nДоля a / b[1]\n\n1. Сноска');
     expect(readableMath('\\text{Убыточность} = \\frac{\\text{Выплаты} + 1}{P} \\times 100\\,\\%')).toBe('Убыточность = (Выплаты + 1) / P × 100 %');
   });
+  it('keeps a whole exponent in both formats', () => {
+    // False green: a single digit was always right, so longer exponents and what follows them are compared.
+    const { text, html } = answerClipboard({ content: 'Итого $x^{20}$' }, words);
+    expect(text).toBe('Итого x²⁰');
+    expect(html).toContain('x²⁰');
+    expect(['x^2', 'x^{3}y', 'x^{30}', 'x^20', '10^{-6}', 'x^{2n}', 'x^{2}0', 'e^{a + b}', 'x^{kt}', 'x^k', '\\frac{x^{20}}{y}', 'x^{y^{2}}', 'x_{ij}'].map(readableMath))
+      .toEqual(['x²', 'x³y', 'x³⁰', 'x²0', '10⁻⁶', 'x²ⁿ', 'x²0', 'e^(a + b)', 'x^(kt)', 'x^k', 'x²⁰ / y', 'x^(y²)', 'x_ij']);
+  });
   it('copies a missing chart value as missing and a zero as a zero', () => {
     // False green: with the gap alone, a table that prints every value as a dash would pass.
     const { text, html } = answerClipboard({ charts: [{ chartType: 'bar', title: 'Выплаты', labels: ['Июль', 'Август', 'Сентябрь'], series: [{ name: 'Сумма', data: [5, null, 0] as number[] }] }] }, words);

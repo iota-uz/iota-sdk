@@ -66,14 +66,20 @@ function chartTable(data: ChartData, words: CopyWords): AstNode[] {
     return [heading(data.title || words.chart), tableNode([{ text: '', numeric: false }, ...model.series.map((series) => ({ text: series.name, numeric: true }))], rows)];
 }
 const SYMBOLS: Record<string, string> = { cdot: '·', times: '×', div: '÷', pm: '±', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', sum: 'Σ', Sigma: 'Σ', Delta: 'Δ', infty: '∞', to: '→', rightarrow: '→', quad: ' ', qquad: ' ', left: '', right: '' };
+const RAISED: Record<string, string> = Object.fromEntries([...'0123456789-n'].map((sign, index) => [sign, [...'⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿ'][index]]));
+/** An exponent without a raised form keeps its brackets: «x^ab» would not say where it ends. */
+const exponent = (text: string) => /^[\d\-n]+$/.test(text) ? [...text].map((sign) => RAISED[sign]).join('') : text.length > 1 ? `^(${text})` : `^${text}`;
 /** A formula has no plain form everywhere, so its source is brought close to what is read aloud. */
 export function readableMath(source: string): string {
-    let math = source.replace(/\{,\}/g, ',').replace(/\\[,;:! ]/g, ' ').replace(/\\(?:text|mathrm|mathbf|operatorname|textbf)\s*\{([^{}]*)\}/g, '$1');
+    let math = source.replace(/\{,\}/g, ',').replace(/\\[,;:! ]/g, ' ').replace(/\\(?:text|mathrm|mathbf|operatorname|textbf)\s*\{([^{}]*)\}/g, '$1').replace(/\^\{([\d\-n]+)\}/g, (_all, power: string) => exponent(power));
     const fraction = /\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g;
     const group = (part: string) => /[\s+\-·×]/.test(part.trim()) ? `(${part.trim()})` : part.trim();
     for (let depth = 0; depth < 5 && math.search(fraction) >= 0; depth += 1)
         math = math.replace(fraction, (_all, top: string, bottom: string) => `${group(top)} / ${group(bottom)}`);
-    return math.replace(/\\([a-zA-Z]+)/g, (_all, name: string) => SYMBOLS[name] ?? name).replace(/\\(.)/g, '$1').replace(/\^\{?2\}?/g, '²').replace(/\^\{?3\}?/g, '³').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+    math = math.replace(/\\([a-zA-Z]+)/g, (_all, name: string) => SYMBOLS[name] ?? name).replace(/\\(.)/g, '$1').replace(/\^(\d)/g, (_all, power: string) => exponent(power));
+    for (let depth = 0; depth < 5 && /\{[^{}]*\}/.test(math); depth += 1)
+        math = math.replace(/(\^?)\{([^{}]*)\}/g, (_all, raised: string, inner: string) => raised ? exponent(inner.trim()) : inner);
+    return math.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
 }
 const isMath = (node: AstNode) => nodeClasses(node).split(' ').includes('language-math');
 const only = (properties: Record<string, unknown> | undefined, ...names: string[]) => Object.fromEntries(names.filter((name) => properties?.[name] !== undefined && properties[name] !== null).map((name) => [name, properties![name]]));
