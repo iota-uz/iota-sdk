@@ -1,37 +1,14 @@
-/**
- * Shared validation utilities for QuestionForm components
- */
+/** Shared validation for question forms. */
 import type { Question, QuestionAnswerData, QuestionAnswers } from '../types';
-/**
- * Checks if a question has been answered.
- * A question is answered if it has at least one selected option OR custom text.
- */
-export function isQuestionAnswered(data: QuestionAnswerData | undefined): boolean {
-    if (!data) {
-        return false;
-    }
-    return (data.options?.length ?? 0) > 0 || !!data.customText;
+/** Ready answers that can be shown. An option without an id gets one from its place. */
+export function questionOptions(question: Question): Array<{ id: string; label: string }> {
+    return (question.options ?? []).filter((option) => typeof option?.label === 'string').map((option, index) => ({ id: option.id || `${question.id}-option-${index}`, label: option.label }));
 }
-/**
- * Validates that all questions are answered and custom text is valid.
- * Returns null if valid, or an error message string if invalid.
- *
- * @param questions - Array of questions to validate
- * @param answers - Map of question IDs to answer data
- * @param t - Optional translation function for error messages
- */
-export function validateAnswers(questions: Question[], answers: QuestionAnswers, t?: (key: string, params?: Record<string, string | number | boolean>) => string): string | null {
-    const allAnswered = questions.every((q) => isQuestionAnswered(answers[q.id]));
-    if (!allAnswered) {
-        return t ? t('BiChat.Error.AllQuestionsRequired') : 'Please answer all questions before submitting';
-    }
-    for (const q of questions) {
-        const data = answers[q.id];
-        if (data && (data.options?.length ?? 0) === 0 && data.customText === '') {
-            return t
-                ? t('BiChat.Error.CustomTextRequired', { question: q.text })
-                : `Please enter custom text for question: ${q.text}`;
-        }
-    }
-    return null;
+/** At least one ready answer, or non-empty custom text. */
+export function isQuestionAnswered(data: QuestionAnswerData | undefined): boolean {
+    return (data?.options?.length ?? 0) > 0 || Boolean(data?.customText?.trim());
+}
+/** Whether the form may move on. An optional question may be left empty. */
+export function canLeaveQuestion(question: Question | undefined, answers: QuestionAnswers): boolean {
+    return question !== undefined && (question.required === false || isQuestionAnswered(answers[question.id]));
 }

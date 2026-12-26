@@ -1,4 +1,4 @@
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+import { type JSX, createContext, useContext } from 'solid-js';
 /**
  * IOTA SDK integration context provider
  * Consumes server-side context from window.__APPLET_CONTEXT__ or accepts it as a prop.

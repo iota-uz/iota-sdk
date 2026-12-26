@@ -1,5 +1,5 @@
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
-import { Warning, ArrowClockwise, ArrowsCounterClockwise, ArrowSquareOut, X } from '../icons';
+import { createMemo, Show } from 'solid-js';
+import { ArrowClockwise, ArrowSquareOut, CaretRight, X } from '../icons';
 import { useTranslation } from '../hooks/useTranslation';
 const OPENAI_BILLING_URL = 'https://platform.openai.com/settings/organization/billing/overview';
 const OPENAI_API_KEYS_URL = 'https://platform.openai.com/api-keys';
@@ -135,45 +135,38 @@ interface StreamErrorProps {
     onDismiss?: () => void;
     /** Whether to show compact mode (less padding) */
     compact?: boolean;
+    /** Links to the provider's console and status page. They help an administrator, not a chat user. */
+    showProviderLink?: boolean;
 }
-export function StreamError(solidProps1Input: StreamErrorProps) {
-    const solidProps1 = mergeProps({ compact: false } as const, solidProps1Input);
-    const solidState2 = useTranslation();
-    const normalizedError = createMemo(() => solidProps1.error.toLowerCase());
-    const providerError = createMemo(() => providerErrorPresentation(normalizedError()));
-    return (<div class={`flex items-start gap-3 ${solidProps1.compact ? 'px-3 py-2.5' : 'px-4 py-3'} bg-red-50 dark:bg-red-950/40 border border-red-200/80 dark:border-red-900/60 rounded-xl shadow-sm`} role="alert">
-      <div class="flex-shrink-0 mt-0.5 flex items-center justify-center w-7 h-7 rounded-full bg-red-100 dark:bg-red-900/40">
-        <Warning className="w-4 h-4 text-red-600 dark:text-red-400" weight="fill"/>
-      </div>
-      <div class="flex-1 min-w-0">
-        <p class="text-sm font-medium text-red-800 dark:text-red-200 leading-snug">
-          {providerError() ? solidState2.t(providerError()!.titleKey)
-            : solidState2.t('BiChat.Error.Generic')}
-        </p>
-        <p class="mt-0.5 text-xs text-red-600/80 dark:text-red-400/70 break-words leading-relaxed">
-          {providerError() ? solidState2.t(providerError()!.descriptionKey)
-            : solidProps1.error}
-        </p>
-        {providerError()?.adminAction && (<p class="mt-1 text-xs font-medium text-red-700 dark:text-red-300 leading-relaxed">
-            {solidState2.t('BiChat.StreamError.AdminAction')}
-          </p>)}
-        <div class="flex items-center gap-2 mt-2">
-          {providerError()?.action && (<a href={providerError()!.action!.href} target="_blank" rel="noreferrer" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-red-600 hover:bg-red-700 active:bg-red-800 dark:bg-red-700 dark:hover:bg-red-600 rounded-lg transition-colors shadow-sm">
-              <ArrowSquareOut className="w-3.5 h-3.5"/>
-              {solidState2.t(providerError()!.action!.labelKey)}
-            </a>)}
-          {solidProps1.onRetry && providerError()?.retryable !== false && (<button onClick={solidProps1.onRetry} class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-red-600 hover:bg-red-700 active:bg-red-800 dark:bg-red-700 dark:hover:bg-red-600 rounded-lg transition-colors shadow-sm" type="button">
-              <ArrowClockwise className="w-3.5 h-3.5"/>
-              {solidState2.t('BiChat.StreamError.Retry')}
-            </button>)}
-          {solidProps1.onRegenerate && (<button onClick={solidProps1.onRegenerate} class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-lg transition-colors shadow-sm" type="button">
-              <ArrowsCounterClockwise className="w-3.5 h-3.5"/>
-              {solidState2.t('BiChat.StreamError.Regenerate')}
-            </button>)}
+export function StreamError(props: StreamErrorProps) {
+    const { t } = useTranslation();
+    const provider = createMemo(() => providerErrorPresentation(props.error.toLowerCase()));
+    return (<div class={`bichat-card bichat-wash--error flex items-start gap-2 ${props.compact ? 'px-3.5 py-3' : 'px-4 py-3.5'}`} role="alert">
+      <div class="bichat-note flex-1">
+        <span class="bichat-dot bichat-dot--error" aria-hidden="true"/>
+        <div class="min-w-0 flex-1">
+          <p class="font-medium bichat-text">{t(provider()?.titleKey ?? 'BiChat.StreamError.Unknown.Title')}</p>
+          <p>{t(provider()?.descriptionKey ?? 'BiChat.StreamError.Unknown.Details')}</p>
+          <Show when={provider()?.adminAction}><p>{t('BiChat.StreamError.AdminAction')}</p></Show>
+          <Show when={!provider() && props.error}>
+            <details class="bichat-disclosure mt-1">
+              <summary class="bichat-meta inline-flex select-none items-center gap-1"><CaretRight size={11} class="bichat-disclosure-caret"/>{t('BiChat.StreamError.TechnicalDetails')}</summary>
+              <pre class="m-0 mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{props.error}</pre>
+            </details>
+          </Show>
+          <div class="mt-2.5 flex flex-wrap items-center gap-2 empty:hidden">
+            <Show when={props.onRetry && provider()?.retryable !== false}>
+              <button type="button" onClick={() => props.onRetry?.()} class="bichat-btn bichat-btn--secondary"><ArrowClockwise size={14}/>{t('BiChat.StreamError.Retry')}</button>
+            </Show>
+            <Show when={props.onRegenerate}>
+              <button type="button" onClick={() => props.onRegenerate?.()} class="bichat-btn">{t('BiChat.StreamError.Regenerate')}</button>
+            </Show>
+            <Show when={props.showProviderLink && provider()?.action}>{action => (<a href={action().href} target="_blank" rel="noreferrer" class="bichat-btn">{t(action().labelKey)}<ArrowSquareOut size={14}/></a>)}</Show>
+          </div>
         </div>
       </div>
-      {solidProps1.onDismiss && (<button onClick={solidProps1.onDismiss} class="cursor-pointer flex-shrink-0 mt-0.5 inline-flex items-center justify-center w-6 h-6 text-red-400 dark:text-red-500 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-md transition-colors" type="button" aria-label={solidState2.t('BiChat.Chat.DismissNotification')}>
-          <X className="w-3.5 h-3.5"/>
-        </button>)}
+      <Show when={props.onDismiss}>
+        <button type="button" onClick={() => props.onDismiss?.()} class="bichat-icon-btn bichat-icon-btn--sm -mr-1.5 -mt-1" aria-label={t('BiChat.Chat.DismissNotification')} title={t('BiChat.Chat.DismissNotification')}><X size={14}/></button>
+      </Show>
     </div>);
 }

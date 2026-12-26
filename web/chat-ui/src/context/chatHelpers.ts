@@ -2,6 +2,7 @@
  * Pure helper functions for the ChatContext provider.
  * Extracted to keep the main provider file focused on state and handlers.
  */
+import type { Extensions } from '../types/iota';
 import { MessageRole, type ConversationTurn, type Attachment, type DebugLimits, } from '../types';
 /** Tool names that produce persisted artifacts; must match server ArtifactHandler. */
 export const ARTIFACT_TOOL_NAMES = new Set([
@@ -75,11 +76,12 @@ export function parseSlashCommand(input: string): ParsedSlashCommand | null {
         hasArgs: parts.length > 1,
     };
 }
-export function readDebugLimitsFromGlobalContext(): DebugLimits | null {
-    if (typeof window === 'undefined') {
-        return null;
-    }
-    const limits = window.__APPLET_CONTEXT__?.extensions?.debug?.limits;
+/** Hosts that render no `IotaContextProvider` still publish the server context on the window. */
+export function readGlobalExtensions(): Extensions | undefined {
+    return typeof window === 'undefined' ? undefined : window.__APPLET_CONTEXT__?.extensions;
+}
+export function readDebugLimits(extensions: Extensions | undefined): DebugLimits | null {
+    const limits = extensions?.debug?.limits;
     if (!limits) {
         return null;
     }
@@ -97,11 +99,8 @@ export function readDebugLimitsFromGlobalContext(): DebugLimits | null {
         completionReserveTokens,
     };
 }
-export function readReasoningEffortOptionsFromGlobalContext(): string[] | undefined {
-    if (typeof window === 'undefined') {
-        return undefined;
-    }
-    const opts = window.__APPLET_CONTEXT__?.extensions?.llm?.reasoningEffortOptions;
+export function readReasoningEffortOptions(extensions: Extensions | undefined): string[] | undefined {
+    const opts = extensions?.llm?.reasoningEffortOptions;
     if (!Array.isArray(opts) || opts.length === 0) {
         return undefined;
     }

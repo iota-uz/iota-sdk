@@ -1,9 +1,8 @@
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
-import { Copy, ArrowClockwise, PencilSimple } from '../icons';
+import { createSignal, Show } from 'solid-js';
+import { ArrowClockwise, PencilSimple } from '../icons';
 import { MessageRole } from '../types';
-import { useToast } from '../hooks/useToast';
+import { CopyButton } from './CopyButton';
 import { useTranslation } from '../hooks/useTranslation';
-import LoadingSpinner from './LoadingSpinner';
 interface ActionableMessage {
     id: string;
     role: MessageRole;
@@ -15,54 +14,30 @@ interface MessageActionsProps {
     onRegenerate?: (messageId: string) => Promise<void>;
     onEdit?: (message: ActionableMessage) => void;
 }
-function MessageActions(solidProps1: MessageActionsProps) {
-    const [copying, setCopying] = createSignal(false);
+export function MessageActions(props: MessageActionsProps) {
+    const { t } = useTranslation();
     const [regenerating, setRegenerating] = createSignal(false);
-    const toast = useToast();
-    const solidState2 = useTranslation();
-    const isUser = solidProps1.message.role === MessageRole.User;
-    const handleCopy = async () => {
-        setCopying(true);
-        try {
-            await solidProps1.onCopy?.(solidProps1.message.content);
-            toast.success(solidState2.t('BiChat.Message.CopiedToClipboard'));
-        }
-        catch {
-            toast.error(solidState2.t('BiChat.Message.FailedToCopy'));
-        }
-        finally {
-            setCopying(false);
-        }
-    };
-    const handleRegenerate = async () => {
-        if (!solidProps1.onRegenerate) {
-            return;
-        }
+    const isUser = () => props.message.role === MessageRole.User;
+    const regenerate = async () => {
         setRegenerating(true);
         try {
-            await solidProps1.onRegenerate?.(solidProps1.message.id);
+            await props.onRegenerate?.(props.message.id);
         }
         finally {
             setRegenerating(false);
         }
     };
-    return (<div class="flex items-center gap-2">
-      {/* Copy button */}
-      <button onClick={handleCopy} disabled={copying()} title={copying() ? solidState2.t('BiChat.Message.Copying') : solidState2.t('BiChat.Message.CopyMessage')} class="cursor-pointer text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-300 rounded-md transition-colors disabled:opacity-50 p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50" aria-label={copying() ? solidState2.t('BiChat.Message.Copying') : solidState2.t('BiChat.Message.CopyMessage')}>
-        {copying() ? (<LoadingSpinner variant="spinner" size="sm"/>) : (<Copy size={16} className="w-4 h-4"/>)}
-      </button>
-
-      {/* Regenerate button (AI messages only) */}
-      {!isUser && solidProps1.onRegenerate && (<button onClick={handleRegenerate} disabled={regenerating()} title={regenerating() ? solidState2.t('BiChat.Message.Regenerating') : solidState2.t('BiChat.Message.Regenerate')} class="cursor-pointer text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-300 rounded-md transition-colors disabled:opacity-50 p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50" aria-label={regenerating() ? solidState2.t('BiChat.Message.Regenerating') : solidState2.t('BiChat.Message.Regenerate')}>
-          {regenerating() ? (<LoadingSpinner variant="spinner" size="sm"/>) : (<ArrowClockwise size={16} className="w-4 h-4"/>)}
-        </button>)}
-
-      {/* Edit button (user messages only) */}
-      {isUser && solidProps1.onEdit && (<button onClick={() => solidProps1.onEdit?.(solidProps1.message)} title={solidState2.t('BiChat.Message.EditMessage')} class="cursor-pointer text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-300 rounded-md transition-colors p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50" aria-label={solidState2.t('BiChat.Message.EditMessage')}>
-          <PencilSimple size={16} className="w-4 h-4"/>
-        </button>)}
+    const regenerateLabel = () => t(regenerating() ? 'BiChat.Message.Regenerating' : 'BiChat.Message.Regenerate');
+    return (<div class="bichat-actions">
+      <CopyButton text={props.message.content} onCopy={props.onCopy}/>
+      <Show when={!isUser() && props.onRegenerate}>
+        <button type="button" onClick={() => void regenerate()} disabled={regenerating()} class="bichat-icon-btn bichat-icon-btn--sm" aria-label={regenerateLabel()} title={regenerateLabel()}>
+          <Show when={regenerating()} fallback={<ArrowClockwise size={15}/>}><span class="bichat-spinner"/></Show>
+        </button>
+      </Show>
+      <Show when={isUser() && props.onEdit}>
+        <button type="button" onClick={() => props.onEdit?.(props.message)} class="bichat-icon-btn bichat-icon-btn--sm" aria-label={t('BiChat.Message.EditMessage')} title={t('BiChat.Message.EditMessage')}><PencilSimple size={15}/></button>
+      </Show>
     </div>);
 }
 export default MessageActions;
-export { MessageActions };
-export type { ActionableMessage };

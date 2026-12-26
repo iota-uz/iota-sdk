@@ -172,7 +172,7 @@ export interface ChartData {
     series: ChartSeries[];
     /** X-axis category labels or segment labels for pie/donut */
     labels?: string[];
-    /** Hex color codes for series (e.g., '#4CAF50') */
+    /** Colours suggested by the source. The chart uses the theme palette, which stays readable in both themes. */
     colors?: string[];
     /** Chart height in pixels */
     height?: number;

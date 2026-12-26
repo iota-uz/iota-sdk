@@ -1,6 +1,4 @@
-import { createReducedMotion } from '../hooks/createReducedMotion';
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
-import { fadeInVariants } from '../animations/variants';
+import { type JSX, Show, mergeProps } from 'solid-js';
 export interface EmptyStateProps {
     /** Optional icon to display */
     icon?: JSX.Element;
@@ -15,53 +13,14 @@ export interface EmptyStateProps {
     /** Size variant */
     size?: 'sm' | 'md' | 'lg';
 }
-const sizeClasses = {
-    sm: {
-        container: 'py-6 px-3',
-        title: 'text-sm',
-        description: 'text-xs',
-    },
-    md: {
-        container: 'py-8 px-4',
-        title: 'text-base',
-        description: 'text-sm',
-    },
-    lg: {
-        container: 'py-12 px-6',
-        title: 'text-lg',
-        description: 'text-base',
-    },
-};
-function EmptyState(solidProps1Input: EmptyStateProps) {
-    const solidProps1 = mergeProps({ className: '', size: 'md' } as const, solidProps1Input);
-    const sizes = createMemo(() => sizeClasses[solidProps1.size]);
-    const prefersReducedMotion = createReducedMotion();
-    const duration = prefersReducedMotion() ? 0 : 0.4;
-    return (<div class={`flex items-center justify-center ${sizes().container} ${solidProps1.className}`}>
-      <div class="text-center max-w-md">
-        {/* Icon */}
-        {solidProps1.icon && (<div class="mb-4 flex justify-center">
-            {solidProps1.icon}
-          </div>)}
-
-        {/* Title */}
-        <h3 class={`${sizes().title} font-medium text-gray-900 dark:text-white mb-2`}>
-          {solidProps1.title}
-        </h3>
-
-        {/* Description */}
-        {solidProps1.description && (<p class={`${sizes().description} text-gray-500 dark:text-gray-400 mb-4`}>
-            {solidProps1.description}
-          </p>)}
-
-        {/* Action */}
-        {solidProps1.action && (<div>
-            {solidProps1.action}
-          </div>)}
-      </div>
+const PADDING = { sm: 'px-3 py-4', md: 'px-4 py-8', lg: 'px-6 py-12' };
+export function EmptyState(input: EmptyStateProps) {
+    const props = mergeProps({ className: '', size: 'md' as const }, input);
+    return (<div class={`mx-auto max-w-sm text-center ${PADDING[props.size]} ${props.className}`}>
+      <Show when={props.icon}>{(icon) => <div class="bichat-text-3 mb-3 flex justify-center">{icon()}</div>}</Show>
+      <p class="bichat-label bichat-text m-0 font-medium">{props.title}</p>
+      <Show when={props.description}><p class="bichat-label bichat-text-2 m-0 mt-1">{props.description}</p></Show>
+      <Show when={props.action}>{(action) => <div class="mt-3">{action()}</div>}</Show>
     </div>);
 }
-const MemoizedEmptyState = EmptyState;
-MemoizedEmptyState; /* Solid components are named by their declarations. */
-export { MemoizedEmptyState as EmptyState };
-export default MemoizedEmptyState;
+export default EmptyState;

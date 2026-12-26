@@ -1,6 +1,5 @@
-type FC<P extends Record<string, any>> = import('solid-js').Component<P>;
-type CSSProperties = import('solid-js').JSX.CSSProperties;
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+/** Menu anchored to a pressed element, for hosts that open it on a long press. */
+import { type Component, type JSX, For, Show, createEffect, onCleanup } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { useTranslation } from '../hooks/useTranslation';
 export interface ContextMenuItem {
@@ -17,136 +16,43 @@ interface TouchContextMenuProps {
     onClose: () => void;
     anchorRect: DOMRect | null;
 }
-export const TouchContextMenu: FC<TouchContextMenuProps> = (solidProps1) => {
-    const solidState2 = useTranslation();
-    const [focusedIndex, setFocusedIndex] = createSignal(-1);
-    const menuRef = { current: null } as {
-        current: HTMLDivElement | null;
+const ITEM_HEIGHT = 40;
+const EDGE = 8;
+export const TouchContextMenu: Component<TouchContextMenuProps> = (props) => {
+    const { t } = useTranslation();
+    let menu: HTMLDivElement | undefined;
+    const enabled = () => Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []);
+    createEffect(() => {
+        if (!props.isOpen || !props.anchorRect)
+            return;
+        const frame = requestAnimationFrame(() => (enabled()[0] ?? menu)?.focus());
+        onCleanup(() => cancelAnimationFrame(frame));
+    });
+    const position = (anchor: DOMRect): JSX.CSSProperties => {
+        const minWidth = Math.min(anchor.width, 320);
+        const left = Math.max(EDGE, Math.min(anchor.left, window.innerWidth - Math.max(minWidth, menu?.offsetWidth ?? 0) - EDGE));
+        const height = props.items.length * ITEM_HEIGHT + 8;
+        const above = window.innerHeight - anchor.bottom < height && anchor.top > height;
+        return { position: 'fixed', left: `${left}px`, 'min-width': `${minWidth}px`, 'max-width': `calc(100vw - ${left + EDGE}px)`, 'z-index': 9999, ...(above ? { bottom: `${window.innerHeight - anchor.top + 4}px` } : { top: `${anchor.bottom + 4}px` }) };
     };
-    const itemRefs = { current: [] } as {
-        current: (HTMLButtonElement | null)[];
+    const onKeyDown = (event: KeyboardEvent) => {
+        const items = enabled();
+        const index = items.indexOf(document.activeElement as HTMLElement);
+        const next = ({ ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 } as Record<string, number>)[event.key];
+        if (event.key === 'Escape')
+            props.onClose();
+        else if (next !== undefined)
+            items[(next + items.length) % items.length]?.focus();
+        else
+            return;
+        event.preventDefault();
+        event.stopPropagation();
     };
-    const enabledIndices = createMemo(() => solidProps1.items.reduce<number[]>((acc, item, i) => {
-        if (!item.disabled) {
-            acc.push(i);
-        }
-        return acc;
-    }, []));
-    const focusItem = (index: number) => {
-        setFocusedIndex(index);
-        itemRefs.current[index]?.focus();
-    };
-    // Auto-focus first enabled item on open
-    createEffect(on(() => [solidProps1.isOpen, enabledIndices(), focusItem], () => {
-        const cleanup = untrack(() => {
-            if (!solidProps1.isOpen) {
-                setFocusedIndex(-1);
-                return;
-            }
-            // Small delay to let the menu render
-            const timer = requestAnimationFrame(() => {
-                if (enabledIndices().length > 0) {
-                    focusItem(enabledIndices()[0]);
-                }
-            });
-            return () => cancelAnimationFrame(timer);
-        });
-        if (typeof cleanup === "function")
-            onCleanup(cleanup);
-    }));
-    // Keyboard navigation
-    createEffect(on(() => [solidProps1.isOpen, solidProps1.onClose, focusedIndex(), enabledIndices(), focusItem], () => {
-        const cleanup = untrack(() => {
-            if (!solidProps1.isOpen) {
-                return;
-            }
-            const handleKeyDown = (e: KeyboardEvent) => {
-                const currentEnabledPos = enabledIndices().indexOf(focusedIndex());
-                switch (e.key) {
-                    case 'Escape':
-                        e.preventDefault();
-                        solidProps1.onClose?.();
-                        break;
-                    case 'ArrowDown': {
-                        e.preventDefault();
-                        const nextPos = currentEnabledPos < enabledIndices().length - 1
-                            ? currentEnabledPos + 1
-                            : 0;
-                        focusItem(enabledIndices()[nextPos]);
-                        break;
-                    }
-                    case 'ArrowUp': {
-                        e.preventDefault();
-                        const prevPos = currentEnabledPos > 0
-                            ? currentEnabledPos - 1
-                            : enabledIndices().length - 1;
-                        focusItem(enabledIndices()[prevPos]);
-                        break;
-                    }
-                    case 'Home':
-                        e.preventDefault();
-                        if (enabledIndices().length > 0) {
-                            focusItem(enabledIndices()[0]);
-                        }
-                        break;
-                    case 'End':
-                        e.preventDefault();
-                        if (enabledIndices().length > 0) {
-                            focusItem(enabledIndices()[enabledIndices().length - 1]);
-                        }
-                        break;
-                }
-            };
-            document.addEventListener('keydown', handleKeyDown);
-            return () => document.removeEventListener('keydown', handleKeyDown);
-        });
-        if (typeof cleanup === "function")
-            onCleanup(cleanup);
-    }));
-    return <Show when={!(!solidProps1.isOpen || !solidProps1.anchorRect)}>{_visible => {
-            const anchor = solidProps1.anchorRect!;
-            const viewportHeight = window.innerHeight;
-            const menuEstimatedHeight = solidProps1.items.length * 44 + 16;
-            const spaceBelow = viewportHeight - anchor.bottom;
-            const shouldShowAbove = spaceBelow < menuEstimatedHeight && anchor.top > spaceBelow;
-            const style: CSSProperties = {
-                "position": 'fixed',
-                "left": `${anchor.left}px`,
-                "width": `${anchor.width}px`,
-                "z-index": 9999,
-                ...(shouldShowAbove
-                    ? { "bottom": `${viewportHeight - anchor.top}px` }
-                    : { "top": `${anchor.bottom}px` })
-            };
-            return <Portal mount={document.body}>{<>
-      {solidProps1.isOpen && (<>
-          <div class="fixed inset-0 z-[9998]" onClick={solidProps1.onClose}/>
-
-          <div ref={element => menuRef.current = element} role="menu" aria-label={solidState2.t('BiChat.ContextMenu')} style={style} class="rounded-xl shadow-xl backdrop-blur bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 overflow-hidden">
-            <div class="py-2">
-              {solidProps1.items.map((item, index) => (<button ref={(el) => { itemRefs.current[index] = el; }} role="menuitem" tabIndex={focusedIndex() === index ? 0 : -1} onClick={() => {
-                                if (!item.disabled) {
-                                    item.onClick();
-                                    solidProps1.onClose?.();
-                                }
-                            }} disabled={item.disabled} class={`
-                    w-full flex items-center gap-3 px-4 py-2.5 min-h-[44px]
-                    text-left text-sm font-medium transition-colors
-                    ${item.disabled
-                                ? 'opacity-50 cursor-not-allowed'
-                                : 'cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 active:bg-gray-200 dark:active:bg-gray-600'}
-                    ${item.variant === 'danger'
-                                ? 'text-red-600 dark:text-red-400'
-                                : 'text-gray-900 dark:text-gray-100'}
-                  `}>
-                  {item.icon && (<span class="flex-shrink-0 w-5 h-5 flex items-center justify-center">
-                      {item.icon}
-                    </span>)}
-                  <span class="flex-1">{item.label}</span>
-                </button>))}
-            </div>
-          </div>
-        </>)}
-    </>}</Portal>;
-        }}</Show>;
+    return (<Show when={props.isOpen && props.anchorRect}>{(anchor) => (<Portal mount={document.getElementById('iota-client-route-portals') ?? document.body}>
+        <div class="fixed inset-0" style={{ 'z-index': 9998 }} onClick={() => props.onClose()}/>
+        <div ref={menu} role="menu" tabIndex={-1} aria-label={t('BiChat.ContextMenu')} style={position(anchor())} class="bichat-menu" onKeyDown={onKeyDown}>
+          <For each={props.items}>{(item) => (<button type="button" role="menuitem" tabIndex={-1} disabled={item.disabled} class="bichat-menu-item" classList={{ 'bichat-menu-item--danger': item.variant === 'danger' }} onClick={() => { item.onClick(); props.onClose(); }}>{item.icon}<span class="flex-1">{item.label}</span></button>)}</For>
+        </div>
+      </Portal>)}</Show>);
 };
+export default TouchContextMenu;

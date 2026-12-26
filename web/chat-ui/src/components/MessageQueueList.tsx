@@ -1,5 +1,6 @@
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
-import { X, PencilSimple, Check, ArrowCounterClockwise } from '../icons';
+/** Messages that will be sent, in order, after the current answer. */
+import { For, Show, createSignal } from 'solid-js';
+import { PencilSimple, X } from '../icons';
 import type { QueuedMessage } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 interface MessageQueueListProps {
@@ -7,78 +8,50 @@ interface MessageQueueListProps {
     onRemove: (index: number) => void;
     onUpdate: (index: number, content: string) => void;
 }
-export function MessageQueueList(solidProps1: MessageQueueListProps) {
-    const solidState2 = useTranslation();
-    const [editingIndex, setEditingIndex] = createSignal<number | null>(null);
-    const [editValue, setEditValue] = createSignal('');
-    const startEdit = (index: number) => {
-        setEditingIndex(index);
-        setEditValue(solidProps1.queue[index].content);
+export function MessageQueueList(props: MessageQueueListProps) {
+    const { t } = useTranslation();
+    // The message itself, not its place: the queue moves up when an answer ends during an edit.
+    const [editing, setEditing] = createSignal<QueuedMessage | null>(null);
+    const [draft, setDraft] = createSignal('');
+    const save = () => {
+        const index = props.queue.indexOf(editing()!);
+        if (index >= 0 && draft().trim())
+            props.onUpdate(index, draft().trim());
+        setEditing(null);
     };
-    const saveEdit = () => {
-        const index = editingIndex();
-        if (index === null) {
-            return;
+    const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            save();
         }
-        const trimmed = editValue().trim();
-        if (trimmed) {
-            solidProps1.onUpdate?.(index, trimmed);
+        else if (event.key === 'Escape') {
+            event.stopPropagation();
+            setEditing(null);
         }
-        setEditingIndex(null);
-        setEditValue('');
     };
-    const cancelEdit = () => {
-        setEditingIndex(null);
-        setEditValue('');
-    };
-    return <Show when={!(solidProps1.queue.length === 0)}>{_visible => {
-            return (<div class="mb-3 space-y-1.5">
-      <div class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-        <span class="font-medium">{solidState2.t('BiChat.Input.QueuedMessages', { count: solidProps1.queue.length })}</span>
-      </div>
-      
-        {solidProps1.queue.map((item, index) => (<div class="overflow-hidden">
-            <div class="flex items-start gap-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-2 text-sm">
-              <span class="flex-shrink-0 mt-0.5 w-5 h-5 rounded-full bg-primary-100 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400 flex items-center justify-center text-[10px] font-bold">
-                {index + 1}
-              </span>
-              {editingIndex() === index ? (<div class="flex-1 min-w-0 flex flex-col gap-1.5">
-                  <textarea value={editValue()} onInput={(e) => setEditValue(e.target.value)} onKeyDown={(e) => {
-                            if (e.key === 'Enter' && !e.shiftKey) {
-                                e.preventDefault();
-                                saveEdit();
-                            }
-                            if (e.key === 'Escape') {
-                                cancelEdit();
-                            }
-                        }} class="w-full resize-none rounded border border-primary-300 dark:border-primary-600 bg-transparent px-2 py-1 text-sm text-gray-900 dark:text-white outline-none focus:ring-1 focus:ring-primary-500" rows={1} autofocus/>
-                  <div class="flex gap-1">
-                    <button type="button" onClick={saveEdit} class="cursor-pointer inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-900/30 hover:bg-primary-100 dark:hover:bg-primary-900/50 rounded transition-colors">
-                      <Check size={12} weight="bold"/>
-                      {solidState2.t('BiChat.Message.Save')}
-                    </button>
-                    <button type="button" onClick={cancelEdit} class="cursor-pointer inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors">
-                      <ArrowCounterClockwise size={12}/>
-                      {solidState2.t('BiChat.Message.Cancel')}
-                    </button>
+    return (<Show when={props.queue.length > 0}>
+      <section class="mb-2" aria-label={t('BiChat.Input.QueueTitle')}>
+        <h2 class="bichat-section-label m-0 mb-1 px-1">{t('BiChat.Input.QueueTitle')}</h2>
+        <ol class="bichat-card m-0 list-none p-0">
+          <For each={props.queue}>{(item, index) => (<li class="bichat-line-subtle flex items-start gap-1 py-1.5 pl-3 pr-1.5" classList={{ 'border-t': index() > 0 }}>
+              <Show when={editing() === item} fallback={<>
+                  <p class="bichat-label bichat-text m-0 min-w-0 flex-1 truncate py-1" title={item.content}>
+                    {item.content}
+                    <Show when={item.attachments.length > 0}><span class="bichat-text-3"> · {t('BiChat.Attachment.Count', { count: item.attachments.length })}</span></Show>
+                  </p>
+                  <button type="button" class="bichat-icon-btn bichat-icon-btn--sm" onClick={() => { setDraft(item.content); setEditing(item); }} aria-label={t('BiChat.Input.EditQueueItem')} title={t('BiChat.Input.EditQueueItem')}><PencilSimple size={15}/></button>
+                  <button type="button" class="bichat-icon-btn bichat-icon-btn--sm" onClick={() => { setEditing(null); props.onRemove(index()); }} aria-label={t('BiChat.Input.RemoveQueueItem')} title={t('BiChat.Input.RemoveQueueItem')}><X size={15}/></button>
+                </>}>
+                <div class="min-w-0 flex-1 space-y-2 py-1">
+                  <textarea ref={(node) => requestAnimationFrame(() => { node.focus(); node.setSelectionRange(node.value.length, node.value.length); })} class="bichat-input w-full resize-none" rows={2} value={draft()} onInput={(event) => setDraft(event.currentTarget.value)} onKeyDown={onKeyDown} aria-label={t('BiChat.Input.EditQueueItem')}/>
+                  <div class="flex justify-end gap-2">
+                    <button type="button" class="bichat-btn bichat-btn--quiet" onClick={() => setEditing(null)}>{t('BiChat.Message.Cancel')}</button>
+                    <button type="button" class="bichat-btn bichat-btn--secondary" onClick={save} disabled={!draft().trim()}>{t('BiChat.Message.Save')}</button>
                   </div>
-                </div>) : (<p class="flex-1 min-w-0 text-gray-700 dark:text-gray-300 truncate">
-                  {item.content}
-                  {item.attachments.length > 0 && (<span class="ml-1.5 text-gray-400 dark:text-gray-500">
-                      +{item.attachments.length} {solidState2.t('BiChat.Input.AttachFiles').toLowerCase()}
-                    </span>)}
-                </p>)}
-              {editingIndex() !== index && (<div class="flex items-center gap-0.5 flex-shrink-0">
-                  <button type="button" onClick={() => startEdit(index)} class="cursor-pointer p-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors" aria-label={solidState2.t('BiChat.Input.EditQueueItem')} title={solidState2.t('BiChat.Input.EditQueueItem')}>
-                    <PencilSimple size={14}/>
-                  </button>
-                  <button type="button" onClick={() => solidProps1.onRemove?.(index)} class="cursor-pointer p-1 text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors" aria-label={solidState2.t('BiChat.Input.RemoveQueueItem')} title={solidState2.t('BiChat.Input.RemoveQueueItem')}>
-                    <X size={14}/>
-                  </button>
-                </div>)}
-            </div>
-          </div>))}
-      
-    </div>);
-        }}</Show>;
+                </div>
+              </Show>
+            </li>)}</For>
+        </ol>
+      </section>
+    </Show>);
 }

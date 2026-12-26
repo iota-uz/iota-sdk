@@ -1,12 +1,6 @@
+/** Full-window surface that stays inside the chat's shadow root, so scoped styles still apply. */
+import { type JSX } from 'solid-js';
 import { Portal as HostPortal } from '@iota-uz/sdk/solid';
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
-/**
- * Shadow-DOM-safe fullscreen overlay.
- *
- * Headless UI Dialog portals to document.body which escapes the shadow DOM
- * boundary and loses Tailwind styles. This component stays inline within
- * the shadow tree.
- */
 import { X } from '../icons';
 interface FullscreenOverlayProps {
     title: string;
@@ -15,13 +9,14 @@ interface FullscreenOverlayProps {
     children: JSX.Element;
 }
 export function FullscreenOverlay(props: FullscreenOverlayProps) {
-    return <HostPortal class="fixed inset-0" surface="modal" label={props.title} onEscape={props.onClose}>
-      <div class="fixed inset-0">
-        <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={props.onClose} aria-hidden="true"/>
-        <div class="absolute inset-4 flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl outline-none dark:border-gray-700 dark:bg-gray-900">
-          <button type="button" onClick={props.onClose} class="absolute right-3 top-3 z-10 cursor-pointer rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label={props.closeLabel}><X size={18} weight="bold"/></button>
-          {props.children}
+    return (<HostPortal class="fixed inset-0" surface="modal" label={props.title} onEscape={() => props.onClose()}>
+      <div class="bichat-backdrop absolute inset-0" onClick={() => props.onClose()} aria-hidden="true"/>
+      <div class="bichat-dialog absolute inset-2 flex flex-col overflow-hidden sm:inset-4">
+        <div class="bichat-line-subtle flex items-center gap-2 border-b py-2 pl-4 pr-2">
+          <h2 class="bichat-dialog-title min-w-0 flex-1 truncate">{props.title}</h2>
+          <button type="button" onClick={() => props.onClose()} class="bichat-icon-btn" aria-label={props.closeLabel} title={props.closeLabel}><X size={18}/></button>
         </div>
+        <div class="flex min-h-0 flex-1 flex-col">{props.children}</div>
       </div>
-    </HostPortal>;
+    </HostPortal>);
 }

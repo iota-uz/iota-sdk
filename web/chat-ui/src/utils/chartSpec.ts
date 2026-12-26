@@ -59,8 +59,9 @@ function toChartSeriesFromApex(value: unknown): ChartSeries[] | null {
                 data.push(point);
                 continue;
             }
-            if (isRecord(point) && typeof point.y === 'number' && Number.isFinite(point.y)) {
-                data.push(point.y);
+            const y = isRecord(point) ? point.y : Array.isArray(point) ? point[1] : undefined;
+            if (typeof y === 'number' && Number.isFinite(y)) {
+                data.push(y);
                 continue;
             }
             return null;
@@ -73,6 +74,28 @@ function toChartSeriesFromApex(value: unknown): ChartSeries[] | null {
         result.push({ name, data });
     }
     return result.length > 0 ? result : null;
+}
+const DAY_MS = 86_400_000;
+const pad = (value: number) => String(value).padStart(2, '0');
+/** Timestamps as the reader's own dates, with a time unless every point is a whole day (local or UTC). */
+function timestampLabels(times: number[]): string[] {
+    if (times.every((time) => time % DAY_MS === 0))
+        return times.map((time) => new Date(time).toISOString().slice(0, 10));
+    const dates = times.map((time) => new Date(time));
+    const wholeDays = dates.every((date) => date.getHours() === 0 && date.getMinutes() === 0);
+    return dates.map((date) => {
+        const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+        return wholeDays ? day : `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    });
+}
+/** Category labels carried by the points themselves: `{x, y}` or `[x, y]`. */
+function labelsFromPoints(series: unknown, datetime: boolean): string[] | undefined {
+    const points = Array.isArray(series) && isRecord(series[0]) && Array.isArray(series[0].data) ? series[0].data : [];
+    const labels = points.map((point) => isRecord(point) ? point.x : Array.isArray(point) ? point[0] : undefined);
+    if (labels.length === 0 || labels.some((label) => typeof label !== 'string' && typeof label !== 'number')) {
+        return undefined;
+    }
+    return datetime && labels.every((label): label is number => typeof label === 'number') ? timestampLabels(labels) : labels.map(String);
 }
 function normalizeChartType(value: unknown): ChartData['chartType'] | null {
     if (typeof value !== 'string') {
@@ -129,7 +152,8 @@ function parseApexChartDataFromSpec(spec: Record<string, unknown>, fallbackTitle
         return null;
     }
     const labels = toStringArray(options.labels) ||
-        (isRecord(options.xaxis) ? toStringArray(options.xaxis.categories) : undefined);
+        (isRecord(options.xaxis) ? toStringArray(options.xaxis.categories) : undefined) ||
+        labelsFromPoints(seriesRaw, isRecord(options.xaxis) && options.xaxis.type === 'datetime');
     const colors = toStringArray(options.colors);
     const height = chart && typeof chart.height === 'number' && Number.isFinite(chart.height)
         ? chart.height

@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+import { createMemo, Show } from 'solid-js';
 /**
  * Branding hook for UI customization.
  *
@@ -53,7 +53,7 @@ export function useBranding() {
             logoUrl: customBranding.logoUrl,
             welcome: {
                 title: customBranding.welcome?.title || solidState1.t('BiChat.Welcome.Title'),
-                description: customBranding.welcome?.description || solidState1.t('BiChat.Welcome.Description'),
+                description: customBranding.welcome?.description || solidState1.t('BiChat.Welcome.Subtitle'),
                 examplePrompts,
             },
             theme: customBranding.theme,

@@ -7,6 +7,7 @@
  */
 import type { Session, ConversationTurn, PendingQuestion, CodeOutput, QueuedMessage, Attachment, ActivityStep, ChatDataSource, SessionDebugUsage, DebugLimits, SendMessageOptions, QuestionAnswers, } from '../types';
 import type { RateLimiter } from '../utils/RateLimiter';
+import type { Extensions } from '../types/iota';
 // ---------------------------------------------------------------------------
 // Machine configuration
 // ---------------------------------------------------------------------------
@@ -14,6 +15,10 @@ export interface ChatMachineConfig {
     dataSource: ChatDataSource;
     rateLimiter: RateLimiter;
     onSessionCreated?: (sessionId: string) => void;
+    /** Localizes the error text the machine stores for the interface. Without it the text stays English. */
+    translate?: (key: string, params?: Record<string, string | number | boolean>) => string;
+    /** Server settings for the chat: reasoning effort options and debug limits. Defaults to the window global. */
+    extensions?: Extensions;
 }
 // ---------------------------------------------------------------------------
 // Internal state

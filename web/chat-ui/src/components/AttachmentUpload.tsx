@@ -1,18 +1,11 @@
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
-/**
- * AttachmentUpload Component
- * Handles file selection and base64 encoding for chat attachments
- * Provides loading states, validation, and error handling
- */
-import { Paperclip, CircleNotch } from '../icons';
-import { Attachment } from '../types';
-import { ATTACHMENT_ACCEPT_ATTRIBUTE, convertToBase64, createDataUrl, formatFileSize, isImageMimeType, validateAttachmentFile, } from '../utils/fileUtils';
+/** File picker button that reads the chosen files into chat attachments. */
+import { Show, createSignal, mergeProps } from 'solid-js';
+import { Paperclip } from '../icons';
+import type { Attachment } from '../types';
+import { ATTACHMENT_ACCEPT_ATTRIBUTE, attachmentErrorText, convertToBase64, createDataUrl, isImageMimeType, validateAttachmentFile, validateFileCount } from '../utils/fileUtils';
 import { useToast } from '../hooks/useToast';
 import { useTranslation } from '../hooks/useTranslation';
-interface AttachmentError {
-    filename: string;
-    error: string;
-}
+import { ToastContainer } from './ToastContainer';
 interface AttachmentUploadProps {
     /** Callback fired when files are successfully converted and validated */
     onAttachmentsSelected: (attachments: Attachment[]) => void;
@@ -23,122 +16,44 @@ interface AttachmentUploadProps {
     /** Whether the component is disabled */
     disabled?: boolean;
 }
-const AttachmentUpload = (solidProps1Input: AttachmentUploadProps) => {
-    const solidProps1 = mergeProps({ maxAttachments: 10, maxSizeBytes: 20 * 1024 * 1024, disabled: false } as const, solidProps1Input);
-    const fileInputRef = { current: null } as {
-        current: HTMLInputElement | null;
-    };
-    const [isLoading, setIsLoading] = createSignal(false);
+export default function AttachmentUpload(input: AttachmentUploadProps) {
+    const props = mergeProps({ maxAttachments: 10, maxSizeBytes: 20 * 1024 * 1024 }, input);
+    const { t } = useTranslation();
     const toast = useToast();
-    const solidState2 = useTranslation();
-    /**
-     * Handles file selection from the input element
-     * Validates, converts to base64, and calls onAttachmentsSelected
-     */
-    const handleFileSelect = async (e: Event & {
-        currentTarget: HTMLInputElement;
-    }) => {
-        const files = Array.from(e.currentTarget.files || []);
-        // Reset input so same file selection can be processed again
-        if (fileInputRef.current) {
-            fileInputRef.current.value = '';
-        }
-        if (files.length === 0) {
+    const [busy, setBusy] = createSignal(false);
+    let fileInput!: HTMLInputElement;
+    const read = async (file: File): Promise<Attachment> => {
+        validateAttachmentFile(file, props.maxSizeBytes);
+        const base64Data = await convertToBase64(file);
+        return {
+            clientKey: crypto.randomUUID(), filename: file.name, mimeType: file.type, sizeBytes: file.size, base64Data,
+            preview: isImageMimeType(file.type) ? createDataUrl(base64Data, file.type) : undefined,
+        };
+    };
+    const onFiles = async (files: File[]) => {
+        if (files.length === 0)
             return;
-        }
-        setIsLoading(true);
+        setBusy(true);
         try {
-            // Validate file count
-            if (files.length > solidProps1.maxAttachments) {
-                toast.error(solidState2.t('BiChat.Error.MaxFiles', { max: solidProps1.maxAttachments, selected: files.length }));
-                setIsLoading(false);
-                return;
-            }
-            const attachments: Attachment[] = [];
-            const errors: AttachmentError[] = [];
-            // Process each file
-            for (const file of files) {
-                // Validate file
-                try {
-                    validateAttachmentFile(file, solidProps1.maxSizeBytes);
-                }
-                catch (validationErr) {
-                    errors.push({ filename: file.name, error: validationErr instanceof Error ? validationErr.message : String(validationErr) });
-                    continue;
-                }
-                try {
-                    // Convert to base64
-                    const base64Data = await convertToBase64(file);
-                    const attachment: Attachment = {
-                        clientKey: crypto.randomUUID(),
-                        filename: file.name,
-                        mimeType: file.type,
-                        sizeBytes: file.size,
-                        base64Data,
-                    };
-                    if (isImageMimeType(file.type)) {
-                        attachment.preview = createDataUrl(base64Data, file.type);
-                    }
-                    attachments.push(attachment);
-                }
-                catch (err) {
-                    errors.push({
-                        filename: file.name,
-                        error: err instanceof Error ? err.message : String(err),
-                    });
-                }
-            }
-            // Show error toasts for failed files
-            if (errors.length > 0) {
-                errors.forEach((err) => {
-                    toast.error(`${err.filename}: ${err.error}`);
-                });
-            }
-            // Call parent callback with successful attachments
-            if (attachments.length > 0) {
-                solidProps1.onAttachmentsSelected?.(attachments);
-                const message = attachments.length === 1
-                    ? solidState2.t('BiChat.Attachment.FileAdded', { size: formatFileSize(attachments[0].sizeBytes) })
-                    : solidState2.t('BiChat.Attachment.FileAdded', { size: `${attachments.length} files` });
-                toast.success(message);
-            }
-            else if (errors.length > 0) {
-                toast.error(solidState2.t('BiChat.Attachment.InvalidFile'));
-            }
+            validateFileCount(0, files.length, props.maxAttachments);
+            const results = await Promise.allSettled(files.map(read));
+            results.forEach((result) => { if (result.status === 'rejected') toast.error(attachmentErrorText(result.reason, t)); });
+            const attachments = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+            if (attachments.length > 0)
+                props.onAttachmentsSelected(attachments);
+        }
+        catch (reason) {
+            toast.error(attachmentErrorText(reason, t));
         }
         finally {
-            setIsLoading(false);
+            setBusy(false);
         }
     };
-    /**
-     * Triggers the hidden file input
-     */
-    const handleClick = () => {
-        fileInputRef.current?.click();
-    };
-    const isDisabled = createMemo(() => solidProps1.disabled || isLoading());
-    return (<div class="relative">
-        {/* Hidden File Input */}
-        <input ref={element => fileInputRef.current = element} type="file" multiple accept={ATTACHMENT_ACCEPT_ATTRIBUTE} onChange={handleFileSelect} disabled={isDisabled()} class="sr-only" aria-label={solidState2.t('BiChat.Attachment.SelectFiles')}/>
-
-        {/* Trigger Button */}
-        <button type="button" onClick={handleClick} disabled={isDisabled()} class="
-            flex items-center justify-center
-            w-8 h-8
-            text-gray-600 dark:text-gray-400
-            hover:text-gray-800 dark:hover:text-gray-200
-            hover:bg-gray-100 dark:hover:bg-gray-700
-            disabled:text-gray-400 dark:disabled:text-gray-600
-            disabled:opacity-50 disabled:cursor-not-allowed
-            rounded-lg
-            transition-all
-            duration-200
-            active:scale-95
-            focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50
-          " aria-label={solidState2.t('BiChat.Attachment.SelectFiles')} aria-busy={isLoading()}>
-          {isLoading() ? (<CircleNotch size={20} className="w-5 h-5 animate-spin" weight="fill"/>) : (<Paperclip size={20} className="w-5 h-5" weight="fill"/>)}
-        </button>
-      </div>);
-};
-AttachmentUpload; /* Solid components are named by their declarations. */
-export default AttachmentUpload;
+    return (<>
+      <input ref={fileInput} type="file" multiple accept={ATTACHMENT_ACCEPT_ATTRIBUTE} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void onFiles(files); }} disabled={props.disabled || busy()} class="hidden" aria-label={t('BiChat.Attachment.SelectFiles')}/>
+      <button type="button" onClick={() => fileInput.click()} disabled={props.disabled || busy()} class="bichat-icon-btn" aria-label={t('BiChat.Attachment.SelectFiles')} title={t('BiChat.Attachment.SelectFiles')} aria-busy={busy()}>
+        <Show when={busy()} fallback={<Paperclip size={18}/>}><span class="bichat-spinner"/></Show>
+      </button>
+      <ToastContainer toasts={toast.toasts} onDismiss={toast.dismiss}/>
+    </>);
+}
