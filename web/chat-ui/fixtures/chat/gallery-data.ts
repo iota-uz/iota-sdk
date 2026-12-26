@@ -1,6 +1,7 @@
 import type { ActivityStep, ChatDataSource, ChartData, ConversationTurn, DebugTrace, PendingQuestion, RenderTableData, Session, SessionArtifact, SessionUser, StreamChunk } from '@iota-uz/sdk/chat-ui';
 import { fetchFigureRecords, recordTurns } from './records';
 import ru from '../../../../modules/bichat/presentation/locales/ru.json';
+import uz from '../../../../modules/bichat/presentation/locales/uz.json';
 
 const flatten = (value: unknown, prefix: string, out: Record<string, string>): Record<string, string> => {
  if (typeof value === 'string') out[prefix] = value;
@@ -8,6 +9,7 @@ const flatten = (value: unknown, prefix: string, out: Record<string, string>): R
  return out;
 };
 export const translations = flatten(ru, '', {});
+export const uzbek = flatten(uz, '', {});
 
 const minute = 60_000;
 export const ago = (minutes: number) => new Date(Date.now() - minutes * minute).toISOString();
@@ -63,6 +65,23 @@ export const monthTable: RenderTableData = {
  rows: [812, 934, 1020, 988, 1105, 1240, 1312, 1188, 1296, 1402, 1510, 1630].map((value, i) => [`2026-${String(12 - i).padStart(2, '0')}-01`, value]),
  totalRows: 12, pageSize: 25, truncated: false,
 };
+/** Values that are hard to draw: a fall, a bar of a few pixels, a long header, and two columns under one header. */
+export const resultTable: RenderTableData = {
+ id: 'tbl-results', title: 'Итоги филиалов', query: 'select …',
+ columns: ['branch', 'growth', 'fact', 'plan', 'returned'], headers: ['Филиал', 'Прирост, сум', 'Премия, сум', 'Премия, сум', 'Премия за вычетом возвратов по расторгнутым договорам и перерасчётов прошлых лет, сум'],
+ rows: [
+  ['Ташкент', -412_000_000, 4_218_450_300, 4_000_000_000, 4_100_000_000], ['Самарканд', 215_300_000, 1_384_220_000, 1_500_000_000, 1_350_000_000],
+  ['Фергана', -88_100_000, 842_115_900, 700_000_000, 801_000_000], ['Бухара', 47_900_000, 8_400_000, 9_000_000, 7_900_000],
+ ],
+ totalRows: 4, pageSize: 25, truncated: false,
+};
+/** Long names lie the bars down; the longest bar is a round number, so the axis could end right at it. */
+export const productTable: RenderTableData = {
+ id: 'tbl-products', title: 'Виды страхования', query: 'select …', columns: ['product', 'policies', 'growth'], headers: ['Вид страхования', 'Полисы', 'Прирост, сум'],
+ rows: [['Страхование имущества юридических лиц', 8000, 450_000_000], ['КАСКО для корпоративных клиентов', 6400, -120_000_000], ['Ответственность перевозчика', 12, 2_100_000], ['Добровольное медицинское страхование', 950, -3_000_000]],
+ totalRows: 4, pageSize: 25, truncated: false,
+};
+export const gapChart = { chartType: 'bar', title: 'Выплаты по месяцам', series: [{ name: 'Выплаты', data: [812, null, 0] }], labels: ['Июль', 'Август', 'Сентябрь'], height: 240 } as unknown as ChartData;
 export const chart: ChartData = { chartType: 'bar', title: 'Премии по месяцам, млн сум', series: [{ name: '2025', data: [812, 934, 1020, 988, 1105, 1240] }, { name: '2026', data: [901, 1012, 1188, 1141, 1296, 1402] }], labels: ['Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен'], height: 280 };
 export const lineChart: ChartData = { chartType: 'line', title: 'Убыточность, %', series: [{ name: 'ОСАГО', data: [41, 44, 39, 47, 52, 49] }], labels: ['Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен'], height: 280 };
 export const donut: ChartData = { chartType: 'donut', title: 'Структура портфеля', series: [{ name: 'Премия', data: [52, 23, 14, 11] }], labels: ['ОСАГО', 'КАСКО', 'Имущество', 'Прочее'], height: 280 };
@@ -145,7 +164,9 @@ export const artifacts: SessionArtifact[] = [
  { id: 'x4', sessionId: 's1', type: 'export', name: 'premii-po-filialam-za-tretiy-kvartal.xlsx', mimeType: attachments[1].mimeType, url: '/x.xlsx', sizeBytes: 184_000, createdAt: ago(5), description: 'Все филиалы' },
 ];
 
-export type Scenario = 'ok' | 'stream' | 'error' | 'hitl' | 'loading' | 'empty' | 'fail' | 'archived' | 'viewer' | 'records';
+export type Scenario = 'ok' | 'stream' | 'error' | 'hitl' | 'loading' | 'empty' | 'fail' | 'archived' | 'viewer' | 'records' | 'tables' | 'working' | 'question';
+/** Commands that reached the server, for the tests to read. */
+export const commands: string[] = [];
 export function makeSource(mode: Scenario): ChatDataSource {
  const never = () => new Promise<never>(() => {});
  let list = mode === 'empty' ? [] : sessions.map(item => ({ ...item }));
@@ -161,6 +182,8 @@ export function makeSource(mode: Scenario): ChatDataSource {
    if (mode === 'fail') throw new Error('failed to fetch');
    const base = [...list, ...archived].find(item => item.id === id) ?? sessions[0];
    const session = mode === 'archived' ? { ...base, status: 'archived' } : mode === 'viewer' ? { ...base, access: sessions[5].access } : base;
+   if (mode === 'tables') return { session, turns: [{ ...turns[2], assistantTurn: { ...turns[2].assistantTurn!, renderTables: [branchTable, monthTable] } }], pendingQuestion: null };
+   if (mode === 'question') return { session, turns, pendingQuestion: pendingQuestion() };
    if (mode === 'records') return { session, turns: recordTurns(ago), pendingQuestion: null };
    return { session, turns: mode === 'hitl' ? [...turns.slice(0, 1), { ...turns[2], assistantTurn: { ...turns[2].assistantTurn!, content: 'Уточните параметры, чтобы я посчитал продажи.', renderTables: [], charts: [], artifacts: [], lifecycle: 'waiting_for_human_input' } }] : turns, pendingQuestion: mode === 'hitl' ? pendingQuestion() : null };
   },
@@ -176,7 +199,8 @@ export function makeSource(mode: Scenario): ChatDataSource {
    yield { type: 'chunk', content: 'Готово.' };
    yield { type: 'done' };
   },
-  stopGeneration: async () => {}, getStreamStatus: async () => ({ active: false }),
+  resumeStream: never,
+  stopGeneration: async () => {}, getStreamStatus: async () => mode === 'working' ? { active: true, runId: 'another-tab' } : { active: false },
   fetchSessionArtifacts: async () => ({ artifacts: mode === 'empty' ? [] : artifacts, hasMore: false }),
   uploadSessionArtifacts: async () => ({ artifacts: [] }),
   renameSessionArtifact: async (id: string, name: string) => ({ ...artifacts.find(item => item.id === id)!, name }), deleteSessionArtifact: async () => {}, fetchFigureRecords,
@@ -185,7 +209,7 @@ export function makeSource(mode: Scenario): ChatDataSource {
   unarchiveSession: async (id: string) => patch(id, { status: 'active' }), deleteSession: async () => {},
   renameSession: async (id: string, title: string) => patch(id, { title }), regenerateSessionTitle: async (id: string) => patch(id, { title: 'Новый заголовок' }),
   submitQuestionAnswers: async () => never(), rejectPendingQuestion: async () => never(),
-  clearSessionHistory: async () => ({ success: true, deletedMessages: 0, deletedArtifacts: 0 }), compactSessionHistory: never,
+  clearSessionHistory: async () => { commands.push('clear'); return { success: true, deletedMessages: 0, deletedArtifacts: 0 }; }, compactSessionHistory: () => { commands.push('compact'); return never(); },
   listUsers: async () => users,
   listAllSessions: async (options?: { includeArchived?: boolean; userId?: string | null }) => {
    const all = [...list, { ...sessions[4], id: 'o1', title: 'План продаж на ноябрь', owner: users[2] }, { ...sessions[4], id: 'o2', title: 'Комиссия агентов', owner: users[3] }, ...(options?.includeArchived ? archived : [])].filter(item => !options?.userId || item.owner?.id === options.userId);

@@ -14,7 +14,7 @@ const only = params.get('only');
 const app = document.getElementById('app')!;
 app.dataset.mode = screen ? 'screen' : 'parts';
 const context = {
- locale: { language: 'ru', translations: data.translations }, config: { basePath: '/chat' },
+ locale: params.get('lang') === 'uz' ? { language: 'uz', translations: data.uzbek } : { language: 'ru', translations: data.translations }, config: { basePath: '/chat' },
  user: { id: 1, email: 'user@example.com', permissions: [], firstName: data.me.firstName, lastName: data.me.lastName }, tenant: { id: 't', name: 'T' },
  extensions: { llm: { reasoningEffortOptions: ['low', 'medium', 'high'], models: params.get('models') === '1' ? [{ id: 'fast', label: 'Быстрая', default: true }, { id: 'precise', label: 'Точная' }] : undefined }, debug: { allowed: params.get('debug') === '1', limits: { policyMaxTokens: 180000, modelMaxTokens: 272000, effectiveMaxTokens: 180000, completionReserveTokens: 8000 } } },
 } as unknown as ui.IotaContext;
@@ -22,7 +22,7 @@ Object.assign(window, { __APPLET_CONTEXT__: context });
 const noop = () => {};
 /** Questions the tables sent, for the tests to read. */
 const sent: string[] = [];
-Object.assign(window, { sent });
+Object.assign(window, { sent, commands: data.commands });
 const send = (text: string) => { sent.push(text); };
 // signals=1 follows answers across tabs; signals=down does it without the live channel.
 const signals = params.get('signals');
@@ -56,9 +56,12 @@ const parts: Record<string, () => JSX.Element> = {
  'table': () => <ui.InteractiveTableCard table={data.table} onSendMessage={noop}/>,
  'table-names': () => <ui.InteractiveTableCard table={data.branchTable} onSendMessage={send} sendDisabled={params.get('busy') === '1'}/>,
  'table-months': () => <ui.InteractiveTableCard table={data.monthTable} onSendMessage={send}/>,
+ 'table-results': () => <ui.InteractiveTableCard table={data.resultTable} onSendMessage={send}/>,
+ 'table-products': () => <ui.InteractiveTableCard table={data.productTable} onSendMessage={send}/>,
  'tabbed-tables': () => <ui.TabbedTableGroup tables={[data.table, data.secondTable]} onSendMessage={noop}/>,
  'empty-table': () => <ui.InteractiveTableCard table={{ ...data.table, id: 'tbl-empty', rows: [], totalRows: 0 }}/>,
  'chart-bar': () => <ui.ChartCard chartData={data.chart}/>,
+ 'chart-gaps': () => <ui.ChartCard chartData={data.gapChart}/>,
  'chart-donut': () => <ui.ChartCard chartData={data.donut}/>,
  'chart-empty': () => <ui.ChartCard chartData={{ ...data.chart, series: [] }}/>,
  'tabbed-charts': () => <ui.TabbedChartGroup charts={[data.lineChart, data.chart]}/>,

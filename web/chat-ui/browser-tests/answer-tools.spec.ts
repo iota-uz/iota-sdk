@@ -54,7 +54,7 @@ test.describe('copying', () => {
   expect(html).toContain('<strong');
  });
 
- test('the copy of an answer follows its table: hidden columns, search and missing rows', async ({ page }) => {
+ test('the copy of a table follows what is on screen: hidden columns, search and missing rows', async ({ page }) => {
   // False green: the plain rows exist anyway, so what must be absent is checked next to what must be there.
   await page.goto('/gallery.html?only=table-names');
   const card = branches(page);
@@ -71,6 +71,54 @@ test.describe('copying', () => {
    expect(part).not.toContain('70004');
    expect(part).not.toContain('Самарканд');
   }
+ });
+
+ test('the copy of an answer follows its table: hidden, sorted and filtered', async ({ page }) => {
+  // False green: the loaded table holds the same cells, so the order of rows and what is absent are compared as well.
+  await page.goto('/gallery.html?screen=chat&mode=tables');
+  const answer = page.locator('[data-turn-id=t2]');
+  const card = answer.getByTestId('bichat-table-card').filter({ hasText: 'Убыточность' });
+  await card.getByRole('button', { name: 'Выбрать столбцы' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'ID филиала' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Выплаты, сум' }).click();
+  await card.getByRole('button', { name: 'Выбрать столбцы' }).click();
+  await card.getByRole('columnheader', { name: /Договоры/ }).getByRole('button').first().click();
+  await card.getByTestId('bichat-table-search').fill('ан');
+  await expect(card.locator('tbody tr')).toHaveCount(3);
+  await answer.getByRole('button', { name: 'Копировать сообщение' }).last().click();
+  await expect(answer.locator('[data-copied]')).toBeVisible();
+  const { html, text } = await clipboard(page);
+  const lines = text!.split('\n');
+  const at = lines.indexOf('Филиал\tДоговоры\tПремии, сум\tУбыточность, %');
+  expect(lines.slice(at + 1, at + 4)).toEqual(['Андижан\t402\t488 150 000,00\t61,7', 'Фергана\t655\t842 115 900,00\t35,4', 'Самарканд\t917\t1 384 220 000,00\t51,4']);
+  const rows = await page.evaluate((source) => [...new DOMParser().parseFromString(source, 'text/html').querySelectorAll('table')[1].querySelectorAll('tr')].map((row) => [...row.children].slice(0, 2).map((cell) => cell.textContent)), html!);
+  expect(rows).toEqual([['Филиал', 'Договоры'], ['Андижан', '402'], ['Фергана', '655'], ['Самарканд', '917']]);
+  for (const part of [html, text]) {
+   for (const absent of ['ID филиала', '70003', 'Выплаты, сум', 'Бухара'])
+    expect(part).not.toContain(absent);
+  }
+ });
+
+ test('an answer with tables in tabs is copied with all of them', async ({ page }) => {
+  // False green: only the open tab is on screen, so the other table is searched and left, and must keep that search.
+  await page.goto('/gallery.html?screen=chat&mode=tables');
+  const answer = page.locator('[data-turn-id=t2]');
+  await answer.getByRole('tab', { name: 'Продажи по месяцам' }).click();
+  await expect(answer.getByTestId('bichat-table-card').filter({ hasText: 'ID филиала' })).toBeHidden();
+  await answer.getByRole('button', { name: 'Копировать сообщение' }).last().click();
+  await expect(answer.locator('[data-copied]')).toBeVisible();
+  const { html, text } = await clipboard(page);
+  for (const part of [html, text]) {
+   for (const present of ['Премии и выплаты по филиалам', 'Самарканд', 'Продажи по месяцам', 'Договоры ОСАГО'])
+    expect(part).toContain(present);
+  }
+ });
+
+ test('a missing chart value is copied and shown as missing, a zero as a zero', async ({ page }) => {
+  // False green: the zero next to the gap must stay, or a chart of dashes would pass.
+  await page.goto('/gallery.html?only=chart-gaps');
+  await page.getByRole('button', { name: 'Показать таблицей' }).click();
+  await expect(page.locator('tbody tr')).toHaveText([/Июль\s*812/, /Август\s*—/, /Сентябрь\s*0/]);
  });
 
  test('a question of the reader stays plain text', async ({ page }) => {
@@ -128,7 +176,7 @@ test('a table becomes a chart of its loaded rows and back', async ({ page }) => 
 
  await card.getByTestId('bichat-table-search').fill('а');
  await expect(chart.locator('.apexcharts-xaxis-texts-g text title')).toHaveCount(5);
- await expect(measure).toHaveValue('Договоры');
+ await expect(measure.locator('option:checked')).toHaveText('Договоры');
  await card.getByTestId('bichat-table-search').fill('Бухара');
  await expect(card.getByTestId('bichat-table-chart-unavailable')).toBeVisible();
  await toggle.click();
@@ -185,16 +233,97 @@ test('a question about a row names it by what is on screen', async ({ page }) =>
  expect(await sent(page)).toEqual(['Таблица «Премии и выплаты по филиалам», строка: Филиал: Бухара; Премии, сум: 508 400 000,00; Выплаты, сум: 97 300 000; Убыточность, %: 19,1. Объясни, откуда взялись эти цифры и из чего они складываются.']);
 });
 
-test('the pinned row menu shows that columns continue under it', async ({ page }) => {
- // False green: a line that is always there says nothing, so it must go at the end of the scroll.
- await page.setViewportSize({ width: 390, height: 844 });
+test('the row menu takes no room from the figures', async ({ page }) => {
+ // False green: a menu that never appears covers nothing, so the row is hovered and the text of its last cell is measured.
+ await page.setViewportSize({ width: 1366, height: 768 });
  await page.goto('/gallery.html?only=table-names');
- const area = branches(page).getByRole('group');
- const cell = area.locator('td.bichat-row-tools').first();
- await expect(cell).toHaveCSS('box-shadow', /inset/);
+ const card = branches(page);
+ const area = card.getByRole('group');
+ const row = card.getByRole('row').filter({ hasText: 'Самарканд' });
+ expect((await row.locator('td.bichat-row-tools').boundingBox())!.width).toBe(0);
  await area.evaluate(element => { element.scrollLeft = element.scrollWidth; });
- await expect(cell).toHaveCSS('box-shadow', 'none');
+ await row.hover();
+ const button = row.getByTestId('bichat-row-menu');
+ await expect(button).toHaveCSS('opacity', '1');
+ const text = await row.getByText('51,4').evaluate(element => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().right; });
+ const box = (await button.boundingBox())!;
+ const edge = (await area.boundingBox())!;
+ expect(text).toBeLessThanOrEqual(box.x);
+ expect(box.x + box.width).toBeLessThanOrEqual(edge.x + edge.width);
 });
+
+test('columns with one header are told apart, and a hidden one does not come back by itself', async ({ page }) => {
+ // False green: any two options differ in value, so the drawn title must follow the second one.
+ await page.goto('/gallery.html?only=table-results');
+ const card = page.getByTestId('bichat-table-card');
+ await card.getByTestId('bichat-table-chart-toggle').click();
+ const measure = card.getByTestId('bichat-table-chart-measure');
+ const title = card.getByTestId('bichat-table-chart').locator('.apexcharts-yaxis-title, .apexcharts-xaxis-title').filter({ hasText: /\S/ });
+ await measure.selectOption({ label: 'Премия, сум (2)' });
+ await expect(title).toHaveText('Премия, сум (2)');
+ const last = async () => {
+  await card.getByRole('button', { name: 'Выбрать столбцы' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Премия, сум' }).nth(1).click();
+  await card.getByRole('button', { name: 'Выбрать столбцы' }).click();
+ };
+ await last();
+ await expect(measure.locator('option:checked')).not.toHaveText('Премия, сум (2)');
+ await last();
+ await expect(measure.locator('option', { hasText: /^Премия, сум \(2\)$/ })).toHaveCount(1);
+ await expect(measure.locator('option:checked')).not.toHaveText('Премия, сум (2)');
+});
+
+test('Uzbek charts shorten numbers in Uzbek', async ({ page }) => {
+ // False green: a chart without labels has no English letters either, so the Uzbek words must be there.
+ await page.goto('/gallery.html?only=table-names&lang=uz');
+ const card = branches(page);
+ await card.getByTestId('bichat-table-chart-toggle').click();
+ await card.getByTestId('bichat-table-chart-measure').selectOption({ label: 'Премии, сум' });
+ const texts = await card.locator('.apexcharts-datalabels text, .apexcharts-yaxis-label').allTextContents();
+ expect(texts.join('|').replace(/\s/g, ' ')).toContain('4,2 mlrd');
+ expect(texts.join('|')).toContain('mln');
+ expect(texts.filter(text => /\d\s?[GMK]|\d\.\d/.test(text))).toEqual([]);
+});
+
+for (const [name, viewport] of [['a desktop', { width: 1366, height: 768 }], ['a phone', { width: 390, height: 844 }]] as const)
+ test(`the text of a chart never overlaps on ${name}`, async ({ page }) => {
+  // False green: with no labels there is nothing to overlap, so every chart must have an axis and labels at some measure.
+  await page.setViewportSize(viewport);
+  let labelled = 0;
+  for (const [part, search] of [['table', 'Отделение'], ['table-names', ''], ['table-results', ''], ['table-products', '']]) {
+   await page.goto(`/gallery.html?only=${part}`);
+   const card = page.getByTestId('bichat-table-card');
+   if (search) await card.getByTestId('bichat-table-search').fill(search);
+   await card.getByTestId('bichat-table-chart-toggle').click();
+   const chart = card.getByTestId('bichat-table-chart');
+   const measure = card.getByTestId('bichat-table-chart-measure');
+   for (const value of await measure.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value))) {
+    await measure.selectOption(value);
+    await expect(chart.locator('.apexcharts-svg')).toBeVisible();
+    await page.waitForTimeout(150);
+    const { problems, labels, axis } = await chart.evaluate(element => {
+     const boxes = (selector: string) => [...element.querySelectorAll(selector)].filter(node => node.textContent?.trim()).map(node => ({ node, text: node.querySelector('title')?.textContent ?? node.textContent!, box: node.getBoundingClientRect() })).filter(({ box }) => box.width > 0);
+     const labels = boxes('.apexcharts-datalabels text');
+     const axis = [...boxes('.apexcharts-xaxis-texts-g text'), ...boxes('.apexcharts-yaxis-texts-g text')];
+     const meets = (a: DOMRect, b: DOMRect, gap: number) => a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom - 2 && b.top < a.bottom - 2;
+     const problems: string[] = [];
+     const texts = [...labels, ...axis];
+     // The box of a slanted name is wider than its text, so slanted names are left out.
+     const straight = texts.filter(({ node }) => !/rotate\((?!0[ )])/.test(node.getAttribute('transform') ?? ''));
+     straight.forEach((one, index) => straight.slice(index + 1).forEach(two => { if (meets(one.box, two.box, 1)) problems.push(`${one.text} × ${two.text}`); }));
+     for (const bar of element.querySelectorAll('.apexcharts-bar-area'))
+      for (const label of labels) if (meets(label.box, bar.getBoundingClientRect(), -2)) problems.push(`${label.text} on a bar`);
+     const svg = element.querySelector('.apexcharts-svg')!.getBoundingClientRect();
+     for (const { text, box } of labels) if (box.left < svg.left - 1 || box.right > svg.right + 1) problems.push(`${text} is cut`);
+     return { problems, labels: labels.length, axis: axis.length };
+    });
+    expect(problems, `${part} ${value}`).toEqual([]);
+    expect(axis).toBeGreaterThan(2);
+    labelled += labels;
+   }
+  }
+  expect(labelled).toBeGreaterThan(20);
+ });
 
 test('a row question works from the keyboard and waits for a running answer', async ({ page }) => {
  // False green: a disabled menu also sends nothing, so the enabled one is used first.
@@ -217,6 +346,29 @@ test('a row question works from the keyboard and waits for a running answer', as
 
 test.describe('on a touch screen', () => {
  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+ test('figures are on the first screen and the menu is a column of its own', async ({ page }) => {
+  // False green: a covered figure is still «visible», so the element drawn there is asked for, also at the edge of the card.
+  await page.goto('/gallery.html?only=table-names');
+  const row = branches(page).getByRole('row').filter({ hasText: 'Самарканд' });
+  const seen = (text: string) => row.getByText(text, { exact: true }).evaluate(element => { const box = element.getBoundingClientRect(); return element.contains(document.elementFromPoint(box.right - 6, box.top + box.height / 2)); });
+  expect(await seen('70002')).toBe(true);
+  const atEdge = () => row.evaluate(element => {
+   const area = element.closest('[role=group]')!.getBoundingClientRect();
+   return Boolean(document.elementFromPoint(area.right - 12, element.getBoundingClientRect().top + 12)?.closest('.bichat-row-tools'));
+  });
+  expect(await atEdge()).toBe(false);
+  await branches(page).getByRole('group').evaluate(element => { element.scrollLeft = element.scrollWidth; });
+  expect(await seen('51,4')).toBe(true);
+  expect(await atEdge()).toBe(true);
+ });
+ test('search and «Развернуть» share the first line of the tools', async ({ page }) => {
+  // False green: with the button gone nothing is on a third line, so its box is measured.
+  await page.goto('/gallery.html?only=table-names');
+  const card = branches(page);
+  const search = (await card.getByTestId('bichat-table-search').boundingBox())!;
+  const expand = (await card.getByRole('button', { name: 'Развернуть' }).boundingBox())!;
+  expect(Math.abs(search.y + search.height / 2 - expand.y - expand.height / 2)).toBeLessThan(6);
+ });
  test('the row menu is visible without hovering', async ({ page }) => {
   // False green: the button always exists, so its opacity and its place on the screen are checked.
   await page.goto('/gallery.html?only=table-names');
@@ -258,4 +410,48 @@ test('commands are named in words and debugging needs a right', async ({ page })
  await page.getByTestId('bichat-command-debug').click();
  await expect(page.getByTestId('bichat-debug-stats')).toBeVisible();
  await expect(input).toHaveValue('');
+});
+
+test('/clear asks before it deletes and refuses extra words', async ({ page }) => {
+ // False green: a command that does nothing deletes nothing, so the confirmed one must reach the server once.
+ const ran = () => page.evaluate(() => (window as unknown as { commands: string[] }).commands);
+ await page.goto('/gallery.html?screen=chat');
+ const input = page.getByTestId('bichat-message-input');
+ for (const command of ['/clear extra', '/compact extra args']) {
+  await input.fill(command);
+  await expect(page.getByTestId('bichat-command-clear')).toHaveCount(0);
+  await input.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('не принимает текст');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+ }
+ const dialog = page.getByRole('dialog');
+ await input.fill('/clear');
+ await input.press('Enter');
+ await expect(dialog).toContainText('без возможности восстановления');
+ await dialog.getByRole('button', { name: 'Отмена' }).click();
+ await expect(dialog).toHaveCount(0);
+ await input.fill('/');
+ await page.getByTestId('bichat-command-clear').click();
+ await expect(dialog).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(dialog).toHaveCount(0);
+ expect(await ran()).toEqual([]);
+ await expect(page.locator('[data-turn-id=t2]')).toBeVisible();
+ await input.fill('/clear');
+ await input.press('Enter');
+ await dialog.getByRole('button', { name: 'Очистить чат' }).click();
+ await expect(dialog).toHaveCount(0);
+ await expect.poll(ran).toEqual(['clear']);
+});
+
+test('rows ask nothing while an answer runs in another tab or a question is open', async ({ page }) => {
+ // False green: the menu may be closed for any reason, so in a free chat the same item is enabled.
+ for (const [mode, enabled] of [['ok', true], ['working', false], ['question', false]] as const) {
+  await page.goto(`/gallery.html?screen=chat&mode=${mode}`);
+  const button = page.getByTestId('bichat-row-menu').first();
+  if (mode === 'question') await expect(page.getByText('За какой период посчитать продажи?')).toBeVisible();
+  await button.click({ force: true });
+  const item = page.getByTestId('bichat-row-why');
+  if (enabled) await expect(item).toBeEnabled(); else await expect(item).toBeDisabled();
+ }
 });
