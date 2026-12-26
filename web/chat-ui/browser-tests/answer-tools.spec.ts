@@ -244,6 +244,6 @@ test('commands are named in words and debugging needs a right', async ({ page })
  await page.goto('/gallery.html?screen=chat&debug=1');
  await input.fill('/debug');
  await page.getByTestId('bichat-command-debug').click();
+ await expect(page.getByTestId('bichat-debug-stats')).toBeVisible();
  await expect(input).toHaveValue('');
- await expect(page.getByRole('alert')).toHaveCount(0);
 });
