@@ -751,17 +751,20 @@ label.bichat-option:hover { background-color: var(--bichat-color-hover); }
 .bichat-th-resize { position: absolute; top: 0; right: 0; width: 0.375rem; height: 100%; cursor: col-resize; touch-action: none; }
 .bichat-th-resize:hover { background-color: var(--bichat-color-border-strong); }
 @media (hover: none) { .bichat-th-menu { opacity: 1; } .bichat-th-resize { display: none; } }
-/* The row menu takes no room of its own: it shows over the row being pointed at, in the wider edge of the last column. */
-.bichat-table .bichat-row-tools { position: sticky; right: 0; z-index: 1; width: 0; min-width: 0; max-width: 0; padding: 0; }
+/* The row menu stands in the wider edge of the last column and scrolls with it, so it never lies on a figure. */
+.bichat-table .bichat-row-tools { width: 0; min-width: 0; max-width: 0; padding: 0; }
 .bichat-table--asking :is(th, td):nth-last-child(2) { padding-right: 1.875rem; }
-.bichat-row-menu { position: absolute; top: 50%; right: 0.1875rem; width: 1.5rem; height: 1.5rem; background-color: var(--bichat-color-surface); opacity: 0; pointer-events: none; translate: 0 -50%; }
+.bichat-table--asking td:nth-last-child(2) .bichat-cell-copy.right-1 { right: 1.875rem; }
+/* The menu of the last column stands over the row menus, in the same edge. */
+@media (hover: hover) { .bichat-table--asking th:nth-last-child(2) .bichat-th-menu { position: absolute; top: 50%; right: 0.375rem; translate: 0 -50%; } }
+.bichat-row-menu { position: absolute; top: 50%; right: 0.1875rem; width: 1.5rem; height: 1.5rem; opacity: 0; pointer-events: none; translate: 0 -50%; }
 .bichat-table tr:hover .bichat-row-menu, .bichat-row-menu:focus-visible, .bichat-row-menu[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
 /* A finger does not hover, so there the menu is an ordinary last column and scrolls with the data. */
 @media (hover: none) {
-  .bichat-table .bichat-row-tools { position: static; width: 2.75rem; min-width: 2.75rem; max-width: none; padding: 0 0.25rem; text-align: center; }
+  .bichat-table .bichat-row-tools { width: 2.75rem; min-width: 2.75rem; max-width: none; padding: 0 0.25rem; text-align: center; }
   .bichat-table thead .bichat-row-tools { position: sticky; z-index: 2; }
   .bichat-table--asking :is(th, td):nth-last-child(2) { padding-right: 0.75rem; }
-  .bichat-row-menu { position: static; background: none; opacity: 1; pointer-events: auto; translate: none; }
+  .bichat-row-menu { position: static; opacity: 1; pointer-events: auto; translate: none; }
 }
 .bichat-tabs { display: flex; gap: 1.25rem; overflow-x: auto; padding-inline: 0.75rem; border-bottom: 1px solid var(--bichat-color-border-subtle); scrollbar-width: none; }
 .bichat-tabs > .bichat-tab { flex-shrink: 0; }

@@ -233,24 +233,39 @@ test('a question about a row names it by what is on screen', async ({ page }) =>
  expect(await sent(page)).toEqual(['Таблица «Премии и выплаты по филиалам», строка: Филиал: Бухара; Премии, сум: 508 400 000,00; Выплаты, сум: 97 300 000; Убыточность, %: 19,1. Объясни, откуда взялись эти цифры и из чего они складываются.']);
 });
 
-test('the row menu takes no room from the figures', async ({ page }) => {
- // False green: a menu that never appears covers nothing, so the row is hovered and the text of its last cell is measured.
- await page.setViewportSize({ width: 1366, height: 768 });
- await page.goto('/gallery.html?only=table-names');
- const card = branches(page);
- const area = card.getByRole('group');
- const row = card.getByRole('row').filter({ hasText: 'Самарканд' });
- expect((await row.locator('td.bichat-row-tools').boundingBox())!.width).toBe(0);
- await area.evaluate(element => { element.scrollLeft = element.scrollWidth; });
- await row.hover();
- const button = row.getByTestId('bichat-row-menu');
- await expect(button).toHaveCSS('opacity', '1');
- const text = await row.getByText('51,4').evaluate(element => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().right; });
- const box = (await button.boundingBox())!;
- const edge = (await area.boundingBox())!;
- expect(text).toBeLessThanOrEqual(box.x);
- expect(box.x + box.width).toBeLessThanOrEqual(edge.x + edge.width);
-});
+/** Where the menu of the hovered row lies on the figure in the last cell that can be seen. */
+const coveredFigures = (page: Page) => page.getByTestId('bichat-row-menu').evaluateAll(buttons => buttons.filter(button => getComputedStyle(button).opacity === '1').flatMap(button => {
+ const row = button.closest('tr')!;
+ const area = row.closest('[role=group]')!.getBoundingClientRect();
+ const menu = button.getBoundingClientRect();
+ const texts = [...row.querySelectorAll('.bichat-cell')].map(cell => { const range = document.createRange(); range.selectNodeContents(cell); return { text: cell.textContent, box: range.getBoundingClientRect() }; });
+ return texts.filter(({ box }) => box.left < area.right && box.left < menu.right && menu.left < box.right).map(({ text }) => text);
+}));
+
+for (const [name, url] of [['a card', '/gallery.html?only=table-names'], ['an answer', '/gallery.html?screen=chat&mode=tables']])
+ test(`the row menu never lies on a figure in ${name}`, async ({ page }) => {
+  // False green: a menu that never appears covers nothing, so at the end of the table it must be shown inside the card.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(url);
+  const card = page.getByTestId('bichat-table-card').filter({ hasText: 'Убыточность' });
+  const area = card.getByRole('group');
+  const row = card.getByRole('row').filter({ hasText: 'Самарканд' });
+  const button = row.getByTestId('bichat-row-menu');
+  for (const end of [false, true]) {
+   await area.evaluate((element, end) => { element.scrollLeft = end ? element.scrollWidth : 0; }, end);
+   await row.getByText('Самарканд').hover();
+   await expect(button).toHaveCSS('opacity', '1');
+   expect(await coveredFigures(page), `scrolled: ${end}`).toEqual([]);
+  }
+  const box = (await button.boundingBox())!;
+  const edge = (await area.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(edge.x + edge.width);
+  const right = (text: string, role: 'cell' | 'columnheader') => card.getByRole(role).filter({ hasText: text }).evaluate((cell, text) => {
+   const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+   while (walker.nextNode()) if (walker.currentNode.textContent!.includes(text)) { const range = document.createRange(); range.selectNodeContents(walker.currentNode); return Math.round(range.getBoundingClientRect().right); }
+  }, text);
+  expect(Math.abs((await right('Убыточность, %', 'columnheader'))! - (await right('51,4', 'cell'))!)).toBeLessThanOrEqual(1);
+ });
 
 test('columns with one header are told apart, and a hidden one does not come back by itself', async ({ page }) => {
  // False green: any two options differ in value, so the drawn title must follow the second one.
