@@ -131,6 +131,30 @@ test('answers are found without the live channel', async ({ page, context }) => 
  await expect(mark(page, 's1')).toBeVisible();
 });
 
+test('a failure found without the live channel is not called an answer', async ({ page, context }) => {
+ await prepare(context);
+ await page.clock.install();
+ await open(page, 'screen=chat&signals=down&lost=1');
+ await ask(page);
+ await row(page, 's2').click();
+ await finish(page, 's1', 'cancelled');
+ await page.clock.runFor(25_000);
+ // Falsely green if only the dot is checked: the status endpoint alone would call this run ready.
+ await expect(mark(page, 's1')).toHaveAttribute('aria-label', 'Ответ прервался');
+});
+
+test('a chat that fails to load keeps its mark', async ({ page, context }) => {
+ await prepare(context);
+ await open(page, 'screen=chat&signals=1&broken=s1');
+ await page.evaluate(() => localStorage.setItem('bichat.answer.t.1.s1', JSON.stringify({ state: 'unread', runId: 'r', at: Date.now(), outcome: 'ready' })));
+ await open(page, 'screen=chat&session=s2&signals=1&broken=s1');
+ await expect(mark(page, 's1')).toBeVisible();
+ await row(page, 's1').click();
+ await expect(page.getByRole('alert').first()).toBeVisible();
+ // Falsely green if a click never clears marks: the first test of this file opens a chat that loads.
+ await expect(mark(page, 's1')).toBeVisible();
+});
+
 test('a failed answer says that it was interrupted', async ({ page, context }) => {
  await prepare(context);
  await open(page);
@@ -153,6 +177,8 @@ test('two hidden tabs send one notification, without the chat title, and a click
  await page.getByTestId('bichat-notify-enable').click();
  await expect(page.getByTestId('bichat-notify-disable')).toBeVisible();
  await page.clock.resume();
+ // Falsely green if a tab still shows s1: the click would then prove nothing.
+ await row(page, 's3').click();
  const second = await context.newPage();
  await open(second, 'screen=chat&session=s2&signals=1');
  await hide(page, true);
@@ -165,6 +191,7 @@ test('two hidden tabs send one notification, without the chat title, and a click
  await expect(mark(second, 's1')).toBeVisible();
  const sent = await page.evaluate(() => Boolean((window.Notification as unknown as { last?: unknown }).last)) ? page : second;
  await hide(sent, false);
+ await expect(row(sent, 's1')).not.toHaveAttribute('aria-current', 'page');
  await sent.evaluate(() => (window.Notification as unknown as { last: { onclick(): void } }).last.onclick());
  await expect(row(sent, 's1')).toHaveAttribute('aria-current', 'page');
  await expect(marks(page)).toHaveCount(0);
@@ -233,6 +260,7 @@ test('the folded list and the phone menu button carry the mark', async ({ page, 
  await expect(page.getByTestId('sidebar-rail-unread')).toHaveCount(0);
  await finish(page, 's1');
  await expect(page.getByTestId('sidebar-rail-unread')).toBeVisible();
+ await expect(page.getByRole('button', { name: 'Новый ответ' })).toHaveCount(1);
  await page.setViewportSize({ width: 390, height: 844 });
  await expect(page.getByTestId('bichat-menu-unread')).toBeVisible();
  await page.locator('.bichat-layout-menu').click();

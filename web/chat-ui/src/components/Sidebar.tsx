@@ -7,7 +7,7 @@ import SearchInput from './SearchInput';
 import DateGroupHeader from './DateGroupHeader';
 import { EmptyState } from './EmptyState';
 import AllChatsList from './AllChatsList';
-import { UnreadMark } from './UnreadMark';
+import { UnreadMark, unreadLabelKey } from './UnreadMark';
 import { useAnswerSignals } from '../context/AnswerSignalsContext';
 import { ToastContainer } from './ToastContainer';
 import { sessionTitle } from '../utils/sessionTitle';
@@ -124,8 +124,12 @@ export default function Sidebar(input: SidebarProps) {
         return (<li><SessionItem session={session} isActive={session.id === props.activeSessionId} onSelect={(id) => props.onSessionSelect(id)} onArchive={canWrite() ? () => void chats.archive(session.id) : undefined} onPin={canWrite() ? () => void chats.togglePin(session) : undefined} onRename={canWrite() ? (title) => void chats.rename(session.id, title) : undefined} onRegenerateTitle={canWrite() ? () => void chats.regenerateTitle(session.id) : undefined}/></li>);
     };
     const newChatLabel = () => accessDenied() ? t('BiChat.Sidebar.MissingPermission') : t('BiChat.Sidebar.CreateNewChat');
+    const expandLabel = () => {
+        const unread = signals?.unreadAnywhere();
+        return unread ? `${t('BiChat.Sidebar.ExpandSidebar')}. ${t(unreadLabelKey(unread))}` : t('BiChat.Sidebar.ExpandSidebar');
+    };
     const rail = () => (<div class="flex h-full flex-col items-center gap-1 py-2.5">
-      <button type="button" class="bichat-icon-btn" onClick={() => setCollapsed(false)} aria-label={t('BiChat.Sidebar.ExpandSidebar')} title={`${t('BiChat.Sidebar.ExpandSidebar')} (Ctrl+B)`} aria-expanded="false"><CaretLineRight size={18}/><UnreadMark outcome={signals?.unreadCount() ? 'ready' : undefined} testId="sidebar-rail-unread" corner/></button>
+      <button type="button" class="bichat-icon-btn" onClick={() => setCollapsed(false)} aria-label={expandLabel()} title={`${t('BiChat.Sidebar.ExpandSidebar')} (Ctrl+B)`} aria-expanded="false"><CaretLineRight size={18}/><UnreadMark outcome={signals?.unreadAnywhere()} testId="sidebar-rail-unread" corner/></button>
       <button type="button" class="bichat-icon-btn" onClick={() => props.onNewChat()} disabled={props.creating || accessDenied()} aria-label={newChatLabel()} title={newChatLabel()}><Plus size={18}/></button>
       <button type="button" class="bichat-icon-btn" onClick={openSearch} aria-label={t('BiChat.Sidebar.SearchChats')} title={t('BiChat.Sidebar.SearchChats')}><MagnifyingGlass size={18}/></button>
       <div class="mt-auto flex flex-col gap-1">

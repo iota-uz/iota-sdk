@@ -22,7 +22,7 @@ Object.assign(window, { __APPLET_CONTEXT__: context });
 const noop = () => {};
 // signals=1 follows answers across tabs; signals=down does it without the live channel.
 const signals = params.get('signals');
-const source = signals ? makeAnsweringSource(signals === 'down') : data.makeSource(mode);
+const source = signals ? makeAnsweringSource({ channelDown: signals === 'down', lost: params.get('lost') === '1', broken: params.get('broken') }) : data.makeSource(mode);
 Object.assign(window, { answers });
 const personal = { title: 'Добрый день, Дилноза', prompts: [{ text: 'Какая начисленная премия по ОСАГО за ноябрь 2026 года?' }, { text: 'Какие филиалы собрали больше всего премий с начала 2026 года?' }] };
 

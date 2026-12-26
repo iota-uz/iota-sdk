@@ -16,7 +16,8 @@ export type AnswerNotificationState = 'unsupported' | 'ask' | 'on' | 'declined';
 export interface AnswerSignals {
     /** How the answer nobody opened yet ended, or undefined when there is none. */
     unread: (sessionId: string) => AnswerOutcome | undefined;
-    unreadCount: () => number;
+    /** The same for all chats together: ready when at least one answer is. */
+    unreadAnywhere: () => AnswerOutcome | undefined;
     /** When the answer still on its way was asked for. */
     waitingSince: (sessionId: string) => number | undefined;
     /** The chat on the screen. Returns a function to call when it leaves the screen. */
@@ -38,7 +39,8 @@ export interface AnswerSignalsProviderProps {
     onOpenSession: (sessionId: string) => void;
     children: JSX.Element;
 }
-const TITLE_MARK = '● ';
+/** The no-break space tells this mark from a dot the host itself puts in front of its title. */
+const TITLE_MARK = '●\u00A0';
 const FIRST_CHECK_MS = 3_000;
 const CHECK_INTERVAL_MS = 20_000;
 /** A run is registered on the server a moment after it is accepted. */
@@ -116,8 +118,12 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
         const waiting = Object.entries(marks()).filter(([, mark]) => mark.state === 'waiting' && Date.now() - mark.at > CHECK_MIN_AGE_MS);
         await Promise.all(waiting.map(async ([sessionId, mark]) => {
             const status = await props.dataSource.getStreamStatus?.(sessionId).catch(() => null);
-            if (status && !status.active)
-                finish(sessionId, mark.runId, 'ready');
+            if (!status || status.active)
+                return;
+            // The status does not say how the run ended, the conversation does.
+            const chat = await props.dataSource.fetchSession(sessionId).catch(() => null);
+            if (chat)
+                finish(sessionId, mark.runId, chat.pendingQuestion || chat.turns.at(-1)?.assistantTurn ? 'ready' : 'interrupted');
         }));
     };
     const waiting = createMemo(() => Object.values(marks()).some((mark) => mark.state === 'waiting'));
@@ -234,11 +240,14 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
         const onScreen = visible();
         if (!onScreen)
             await wait(NOTIFY_DELAY_MS);
-        const outcome = store.read(sessionId)?.outcome;
-        if (!await claim(sessionId, runId) || onScreen || visible())
+        if (!await claim(sessionId, runId) || onScreen || visible() || notificationState() !== 'on')
+            return;
+        const mark = store.read(sessionId);
+        // Another tab may have opened the chat while this one waited for its turn.
+        if (mark?.state !== 'unread' || mark.runId !== runId)
             return;
         // No chat title: it is made from the question and can name a customer.
-        const kind = outcome === 'interrupted' ? 'NotificationInterrupted' : 'Notification';
+        const kind = mark.outcome === 'interrupted' ? 'NotificationInterrupted' : 'Notification';
         const notification = new Notification(t(`BiChat.Signals.${kind}Title`), { body: t(`BiChat.Signals.${kind}Body`), tag: runId });
         notification.onclick = () => {
             window.focus();
@@ -262,7 +271,10 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
             const mark = marks()[sessionId];
             return mark?.state === 'unread' ? mark.outcome ?? 'ready' : undefined;
         },
-        unreadCount: () => unread().length,
+        unreadAnywhere: () => {
+            const outcomes = unread().map(([, mark]) => mark.outcome);
+            return outcomes.length === 0 ? undefined : outcomes.every((outcome) => outcome === 'interrupted') ? 'interrupted' : 'ready';
+        },
         waitingSince: (sessionId) => {
             const mark = marks()[sessionId];
             return mark?.state === 'waiting' ? mark.at : undefined;

@@ -21,9 +21,16 @@ export const answers = {
  colleague: (sessionId: string) => publish({ event: 'update', sessionId, runId: 'colleague-run', status: 'completed', updatedAt: Date.now() }),
 };
 
-export function makeAnsweringSource(channelDown: boolean): ChatDataSource {
+/** lost: the last question has no answer. broken: this chat does not load. */
+export function makeAnsweringSource({ channelDown, lost, broken }: { channelDown: boolean; lost: boolean; broken: string | null }): ChatDataSource {
+ const base = makeSource('ok');
  return {
-  ...makeSource('ok'),
+  ...base,
+  fetchSession: async (id: string) => {
+   if (id === broken) throw new Error('failed to fetch');
+   const chat = (await base.fetchSession(id))!;
+   return lost ? { ...chat, turns: chat.turns.map((turn, index) => index === chat.turns.length - 1 ? { ...turn, assistantTurn: undefined } : turn) } : chat;
+  },
   async *sendMessage(sessionId: string, _content: string, _files: unknown, signal?: AbortSignal): AsyncGenerator<StreamChunk> {
    const runId = crypto.randomUUID();
    writeActive({ ...readActive(), [sessionId]: runId });

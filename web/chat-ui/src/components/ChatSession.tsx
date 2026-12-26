@@ -90,7 +90,9 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
     const activeSessionId = () => chat.session?.id ?? (chat.currentSessionId && chat.currentSessionId !== 'new' ? chat.currentSessionId : undefined);
 
     const signals = useAnswerSignals();
-    createEffect(on(activeSessionId, (id) => {
+    // A chat that failed to load has shown nothing, so its answer stays unread.
+    const shownSessionId = createMemo(() => chat.session || messaging.turns.length > 0 ? activeSessionId() : undefined);
+    createEffect(on(shownSessionId, (id) => {
         if (id && signals)
             onCleanup(signals.show(id));
     }));

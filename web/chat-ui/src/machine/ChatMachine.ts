@@ -779,9 +779,6 @@ export class ChatMachine {
     }
     private async _resumeAcceptedRunOrPoll(sessionId: string, runId: string): Promise<void> {
         setRunMarker(sessionId, runId);
-        if (!this.state.messaging.isCompacting) {
-            announceRun("started", sessionId, runId);
-        }
         const epoch = this.viewEpoch;
         const previousAnswers = new Set(this.state.messaging.turns.map((turn) => turn.assistantTurn?.id));
         const clearRecoveredTransportError = () => {
@@ -1574,6 +1571,7 @@ export class ChatMachine {
         const previousPendingQuestion = curPendingQuestion;
         try {
             const result = await this.dataSource.submitQuestionAnswers(curSessionId, previousPendingQuestion.id, answers);
+            announceRun("started", curSessionId, result.data?.runId);
             // Bail on dispose or a session switch — writes below belong to this session.
             if (!this._isCurrentEpoch(epoch)) {
                 return;
@@ -1662,6 +1660,7 @@ export class ChatMachine {
         const epoch = this.viewEpoch;
         try {
             const result = await this.dataSource.rejectPendingQuestion(curSessionId);
+            announceRun("started", curSessionId, result.data?.runId);
             if (!this._isCurrentEpoch(epoch)) {
                 return;
             }
