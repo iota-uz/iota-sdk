@@ -743,6 +743,8 @@ export interface ChatMessagingStateValue {
     cancel: () => void;
     setCodeOutputs: (outputs: CodeOutput[]) => void;
 }
+/** Commands that delete messages for good. */
+export type ConfirmedCommand = '/clear' | '/compact';
 export interface ChatInputStateValue {
     message: string;
     inputError: string | null;
@@ -759,10 +761,10 @@ export interface ChatInputStateValue {
     enqueueMessage: (content: string, attachments: Attachment[]) => boolean;
     removeQueueItem: (index: number) => void;
     updateQueueItem: (index: number, content: string) => void;
-    /** «/clear» was entered and waits for confirmClear or cancelClear. ChatSession asks the reader itself. */
-    clearRequested: boolean;
-    confirmClear: () => Promise<void>;
-    cancelClear: () => void;
+    /** A command that deletes messages was entered and waits for confirmCommand or cancelCommand. ChatSession asks the reader itself. */
+    commandToConfirm: ConfirmedCommand | null;
+    confirmCommand: () => Promise<void>;
+    cancelCommand: () => void;
 }
 // ============================================================================
 // Combined Context Value (backwards compatible)

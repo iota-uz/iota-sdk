@@ -608,7 +608,7 @@
       "CommandsList": "Buyruqlar",
       "ClearDescription": "Bu suhbatdagi barcha xabar va fayllar butunlay o'chiriladi.",
       "DebugDescription": "So'rov bosqichlari va tokenlar sarfini ko'rsatadi yoki yashiradi.",
-      "CompactDescription": "Yozishmalar o'rniga ularning qisqacha mazmuni qoladi. Suhbat fayllari o'chiriladi.",
+      "CompactDescription": "Yozishmalar o'rniga ularning qisqacha mazmuni qoladi, suhbat fayllari o'chiriladi. Ularni qaytarib bo'lmaydi.",
       "NoMatches": "Mos buyruqlar topilmadi",
       "CompactingTitle": "Suhbat tarixi qisqartirilmoqda...",
       "CompactingSubtitle": "Bu biroz vaqt olishi mumkin",
@@ -620,6 +620,7 @@
       "ErrorNoAttachments": "Buyruqni fayllar bilan birga yuborib bo'lmaydi",
       "CompactTitle": "Suhbat tarixini qisqartirish",
       "ClearTitle": "Suhbatni tozalash",
+      "CompactConfirmTitle": "Suhbat tarixi qisqartirilsinmi?",
       "ClearConfirmTitle": "Suhbat tozalansinmi?",
       "DebugTitle": "Javoblarni tekshirish rejimi"
     },

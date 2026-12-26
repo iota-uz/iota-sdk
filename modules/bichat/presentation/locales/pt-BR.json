@@ -608,7 +608,7 @@
       "CommandsList": "Comandos",
       "ClearDescription": "Exclui permanentemente todas as mensagens e arquivos deste chat.",
       "DebugDescription": "Mostra ou oculta as etapas da consulta e o uso de tokens.",
-      "CompactDescription": "Substitui as mensagens por um breve resumo. Os arquivos do chat são excluídos.",
+      "CompactDescription": "Substitui permanentemente as mensagens por um breve resumo e exclui os arquivos do chat.",
       "NoMatches": "Nenhum comando correspondente",
       "CompactingTitle": "Resumindo o histórico do chat...",
       "CompactingSubtitle": "Isso pode levar um momento",
@@ -620,6 +620,7 @@
       "ErrorNoAttachments": "Comandos não podem ser enviados com arquivos",
       "CompactTitle": "Resumir o histórico do chat",
       "ClearTitle": "Limpar o chat",
+      "CompactConfirmTitle": "Resumir o histórico do chat?",
       "ClearConfirmTitle": "Limpar o chat?",
       "DebugTitle": "Depuração das respostas"
     },

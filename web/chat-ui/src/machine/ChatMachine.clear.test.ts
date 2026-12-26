@@ -14,27 +14,41 @@ function open() {
   return { machine, clearSessionHistory, compactSessionHistory };
 }
 const input = (machine: ChatMachine) => machine.getInputSnapshot();
-describe('/clear', () => {
+describe('commands that delete messages', () => {
   it('deletes nothing before the reader agrees', async () => {
     // False green: a command that never works deletes nothing either, so the agreed one must delete once.
     const { machine, clearSessionHistory } = open();
     await machine.sendMessage('/clear');
-    expect(input(machine).clearRequested).toBe(true);
-    input(machine).cancelClear();
-    await input(machine).confirmClear();
+    expect(input(machine).commandToConfirm).toBe('/clear');
+    input(machine).cancelCommand();
+    await input(machine).confirmCommand();
     expect(clearSessionHistory).not.toHaveBeenCalled();
     await machine.sendMessage('/clear');
-    await input(machine).confirmClear();
-    await input(machine).confirmClear();
+    await input(machine).confirmCommand();
+    await input(machine).confirmCommand();
     expect(clearSessionHistory.mock.calls).toEqual([['s1']]);
-    expect(input(machine).clearRequested).toBe(false);
+    expect(input(machine).commandToConfirm).toBeNull();
   });
-  it('asks as well when the command waited in the queue', async () => {
+  it('replaces the history with a summary only after consent', async () => {
+    // False green: the wrong command could run on consent, so /clear must stay unused.
+    const { machine, clearSessionHistory, compactSessionHistory } = open();
+    await machine.sendMessage('/compact');
+    expect(input(machine).commandToConfirm).toBe('/compact');
+    input(machine).cancelCommand();
+    await input(machine).confirmCommand();
+    expect(compactSessionHistory).not.toHaveBeenCalled();
+    await machine.sendMessage('/compact');
+    await input(machine).confirmCommand();
+    expect(compactSessionHistory.mock.calls).toEqual([['s1']]);
+    expect(clearSessionHistory).not.toHaveBeenCalled();
+  });
+  it.each(['/clear', '/compact'])('asks as well when %s waited in the queue', async (command) => {
     // False green: the queue must really send it, so the request is awaited after an ordinary message.
-    const { machine, clearSessionHistory } = open();
-    input(machine).enqueueMessage('/clear', []);
+    const { machine, clearSessionHistory, compactSessionHistory } = open();
+    input(machine).enqueueMessage(command, []);
     await machine.sendMessage('Привет');
-    await vi.waitFor(() => expect(input(machine).clearRequested).toBe(true));
+    await vi.waitFor(() => expect(input(machine).commandToConfirm).toBe(command));
+    expect(compactSessionHistory).not.toHaveBeenCalled();
     expect(clearSessionHistory).not.toHaveBeenCalled();
   });
   it('forgets the question when another chat is opened', async () => {
@@ -42,7 +56,7 @@ describe('/clear', () => {
     const { machine, clearSessionHistory } = open();
     await machine.sendMessage('/clear');
     machine.setSessionId('s2');
-    await input(machine).confirmClear();
+    await input(machine).confirmCommand();
     expect(clearSessionHistory).not.toHaveBeenCalled();
   });
   it('refuses text after a command', async () => {
@@ -50,7 +64,7 @@ describe('/clear', () => {
     const { machine, clearSessionHistory, compactSessionHistory } = open();
     for (const command of ['/clear extra', '/compact extra args']) {
       await machine.sendMessage(command);
-      expect(input(machine)).toMatchObject({ inputError: 'BiChat.Slash.ErrorNoArguments', clearRequested: false });
+      expect(input(machine)).toMatchObject({ inputError: 'BiChat.Slash.ErrorNoArguments', commandToConfirm: null });
     }
     expect(clearSessionHistory).not.toHaveBeenCalled();
     expect(compactSessionHistory).not.toHaveBeenCalled();

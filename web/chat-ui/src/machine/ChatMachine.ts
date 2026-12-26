@@ -145,8 +145,8 @@ export class ChatMachine {
     readonly enqueueMessage: (content: string, attachments: Attachment[]) => boolean;
     readonly removeQueueItem: (index: number) => void;
     readonly updateQueueItem: (index: number, content: string) => void;
-    readonly confirmClear: () => Promise<void>;
-    readonly cancelClear: () => void;
+    readonly confirmCommand: () => Promise<void>;
+    readonly cancelCommand: () => void;
     readonly setReasoningEffort: (effort: string) => void;
     readonly setModel: (model: string | undefined) => void;
     private readonly translate: NonNullable<ChatMachineConfig["translate"]>;
@@ -197,7 +197,7 @@ export class ChatMachine {
                 message: "",
                 inputError: null,
                 messageQueue: [],
-                clearRequested: false,
+                commandToConfirm: null,
             },
         };
         // Bind all public methods once (stable references)
@@ -222,8 +222,8 @@ export class ChatMachine {
         this.enqueueMessage = this._enqueueMessage.bind(this);
         this.removeQueueItem = this._removeQueueItem.bind(this);
         this.updateQueueItem = this._updateQueueItem.bind(this);
-        this.confirmClear = this._confirmClear.bind(this);
-        this.cancelClear = this._cancelClear.bind(this);
+        this.confirmCommand = this._confirmCommand.bind(this);
+        this.cancelCommand = this._cancelCommand.bind(this);
         this.setReasoningEffort = this._setReasoningEffort.bind(this);
         this.setModel = this._setModel.bind(this);
     }
@@ -278,7 +278,7 @@ export class ChatMachine {
         this._hydrateDebugModeForSession(id);
         this._notifySession();
         // The question was about the chat that has just been left.
-        this._updateInput({ clearRequested: false });
+        this._updateInput({ commandToConfirm: null });
         // Reset queue for new session
         if (!id || id === "new") {
             this._updateInput({ messageQueue: [] });
@@ -366,8 +366,8 @@ export class ChatMachine {
                 enqueueMessage: this.enqueueMessage,
                 removeQueueItem: this.removeQueueItem,
                 updateQueueItem: this.updateQueueItem,
-                confirmClear: this.confirmClear,
-                cancelClear: this.cancelClear,
+                confirmCommand: this.confirmCommand,
+                cancelCommand: this.cancelCommand,
             });
             this.lastInputSnapshotVersion = this.inputSnapshotVersion;
         }
@@ -997,53 +997,9 @@ export class ChatMachine {
             this._updateInput({ inputError: "BiChat.Slash.ErrorSessionRequired" });
             return true;
         }
-        if (command.name === "/clear") {
+        if (command.name === "/clear" || command.name === "/compact") {
             // Typed, picked, queued or sent by the host: every way ends here, so the question is asked here.
-            this._updateInput({ message: "", clearRequested: true });
-            return true;
-        }
-        if (command.name === "/compact") {
-            this._updateInput({ message: "" });
-            this._updateMessaging({
-                loading: true,
-                isCompacting: true,
-                streamingContent: "",
-            });
-            try {
-                const accepted = await this.dataSource.compactSessionHistory(curSessionId);
-                if (!accepted.runId) {
-                    throw new Error("Async compaction run metadata is missing");
-                }
-                this._updateMessaging({
-                    turns: applyTurnLifecycleForPendingQuestion([
-                        createCompactedSystemTurn(curSessionId, this._text("BiChat.Slash.CompactingTitle", "Compacting conversation history...")),
-                    ], null),
-                    pendingQuestion: null,
-                });
-                await this._resumeAcceptedRunOrPoll(curSessionId, accepted.runId);
-                if (!this.state.messaging.generationInProgress) {
-                    const result = await this.dataSource.fetchSession(curSessionId);
-                    if (result) {
-                        this._updateSession({ session: result.session });
-                        this._setTurnsFromFetch(result.turns, result.pendingQuestion || null);
-                    }
-                    else {
-                        this._setTurnsFromFetch([], null);
-                    }
-                    this._updateMessaging({ codeOutputs: [] });
-                }
-            }
-            catch (err) {
-                const normalized = normalizeRPCError(err, "Failed to compact session history");
-                this._updateInput({ inputError: errorCauseText(err, this.translate, normalized.userMessage) });
-            }
-            finally {
-                this._updateMessaging({
-                    isCompacting: false,
-                    loading: false,
-                    isStreaming: false,
-                });
-            }
+            this._updateInput({ message: "", commandToConfirm: command.name });
             return true;
         }
         this._updateInput({ inputError: "BiChat.Slash.ErrorUnknownCommand" });
@@ -1335,16 +1291,62 @@ export class ChatMachine {
     /**
      * Internal entry point with options (for regenerate/edit).
      */
-    private _cancelClear(): void {
-        this._updateInput({ clearRequested: false });
+    private _cancelCommand(): void {
+        this._updateInput({ commandToConfirm: null });
     }
-    private async _confirmClear(): Promise<void> {
+    private async _confirmCommand(): Promise<void> {
         const sessionId = this.state.session.currentSessionId;
-        if (!this.state.input.clearRequested || !sessionId) {
+        const command = this.state.input.commandToConfirm;
+        if (!command || !sessionId) {
             return;
         }
+        this._updateInput({ commandToConfirm: null });
+        await (command === "/clear" ? this._clearHistory(sessionId) : this._compactHistory(sessionId));
+    }
+    private async _compactHistory(sessionId: string): Promise<void> {
+        this._updateMessaging({
+            loading: true,
+            isCompacting: true,
+            streamingContent: "",
+        });
+        try {
+            const accepted = await this.dataSource.compactSessionHistory(sessionId);
+            if (!accepted.runId) {
+                throw new Error("Async compaction run metadata is missing");
+            }
+            this._updateMessaging({
+                turns: applyTurnLifecycleForPendingQuestion([
+                    createCompactedSystemTurn(sessionId, this._text("BiChat.Slash.CompactingTitle", "Compacting conversation history...")),
+                ], null),
+                pendingQuestion: null,
+            });
+            await this._resumeAcceptedRunOrPoll(sessionId, accepted.runId);
+            if (!this.state.messaging.generationInProgress) {
+                const result = await this.dataSource.fetchSession(sessionId);
+                if (result) {
+                    this._updateSession({ session: result.session });
+                    this._setTurnsFromFetch(result.turns, result.pendingQuestion || null);
+                }
+                else {
+                    this._setTurnsFromFetch([], null);
+                }
+                this._updateMessaging({ codeOutputs: [] });
+            }
+        }
+        catch (err) {
+            const normalized = normalizeRPCError(err, "Failed to compact session history");
+            this._updateInput({ inputError: errorCauseText(err, this.translate, normalized.userMessage) });
+        }
+        finally {
+            this._updateMessaging({
+                isCompacting: false,
+                loading: false,
+                isStreaming: false,
+            });
+        }
+    }
+    private async _clearHistory(sessionId: string): Promise<void> {
         const epoch = this.viewEpoch;
-        this._updateInput({ clearRequested: false });
         this._updateMessaging({ loading: true, streamingContent: "" });
         try {
             await this.dataSource.clearSessionHistory(sessionId);

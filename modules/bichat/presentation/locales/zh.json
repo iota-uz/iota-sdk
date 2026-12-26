@@ -608,7 +608,7 @@
       "CommandsList": "命令",
       "ClearDescription": "永久删除此聊天中的所有消息和文件。",
       "DebugDescription": "显示或隐藏请求步骤和令牌用量。",
-      "CompactDescription": "用简短摘要替换消息。聊天中的文件将被删除。",
+      "CompactDescription": "用简短摘要永久替换消息，并删除聊天中的文件。",
       "NoMatches": "无匹配命令",
       "CompactingTitle": "正在精简聊天记录...",
       "CompactingSubtitle": "这可能需要一些时间",
@@ -620,6 +620,7 @@
       "ErrorNoAttachments": "命令不能与文件一起发送",
       "CompactTitle": "精简聊天记录",
       "ClearTitle": "清空聊天",
+      "CompactConfirmTitle": "精简聊天记录？",
       "ClearConfirmTitle": "清空聊天？",
       "DebugTitle": "回答调试"
     },

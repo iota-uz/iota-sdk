@@ -608,7 +608,7 @@
       "CommandsList": "Commands",
       "ClearDescription": "Permanently deletes all messages and files of this chat.",
       "DebugDescription": "Shows or hides the request steps and token usage.",
-      "CompactDescription": "Replaces the messages with a short summary. Files of the chat are deleted.",
+      "CompactDescription": "Permanently replaces the messages with a short summary and deletes the files of the chat.",
       "NoMatches": "No matching commands",
       "CompactingTitle": "Shortening the chat history...",
       "CompactingSubtitle": "This may take a moment",
@@ -620,6 +620,7 @@
       "ErrorNoAttachments": "Commands cannot be sent with files",
       "CompactTitle": "Shorten the chat history",
       "ClearTitle": "Clear the chat",
+      "CompactConfirmTitle": "Shorten the chat history?",
       "ClearConfirmTitle": "Clear the chat?",
       "DebugTitle": "Answer debugging"
     },

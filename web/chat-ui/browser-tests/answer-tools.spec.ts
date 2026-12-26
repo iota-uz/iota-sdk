@@ -471,6 +471,25 @@ test('/clear asks before it deletes and refuses extra words', async ({ page }) =
  await expect.poll(ran).toEqual(['clear']);
 });
 
+test('/compact asks before it replaces the chat', async ({ page }) => {
+ // False green: a command that does nothing deletes nothing, so the confirmed one must reach the server once.
+ const ran = () => page.evaluate(() => (window as unknown as { commands: string[] }).commands);
+ await page.goto('/gallery.html?screen=chat');
+ const input = page.getByTestId('bichat-message-input');
+ const dialog = page.getByRole('dialog');
+ await input.fill('/');
+ await page.getByTestId('bichat-command-compact').click();
+ await expect(dialog).toContainText('Сократить историю чата?');
+ await expect(dialog).toContainText('Вернуть их будет нельзя');
+ await dialog.getByRole('button', { name: 'Отмена' }).click();
+ await expect(dialog).toHaveCount(0);
+ expect(await ran()).toEqual([]);
+ await input.fill('/compact');
+ await input.press('Enter');
+ await dialog.getByRole('button', { name: 'Сократить историю чата' }).click();
+ await expect.poll(ran).toEqual(['compact']);
+});
+
 test('rows ask nothing while an answer runs in another tab or a question is open', async ({ page }) => {
  // False green: the menu may be closed for any reason, so in a free chat the same item is enabled.
  for (const [mode, enabled] of [['ok', true], ['working', false], ['question', false]] as const) {

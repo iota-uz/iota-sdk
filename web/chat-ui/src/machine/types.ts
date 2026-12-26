@@ -5,7 +5,7 @@
  * ChatSessionStateValue / ChatMessagingStateValue / ChatInputStateValue
  * types via the public hooks.
  */
-import type { Session, ConversationTurn, PendingQuestion, CodeOutput, QueuedMessage, Attachment, ActivityStep, ChatDataSource, SessionDebugUsage, DebugLimits, SendMessageOptions, QuestionAnswers, } from '../types';
+import type { Session, ConversationTurn, PendingQuestion, CodeOutput, QueuedMessage, Attachment, ActivityStep, ChatDataSource, SessionDebugUsage, DebugLimits, SendMessageOptions, QuestionAnswers, ConfirmedCommand, } from '../types';
 import type { RateLimiter } from '../utils/RateLimiter';
 import type { Extensions } from '../types/iota';
 // ---------------------------------------------------------------------------
@@ -58,7 +58,7 @@ export interface InputState {
     message: string;
     inputError: string | null;
     messageQueue: QueuedMessage[];
-    clearRequested: boolean;
+    commandToConfirm: ConfirmedCommand | null;
 }
 export interface ChatMachineState {
     session: SessionState;
@@ -136,10 +136,10 @@ export interface InputSnapshot {
     enqueueMessage: (content: string, attachments: Attachment[]) => boolean;
     removeQueueItem: (index: number) => void;
     updateQueueItem: (index: number, content: string) => void;
-    /** «/clear» was entered and waits for confirmClear or cancelClear. ChatSession asks the reader itself. */
-    clearRequested: boolean;
-    confirmClear: () => Promise<void>;
-    cancelClear: () => void;
+    /** A command that deletes messages was entered and waits for confirmCommand or cancelCommand. ChatSession asks the reader itself. */
+    commandToConfirm: ConfirmedCommand | null;
+    confirmCommand: () => Promise<void>;
+    cancelCommand: () => void;
 }
 // ---------------------------------------------------------------------------
 // Internal helpers
