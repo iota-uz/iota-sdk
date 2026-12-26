@@ -115,11 +115,11 @@ func (s *ReportRecords) Open(ctx context.Context, metadata map[string]any, row i
 		out.Headers = append(out.Headers, fieldLabel(ctx, field))
 		out.ColumnTypes = append(out.ColumnTypes, field.Type)
 	}
+	for _, link := range compiled.Links {
+		out.Links = append(out.Links, records.Column(link)) // Also says which columns stay hidden.
+	}
 	if s.resolver == nil {
 		return out, nil
-	}
-	for _, link := range compiled.Links {
-		out.Links = append(out.Links, records.Column(link))
 	}
 	resolved, err := records.Resolve(ctx, s.resolver, records.Table{Columns: out.Columns, Rows: out.Rows, Links: out.Links})
 	if err != nil {
@@ -244,9 +244,6 @@ func (t *SemanticReportTool) withRecordIDs(p reporting.Plan) (reporting.Plan, ma
 			selected[link.IDColumn], hidden[link.IDColumn] = true, true
 			dimensions = append(dimensions, reporting.Dimension{Name: link.IDColumn})
 		}
-	}
-	if len(dimensions)+len(p.Measures) >= reporting.MaxReportColumns {
-		return p, nil
 	}
 	p.Dimensions = dimensions
 	return p, hidden

@@ -44,7 +44,7 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
     const [figure, setFigure] = createSignal<OpenedFigure | null>(null);
     const openRecords = (row: unknown[], column: ColumnMeta) => {
         const { artifactId, recordFigures } = props.table;
-        if (!fetchRecords || !artifactId || !recordFigures?.includes(column.name) || !Number.isFinite(Number(row[column.index] ?? NaN)))
+        if (!fetchRecords() || !artifactId || !recordFigures?.includes(column.name) || !Number.isFinite(Number(row[column.index] ?? NaN)))
             return undefined;
         return () => setFigure({
             artifactId, row: dt.rowPlace(row), measure: column.name, title: column.header,

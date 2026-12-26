@@ -91,3 +91,18 @@ func TestCatalogRefusesInvalidRecordViews(t *testing.T) {
 		require.ErrorIs(t, err, ErrDefinition, name)
 	}
 }
+
+// False green with a bucket: only a date taken as it is loses its fractions of a
+// second on the way to the stored result.
+func TestCompileRecordsMatchesATimestampByItsSecond(t *testing.T) {
+	t.Parallel()
+	c, err := NewCatalog(recordsFixture())
+	require.NoError(t, err)
+	p := fixturePlan()
+	p.Mode, p.Measures, p.Dimensions = "aggregate", []string{"premium"}, []Dimension{{Name: "issued"}}
+	aggregate, err := c.Compile(p)
+	require.NoError(t, err)
+	got, err := c.CompileRecords(aggregate.Plan, map[string]any{"issued": "2026-02-01T10:00:00Z", "currency": "UZS"}, "premium")
+	require.NoError(t, err)
+	require.Contains(t, got.SQL, `date_trunc('second', ("issued")::timestamp) IS NOT DISTINCT FROM date_trunc('second', $`)
+}

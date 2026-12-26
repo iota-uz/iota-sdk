@@ -34,6 +34,11 @@ export interface RPCArtifact {
 // ---------------------------------------------------------------------------
 // Logging helpers
 // ---------------------------------------------------------------------------
+/** One table may hold only the first rows of the other. */
+function sameRows(a: unknown[][], b: unknown[][]): boolean {
+    const size = Math.min(a.length, b.length);
+    return JSON.stringify(a.slice(0, size)) === JSON.stringify(b.slice(0, size));
+}
 export function warnMalformedSessionPayload(message: string, details?: Record<string, unknown>): void {
     console.warn(`[BiChat] ${message}`, details || {});
 }
@@ -1021,8 +1026,9 @@ export function attachArtifactsToTurns(turns: ConversationTurn[], artifacts: Ses
         }
         const dedupeKey = (t: RenderTableData) => `${t.query || t.artifactId}|${t.columns.join(",")}`;
         const key = dedupeKey(tableData);
-        const shown = existing.findIndex((t) => dedupeKey(t) === key);
-        if (shown >= 0) {
+        if (existing.some((t) => dedupeKey(t) === key)) {
+            // Links and figures go by the place of a row, so the same query with other rows is not the same table.
+            const shown = existing.findIndex((t) => dedupeKey(t) === key && (!t.artifactId || t.artifactId === raw.id) && sameRows(t.rows, tableData.rows));
             // The tool call has the export, the stored table has what this reader may open.
             const { artifactId, recordLinks, recordUrls, recordFigures } = tableData;
             assistantTurn.renderTables = existing.map((t, i) => i === shown ? { ...t, artifactId, recordLinks, recordUrls, recordFigures } : t);

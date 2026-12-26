@@ -18,5 +18,6 @@ export function safeImageUrl(input: string | null | undefined): string | undefin
 }
 /** A page of this application. Record links come from the server, so anything else is refused. */
 export function recordUrl(input: string | null | undefined): string | undefined {
-    return input && /^\/(?![/\\])/.test(input) ? safeUrl(input) : undefined;
+    // A browser drops tabs and line breaks, so «/<tab>/host» would leave the application.
+    return input && /^\/(?![/\\])\P{Cc}*$/u.test(input) ? safeUrl(input) : undefined;
 }

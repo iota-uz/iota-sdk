@@ -28,9 +28,9 @@ export async function fetchFigureRecords(artifactId: string, row: number, measur
  const size = row === 1 ? 500 : 3;
  const rows = Array.from({ length: size }, (_, i) => [`EAI 000${4512 - i}`, [18_400_000, 12_150_000, 9_700_500.5][i % 3], ['ООО «Орион Логистика»', 'Саидова Нигора', 'ИП Рахимов'][i % 3], `2026-09-${String((i % 28) + 1).padStart(2, '0')}`, 'ОСАГО', `p-${i}`]);
  const table: RenderTableData = { id: `${artifactId}:${row}:${measure}`, query: '', columns: ['policy_number', 'written_premium', 'insurant', 'issued', 'product', 'policy_id'], columnTypes: ['string', 'number', 'string', 'date', 'string', 'string'], headers: ['Полис', 'Премия, сум', 'Страхователь', 'Дата договора', 'Продукт', 'policy_id'], rows, totalRows: size, pageSize: 25, truncated: false, recordLinks: [{ column: 'policy_number', idColumn: 'policy_id' }], recordUrls: { policy_number: rows.map((_, i) => `/portfolio/policies/p-${i}`) } };
- if (row === 2) return { status: 'forbidden', table: { ...table, rows: [] }, count: 0, limit: 0, total: 0, figure: 0, matches: false, unit: '' };
+ if (row === 2) return { status: 'forbidden', table: { ...table, rows: [] }, count: 0, limit: 0, total: '0', figure: '0', matches: false, unit: '' };
  if (row === 3 && !failed) { failed = true; throw new Error('failed to fetch'); }
  return row === 1
-  ? { status: 'ok', table, count: 1236, limit: 500, total: 5_128_300_000, figure: 5_120_000_000, matches: false, unit: 'UZS' }
-  : { status: 'ok', table, count: 3, limit: 500, total: 40_250_500.5, figure: 40_250_500.5, matches: true, unit: 'UZS' };
+  ? { status: 'ok', table, count: 1236, limit: 500, total: '5128300000', figure: '5120000000', matches: false, unit: 'UZS' }
+  : { status: 'ok', table, count: 3, limit: 500, total: '40250500.5', figure: '40250500.5', matches: true, unit: 'UZS' };
 }

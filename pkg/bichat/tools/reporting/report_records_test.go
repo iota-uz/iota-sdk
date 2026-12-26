@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -160,4 +161,39 @@ func TestDetailReportLinksRecordsWithoutShowingIDs(t *testing.T) {
 	require.NoError(t, file.Close())
 	require.NotContains(t, rows[0], "record_id")
 	require.NotContains(t, rows[1], "id-1")
+}
+
+// False green if the drawer hid the column by its name: it only knows the links.
+func TestRecordsNameTheirHiddenColumnsWithoutAResolver(t *testing.T) {
+	set, err := NewReportRecords(recordCatalog(t, "v1"), &recordingExecutor{result: recordRows("30.5")}, allowRecords, nil).Open(context.Background(), storedFigure(t), 0, "written_premium")
+	require.NoError(t, err)
+	require.Equal(t, []records.Column{{Column: "number", IDColumn: "record_id", Kind: "policy"}}, set.Links)
+	require.Nil(t, set.URLs)
+}
+
+// False green with a narrow report: only at the column limit does the hidden
+// identifier make a valid plan too wide, and the report matters more than links.
+func TestReportAtTheColumnLimitGoesWithoutLinks(t *testing.T) {
+	t.Parallel()
+	definition, err := recordCatalog(t, "v1").Dataset("fixture")
+	require.NoError(t, err)
+	plan := reporting.Plan{Dataset: "fixture", Version: "v1", Mode: "detail", Period: reporting.Period{Start: "2026-01-01", End: "2026-07-01"}, Measures: []string{"written_premium"}, Dimensions: []reporting.Dimension{{Name: "number"}}}
+	result := &bichatsql.QueryResult{RowCount: 1, Columns: []string{"number"}, ColumnTypes: []string{"string"}}
+	row := []any{"P-1"}
+	for i := len(plan.Dimensions); i < reporting.MaxReportColumns-2; i++ { // Currency and measure take the last two.
+		name := fmt.Sprintf("field_%02d", i)
+		definition.Dimensions = append(definition.Dimensions, reporting.Field{Name: name, Type: "string"})
+		plan.Dimensions = append(plan.Dimensions, reporting.Dimension{Name: name})
+		result.Columns, result.ColumnTypes, row = append(result.Columns, name), append(result.ColumnTypes, "string"), append(row, "x")
+	}
+	result.Columns, result.ColumnTypes = append(result.Columns, "premium_currency", "written_premium"), append(result.ColumnTypes, "string", "number")
+	result.Rows = [][]any{append(row, "UZS", "20.5")}
+	catalog, err := reporting.NewCatalog(definition)
+	require.NoError(t, err)
+	encoded, err := json.Marshal(plan)
+	require.NoError(t, err)
+	out, err := NewSemanticReportTool(catalog, &reportResultExecutor{result}, t.TempDir(), "/exports").CallStructured(context.Background(), string(encoded))
+	require.NoError(t, err)
+	require.Len(t, out.Artifacts, 2)
+	require.Empty(t, out.Artifacts[1].Metadata[records.MetadataLinks])
 }

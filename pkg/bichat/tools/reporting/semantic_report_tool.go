@@ -112,8 +112,13 @@ func (t *SemanticReportTool) CallStructured(ctx context.Context, input string) (
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
-	p, hidden := t.withRecordIDs(p)
-	compiled, err := t.catalog.Compile(p)
+	withIDs, hidden := t.withRecordIDs(p)
+	compiled, err := t.catalog.Compile(withIDs)
+	if err != nil && len(hidden) > 0 {
+		// Links are a convenience: a report too wide for them goes without.
+		hidden = nil
+		compiled, err = t.catalog.Compile(p)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}

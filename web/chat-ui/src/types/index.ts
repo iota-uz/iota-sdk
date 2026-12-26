@@ -233,9 +233,10 @@ export interface FigureRecords {
     /** Every record of the figure, listed or not. */
     count: number;
     limit: number;
-    total: number;
-    /** The value the answer shows. */
-    figure: number;
+    /** Decimal text, as large sums do not fit a JavaScript number. */
+    total: string;
+    /** The value the answer shows, as decimal text. */
+    figure: string;
     matches: boolean;
     /** Currency code; empty for a number of records. */
     unit: string;

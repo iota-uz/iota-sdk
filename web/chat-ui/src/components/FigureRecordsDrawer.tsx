@@ -1,5 +1,5 @@
 /** The records behind a figure of an answer, beside the conversation it came from. */
-import { For, type JSX, Match, Show, Switch, createContext, createResource, useContext } from 'solid-js';
+import { type Accessor, For, type JSX, Match, Show, Switch, createContext, createResource, useContext } from 'solid-js';
 import { Portal as HostPortal } from '@iota-uz/sdk/solid';
 import { X } from '../icons';
 import type { ChatDataSource, FigureRecords } from '../types';
@@ -19,28 +19,28 @@ export interface OpenedFigure {
     }[];
 }
 type FetchFigureRecords = NonNullable<ChatDataSource['fetchFigureRecords']>;
-const FigureRecordsContext = createContext<FetchFigureRecords>();
+const FigureRecordsContext = createContext<Accessor<FetchFigureRecords | undefined>>();
 export function FigureRecordsProvider(props: {
     dataSource: ChatDataSource;
     children: JSX.Element;
 }) {
-    const available = typeof props.dataSource.fetchFigureRecords === 'function';
-    return <FigureRecordsContext.Provider value={available ? (...args) => props.dataSource.fetchFigureRecords!(...args) : undefined}>{props.children}</FigureRecordsContext.Provider>;
+    const fetchRecords = (): FetchFigureRecords | undefined => typeof props.dataSource.fetchFigureRecords === 'function' ? (...args) => props.dataSource.fetchFigureRecords!(...args) : undefined;
+    return <FigureRecordsContext.Provider value={fetchRecords}>{props.children}</FigureRecordsContext.Provider>;
 }
 /** Undefined where the data source cannot open figures; they stay plain text there. */
-export const useFigureRecords = () => useContext(FigureRecordsContext);
+export const useFigureRecords = (): Accessor<FetchFigureRecords | undefined> => useContext(FigureRecordsContext) ?? (() => undefined);
 export function FigureRecordsDrawer(props: {
     figure: OpenedFigure;
     onClose: () => void;
 }) {
     const { t, locale } = useTranslation();
     const fetchRecords = useFigureRecords();
-    const [records, { refetch }] = createResource(() => props.figure, (figure) => fetchRecords!(figure.artifactId, figure.row, figure.measure));
+    const [records, { refetch }] = createResource(() => props.figure, (figure) => fetchRecords()!(figure.artifactId, figure.row, figure.measure));
     const loaded = () => records.state === 'ready' ? records() : undefined;
     const count = (value: number) => formatNumber(value, locale);
-    const amount = (value: number, unit: string) => unit
+    const amount = (value: string, unit: string) => unit
         ? `${formatNumber(value, locale, { minimumFractionDigits: 2 })}\u00a0${unit === 'UZS' ? t('BiChat.Records.Uzs') : unit}`
-        : count(value);
+        : formatNumber(value, locale);
     const refusal = (status: FigureRecords['status']) => status === 'forbidden' ? t('BiChat.Records.Forbidden') : status === 'definition_changed' ? t('BiChat.Records.DefinitionChanged') : t('BiChat.Records.Unavailable');
     const note = (text: string, testId: string) => <p class="bichat-note m-0" role="status" data-testid={testId}><span class="bichat-dot bichat-dot--warning" aria-hidden="true"/><span>{text}</span></p>;
     return (<HostPortal class="fixed inset-0" surface="modal" label={props.figure.title} onEscape={() => props.onClose()}>

@@ -78,3 +78,16 @@ func TestValidateExplainsWhatIsWrong(t *testing.T) {
 		require.ErrorContains(t, err, want)
 	}
 }
+
+// False green with a small number only: JSON rounds just the large ones, and a
+// rounded identifier belongs to another record.
+func TestWithURLsRefusesIdentifiersThatJSONRounds(t *testing.T) {
+	t.Parallel()
+	resolver := &fakeResolver{found: map[Ref]string{{Kind: "policy", ID: "9007199254740992"}: "/p/other", {Kind: "policy", ID: "9007199254740993"}: "/p/text", {Kind: "policy", ID: "42"}: "/p/42"}}
+	got, err := WithURLs(context.Background(), resolver, []map[string]any{{
+		"columns": []any{"number", "id"}, "rows": []any{[]any{"1", int64(9007199254740993)}, []any{"2", "9007199254740993"}, []any{"3", int64(42)}},
+		MetadataLinks: []any{map[string]any{"column": "number", "id_column": "id", "kind": "policy"}},
+	}})
+	require.NoError(t, err)
+	require.Equal(t, URLs{"number": {"", "/p/text", "/p/42"}}, got[0][MetadataURLs])
+}

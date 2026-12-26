@@ -192,4 +192,16 @@ describe('attachArtifactsToTurns table artifacts', () => {
     expect(tables[0]).toMatchObject({ artifactId: 'art-1', export: { url: '/x.xlsx' }, recordUrls: { number: ['/p/1', null] } });
     expect(tables[1]).toMatchObject({ artifactId: 'art-2', recordFigures: ['premium'] });
   });
+
+  it('gives a repeated query the links of its own rows', () => {
+    // False green with equal rows: the two runs of one query differ only by what the data was.
+    const run = (id: string, rows: unknown[][]) => ({ id, name: 'render_table', arguments: '{}', result: JSON.stringify({ query: 'SELECT 1', columns: ['number'], headers: ['No'], rows, total_rows: rows.length }) });
+    const first = [['P-1'], ['P-2']], second = [['P-2'], ['P-3']];
+    const turns = [{ id: 't', sessionId: 's', createdAt: '', userTurn: { id: 'u', content: '', attachments: [], createdAt: '' }, assistantTurn: { id: 'a', role: MessageRole.Assistant, content: '', citations: [], artifacts: [], codeOutputs: [], lifecycle: 'complete', createdAt: '', toolCalls: [run('c1', first), run('c2', second)] } }] as unknown as ConversationTurn[];
+    const artifact = (id: string, rows: unknown[][], urls: string[]): SessionArtifact => ({ id, sessionId: 's', messageId: 'a', type: 'table', name: 'T', sizeBytes: 0, createdAt: '2026-02-22T00:00:02.000Z', metadata: { query: 'SELECT 1', columns: ['number'], rows, record_urls: { number: urls } } });
+    const tables = attachArtifactsToTurns(turns, [artifact('art-2', second, ['/p/2', '/p/3']), artifact('art-1', first, ['/p/1', '/p/2']), artifact('art-3', [['P-9']], ['/p/9'])])[0].assistantTurn!.renderTables!;
+    for (const table of tables)
+      expect(table.recordUrls?.number ?? []).toEqual(table.rows.map(([number]) => `/p/${String(number).slice(2)}`));
+    expect(tables.length).toBeGreaterThan(0);
+  });
 });

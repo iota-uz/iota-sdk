@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -209,6 +210,11 @@ func identifier(value any) string {
 	case string:
 		return strings.TrimSpace(v)
 	case float64:
+		// A stored table keeps numbers as JSON does, which rounds larger ones: the
+		// link would open another record.
+		if math.Abs(v) >= 1<<53 {
+			return ""
+		}
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	default:
 		return strings.TrimSpace(fmt.Sprint(v))
