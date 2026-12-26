@@ -267,6 +267,18 @@ for (const [name, url] of [['a card', '/gallery.html?only=table-names'], ['an an
   expect(Math.abs((await right('Убыточность, %', 'columnheader'))! - (await right('51,4', 'cell'))!)).toBeLessThanOrEqual(1);
  });
 
+test('Escape closes the list of columns after a choice', async ({ page }) => {
+ // False green: a list that a choice closes needs no Escape, so it must still be open before the key.
+ await page.goto('/gallery.html?only=table-names');
+ await branches(page).getByRole('button', { name: 'Выбрать столбцы' }).click();
+ const item = page.getByRole('menuitemcheckbox', { name: 'ID филиала' });
+ await item.click();
+ await expect(item).toHaveAttribute('aria-checked', 'false');
+ await expect(item).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(item).toHaveCount(0);
+});
+
 test('columns with one header are told apart, and a hidden one does not come back by itself', async ({ page }) => {
  // False green: any two options differ in value, so the drawn title must follow the second one.
  await page.goto('/gallery.html?only=table-results');

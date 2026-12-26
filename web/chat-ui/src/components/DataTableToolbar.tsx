@@ -1,4 +1,4 @@
-import { type JSX, For, Show } from 'solid-js';
+import { type JSX, Index, Show } from 'solid-js';
 import { ArrowsOut, ChartBar, Check, Columns, MagnifyingGlass, Table as TableIcon, X } from '../icons';
 import { Popover, PopoverButton, PopoverPanel } from './Menu';
 import type { ColumnMeta } from '../hooks/useDataTable';
@@ -48,10 +48,11 @@ export function DataTableToolbar(props: DataTableToolbarProps) {
         <Popover>
           <PopoverButton class="bichat-icon-btn bichat-icon-btn--sm" aria-label={t('BiChat.DataTable.ToggleColumns')} title={t('BiChat.DataTable.ToggleColumns')}><Columns size={16}/><Show when={hidden() > 0}><span class="bichat-badge" aria-hidden="true">{hidden()}</span></Show></PopoverButton>
           <PopoverPanel anchor="bottom end" class="bichat-menu bichat-menu--scroll">
-            <For each={props.columns}>{(column) => (<button type="button" role="menuitemcheckbox" aria-checked={column.visible} class="bichat-menu-item" onClick={() => props.onToggleColumnVisibility(column.index)}>
-                <span class="inline-flex w-4 shrink-0"><Show when={column.visible}><Check size={14}/></Show></span>
-                <span class="truncate">{column.header}</span>
-              </button>)}</For>
+            {/* Index keeps the buttons, and with them the focus, when a choice gives new column objects. */}
+            <Index each={props.columns}>{(column) => (<button type="button" role="menuitemcheckbox" aria-checked={column().visible} class="bichat-menu-item" onClick={() => props.onToggleColumnVisibility(column().index)}>
+                <span class="inline-flex w-4 shrink-0"><Show when={column().visible}><Check size={14}/></Show></span>
+                <span class="truncate">{column().header}</span>
+              </button>)}</Index>
             <Show when={hidden() > 0}>
               <div class="bichat-menu-sep"/>
               <button type="button" role="menuitem" class="bichat-menu-item" onClick={() => props.onResetColumnVisibility()}><span class="w-4 shrink-0"/>{t('BiChat.DataTable.ShowAllColumns')}</button>
