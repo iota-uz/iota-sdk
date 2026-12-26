@@ -75,7 +75,7 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
           <table class="bichat-table">
             <DataTableHeader columns={dt.visibleColumns} sort={dt.sort} onToggleSort={dt.toggleSort} onColumnResize={dt.setColumnWidth} onToggleVisibility={dt.toggleColumnVisibility} onSendMessage={props.onSendMessage} sendDisabled={props.sendDisabled} showRowNumbers={numbered()}/>
             <tbody>
-              <For each={dt.pageRows} fallback={<tr><td colSpan={dt.visibleColumns.length + 1} class="bichat-table-empty">
+              <For each={dt.pageRows} fallback={<tr><td colSpan={dt.visibleColumns.length + (numbered() ? 1 : 0)} class="bichat-table-empty">
                     <Show when={dt.searchQuery} fallback={t('BiChat.Table.NoRows')}>
                       {t('BiChat.DataTable.NoMatchingRows')}{' '}
                       <button type="button" onClick={() => dt.setSearchQuery('')} class="bichat-link">{t('BiChat.DataTable.ClearSearchAction')}</button>

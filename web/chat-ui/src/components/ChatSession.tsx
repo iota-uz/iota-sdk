@@ -113,7 +113,7 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
         }
         props.dataSource.listSessionMembers(id)
             .then((list) => { if (chat.session?.id === id) setMembers(list.map((member) => member.user)); })
-            .catch(() => setMembers(undefined));
+            .catch(() => { if (chat.session?.id === id) setMembers(undefined); });
     };
     createEffect(on(() => chat.session?.id, loadMembers));
     const canShare = createMemo(() => Boolean(chat.session?.access?.canManageMembers && props.dataSource.listUsers && props.dataSource.listSessionMembers && props.dataSource.addSessionMember && props.dataSource.updateSessionMemberRole && props.dataSource.removeSessionMember));

@@ -15,5 +15,6 @@ describe('safeUrl', () => {
   it('allows inline data only for images', () => {
     expect(safeImageUrl('data:image/png;base64,AA')).toBe('data:image/png;base64,AA');
     expect(safeImageUrl('data:text/html,x')).toBeUndefined();
+    expect(safeImageUrl('data:image/svg+xml,<svg onload="x"/>')).toBeUndefined();
   });
 });

@@ -45,6 +45,7 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
     const supported = () => Boolean(props.dataSource.listUsers && props.dataSource.listSessionMembers && props.dataSource.addSessionMember && props.dataSource.updateSessionMemberRole && props.dataSource.removeSessionMember);
     // Closing the window or opening it for another chat makes the answers still on their way stale.
     let request = 0;
+    let change = 0;
     let list: HTMLDivElement | undefined;
     const listOpen = () => open() && !picked() && phase() === 'ready';
     const load = async () => {
@@ -70,6 +71,8 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
     };
     createEffect(on(() => [props.isOpen, props.sessionId] as const, ([isOpen]) => {
         request++;
+        change++;
+        setSaving(false);
         setRemoving(null);
         if (!isOpen)
             return;
@@ -88,15 +91,16 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
         const needle = query().trim().toLocaleLowerCase(locale);
         return users().filter((user) => !taken.has(user.id) && (!needle || fullName(user).toLocaleLowerCase(locale).includes(needle))).slice(0, MAX_SUGGESTIONS);
     });
-    const save = async (action: () => Promise<unknown>, failureKey: string, successKey?: string) => {
-        const sessionId = props.sessionId;
-        const stale = () => !props.isOpen || props.sessionId !== sessionId;
+    const save = async (action: () => Promise<unknown>, failureKey: string, successKey?: string, onSaved?: () => void) => {
+        const current = ++change;
+        const stale = () => current !== change;
         setSaving(true);
         setError(null);
         try {
             await action();
             if (stale())
                 return;
+            onSaved?.();
             if (successKey)
                 setAnnouncement(t(successKey));
             await load();
@@ -106,7 +110,8 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
                 setError(t(failureKey));
         }
         finally {
-            setSaving(false);
+            if (!stale())
+                setSaving(false);
         }
     };
     const pick = (user: SessionUser | undefined) => {
@@ -121,12 +126,11 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
         const user = picked();
         if (!user || saving())
             return;
-        void save(async () => {
-            await props.dataSource.addSessionMember!(props.sessionId!, user.id, role());
+        void save(() => props.dataSource.addSessionMember!(props.sessionId!, user.id, role()), 'BiChat.Share.AddFailed', 'BiChat.Share.MemberAdded', () => {
             setPicked(null);
             setQuery('');
             setHighlight(0);
-        }, 'BiChat.Share.AddFailed', 'BiChat.Share.MemberAdded');
+        });
     };
     const onSearchKeyDown = (event: KeyboardEvent) => {
         if (event.key === 'Escape' && listOpen()) {

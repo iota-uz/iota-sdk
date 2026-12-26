@@ -5,7 +5,7 @@ export function intlLocale(locale?: string): string {
     return INTL_LOCALES[key] ?? (key || 'en-GB');
 }
 const isEnglish = (locale?: string) => intlLocale(locale).startsWith('en');
-const isCyrillic = (locale?: string) => /^(ru|uz-Cyrl)/.test(intlLocale(locale));
+const isCyrillic = (locale?: string) => /^(ru|uz-cyrl)/i.test(intlLocale(locale));
 const numberFormats = new Map<string, Intl.NumberFormat>();
 /** Intl formatters are slow to build, and a table search formats every cell. */
 export function numberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {

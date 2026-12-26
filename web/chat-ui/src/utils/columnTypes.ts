@@ -18,6 +18,8 @@ const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(
 // Numbers under these headers name a thing or a person. Separators and totals would be wrong for them.
 const IDENTIFIER_HEADER = /(^|[\s_.,(/-])(id|ids|uuid|code|phone|tel|zip|inn|tin|pinfl|jshshir|stir|mfo|kod|telefon|raqam|raqami|hisob|ид|код|номер|тел|телефон|инн|пинфл|жшшир|стир|мфо|окэд|счет|счёт|р\/с|рақам|рақами|ҳисоб)(?=$|[\s_.,)/:-])|(^|[\s_])no\.?$|№|^#/i;
 const YEAR_HEADER = /(^|[\s_.,(/-])(year|yil|год|йил)(?=$|[\s_.,)/:-])/i;
+/** Go writes a missing time as its zero time. */
+const ZERO_DATE = /^0001-01-01/;
 const MAX_SAMPLE = 20;
 /** No value to show in a numeric or date column: a blank string is not a zero. */
 export const isBlank = (value: unknown) => value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
@@ -26,7 +28,7 @@ const isNumeric = (value: unknown) => typeof value === 'number' || (typeof value
 const looksLikeIdentifier = (value: unknown) => /^(998\d{9}|\d{14}|\d{16,}|0\d+)$/.test(String(value).trim());
 const isYear = (value: unknown) => /^(19|20)\d{2}$/.test(String(value).trim());
 export function inferColumnType(values: unknown[], backendHint?: string, header = ''): ColumnType {
-    const sample = values.filter((value) => value !== null && value !== undefined).slice(0, MAX_SAMPLE);
+    const sample = values.filter((value) => !isBlank(value)).slice(0, MAX_SAMPLE);
     const every = (test: (value: unknown) => boolean) => sample.length > 0 && sample.every(test);
     if (backendHint === 'number' || (!backendHint && every(isNumeric)))
         return IDENTIFIER_HEADER.test(header) || every(looksLikeIdentifier) || (YEAR_HEADER.test(header) && every(isYear)) ? 'string' : 'number';
@@ -82,7 +84,7 @@ function formatDateCell(text: string, locale?: string): string {
     return parsed.hasTime ? `${formatDate(parsed.date, locale)} ${formatTime(parsed.date)}` : formatDate(parsed.date, locale);
 }
 export function formatCellValue(value: unknown, type: ColumnType, options: CellFormatOptions = {}): FormattedCell {
-    if (value === null || value === undefined || ((type === 'number' || type === 'date') && isBlank(value)))
+    if (value === null || value === undefined || ((type === 'number' || type === 'date') && isBlank(value)) || (type === 'date' && ZERO_DATE.test(String(value))))
         return { display: '—', raw: value, type, isNull: true };
     const cell = (display: string): FormattedCell => ({ display, raw: value, type, isNull: false });
     switch (type) {

@@ -582,6 +582,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-composer-field[data-dragging="true"] { border-style: dashed; border-color: var(--bichat-composer-accent); }
 .bichat-composer-input { border: 0; background: transparent; color: var(--bichat-color-input-text); }
 .bichat-composer-input:focus-visible { outline: none; }
+.bichat-composer-input:disabled { opacity: 0.55; cursor: not-allowed; }
 .bichat-composer-icon { color: var(--bichat-color-text-muted); }
 .bichat-composer-send { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: var(--bichat-radius-button); background-color: var(--bichat-composer-accent); color: #ffffff; cursor: pointer; transition: background-color 120ms ease-out; }
 .bichat-composer-stop, .bichat-composer-stop:hover { background-color: var(--bichat-color-bg-muted); color: var(--bichat-color-text); }

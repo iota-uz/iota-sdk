@@ -12,7 +12,7 @@ export function safeUrl(input: string | null | undefined): string | undefined {
         return undefined;
     }
 }
-/** As `safeUrl`, plus inline image data. */
+/** As `safeUrl`, plus inline image data. SVG is left out: opened on its own it can run scripts. */
 export function safeImageUrl(input: string | null | undefined): string | undefined {
-    return /^\s*data:image\//i.test(input ?? '') ? input!.trim() : safeUrl(input);
+    return /^\s*data:image\/(?!svg)/i.test(input ?? '') ? input!.trim() : safeUrl(input);
 }

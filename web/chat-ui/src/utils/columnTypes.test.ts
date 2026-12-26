@@ -27,6 +27,16 @@ describe('column types', () => {
     expect(columnDecimals(['', 1.25])).toBe(2);
   });
 
+  it('reads the type of a column past its blank cells', () => {
+    expect(inferColumnType([1200, '', 4500], undefined, 'Премия, сум')).toBe('number');
+    expect(inferColumnType(['2026-09-22', ' '])).toBe('date');
+    expect(inferColumnType(['', null])).toBe('null');
+  });
+
+  it('shows the zero time of Go as no value', () => {
+    expect(formatCellValue('0001-01-01T00:00:00Z', 'date', { locale: 'ru' }).display).toBe('—');
+  });
+
   it('keeps small rates and coefficients readable', () => {
     expect(columnDecimals([0.0125, 1.05])).toBe(4);
     expect(columnDecimals([1250.123, 99.5])).toBe(2);
