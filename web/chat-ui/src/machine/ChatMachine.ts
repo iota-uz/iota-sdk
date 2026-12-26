@@ -21,7 +21,7 @@ import { loadQueue, saveQueue } from "../utils/queueStorage";
 import { loadDebugMode, saveDebugMode } from "../utils/debugModeStorage";
 import { clearReasoningEffort, loadReasoningEffort, saveReasoningEffort, } from "../utils/reasoningEffortStorage";
 import { getSessionDebugUsage } from "../utils/debugTrace";
-import { ARTIFACT_TOOL_NAMES, createPendingTurn, createCompactedSystemTurn, generateTempId, parseSlashCommand, readDebugLimitsFromGlobalContext, readReasoningEffortOptionsFromGlobalContext, type ParsedSlashCommand, } from "../context/chatHelpers";
+import { ARTIFACT_TOOL_NAMES, createPendingTurn, createCompactedSystemTurn, generateTempId, parseSlashCommand, readDebugLimits, readGlobalExtensions, readReasoningEffortOptions, type ParsedSlashCommand, } from "../context/chatHelpers";
 import type { ChatMachineConfig, ChatMachineState, SessionSnapshot, MessagingSnapshot, InputSnapshot, LastSendAttempt, } from "./types";
 import { deriveSessionSnapshot, deriveMessagingSnapshot, deriveInputSnapshot, deriveDebugMode, } from "./selectors";
 import { applyTurnLifecycleForPendingQuestion, isOpenQuestionStatus, pendingQuestionFromInterrupt, } from "./hitlLifecycle";
@@ -149,7 +149,8 @@ export class ChatMachine {
         this.rateLimiter = config.rateLimiter;
         this.onSessionCreated = config.onSessionCreated;
         this.translate = config.translate ?? ((key) => key);
-        this.reasoningEffortOptions = this.buildReasoningEffortOptions();
+        const extensions = config.extensions ?? readGlobalExtensions();
+        this.reasoningEffortOptions = readReasoningEffortOptions(extensions) ?? null;
         this.reasoningEffortOptionSet = this.reasoningEffortOptions
             ? new Set(this.reasoningEffortOptions)
             : null;
@@ -165,7 +166,7 @@ export class ChatMachine {
                 error: null,
                 errorRetryable: false,
                 debugModeBySession: {},
-                debugLimits: readDebugLimitsFromGlobalContext(),
+                debugLimits: readDebugLimits(extensions),
                 reasoningEffort: initialReasoningEffort,
                 reasoningEffortOptions: this.reasoningEffortOptions ?? undefined,
                 model: undefined,
@@ -215,13 +216,6 @@ export class ChatMachine {
         this.updateQueueItem = this._updateQueueItem.bind(this);
         this.setReasoningEffort = this._setReasoningEffort.bind(this);
         this.setModel = this._setModel.bind(this);
-    }
-    private buildReasoningEffortOptions(): string[] | null {
-        const options = readReasoningEffortOptionsFromGlobalContext();
-        if (!options || options.length === 0) {
-            return null;
-        }
-        return options;
     }
     // Keep outbound payloads constrained to server-declared options.
     private sanitizeReasoningEffort(effort: string | undefined): string | undefined {

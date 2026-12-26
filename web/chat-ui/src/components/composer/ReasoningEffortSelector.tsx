@@ -18,8 +18,9 @@ export function ReasoningEffortSelector(props: ReasoningEffortSelectorProps) {
     const { t } = useTranslation();
     const optionLabel = (option: string) => t(EFFORT_LABEL_KEYS[option] ?? option);
     const label = () => t('BiChat.Input.ReasoningEffort');
+    const summary = () => `${label()}: ${optionLabel(props.value ?? '')}`;
     return (<Menu as="div" className="relative min-w-0">
-      <MenuButton disabled={props.disabled} className="bichat-btn bichat-btn--quiet bichat-btn--toolbar" aria-label={`${label()}: ${optionLabel(props.value ?? '')}`} title={label()}>
+      <MenuButton disabled={props.disabled} className="bichat-btn bichat-btn--quiet bichat-btn--toolbar" aria-label={summary()} title={summary()}>
         <span class="bichat-text-3">{label()}</span>
         <span class="truncate">{optionLabel(props.value ?? '')}</span>
         <CaretDown size={12}/>

@@ -68,6 +68,7 @@ export function ChatSessionProvider(solidProps1: ChatSessionProviderProps) {
             get onSessionCreated() {
                 return solidProps1.onSessionCreated;
             },
+            extensions: iota?.extensions,
             translate: iota ? (key, params) => translateKey(iota.locale.translations, key, params) : undefined,
         });
     }
