@@ -63,8 +63,10 @@ type ArtifactRecordsResult struct {
 	Rows        [][]any              `json:"rows"`
 	RecordLinks []ArtifactRecordLink `json:"recordLinks"`
 	RecordURLs  map[string][]string  `json:"recordUrls"`
-	Count       int                  `json:"count"`
-	Limit       int                  `json:"limit"`
+	// MoneyColumns are the columns with amounts of money.
+	MoneyColumns []string `json:"moneyColumns"`
+	Count        int      `json:"count"`
+	Limit        int      `json:"limit"`
 	// Total and Figure are decimal text: they are compared and shown exactly.
 	Total   string `json:"total"`
 	Figure  string `json:"figure"`
@@ -90,7 +92,7 @@ func artifactRecords(ctx context.Context, reports *reporttools.ReportRecords, ar
 	}
 	out := ArtifactRecordsResult{
 		Status: recordsOK, Columns: set.Columns, Headers: set.Headers, ColumnTypes: set.ColumnTypes, Rows: set.Rows,
-		RecordURLs: set.URLs, Count: set.Count, Limit: set.Limit,
+		RecordURLs: set.URLs, MoneyColumns: set.Money, Count: set.Count, Limit: set.Limit,
 		Total: set.Total.String(), Figure: set.Figure.String(), Matches: set.Matches, Unit: set.Unit,
 	}
 	for _, link := range set.Links {

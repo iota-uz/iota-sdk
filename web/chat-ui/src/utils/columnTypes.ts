@@ -33,7 +33,7 @@ const YEAR_HEADER = /(^|[\s_.,(/-])(year|yil|год|йил)(?=$|[\s_.,)/:-])/i;
 /** Go writes a missing time as its zero time. */
 const ZERO_DATE = /^0001-01-01/;
 const MAX_SAMPLE = 20;
-/** No value to show in a numeric or date column: a blank string is not a zero. */
+/** No value to show: a blank string is not a zero, and nothing to click on. */
 export const isBlank = (value: unknown) => value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
 const isNumeric = (value: unknown) => typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value)));
 /** Phone numbers, personal numbers, cards and accounts: recognisable by their digits alone. */
@@ -110,7 +110,7 @@ function formatDateCell(text: string, locale?: string): string {
     return parsed.hasTime ? `${formatDate(parsed.date, locale)} ${formatTime(parsed.date)}` : formatDate(parsed.date, locale);
 }
 export function formatCellValue(value: unknown, type: ColumnType, options: CellFormatOptions = {}): FormattedCell {
-    if (value === null || value === undefined || ((type === 'number' || type === 'date') && isBlank(value)) || (type === 'date' && ZERO_DATE.test(String(value))))
+    if (isBlank(value) || (type === 'date' && ZERO_DATE.test(String(value))))
         return { display: '—', raw: value, type, isNull: true };
     const cell = (display: string): FormattedCell => ({ display, raw: value, type, isNull: false });
     switch (type) {

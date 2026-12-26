@@ -205,6 +205,8 @@ export interface RenderTableData {
     columnTypes?: string[];
     /** Date columns whose values stand for a whole period, by column name. */
     columnPeriods?: Record<string, DatePeriod>;
+    /** Columns with amounts of money: always written with two decimal places. */
+    moneyColumns?: string[];
     headers: string[];
     rows: unknown[][];
     totalRows: number;

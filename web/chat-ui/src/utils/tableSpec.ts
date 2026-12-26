@@ -52,6 +52,7 @@ function parseExport(value: unknown): RenderTableExport | undefined {
         fileSizeKB: readPositiveInteger(value.file_size_kb) || readPositiveInteger(value.fileSizeKB) || undefined,
     };
 }
+const readNames = (value: unknown) => Array.isArray(value) ? value.map(readString).filter((name): name is string => name !== null) : undefined;
 export function parseRecordLinks(value: unknown): RecordLink[] | undefined {
     const links = (Array.isArray(value) ? value : []).flatMap((item) => {
         const column = isRecord(item) && readString(item.column);
@@ -129,6 +130,7 @@ function parseRenderTableDataFromObject(parsed: Record<string, unknown>, fallbac
         columns,
         columnTypes,
         columnPeriods: parseColumnPeriods(parsed.report_plan),
+        moneyColumns: readNames(parsed.money_columns),
         headers,
         rows,
         totalRows,
@@ -139,7 +141,7 @@ function parseRenderTableDataFromObject(parsed: Record<string, unknown>, fallbac
         exportPrompt: readString(parsed.export_prompt) || readString(parsed.exportPrompt) || undefined,
         recordLinks: parseRecordLinks(parsed.record_links),
         recordUrls: parseRecordUrls(parsed.record_urls),
-        recordFigures: Array.isArray(parsed.record_figures) ? parsed.record_figures.map(readString).filter((name): name is string => name !== null) : undefined,
+        recordFigures: readNames(parsed.record_figures),
     };
 }
 export function parseRenderTableDataFromJsonString(json: string, fallbackId: string): RenderTableData | null {

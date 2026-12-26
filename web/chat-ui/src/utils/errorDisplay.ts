@@ -36,18 +36,9 @@ export function isPermissionDeniedError(error: unknown): boolean {
         if (obj.code === 'forbidden' || obj.code === 403) {
             return true;
         }
-        if (obj.status === 403) {
+        // HTTP refusal, also before the RPC handler: { details: { status: 403 } }
+        if (extractStatus(error) === 403) {
             return true;
-        }
-        if (obj.statusCode === 403) {
-            return true;
-        }
-        // Nested response: { response: { status: 403 } }
-        if (typeof obj.response === 'object' && obj.response !== null) {
-            const resp = obj.response as Record<string, unknown>;
-            if (resp.status === 403) {
-                return true;
-            }
         }
     }
     if (typeof error === 'string') {

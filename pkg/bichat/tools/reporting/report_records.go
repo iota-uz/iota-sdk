@@ -26,6 +26,9 @@ const (
 	// MetadataFigures lists the columns whose figures the reader may open. It is
 	// added when the artifact is read and never stored.
 	MetadataFigures = "record_figures"
+	// MetadataMoney lists the columns that hold amounts of money, so the client
+	// writes them alike wherever the figure stands.
+	MetadataMoney = "money_columns"
 )
 
 // ErrRecordsForbidden reports that the reader may not see the records.
@@ -61,6 +64,7 @@ type RecordSet struct {
 	Rows        [][]any
 	Links       []records.Column
 	URLs        records.URLs
+	Money       []string // columns with amounts of money
 	// Count and Total cover every record, listed or not.
 	Count int
 	Total decimal.Decimal
@@ -98,6 +102,10 @@ func (s *ReportRecords) Open(ctx context.Context, metadata map[string]any, row i
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
+	dataset, err := s.catalog.Dataset(plan.Dataset)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", op, err)
+	}
 	result, err := s.executor.ExecuteQuery(ctx, compiled.SQL, compiled.Args, 60*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
@@ -115,6 +123,7 @@ func (s *ReportRecords) Open(ctx context.Context, metadata map[string]any, row i
 		out.Headers = append(out.Headers, fieldLabel(ctx, field))
 		out.ColumnTypes = append(out.ColumnTypes, field.Type)
 	}
+	out.Money = moneyColumns(dataset, out.Columns)
 	for _, link := range compiled.Links {
 		out.Links = append(out.Links, records.Column(link)) // Also says which columns stay hidden.
 	}
@@ -207,6 +216,7 @@ func reportTable(ctx context.Context, compiled *reporting.Compiled, r *bichatsql
 		"truncated":    limit < len(r.Rows),
 		"title":        title,
 		MetadataPlan:   compiled.Plan,
+		MetadataMoney:  moneyColumns(compiled.Definition, r.Columns),
 	}
 	links := []reporting.RecordLink{}
 	for _, link := range compiled.Definition.Records.Links {
@@ -224,6 +234,24 @@ func reportTable(ctx context.Context, compiled *reporting.Compiled, r *bichatsql
 		MimeType:    "application/json",
 		Metadata:    metadata,
 	}
+}
+
+// moneyColumns picks the columns whose values are amounts in some currency.
+func moneyColumns(dataset reporting.Dataset, columns []string) []string {
+	money := map[string]bool{}
+	for _, dimension := range dataset.Dimensions {
+		money[dimension.Name] = dimension.CurrencyDimension != ""
+	}
+	for _, measure := range dataset.Measures {
+		money[measure.Name] = measure.CurrencyDimension != ""
+	}
+	out := []string{}
+	for _, column := range columns {
+		if money[column] {
+			out = append(out, column)
+		}
+	}
+	return out
 }
 
 // withRecordIDs selects the identifiers that turn the record numbers of a

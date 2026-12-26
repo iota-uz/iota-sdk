@@ -68,6 +68,7 @@ export interface ArtifactRecordsResult {
   rows: unknown[][]
   recordLinks: ArtifactRecordLink[]
   recordUrls: Record<string, string[]>
+  moneyColumns: string[]
   count: number
   limit: number
   total: string

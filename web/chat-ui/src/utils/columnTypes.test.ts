@@ -24,6 +24,9 @@ describe('column types', () => {
   it('shows a blank string as no value, not as zero', () => {
     expect(formatCellValue(' ', 'number').display).toBe('—');
     expect(formatCellValue('', 'date').display).toBe('—');
+    // Text too: an empty name is nothing to read, link or group by.
+    expect(formatCellValue('', 'string')).toMatchObject({ display: '—', isNull: true });
+    expect(formatCellValue('0', 'string')).toMatchObject({ display: '0', isNull: false });
     expect(columnDecimals(['', 1.25])).toBe(2);
   });
 

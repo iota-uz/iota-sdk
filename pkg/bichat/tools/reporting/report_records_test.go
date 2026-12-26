@@ -64,6 +64,7 @@ func storedFigure(t *testing.T) map[string]any {
 	require.NoError(t, json.Unmarshal(encoded, &stored))
 	require.Equal(t, []any{"premium_currency", "Премия, сум"}, stored["headers"])
 	require.Equal(t, "Премия", stored["title"])
+	require.Equal(t, []any{"written_premium"}, stored[MetadataMoney])
 	return stored
 }
 
@@ -90,6 +91,7 @@ func TestReportRecordsOpenTheStoredFigure(t *testing.T) {
 		require.Equal(t, matches, set.Matches, "a changed total must be reported")
 		require.Equal(t, 2, set.Count)
 		require.Equal(t, "UZS", set.Unit)
+		require.Equal(t, []string{"written_premium"}, set.Money)
 		require.Equal(t, "Рақам", set.Headers[0], "titles follow the reader")
 		require.Equal(t, records.URLs{"number": {"/p/1", ""}}, set.URLs, "a record without access stays plain text")
 		require.Equal(t, "UZS", executor.args[len(executor.args)-1], "the group comes from the stored row")

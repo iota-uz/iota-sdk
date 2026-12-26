@@ -119,7 +119,7 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
         const values = table().rows.map((row) => row[index]);
         const header = table().headers[index] || name;
         const type = inferColumnType(values, table().columnTypes?.[index], header === name ? name : `${header}\n${name}`);
-        return { index, name, header, type, decimals: type === 'number' ? columnDecimals(values) : 0 };
+        return { index, name, header, type, decimals: type !== 'number' ? 0 : table().moneyColumns?.includes(name) ? 2 : columnDecimals(values) };
     }));
     // Identifiers only carry the links of their neighbours.
     const idColumns = createMemo(() => new Set(table().recordLinks?.map((link) => link.idColumn)));
