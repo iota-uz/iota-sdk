@@ -50,7 +50,7 @@ async function open(overrides: Partial<Record<keyof ChatDataSource, unknown>> = 
   return { machine, source, log, chats, view, queue, asked, agree };
 }
 beforeEach(() => { sessionStorage.clear(); vi.useFakeTimers(); });
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 describe('a chat opened while a command of the previous one still runs', () => {
   const second = { turns: ['two'], title: 's2', loading: false, compacting: false, working: false, error: null };
   const accepted = { accepted: true, runId: 'compact-run' };
@@ -330,6 +330,69 @@ describe('messages queued around a command', () => {
     machine.setSessionId('s1');
     await settle();
     expect(machine.getInputSnapshot().messageQueue.map((item) => item.content)).toEqual(['новое']);
+  });
+  it('are deleted by /clear also when they were edited meanwhile', async () => {
+    // False green: the edit must happen after the consent, and a message written after the command must still go.
+    const { machine, source, queue, agree, log } = await open();
+    const clear = source.clearSessionHistory;
+    source.clearSessionHistory = async (id) => { machine.getInputSnapshot().updateQueueItem(0, 'исправлено'); queue('новое'); return clear(id); };
+    queue('старое');
+    await machine.sendMessage('/clear');
+    await agree();
+    await vi.runAllTimersAsync();
+    expect(log).toEqual(['/clear', 'новое']);
+  });
+  it('are not lost when the rate limiter refuses them', async () => {
+    // False green: the limiter must refuse exactly the queued one, so its error is required.
+    const { machine, queue, log, view } = await open();
+    const allowed = vi.spyOn(rateLimiter, 'canMakeRequest').mockReturnValueOnce(true).mockReturnValue(false);
+    queue('первое', 'второе');
+    await machine.sendMessage('начало');
+    await vi.runAllTimersAsync();
+    expect(view().error).toContain('Rate limit');
+    expect(log).toEqual(['начало']);
+    expect(machine.getInputSnapshot().messageQueue.map((item) => item.content)).toEqual(['первое', 'второе']);
+    allowed.mockReturnValue(true);
+    await machine.sendMessage('ещё');
+    await vi.runAllTimersAsync();
+    expect(log).toEqual(['начало', 'ещё', 'первое', 'второе']);
+  });
+  it.each(['handleSubmitQuestionAnswers', 'handleRejectPendingQuestion'] as const)('go on when the run after %s is finished by polling', async (method) => {
+    // False green: nothing may be sent before the polling ends, and the question must really have been open.
+    const question = { id: 'q', turnId: 'one', status: 'PENDING', questions: [] };
+    let open_ = true;
+    const reply = async () => ({ success: true, data: { runId: 'answer-run' } });
+    const { machine, source, queue, log, chats } = await open({ submitQuestionAnswers: reply, rejectPendingQuestion: reply, resumeStream: async () => { throw new Error('delivery failed'); } });
+    const fetchSession = source.fetchSession;
+    source.fetchSession = async (id) => ({ ...(await fetchSession(id)), pendingQuestion: open_ ? question as never : null });
+    machine.setSessionId('s2');
+    await settle();
+    expect(machine.getMessagingSnapshot().pendingQuestion?.id).toBe('q');
+    queue('после');
+    source.getStreamStatus.mockImplementation(async () => ({ active: true, runId: 'answer-run' }));
+    await machine.getMessagingSnapshot()[method]({} as never);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(log).toEqual([]);
+    open_ = false;
+    chats.s2.push(turn('s2', 'ответ'));
+    source.getStreamStatus.mockImplementation(async () => ({ active: false }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(log).toEqual(['после']);
+  });
+  it('follow a summary read by polling after a failed delivery', async () => {
+    // False green: the queue must stand until the summary is there.
+    const { machine, source, queue, agree, log, chats } = await open({ resumeStream: async () => { throw new Error('delivery failed'); } });
+    queue('/compact', 'после');
+    await machine.sendMessage('начало');
+    await vi.advanceTimersByTimeAsync(10);
+    source.getStreamStatus.mockImplementationOnce(async () => ({ active: false })).mockImplementation(async () => ({ active: true, runId: 'compact-run' }));
+    await agree();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(log).toEqual(['начало', '/compact']);
+    chats.s1 = [turn('s1', 'summary')];
+    source.getStreamStatus.mockImplementation(async () => ({ active: false }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(log).toEqual(['начало', '/compact', 'после']);
   });
   it('are named before a typed /clear deletes them', async () => {
     // False green: a message that stands after a queued command stays, so it must not be named.

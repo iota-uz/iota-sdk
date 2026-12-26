@@ -808,35 +808,35 @@ export class ChatMachine {
             }
         }
     }
-    private async _resumeAcceptedRunOrPoll(sessionId: string, runId: string, onSuccess?: () => void): Promise<void> {
+    /** True when the answer has come. When the run is still awaited by polling, `onPolled` is called at its end. */
+    private async _resumeAcceptedRunOrPoll(sessionId: string, runId: string, onPolled?: (answered: boolean) => void): Promise<boolean> {
         setRunMarker(sessionId, runId);
         const epoch = this.viewEpoch;
         const previousAnswers = new Set(this.state.messaging.turns.map((turn) => turn.assistantTurn?.id));
-        const clearRecoveredTransportError = () => {
-            if (!this._isCurrentEpoch(epoch))
-                return;
+        const isAnswered = (err: unknown): boolean => {
             const answer = this.state.messaging.turns.at(-1)?.assistantTurn;
-            if (answer?.lifecycle === "complete" &&
-                answer.content.trim() &&
-                !previousAnswers.has(answer.id)) {
+            const answered = answer?.lifecycle === "complete" &&
+                answer.content.trim() !== "" &&
+                !previousAnswers.has(answer.id);
+            if (answered && err instanceof ResumeTransportError) {
                 this._updateMessaging({
                     streamError: null,
                     streamErrorRetryable: false,
                 });
-                onSuccess?.();
             }
+            return answered;
         };
         try {
             await this._runResumeStream(sessionId, runId);
-            onSuccess?.();
+            return true;
         }
         catch (err) {
             if (this.disposed || !this._isCurrentEpoch(epoch)) {
-                return;
+                return false;
             }
             if (err instanceof Error && err.name === "AbortError") {
                 await this._reopenStoppedQuestion(sessionId, epoch);
-                return;
+                return false;
             }
             console.warn("[ChatMachine] resumeStream failed, switching to status polling fallback:", err);
             const getStreamStatus = this.dataSource.getStreamStatus;
@@ -844,20 +844,19 @@ export class ChatMachine {
                 ? await getStreamStatus(sessionId).catch(() => null)
                 : null;
             if (!this._isCurrentEpoch(epoch))
-                return;
+                return false;
             if (status && !status.active) {
                 clearRunMarker(sessionId);
                 const synced = await this._syncSessionFromServer(sessionId, true, epoch).catch(() => false);
                 if (!this._isCurrentEpoch(epoch))
-                    return;
+                    return false;
                 if (synced) {
                     this._announceShownOutcome(sessionId, runId);
                 }
-                if (synced && err instanceof ResumeTransportError) {
-                    clearRecoveredTransportError();
-                }
+                // Any other error is the end of the run itself.
+                const answered = synced && err instanceof ResumeTransportError && isAnswered(err);
                 this._updateMessaging({ generationInProgress: false });
-                return;
+                return answered;
             }
             setRunMarker(sessionId, status?.runId ?? runId);
             this._updateMessaging({
@@ -865,9 +864,11 @@ export class ChatMachine {
                 loading: false,
                 generationInProgress: true,
             });
-            this._startPassivePolling(sessionId, err instanceof ResumeTransportError
-                ? clearRecoveredTransportError
-                : undefined);
+            this._startPassivePolling(sessionId, () => {
+                const answered = isAnswered(err);
+                onPolled?.(answered);
+            });
+            return false;
         }
     }
     /** The server reopens a question once its stopped run has ended. Read earlier, the question still looks submitted and locks the composer. */
@@ -1007,7 +1008,7 @@ export class ChatMachine {
             // Typed, picked, queued or sent by the host: every way ends here, so the question is asked here.
             this._updateInput(queued
                 ? { commandToConfirm: command.name, queuedBeforeCommand: [] }
-                : { message: "", commandToConfirm: command.name, queuedBeforeCommand: this.state.input.messageQueue });
+                : { message: "", commandToConfirm: command.name, queuedBeforeCommand: [...this.state.input.messageQueue] });
             return;
         }
         this._updateInput({ inputError: "BiChat.Slash.ErrorUnknownCommand" });
@@ -1394,19 +1395,15 @@ export class ChatMachine {
             ], null),
             pendingQuestion: null,
         });
-        let ready = false;
-        let polling = false;
-        await this._resumeAcceptedRunOrPoll(sessionId, accepted.runId, () => {
-            ready = true;
-            if (polling) {
+        const ready = await this._resumeAcceptedRunOrPoll(sessionId, accepted.runId, (answered) => {
+            if (answered) {
                 this._continueQueueAfterCommand(epoch);
             }
         });
         if (!this._isCurrentEpoch(epoch)) {
             return false;
         }
-        polling = this.state.messaging.generationInProgress;
-        if (!polling) {
+        if (!this.state.messaging.generationInProgress) {
             await this._showNewHistory(sessionId, epoch);
         }
         return ready;
@@ -1476,6 +1473,7 @@ export class ChatMachine {
             const seconds = Math.ceil(timeUntilNext / 1000);
             this._updateInput({
                 inputError: this._text("BiChat.Input.RateLimited", `Rate limit exceeded. Please wait ${seconds} seconds before sending another message.`, { seconds }),
+                ...(queued ? { messageQueue: [{ content, attachments }, ...this.state.input.messageQueue] } : {}),
             });
             return;
         }
@@ -1743,7 +1741,7 @@ export class ChatMachine {
                     }),
                 });
                 if (result.data) {
-                    await this._resumeAcceptedRunOrPoll(curSessionId, result.data.runId);
+                    await this._resumeAcceptedRunOrPoll(curSessionId, result.data.runId, () => this._drainQueueIfReady(epoch));
                     if (!this._isCurrentEpoch(epoch)) {
                         return;
                     }
@@ -1832,7 +1830,7 @@ export class ChatMachine {
                     turns: applyTurnLifecycleForPendingQuestion(this.state.messaging.turns, submittedQuestion),
                 });
                 if (result.data) {
-                    await this._resumeAcceptedRunOrPoll(curSessionId, result.data.runId);
+                    await this._resumeAcceptedRunOrPoll(curSessionId, result.data.runId, () => this._drainQueueIfReady(epoch));
                     if (!this._isCurrentEpoch(epoch)) {
                         return;
                     }
@@ -1952,9 +1950,14 @@ export class ChatMachine {
         });
     }
     private _updateQueueItem(index: number, content: string): void {
-        this._updateInput({
-            messageQueue: this.state.input.messageQueue.map((item, i) => i === index ? { ...item, content } : item),
-        });
+        const { messageQueue, queuedBeforeCommand } = this.state.input;
+        const edited = { ...messageQueue[index], content };
+        // Changed in place: a running /clear holds this list, and an edited message is still an old one.
+        const before = queuedBeforeCommand.indexOf(messageQueue[index]);
+        if (before >= 0) {
+            queuedBeforeCommand[before] = edited;
+        }
+        this._updateInput({ messageQueue: messageQueue.map((item, i) => i === index ? edited : item) });
     }
 }
 // ---------------------------------------------------------------------------
