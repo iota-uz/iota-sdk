@@ -323,12 +323,14 @@ func (e Event) Tables() []ChangeTable {
 	return tables
 }
 
+// hasBefore reports that the object existed before the event. A field that was empty then is a value
+// too: only an object that was not there has every field absent.
 func hasBefore(c history.ChangeDisplay) bool {
-	return slices.ContainsFunc(c.Fields, func(f history.FieldDisplay) bool { return !Blank(f.Before) })
+	return slices.ContainsFunc(c.Fields, func(f history.FieldDisplay) bool { return f.Before.State != fielddiff.StateAbsent })
 }
 
 func hasAfter(c history.ChangeDisplay) bool {
-	return slices.ContainsFunc(c.Fields, func(f history.FieldDisplay) bool { return !Blank(f.After) })
+	return slices.ContainsFunc(c.Fields, func(f history.FieldDisplay) bool { return f.After.State != fielddiff.StateAbsent })
 }
 
 // Blank reports a value that is not there; a hidden value is there.

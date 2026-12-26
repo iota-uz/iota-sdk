@@ -188,6 +188,10 @@ func TestEvent_ShowsOnlyWhatChanged(t *testing.T) {
 	require.Equal(t, "sum", highlights[1].Field)
 	require.Len(t, updated.Tables()[0].Fields, 4)
 
+	filled := event(loghistory.FieldDisplay{Field: "sum", Before: text("—"), After: text("5")})
+	require.Len(t, filled.Highlights(), 1, "an edit that only fills an empty field is not a creation")
+	require.True(t, filled.Tables()[0].Before)
+
 	numbered := event(
 		loghistory.FieldDisplay{Field: "status", Before: text("Draft"), After: text("Issued")},
 		loghistory.FieldDisplay{Field: "number", Before: absent, After: text("A-1")},
