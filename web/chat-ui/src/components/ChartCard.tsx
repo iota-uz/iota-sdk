@@ -74,7 +74,7 @@ export function ChartCard(props: ChartCardProps) {
     const [exporting, setExporting] = createSignal(false);
     const fullscreen = () => props.host ? props.host.isFullscreen : expanded();
     const title = () => props.chartData.title || t('BiChat.Chart.Title');
-    const model = createMemo(() => chartModel(props.chartData, locale, t('BiChat.Chart.Other')));
+    const model = createMemo(() => chartModel(props.chartData, locale, t('BiChat.Chart.RestOfSlices')));
     const exact = createMemo(() => valueFormatter(model(), locale));
     const rows = () => Array.from({ length: Math.max(...model().series.map((series) => series.data.length)) }, (_, index) => index);
     const hasData = () => model().series.some((series) => series.data.length > 0);

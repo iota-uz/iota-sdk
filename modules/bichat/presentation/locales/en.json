@@ -283,7 +283,7 @@
       "Prompt2Text": "Generate a report for the current period",
       "Prompt3Text": "What trends can you identify in the data?",
       "Title": "How can I help?",
-      "Description": "Ask about your data in your own words."
+      "Subtitle": "Ask about your data in your own words."
     },
     "Common": {
       "Loading": "Loading...",
@@ -543,7 +543,7 @@
       "DownloadPNG": "Download PNG",
       "Exporting": "Exporting...",
       "Title": "Chart",
-      "Other": "Other",
+      "RestOfSlices": "Other",
       "ShowTable": "Show as a table",
       "ShowChart": "Show as a chart"
     },

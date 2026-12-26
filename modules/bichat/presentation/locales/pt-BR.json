@@ -283,7 +283,7 @@
       "Prompt2Text": "Gere um relatório para o período atual",
       "Prompt3Text": "Quais tendências você consegue identificar nos dados?",
       "Title": "Como posso ajudar?",
-      "Description": "Pergunte sobre seus dados com suas palavras."
+      "Subtitle": "Pergunte sobre seus dados com suas palavras."
     },
     "Common": {
       "Loading": "Carregando...",
@@ -543,7 +543,7 @@
       "DownloadPNG": "Baixar PNG",
       "Exporting": "Exportando...",
       "Title": "Gráfico",
-      "Other": "Outros",
+      "RestOfSlices": "Outros",
       "ShowTable": "Mostrar como tabela",
       "ShowChart": "Mostrar como gráfico"
     },

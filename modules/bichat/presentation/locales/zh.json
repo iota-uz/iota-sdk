@@ -283,7 +283,7 @@
       "Prompt2Text": "生成当前期间的报告",
       "Prompt3Text": "您能在数据中识别哪些趋势？",
       "Title": "需要什么帮助？",
-      "Description": "用自己的话询问您的数据。"
+      "Subtitle": "用自己的话询问您的数据。"
     },
     "Common": {
       "Loading": "加载中...",
@@ -543,7 +543,7 @@
       "DownloadPNG": "下载PNG",
       "Exporting": "导出中...",
       "Title": "图表",
-      "Other": "其他",
+      "RestOfSlices": "其他",
       "ShowTable": "以表格显示",
       "ShowChart": "以图表显示"
     },

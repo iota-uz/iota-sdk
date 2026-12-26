@@ -163,7 +163,7 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
     };
     const welcome = () => (<div class="bichat-welcome" data-testid="bichat-welcome">
         <div class="bichat-column">
-          <Show when={props.welcomeSlot} fallback={<WelcomeContent title={t('BiChat.Welcome.Title')} description={t('BiChat.Welcome.Description')} onPromptSelect={(prompt) => { composer.setMessage(prompt); composerRef?.focus(); }} disabled={messaging.loading || composerDisabled()}/>}>{(slot) => slot()}</Show>
+          <Show when={props.welcomeSlot} fallback={<WelcomeContent title={t('BiChat.Welcome.Title')} description={t('BiChat.Welcome.Subtitle')} onPromptSelect={(prompt) => { composer.setMessage(prompt); composerRef?.focus(); }} disabled={messaging.loading || composerDisabled()}/>}>{(slot) => slot()}</Show>
           <Show when={messaging.streamError}>{(error) => <div class="pt-4"><StreamError error={error()} compact showProviderLink={chat.debugMode} onRetry={messaging.streamErrorRetryable ? () => void messaging.retryLastMessage() : undefined} onDismiss={messaging.clearStreamError}/></div>}</Show>
           <div class="bichat-welcome-foot">
             {composerView('pt-6')}

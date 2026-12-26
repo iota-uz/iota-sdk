@@ -283,7 +283,7 @@
       "Prompt2Text": "Joriy davr uchun hisobot yarating",
       "Prompt3Text": "Ma'lumotlarda qanday tendentsiyalarni aniqlash mumkin?",
       "Title": "Qanday yordam beray?",
-      "Description": "Ma'lumotlar haqida o'z so'zlaringiz bilan so'rang."
+      "Subtitle": "Ma'lumotlar haqida o'z so'zlaringiz bilan so'rang."
     },
     "Common": {
       "Loading": "Yuklanmoqda...",
@@ -543,7 +543,7 @@
       "DownloadPNG": "PNG yuklab olish",
       "Exporting": "Eksport qilinmoqda...",
       "Title": "Grafik",
-      "Other": "Boshqa",
+      "RestOfSlices": "Boshqa",
       "ShowTable": "Jadval ko'rinishida",
       "ShowChart": "Grafik ko'rinishida"
     },

@@ -53,7 +53,7 @@ export function useBranding() {
             logoUrl: customBranding.logoUrl,
             welcome: {
                 title: customBranding.welcome?.title || solidState1.t('BiChat.Welcome.Title'),
-                description: customBranding.welcome?.description || solidState1.t('BiChat.Welcome.Description'),
+                description: customBranding.welcome?.description || solidState1.t('BiChat.Welcome.Subtitle'),
                 examplePrompts,
             },
             theme: customBranding.theme,

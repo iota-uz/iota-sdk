@@ -9,8 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/iota-uz/go-i18n/v2/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/language"
 )
 
 const localeDir = "presentation/locales"
@@ -35,6 +37,21 @@ func readLocale(t *testing.T, file string) map[string]string {
 	}
 	walk("", tree)
 	return texts
+}
+
+// The application reads the files with go-i18n, which refuses a group that has a
+// key such as "Other" or "One" next to ordinary keys, and then does not start.
+func TestLocalesLoad(t *testing.T) {
+	t.Parallel()
+
+	bundle := i18n.NewBundle(language.English)
+	bundle.RegisterUnmarshalFunc("json", json.Unmarshal)
+	entries, err := fs.ReadDir(LocaleFiles, localeDir)
+	require.NoError(t, err)
+	for _, entry := range entries {
+		_, err := bundle.LoadMessageFileFS(LocaleFiles, path.Join(localeDir, entry.Name()))
+		assert.NoError(t, err, entry.Name())
+	}
 }
 
 // Every locale must carry every key, with the same placeholders: a missing one
