@@ -173,6 +173,17 @@ test('a question about a row names it by what is on screen', async ({ page }) =>
  expect(await sent(page)).toEqual(['Таблица «Премии и выплаты по филиалам», строка: Филиал: Бухара; Премии, сум: 508 400 000,00; Выплаты, сум: 97 300 000; Убыточность, %: 19,1. Объясни, откуда взялись эти цифры и из чего они складываются.']);
 });
 
+test('the pinned row menu shows that columns continue under it', async ({ page }) => {
+ // False green: a line that is always there says nothing, so it must go at the end of the scroll.
+ await page.setViewportSize({ width: 390, height: 844 });
+ await page.goto('/gallery.html?only=table-names');
+ const area = branches(page).getByRole('group');
+ const cell = area.locator('td.bichat-row-tools').first();
+ await expect(cell).toHaveCSS('box-shadow', /inset/);
+ await area.evaluate(element => { element.scrollLeft = element.scrollWidth; });
+ await expect(cell).toHaveCSS('box-shadow', 'none');
+});
+
 test('a row question works from the keyboard and waits for a running answer', async ({ page }) => {
  // False green: a disabled menu also sends nothing, so the enabled one is used first.
  await page.goto('/gallery.html?only=table-names');

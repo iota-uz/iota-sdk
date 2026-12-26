@@ -743,7 +743,8 @@ label.bichat-option:hover { background-color: var(--bichat-color-hover); }
 .bichat-th-resize:hover { background-color: var(--bichat-color-border-strong); }
 @media (hover: none) { .bichat-th-menu { opacity: 1; } .bichat-th-resize { display: none; } }
 .bichat-table .bichat-row-tools { position: sticky; right: 0; width: 2rem; padding: 0 0.25rem; background-color: var(--bichat-color-surface); text-align: center; vertical-align: middle; }
-[data-more="true"] .bichat-row-tools { border-left: 1px solid var(--bichat-color-border); }
+[data-more="true"] .bichat-table .bichat-row-tools { box-shadow: inset 1px 0 0 var(--bichat-color-border); }
+[data-more="true"] .bichat-table thead .bichat-row-tools { box-shadow: inset 1px 0 0 var(--bichat-color-border), inset 0 -1px 0 var(--bichat-color-border); }
 .bichat-table tbody tr:hover > .bichat-row-tools { background-color: var(--bichat-color-surface); background-image: linear-gradient(var(--bichat-color-hover), var(--bichat-color-hover)); }
 .bichat-row-menu { width: 1.5rem; height: 1.5rem; opacity: 0; }
 .bichat-table tr:hover .bichat-row-menu, .bichat-row-menu:focus-visible, .bichat-row-menu[aria-expanded="true"] { opacity: 1; }
