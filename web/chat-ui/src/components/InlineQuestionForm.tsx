@@ -1,5 +1,5 @@
 /** Questions the assistant asks before it can go on, answered one step at a time. */
-import { Show, createSignal } from 'solid-js';
+import { Show, createEffect, createSignal, on } from 'solid-js';
 import { X } from '../icons';
 import type { PendingQuestion, QuestionAnswers } from '../types';
 import { useChatMessaging } from '../context/ChatContext';
@@ -18,6 +18,17 @@ export function InlineQuestionForm(props: InlineQuestionFormProps) {
     const question = () => questions()[step()];
     const last = () => step() === questions().length - 1;
     const retrying = () => props.pendingQuestion.status === 'ANSWER_RESUME_FAILED' || props.pendingQuestion.status === 'REJECT_RESUME_FAILED';
+    createEffect(on(() => props.pendingQuestion.id, () => {
+        setStep(0);
+        setAnswers({});
+    }, { defer: true }));
+    // The step is kept by its place: a refresh of the same questions must not drop the text being typed.
+    const stepView = () => {
+        const at = step();
+        const initial = questions()[at];
+        const current = () => questions()[at] ?? initial;
+        return <QuestionStep question={current()} selectedAnswers={answers()} onAnswer={(answer) => setAnswers({ ...answers(), [current().id]: answer })}/>;
+    };
     const next = (event: Event) => {
         event.preventDefault();
         if (!canLeaveQuestion(question(), answers()) || messaging.loading)
@@ -43,7 +54,7 @@ export function InlineQuestionForm(props: InlineQuestionFormProps) {
         <Show when={retrying()}>
           <p class="bichat-note m-0 mb-3" role="status"><span class="bichat-dot bichat-dot--warning" aria-hidden="true"/>{t('BiChat.InlineQuestion.RetryHint')}</p>
         </Show>
-        <Show when={question()} keyed>{(current) => <QuestionStep question={current} selectedAnswers={answers()} onAnswer={(answer) => setAnswers({ ...answers(), [current.id]: answer })}/>}</Show>
+        <Show when={`${props.pendingQuestion.id}:${step()}`} keyed>{(_step) => stepView()}</Show>
         <div class="mt-4 flex items-center justify-end gap-2">
           <Show when={step() > 0}><button type="button" onClick={() => setStep(step() - 1)} class="bichat-btn bichat-btn--quiet">{t('BiChat.InlineQuestion.Back')}</button></Show>
           <button type="submit" data-testid="bichat-question-submit" disabled={messaging.loading || !canLeaveQuestion(question(), answers())} class="bichat-btn bichat-btn--primary">{last() ? t('BiChat.Submit') : t('BiChat.InlineQuestion.Next')}</button>

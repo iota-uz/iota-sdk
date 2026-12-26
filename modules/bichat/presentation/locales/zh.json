@@ -320,9 +320,7 @@
       "ReadOnly": "只读",
       "Archived": "已归档",
       "Retry": "重试",
-      "DismissNotification": "关闭通知",
-      "OneMember": "1 位成员",
-      "MemberCount": "{{count}} 位成员"
+      "DismissNotification": "关闭通知"
     },
     "Share": {
       "Title": "对话访问权限",

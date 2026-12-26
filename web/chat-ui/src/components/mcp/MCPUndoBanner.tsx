@@ -1,4 +1,4 @@
-import { For, Show, createSignal } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, on } from 'solid-js';
 import { ArrowUUpLeft } from '../../icons';
 import { mcpCardTranslator, mcpPost, mcpSafeHref, type MCPCardLabels, type MCPCardLink, type MCPFetch } from './shared';
 
@@ -22,9 +22,11 @@ export interface MCPUndoBannerProps {
 
 /** A subtle inline line after an agent applied changes: what changed, deep links, and one-click Undo. */
 export function MCPUndoBanner(props: MCPUndoBannerProps) {
-  const t = mcpCardTranslator(props.lang, props.labels);
+  const translator = createMemo(() => mcpCardTranslator(props.lang, props.labels));
+  const t: ReturnType<typeof translator> = (key, vars) => translator()(key, vars);
   const [state, setState] = createSignal<'applied' | 'undoing' | 'undone'>(props.undone ? 'undone' : 'applied');
   const [error, setError] = createSignal<string>();
+  createEffect(on(() => [props.operationId, props.undone] as const, ([, undone]) => setState(undone ? 'undone' : 'applied'), { defer: true }));
 
   const undo = async () => {
     setState('undoing');

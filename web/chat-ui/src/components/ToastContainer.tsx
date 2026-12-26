@@ -1,5 +1,5 @@
 import { Portal as HostPortal } from '@iota-uz/sdk/solid';
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+import { Show, For } from 'solid-js';
 /**
  * ToastContainer Component
  * Container for rendering toast notifications.

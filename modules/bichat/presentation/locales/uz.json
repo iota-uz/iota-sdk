@@ -320,13 +320,7 @@
       "ReadOnly": "Faqat o'qish",
       "Archived": "Arxiv",
       "Retry": "Qayta urinish",
-      "DismissNotification": "Xabarni yopish",
-      "OneMember": "1 a'zo",
-      "MemberCount": "{{count}} a'zo",
-      "MemberCount_one": "{{count}} a'zo",
-      "MemberCount_few": "{{count}} a'zolar",
-      "MemberCount_many": "{{count}} a'zolar",
-      "MemberCount_other": "{{count}} a'zolar"
+      "DismissNotification": "Xabarni yopish"
     },
     "Share": {
       "Title": "Chatga ruxsat",

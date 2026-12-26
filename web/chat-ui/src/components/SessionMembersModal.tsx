@@ -43,16 +43,25 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
     const [open, setOpen] = createSignal(false);
     const [highlight, setHighlight] = createSignal(0);
     const supported = () => Boolean(props.dataSource.listUsers && props.dataSource.listSessionMembers && props.dataSource.addSessionMember && props.dataSource.updateSessionMemberRole && props.dataSource.removeSessionMember);
+    // Closing the window or opening it for another chat makes the answers still on their way stale.
+    let request = 0;
+    let list: HTMLDivElement | undefined;
+    const listOpen = () => open() && !picked() && phase() === 'ready';
     const load = async () => {
         if (!props.sessionId || !supported())
             return;
+        const current = ++request;
         try {
             const [userList, memberList] = await Promise.all([props.dataSource.listUsers!(), props.dataSource.listSessionMembers!(props.sessionId)]);
+            if (current !== request)
+                return;
             setUsers(userList);
             setMembers(memberList);
             setPhase('ready');
         }
         catch {
+            if (current !== request)
+                return;
             if (phase() === 'ready')
                 setError(t('BiChat.Share.LoadFailed'));
             else
@@ -60,6 +69,8 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
         }
     };
     createEffect(on(() => [props.isOpen, props.sessionId] as const, ([isOpen]) => {
+        request++;
+        setRemoving(null);
         if (!isOpen)
             return;
         setPhase('loading');
@@ -69,6 +80,7 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
         setPicked(null);
         setRole('editor');
         setOpen(false);
+        setHighlight(0);
         void load();
     }));
     const candidates = createMemo(() => {
@@ -77,16 +89,21 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
         return users().filter((user) => !taken.has(user.id) && (!needle || fullName(user).toLocaleLowerCase(locale).includes(needle))).slice(0, MAX_SUGGESTIONS);
     });
     const save = async (action: () => Promise<unknown>, failureKey: string, successKey?: string) => {
+        const sessionId = props.sessionId;
+        const stale = () => !props.isOpen || props.sessionId !== sessionId;
         setSaving(true);
         setError(null);
         try {
             await action();
+            if (stale())
+                return;
             if (successKey)
                 setAnnouncement(t(successKey));
             await load();
         }
         catch {
-            setError(t(failureKey));
+            if (!stale())
+                setError(t(failureKey));
         }
         finally {
             setSaving(false);
@@ -108,10 +125,11 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
             await props.dataSource.addSessionMember!(props.sessionId!, user.id, role());
             setPicked(null);
             setQuery('');
+            setHighlight(0);
         }, 'BiChat.Share.AddFailed', 'BiChat.Share.MemberAdded');
     };
     const onSearchKeyDown = (event: KeyboardEvent) => {
-        if (event.key === 'Escape' && open()) {
+        if (event.key === 'Escape' && listOpen()) {
             event.preventDefault();
             event.stopPropagation();
             setOpen(false);
@@ -119,11 +137,11 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
         else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && candidates().length > 0) {
             event.preventDefault();
             const step = event.key === 'ArrowDown' ? 1 : -1;
-            setHighlight(open() ? (highlight() + step + candidates().length) % candidates().length : 0);
+            setHighlight(listOpen() ? (highlight() + step + candidates().length) % candidates().length : 0);
             setOpen(true);
-            document.getElementById(`${listId}-${highlight()}`)?.scrollIntoView({ block: 'nearest' });
+            list?.children[highlight()]?.scrollIntoView({ block: 'nearest' });
         }
-        else if (event.key === 'Enter' && open() && !picked()) {
+        else if (event.key === 'Enter' && listOpen()) {
             event.preventDefault();
             pick(candidates()[highlight()]);
         }
@@ -145,14 +163,14 @@ export function SessionMembersModal(props: SessionMembersModalProps) {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null))
                 setOpen(false);
         }}>
-                    <input type="text" role="combobox" value={query()} placeholder={t('BiChat.Share.SearchUsers')} aria-label={t('BiChat.Share.AddMember')} aria-expanded={open()} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={open() && candidates().length > 0 ? `${listId}-${highlight()}` : undefined} autocomplete="off" class="bichat-input w-full" data-autofocus disabled={saving()} onClick={() => setOpen(true)} onKeyDown={onSearchKeyDown} onInput={(event) => {
+                    <input type="text" role="combobox" value={query()} placeholder={t('BiChat.Share.SearchUsers')} aria-label={t('BiChat.Share.AddMember')} aria-expanded={listOpen()} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={listOpen() && candidates().length > 0 ? `${listId}-${highlight()}` : undefined} autocomplete="off" class="bichat-input w-full" data-autofocus disabled={saving()} onClick={() => setOpen(true)} onKeyDown={onSearchKeyDown} onInput={(event) => {
             setQuery(event.currentTarget.value);
             setPicked(null);
             setHighlight(0);
             setOpen(true);
         }}/>
-                    <Show when={open() && !picked() && phase() === 'ready'}>
-                      <div id={listId} role="listbox" aria-label={t('BiChat.Share.AddMember')} class="bichat-menu bichat-menu--scroll absolute inset-x-0 top-full z-10 mt-1">
+                    <Show when={listOpen()}>
+                      <div ref={list} id={listId} role="listbox" aria-label={t('BiChat.Share.AddMember')} class="bichat-menu bichat-menu--scroll absolute inset-x-0 top-full z-10 mt-1">
                         <For each={candidates()} fallback={<p class="bichat-label bichat-text-2 m-0 px-2.5 py-1.5">{query().trim() ? t('BiChat.Share.NoSearchResults') : t('BiChat.Share.NoUsersAvailable')}</p>}>{(user, index) => (<div id={`${listId}-${index()}`} role="option" aria-selected={index() === highlight()} data-active={index() === highlight()} class="bichat-menu-item" onMouseEnter={() => setHighlight(index())} onMouseDown={(event) => {
                 event.preventDefault();
                 pick(user);

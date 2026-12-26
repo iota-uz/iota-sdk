@@ -42,7 +42,6 @@ func readLocale(t *testing.T, file string) map[string]string {
 func TestLocalesHaveTheSameKeysAndPlaceholders(t *testing.T) {
 	t.Parallel()
 
-	pluralForm := regexp.MustCompile(`_(one|few|many|other)$`)
 	placeholder := regexp.MustCompile(`\{\{[^}]*\}\}`)
 	placeholders := func(text string) []string {
 		found := placeholder.FindAllString(text, -1)
@@ -53,9 +52,6 @@ func TestLocalesHaveTheSameKeysAndPlaceholders(t *testing.T) {
 	for _, file := range []string{"ru.json", "uz.json", "uz-Cyrl.json", "pt-BR.json", "zh.json"} {
 		texts := readLocale(t, file)
 		for key, text := range english {
-			if pluralForm.MatchString(key) {
-				continue
-			}
 			translated, ok := texts[key]
 			if assert.Truef(t, ok, "%s lacks %s", file, key) {
 				assert.Equalf(t, placeholders(text), placeholders(translated), "%s: placeholders of %s", file, key)

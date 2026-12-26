@@ -2,7 +2,7 @@
 import { For } from 'solid-js';
 import { type Question, type QuestionAnswers } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
-import { isQuestionAnswered } from '../utils/questionFormUtils';
+import { isQuestionAnswered, questionOptions } from '../utils/questionFormUtils';
 interface ConfirmationStepProps {
     questions: Question[];
     answers: QuestionAnswers;
@@ -13,7 +13,7 @@ export default function ConfirmationStep(props: ConfirmationStepProps) {
         const answer = props.answers[question.id];
         if (!isQuestionAnswered(answer))
             return t('BiChat.QuestionForm.Skip');
-        const labels = new Map((question.options ?? []).map((option) => [option.id, option.label]));
+        const labels = new Map(questionOptions(question).map((option) => [option.id, option.label]));
         return [...answer.options.map((id) => labels.get(id) ?? id), answer.customText].filter(Boolean).join(', ');
     };
     return (<div>

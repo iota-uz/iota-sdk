@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createSignal } from 'solid-js';
+import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { MCPUndoBanner } from './MCPUndoBanner';
 import { MCPCardError, mcpCardTranslator, mcpPost, mcpSafeHref, type MCPCardLabels, type MCPCardLink, type MCPFetch } from './shared';
 
@@ -41,7 +41,8 @@ const REMEMBER_HOURS = 24;
  * for 24 h), Reject with a note, and a link to the full plan. After applying it turns into the undo line.
  */
 export function MCPApprovalCard(props: MCPApprovalCardProps) {
-  const t = mcpCardTranslator(props.lang, props.labels);
+  const translator = createMemo(() => mcpCardTranslator(props.lang, props.labels));
+  const t: ReturnType<typeof translator> = (key, vars) => translator()(key, vars);
   const [phase, setPhase] = createSignal<'pending' | 'applying' | 'rejecting' | 'applied' | 'rejected'>('pending');
   const [remember, setRemember] = createSignal(false);
   const [noteOpen, setNoteOpen] = createSignal(false);

@@ -37,7 +37,7 @@ export function ChatHeader(props: ChatHeaderProps) {
       <Show when={props.session && props.onBack}>
         <button type="button" onClick={() => props.onBack?.()} class="bichat-icon-btn bichat-header-back" aria-label={t('BiChat.Chat.GoBack')} title={t('BiChat.Chat.GoBack')}><ArrowLeft size={18}/></button>
       </Show>
-      <Show when={props.logoSlot} fallback={<Show when={branding.logoUrl}><img src={branding.logoUrl} alt={branding.appName} class="h-6 w-auto"/></Show>}>{props.logoSlot}</Show>
+      <Show when={props.logoSlot} fallback={<Show when={branding.logoUrl}><img src={branding.logoUrl} alt={branding.appName} class="h-6 w-auto"/></Show>}>{(slot) => slot()}</Show>
       <Show when={!props.loading && !props.untitled} fallback={<div class="flex-1"><Show when={props.loading}><div class="bichat-skeleton h-3.5 w-48 max-w-full"/></Show></div>}><h1 class="bichat-header-title" title={title()}>{title()}</h1></Show>
       <Show when={props.session?.pinned}><span class="bichat-text-3 shrink-0" role="img" aria-label={t('BiChat.Chat.Pinned')} title={t('BiChat.Chat.Pinned')}><PushPin size={14}/></span></Show>
       <Show when={state()}><span class="bichat-meta shrink-0">{state()}</span></Show>

@@ -2,8 +2,8 @@
 import type { ApexOptions } from 'apexcharts';
 import type { ChartData, ChartSeries } from '../types';
 import { isRecord } from './chartSpec';
-import { formatCellValue } from './columnTypes';
-import { formatNumber, intlLocale } from './format';
+import { columnDecimals, formatCellValue } from './columnTypes';
+import { formatNumber, intlLocale, numberFormat } from './format';
 export interface ChartTheme {
     palette: string[];
     text: string;
@@ -39,11 +39,16 @@ export function chartModel(data: ChartData, locale: string, otherLabel: string):
     const longLabels = labels.length <= 20 && labels.some((label) => label.length > LONG_LABEL);
     return { type: data.chartType, labels, series: data.series, horizontal: data.chartType === 'bar' && (plot.horizontal === true || longLabels) };
 }
+/** Exact values of a chart, for its tooltip and table. */
+export function valueFormatter(model: ChartModel, locale: string): (value: number) => string {
+    const digits = Math.max(2, columnDecimals(model.series.flatMap((series) => series.data)));
+    return (value) => formatNumber(value, locale, { maximumFractionDigits: digits });
+}
 /** Short axis and bar labels: «1,2 млн», «11,3 млрд». */
 export function compactNumber(value: number, locale: string): string {
     if (Math.abs(value) < 10000)
-        return formatNumber(value, locale);
-    return new Intl.NumberFormat(intlLocale(locale), { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+        return formatNumber(value, locale, { maximumFractionDigits: Math.abs(value) < 1 ? 4 : 2 });
+    return numberFormat(intlLocale(locale), { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 }
 const readText = (value: unknown) => isRecord(value) && typeof value.text === 'string' && value.text.trim() ? value.text : undefined;
 export function chartOptions(data: ChartData, model: ChartModel, theme: ChartTheme, locale: string, narrow: boolean): ApexOptions {
@@ -52,7 +57,8 @@ export function chartOptions(data: ChartData, model: ChartModel, theme: ChartThe
     const labelStyle = { colors: theme.muted, fontSize: '12px' };
     const axisTitle = (text: string | undefined) => ({ text, style: { color: theme.muted, fontSize: '12px', fontWeight: 400 } });
     const compact = (value: unknown) => typeof value === 'number' ? compactNumber(value, locale) : String(value ?? '');
-    const full = (value: unknown) => typeof value === 'number' ? formatNumber(value, locale) : String(value ?? '');
+    const exact = valueFormatter(model, locale);
+    const full = (value: unknown) => typeof value === 'number' ? exact(value) : String(value ?? '');
     const pie = isPie(model.type);
     const bars = model.labels.length || model.series[0]?.data.length || 1;
     const labelBars = model.type === 'bar' && model.series.length === 1 && bars <= 12;

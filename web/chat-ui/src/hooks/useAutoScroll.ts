@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+import { createSignal, createEffect, on, onCleanup, untrack } from 'solid-js';
 /**
  * useAutoScroll Hook
  * Manages auto-scroll behavior for chat containers

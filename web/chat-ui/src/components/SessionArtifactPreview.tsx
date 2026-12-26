@@ -5,6 +5,7 @@ import { parseChartDataFromSpec, isRecord } from '../utils/chartSpec';
 import { parseRenderTableDataFromMetadata } from '../utils/tableSpec';
 import { ChartCard } from './ChartCard';
 import { InteractiveTableCard } from './InteractiveTableCard';
+import { safeImageUrl, safeUrl } from '../utils/safeUrl';
 import { useTranslation } from '../hooks/useTranslation';
 import { getArtifactName, isImageArtifact, isPDFArtifact, isTextArtifact } from '../utils/artifactHelpers';
 interface SessionArtifactPreviewProps {
@@ -28,11 +29,12 @@ function PreviewNote(props: {
 }
 function FileActions(props: {
     artifact: SessionArtifact;
+    url: string;
 }) {
     const { t } = useTranslation();
     return (<div class="mt-4 flex flex-wrap items-center gap-2">
-      <a href={props.artifact.url} download={getArtifactName(props.artifact)} class="bichat-btn bichat-btn--primary"><DownloadSimple size={16}/>{t('BiChat.Artifacts.Download')}</a>
-      <a href={props.artifact.url} target="_blank" rel="noreferrer" class="bichat-btn bichat-btn--secondary"><ArrowSquareOut size={16}/>{t('BiChat.Artifacts.OpenInNewTab')}</a>
+      <a href={props.url} download={getArtifactName(props.artifact)} class="bichat-btn bichat-btn--primary"><DownloadSimple size={16}/>{t('BiChat.Artifacts.Download')}</a>
+      <a href={props.url} target="_blank" rel="noreferrer" class="bichat-btn bichat-btn--secondary"><ArrowSquareOut size={16}/>{t('BiChat.Artifacts.OpenInNewTab')}</a>
     </div>);
 }
 async function loadText(url: string) {
@@ -59,20 +61,21 @@ function TextPreview(props: {
 }
 export function SessionArtifactPreview(props: SessionArtifactPreviewProps) {
     const { t } = useTranslation();
+    const url = () => isImageArtifact(props.artifact) ? safeImageUrl(props.artifact.url) : safeUrl(props.artifact.url);
     const chart = createMemo(() => props.artifact.type === 'chart' ? parseChart(props.artifact) : null);
     const table = createMemo(() => props.artifact.type === 'table' && isRecord(props.artifact.metadata) ? parseRenderTableDataFromMetadata(props.artifact.metadata, props.artifact.id) : null);
     return (<Switch>
       <Match when={chart()} keyed>{(data) => <ChartCard chartData={data}/>}</Match>
       <Match when={table()} keyed>{(data) => <InteractiveTableCard table={data}/>}</Match>
       <Match when={props.artifact.type === 'chart'}><PreviewNote title={t('BiChat.Artifacts.ChartUnavailable')}/></Match>
-      <Match when={!props.artifact.url}><PreviewNote title={t('BiChat.Artifacts.DownloadUnavailable')}/></Match>
+      <Match when={!url()}><PreviewNote title={t('BiChat.Artifacts.DownloadUnavailable')}/></Match>
       <Match when={true}>
         <Switch fallback={<PreviewNote title={t('BiChat.Artifacts.PreviewNotSupported')}>{t('BiChat.Artifacts.OfficePreviewUnavailable')}</PreviewNote>}>
-          <Match when={isImageArtifact(props.artifact)}><img src={props.artifact.url} alt={getArtifactName(props.artifact)} class="mx-auto block h-auto max-h-[68vh] max-w-full rounded-lg object-contain"/></Match>
-          <Match when={isPDFArtifact(props.artifact)}><iframe src={props.artifact.url} title={getArtifactName(props.artifact, t)} class="bichat-line block h-[68vh] w-full rounded-lg border"/></Match>
-          <Match when={isTextArtifact(props.artifact)}><TextPreview url={props.artifact.url!}/></Match>
+          <Match when={isImageArtifact(props.artifact)}><img src={url()} alt={getArtifactName(props.artifact)} class="mx-auto block h-auto max-h-[68vh] max-w-full rounded-lg object-contain"/></Match>
+          <Match when={isPDFArtifact(props.artifact)}><iframe src={url()} title={getArtifactName(props.artifact, t)} class="bichat-line block h-[68vh] w-full rounded-lg border"/></Match>
+          <Match when={isTextArtifact(props.artifact)}><TextPreview url={url()!}/></Match>
         </Switch>
-        <FileActions artifact={props.artifact}/>
+        <FileActions artifact={props.artifact} url={url()!}/>
       </Match>
     </Switch>);
 }

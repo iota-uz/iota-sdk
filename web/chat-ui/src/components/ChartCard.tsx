@@ -4,8 +4,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMou
 import { ArrowsOut, ChartBar, DownloadSimple, Table as TableIcon } from '../icons';
 import type { ChartData } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
-import { chartModel, chartOptions, isPie, type ChartTheme } from '../utils/chartOptions';
-import { formatNumber } from '../utils/format';
+import { chartModel, chartOptions, isPie, valueFormatter, type ChartTheme } from '../utils/chartOptions';
 import { Expandable } from './Expandable';
 /** External container control. When provided, the card runs in embedded mode. */
 export interface ChartCardHost {
@@ -41,7 +40,7 @@ function readTheme(element: Element): ChartTheme {
         muted: color('--bichat-color-text-muted', '#6b7280'),
         grid: color('--bichat-color-border', '#e5e7eb'),
         surface: color('--bichat-color-surface', '#ffffff'),
-        dark: element.closest('.dark') !== null || document.documentElement.classList.contains('dark'),
+        dark: element.closest('.dark, [data-theme="dark"]') !== null,
     };
 }
 async function drawPng(source: string, title: string, theme: ChartTheme, font: string): Promise<string> {
@@ -68,12 +67,16 @@ export function ChartCard(props: ChartCardProps) {
     let chart: ApexCharts | undefined;
     const [theme, setTheme] = createSignal<ChartTheme>();
     const [narrow, setNarrow] = createSignal(false);
+    // A chart in a hidden tab has no size to draw into, so it is drawn when the tab first opens.
+    const [visible, setVisible] = createSignal(false);
     const [expanded, setExpanded] = createSignal(false);
     const [asTable, setAsTable] = createSignal(false);
     const [exporting, setExporting] = createSignal(false);
     const fullscreen = () => props.host ? props.host.isFullscreen : expanded();
     const title = () => props.chartData.title || t('BiChat.Chart.Title');
     const model = createMemo(() => chartModel(props.chartData, locale, t('BiChat.Chart.Other')));
+    const exact = createMemo(() => valueFormatter(model(), locale));
+    const rows = () => Array.from({ length: Math.max(...model().series.map((series) => series.data.length)) }, (_, index) => index);
     const hasData = () => model().series.some((series) => series.data.length > 0);
     const options = createMemo(() => theme() && chartOptions(props.chartData, model(), theme()!, locale, narrow()));
     onMount(() => {
@@ -82,8 +85,10 @@ export function ChartCard(props: ChartCardProps) {
         const themeObserver = new MutationObserver(read);
         themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
         const sizeObserver = new ResizeObserver(([entry]) => {
-            if (entry.contentRect.width > 0)
-                setNarrow(entry.contentRect.width < NARROW);
+            if (entry.contentRect.width === 0)
+                return;
+            setNarrow(entry.contentRect.width < NARROW);
+            setVisible(true);
         });
         if (card)
             sizeObserver.observe(card);
@@ -130,15 +135,15 @@ export function ChartCard(props: ChartCardProps) {
         </header>
         <Show when={hasData()} fallback={<p class="bichat-label bichat-text-2 m-0 px-3 pb-3">{t('BiChat.Chart.NoData')}</p>}>
           <div class={`relative min-h-0 px-2 pb-2 ${fullscreen() ? 'flex-1' : ''} ${asTable() ? 'hidden' : ''}`} style={isPie(model().type) && !fullscreen() ? { 'max-width': '32rem' } : undefined}>
-            <Show when={options()}>{(current) => <ApexChart options={current()} series={isPie(model().type) ? model().series[0].data : model().series} height={fullscreen() ? '100%' : props.chartData.height ?? DEFAULT_HEIGHT} onReady={(instance) => { chart = instance; }}/>}</Show>
+            <Show when={visible() && options()}>{(current) => <ApexChart options={current()} series={isPie(model().type) ? model().series[0].data : model().series} height={fullscreen() ? '100%' : props.chartData.height ?? DEFAULT_HEIGHT} onReady={(instance) => { chart = instance; }}/>}</Show>
           </div>
           <Show when={asTable()}>
             <div class={`overflow-auto ${fullscreen() ? 'min-h-0 flex-1' : 'max-h-[26rem]'}`} tabIndex={0} role="group" aria-label={title()}>
               <table class="bichat-table">
                 <thead><tr><th scope="col"/><For each={model().series}>{(series) => <th scope="col" class="bichat-num">{series.name}</th>}</For></tr></thead>
-                <tbody><For each={model().series[0].data}>{(_value, index) => (<tr>
-                    <td>{model().labels[index()] ?? index() + 1}</td>
-                    <For each={model().series}>{(series) => <td class="bichat-num">{series.data[index()] === undefined ? '—' : formatNumber(series.data[index()], locale)}</td>}</For>
+                <tbody><For each={rows()}>{(row) => (<tr>
+                    <td>{model().labels[row] ?? row + 1}</td>
+                    <For each={model().series}>{(series) => <td class="bichat-num">{series.data[row] === undefined ? '—' : exact()(series.data[row])}</td>}</For>
                   </tr>)}</For></tbody>
               </table>
             </div>

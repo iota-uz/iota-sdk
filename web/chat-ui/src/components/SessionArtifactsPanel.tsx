@@ -42,14 +42,14 @@ export function SessionArtifactsPanel(input: SessionArtifactsPanelProps) {
     const supported = () => typeof props.dataSource.fetchSessionArtifacts === 'function';
     const canUpload = () => props.allowDrop && typeof props.dataSource.uploadSessionArtifacts === 'function';
     const preview = createMemo(() => artifacts().find((artifact) => artifact.id === previewId()) ?? null);
-    /** Reloads the first page. The current list stays on screen, and stays put if the reload fails. */
+    /** Reloads what is already listed. The current list stays on screen, and stays put if the reload fails. */
     const reload = async () => {
         if (!props.dataSource.fetchSessionArtifacts || !props.sessionId)
             return;
         const id = ++request;
         setLoadingMore(false);
         try {
-            const page = await props.dataSource.fetchSessionArtifacts(props.sessionId, { limit: PAGE_SIZE, offset: 0 });
+            const page = await props.dataSource.fetchSessionArtifacts(props.sessionId, { limit: Math.max(PAGE_SIZE, artifacts().length), offset: 0 });
             if (id !== request)
                 return;
             const items = [...(page.artifacts ?? [])].sort(newestFirst);

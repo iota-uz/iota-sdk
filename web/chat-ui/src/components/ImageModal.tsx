@@ -5,6 +5,7 @@ import { InlineDialog, InlineDialogPanel } from './InlineDialog';
 import { ArrowClockwise, CaretLeft, CaretRight, DownloadSimple, MagnifyingGlassMinus, MagnifyingGlassPlus, X } from '../icons';
 import type { ImageAttachment } from '../types';
 import { createDataUrl, formatFileSize } from '../utils/fileUtils';
+import { safeImageUrl } from '../utils/safeUrl';
 import { useTranslation } from '../hooks/useTranslation';
 interface ImageModalProps {
     isOpen: boolean;
@@ -78,7 +79,7 @@ function ImageModal(input: ImageModalProps) {
             <button type="button" onClick={() => setView(FIT)} class="bichat-btn bichat-btn--toolbar tabular-nums" aria-label={`${t('BiChat.Image.ResetZoom')}: ${Math.round(view().scale * 100)}%`} title={t('BiChat.Image.ResetZoom')}>{Math.round(view().scale * 100)}%</button>
             {button(t('BiChat.Image.ZoomIn'), () => zoom(ZOOM_STEP), <MagnifyingGlassPlus size={18}/>, () => view().scale >= MAX_SCALE)}
             {button(t('BiChat.Image.RotateRight'), rotate, <ArrowClockwise size={18}/>)}
-            <a href={source()} download={props.attachment.filename} class="bichat-icon-btn" aria-label={t('BiChat.Artifacts.Download')} title={t('BiChat.Artifacts.Download')}><DownloadSimple size={18}/></a>
+            <a href={safeImageUrl(source())} download={props.attachment.filename} class="bichat-icon-btn" aria-label={t('BiChat.Artifacts.Download')} title={t('BiChat.Artifacts.Download')}><DownloadSimple size={18}/></a>
           </Show>
           {button(t('BiChat.Image.Close'), () => props.onClose(), <X size={18}/>)}
         </div>

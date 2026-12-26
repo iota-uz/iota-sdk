@@ -6,10 +6,21 @@ export function intlLocale(locale?: string): string {
 }
 const isEnglish = (locale?: string) => intlLocale(locale).startsWith('en');
 const isCyrillic = (locale?: string) => /^(ru|uz-Cyrl)/.test(intlLocale(locale));
+const numberFormats = new Map<string, Intl.NumberFormat>();
+/** Intl formatters are slow to build, and a table search formats every cell. */
+export function numberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
+    const key = locale + JSON.stringify(options);
+    let format = numberFormats.get(key);
+    if (!format) {
+        format = new Intl.NumberFormat(locale, options);
+        numberFormats.set(key, format);
+    }
+    return format;
+}
 /** Grouping by spaces and a decimal comma for ru/uz; the usual comma and point for English. */
 export function formatNumber(value: number, locale?: string, options: Intl.NumberFormatOptions = {}): string {
     const base = isEnglish(locale) ? 'en-GB' : 'ru-RU';
-    return new Intl.NumberFormat(base, { maximumFractionDigits: 2, ...options }).format(value);
+    return numberFormat(base, { maximumFractionDigits: 2, ...options }).format(value);
 }
 const pad = (value: number) => String(value).padStart(2, '0');
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

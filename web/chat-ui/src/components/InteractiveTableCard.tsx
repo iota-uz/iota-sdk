@@ -5,6 +5,7 @@ import type { RenderTableData } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 import { useDataTable, type DataTableOptions } from '../hooks/useDataTable';
 import { formatNumber } from '../utils/format';
+import { safeUrl } from '../utils/safeUrl';
 import { TableExportButton } from './TableExportButton';
 import { DataTableHeader, ROW_NUMBER_WIDTH } from './DataTableHeader';
 import { DataTableCell } from './DataTableCell';
@@ -23,17 +24,6 @@ interface InteractiveTableCardProps {
     options?: DataTableOptions;
     /** When provided, the card runs in embedded mode — strips outer chrome, hides the title, delegates fullscreen to the host. */
     host?: TableCardHost;
-}
-function downloadUrl(table: RenderTableData): string | undefined {
-    if (!table.export?.url)
-        return undefined;
-    try {
-        const { protocol } = new URL(table.export.url, window.location.origin);
-        return ['http:', 'https:', 'blob:'].includes(protocol) ? table.export.url : undefined;
-    }
-    catch {
-        return undefined;
-    }
 }
 export function InteractiveTableCard(props: InteractiveTableCardProps) {
     const { t, locale } = useTranslation();
@@ -54,9 +44,9 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
             return t('BiChat.DataTable.FilteredRows', { filtered: count(dt.totalFilteredRows), total: count(searching ? loaded() : reported()) });
         return t('BiChat.Table.RowCount', { count: count(loaded()) });
     };
-    const exportDisabled = () => !downloadUrl(props.table) && (!props.onSendMessage || !props.table.exportPrompt || Boolean(props.sendDisabled));
+    const exportDisabled = () => !safeUrl(props.table.export?.url) && (!props.onSendMessage || !props.table.exportPrompt || Boolean(props.sendDisabled));
     const exportTable = () => {
-        const url = downloadUrl(props.table);
+        const url = safeUrl(props.table.export?.url);
         if (!url) {
             props.onSendMessage?.(props.table.exportPrompt!);
             return;
@@ -78,7 +68,7 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
             <p class="bichat-meta m-0" aria-live="polite">{rowCount()}</p>
           </div>
           <DataTableToolbar columns={dt.columns} searchQuery={dt.searchQuery} onSearchChange={dt.setSearchQuery} onToggleColumnVisibility={dt.toggleColumnVisibility} onResetColumnVisibility={dt.resetColumnVisibility} onCopyTable={() => copy(dt.getTableAsTSV())} onToggleTotals={dt.columnStats.size > 0 ? () => setTotals((value) => !value) : undefined} totalsVisible={totals()} onExpand={fullscreen() ? undefined : () => props.host ? props.host.onToggleFullscreen() : setExpanded(true)}>
-            <TableExportButton onClick={exportTable} disabled={exportDisabled()} label={t('BiChat.Table.ExportToExcel')} disabledTooltip={props.sendDisabled ? t('BiChat.Table.PleaseWait') : t('BiChat.Table.ExportUnavailable')}/>
+            <TableExportButton onClick={exportTable} disabled={exportDisabled()} disabledTooltip={props.sendDisabled ? t('BiChat.Table.PleaseWait') : t('BiChat.Table.ExportUnavailable')}/>
           </DataTableToolbar>
         </header>
         <div class={`min-w-0 overflow-auto ${fullscreen() ? 'min-h-0 flex-1' : 'max-h-[26rem]'}`} tabIndex={0} role="group" aria-label={title()}>

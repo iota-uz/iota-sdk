@@ -24,7 +24,7 @@ export function SessionArtifactPreviewModal(props: SessionArtifactPreviewModalPr
     const [confirming, setConfirming] = createSignal(false);
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<string | null>(null);
-    createEffect(on(() => props.artifact?.id, () => {
+    createEffect(on(() => [props.isOpen, props.artifact?.id] as const, () => {
         setRenaming(false);
         setConfirming(false);
         setBusy(false);

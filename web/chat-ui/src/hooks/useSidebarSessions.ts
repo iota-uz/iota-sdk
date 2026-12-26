@@ -34,12 +34,23 @@ export function useSidebarSessions(options: SidebarSessionsOptions) {
     let request = 0;
     const fetchPage = async () => {
         const current = ++request;
-        const result = await options.dataSource().listSessions({ limit: limit() });
-        if (current !== request)
-            return;
-        setState('sessions', reconcile(Array.isArray(result.sessions) ? result.sessions : [], { key: 'id' }));
-        setHasMore(Boolean(result.hasMore));
-        setError(null);
+        try {
+            const result = await options.dataSource().listSessions({ limit: limit() });
+            if (current !== request)
+                return;
+            setState('sessions', reconcile(Array.isArray(result.sessions) ? result.sessions : [], { key: 'id' }));
+            setHasMore(Boolean(result.hasMore));
+            setError(null);
+        }
+        catch (reason) {
+            // Only the latest request decides what the list shows.
+            if (current === request)
+                throw reason;
+        }
+        finally {
+            if (current === request)
+                setLoading(false);
+        }
     };
     const refresh = async () => {
         setLoading(true);
@@ -49,9 +60,6 @@ export function useSidebarSessions(options: SidebarSessionsOptions) {
         catch (reason) {
             console.error('Failed to load sessions:', reason);
             setError(localizedErrorDisplay(reason, t, t('BiChat.Sidebar.FailedToLoadSessions')));
-        }
-        finally {
-            setLoading(false);
         }
     };
     const loadMore = async () => {
@@ -102,8 +110,9 @@ export function useSidebarSessions(options: SidebarSessionsOptions) {
     });
     // Titles are generated on the server after the first answer.
     const awaitingTitles = createMemo(() => state.sessions.some((session) => !session.title || session.title === t('BiChat.Chat.NewChat')));
-    createEffect(on([awaitingTitles, pollToken], ([awaiting, token]) => {
-        if (!awaiting && token === 0)
+    createEffect(on([awaitingTitles, pollToken], ([awaiting, token], previous) => {
+        const titlesArrived = previous !== undefined && previous[0] && !awaiting && token === previous[1];
+        if (titlesArrived || (!awaiting && token === 0))
             return;
         let polls = 0;
         const interval = setInterval(() => {

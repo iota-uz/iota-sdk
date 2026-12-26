@@ -320,13 +320,7 @@
       "ReadOnly": "Somente leitura",
       "Archived": "Arquivado",
       "Retry": "Tentar novamente",
-      "DismissNotification": "Dispensar notificação",
-      "OneMember": "1 membro",
-      "MemberCount": "{{count}} membros",
-      "MemberCount_one": "{{count}} membro",
-      "MemberCount_few": "{{count}} membros",
-      "MemberCount_many": "{{count}} membros",
-      "MemberCount_other": "{{count}} membros"
+      "DismissNotification": "Dispensar notificação"
     },
     "Share": {
       "Title": "Acesso ao chat",

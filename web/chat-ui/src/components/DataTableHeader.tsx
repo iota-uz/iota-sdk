@@ -42,6 +42,7 @@ function HeaderCell(props: HeaderActions & {
     const startResize = (event: PointerEvent) => {
         event.preventDefault();
         event.stopPropagation();
+        stopResize?.();
         const startX = event.clientX;
         const startWidth = cell.offsetWidth;
         const move = (moved: PointerEvent) => props.onColumnResize(props.column.index, Math.max(MIN_COLUMN_WIDTH, startWidth + moved.clientX - startX));

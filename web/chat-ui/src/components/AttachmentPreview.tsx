@@ -1,5 +1,5 @@
 /** Thumbnail of one image attachment with its name and size. */
-import { Show, createMemo, createSignal } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, on } from 'solid-js';
 import { X } from '../icons';
 import type { ImageAttachment } from '../types';
 import { formatFileSize, createDataUrl } from '../utils/fileUtils';
@@ -18,6 +18,7 @@ export default function AttachmentPreview(props: AttachmentPreviewProps) {
     const { t, locale } = useTranslation();
     const [state, setState] = createSignal<'loading' | 'ready' | 'failed'>('loading');
     const url = createMemo(() => props.attachment.preview || createDataUrl(props.attachment.base64Data, props.attachment.mimeType));
+    createEffect(on(url, () => setState('loading'), { defer: true }));
     const image = () => (<span class="bichat-fill relative block aspect-square overflow-hidden rounded-md">
       <Show when={state() === 'loading'}><span class="bichat-skeleton absolute inset-0"/></Show>
       <Show when={state() !== 'failed'} fallback={<span class="bichat-meta flex h-full items-center justify-center px-2 text-center">{t('BiChat.Attachment.PreviewUnavailable')}</span>}>

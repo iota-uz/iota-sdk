@@ -75,8 +75,10 @@ export function MenuButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & 
                 event.preventDefault();
                 menu.setOpen(true);
             }
-            else if (event.key === 'Escape')
+            else if (event.key === 'Escape' && menu.open()) {
+                event.stopPropagation();
                 menu.setOpen(false, true);
+            }
         }}>{local.children}</button>;
 }
 export function MenuItems(props: LayerProps & {
@@ -106,6 +108,7 @@ export function MenuItems(props: LayerProps & {
         const index = items.indexOf(document.activeElement as HTMLElement);
         if (event.key === 'Escape') {
             event.preventDefault();
+            event.stopPropagation();
             menu.setOpen(false, true);
         }
         else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
@@ -148,8 +151,9 @@ export function MenuItem(props: {
     });
     return <div role="presentation" onFocusIn={() => setFocused(true)} onFocusOut={() => setFocused(false)} onMouseEnter={event => event.currentTarget.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus()} onClick={event => {
             const target = (event.target as Element).closest<HTMLElement>('[role="menuitem"]');
+            // An action that opened a field or a dialog has moved the focus already, and it must stay there.
             if (!props.disabled && target && !target.hasAttribute('disabled'))
-                menu.setOpen(false, true);
+                menu.setOpen(false, Boolean(menu.content?.contains(document.activeElement)) || document.activeElement === document.body);
         }}>{content()}</div>;
 }
 export const Popover = Menu;

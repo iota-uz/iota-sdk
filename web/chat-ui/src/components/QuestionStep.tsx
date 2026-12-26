@@ -2,6 +2,7 @@
 import { For, Show, createSignal, createUniqueId } from 'solid-js';
 import { type Question, type QuestionAnswerData, type QuestionAnswers } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
+import { questionOptions } from '../utils/questionFormUtils';
 interface QuestionStepProps {
     question: Question;
     selectedAnswers: QuestionAnswers;
@@ -16,7 +17,6 @@ export default function QuestionStep(props: QuestionStepProps) {
     // Kept apart from the answer, so typed text is still there after trying a ready answer.
     const [custom, setCustom] = createSignal(answer()?.customText ?? '');
     const customSelected = () => answer()?.customText !== undefined;
-    const options = () => (props.question.options ?? []).filter((option) => typeof option?.label === 'string').map((option, index) => ({ id: option.id || `${props.question.id}-option-${index}`, label: option.label }));
     const toggle = (id: string, checked: boolean) => {
         const rest = (answer()?.options ?? []).filter((option) => option !== id);
         props.onAnswer({ options: checked ? (multiple() ? [...rest, id] : [id]) : rest, customText: undefined });
@@ -26,7 +26,7 @@ export default function QuestionStep(props: QuestionStepProps) {
       <legend class="bichat-body bichat-text p-0 font-medium">{props.question.text}</legend>
       <Show when={multiple()}><p class="bichat-meta m-0 mt-0.5">{t('BiChat.InlineQuestion.SelectAllThatApply')}</p></Show>
       <div class="mt-2.5 flex flex-col gap-0.5">
-        <For each={options()}>{(option) => (<label data-testid={`bichat-question-option-${option.id}`} class="bichat-option">
+        <For each={questionOptions(props.question)}>{(option) => (<label data-testid={`bichat-question-option-${option.id}`} class="bichat-option">
             <input type={multiple() ? 'checkbox' : 'radio'} name={name} checked={answer()?.options.includes(option.id) ?? false} onChange={(event) => toggle(option.id, event.currentTarget.checked)} class="bichat-check"/>
             <span>{option.label}</span>
           </label>)}</For>

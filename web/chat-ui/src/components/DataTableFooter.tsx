@@ -16,6 +16,8 @@ const ROWS: Array<[
     ['BiChat.DataTable.StatsMin', (stats) => stats.min],
     ['BiChat.DataTable.StatsMax', (stats) => stats.max],
 ];
+/** Totals keep the column's decimals; an average of whole numbers may still need two. */
+const digits = (labelKey: string, column: ColumnMeta): Intl.NumberFormatOptions => ({ minimumFractionDigits: column.decimals, maximumFractionDigits: labelKey === 'BiChat.DataTable.StatsAvg' ? Math.max(2, column.decimals) : column.decimals });
 export function DataTableFooter(props: DataTableFooterProps) {
     const { t, locale } = useTranslation();
     return (<tfoot>
@@ -25,7 +27,7 @@ export function DataTableFooter(props: DataTableFooterProps) {
                 const stats = () => props.stats.get(column.index);
                 return (<td class={stats() ? 'bichat-num' : 'whitespace-nowrap'}>
                 <Show when={index() === 0}><span class="bichat-text-3 font-normal">{t(labelKey)} </span></Show>
-                <Show when={stats()}>{(present) => formatNumber(value(present()), locale)}</Show>
+                <Show when={stats()}>{(present) => formatNumber(value(present()), locale, digits(labelKey, column))}</Show>
               </td>);
             }}</For>
         </tr>)}</For>

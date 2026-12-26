@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columnDecimals, formatCellValue, inferColumnType } from './columnTypes';
+import { columnDecimals, formatCellValue, inferColumnType, parseCellDate } from './columnTypes';
 
 const plain = (text: string) => text.replace(/[\u00a0\u202f]/g, ' ');
 
@@ -19,6 +19,26 @@ describe('column types', () => {
     expect(plain(formatCellValue(4218450300.5, 'number', { locale: 'ru', decimals: 2 }).display)).toBe('4 218 450 300,50');
     expect(formatCellValue(true, 'boolean', { yes: 'Да', no: 'Нет' }).display).toBe('Да');
     expect(formatCellValue(null, 'number').display).toBe('—');
+  });
+
+  it('shows a blank string as no value, not as zero', () => {
+    expect(formatCellValue(' ', 'number').display).toBe('—');
+    expect(formatCellValue('', 'date').display).toBe('—');
+    expect(columnDecimals(['', 1.25])).toBe(2);
+  });
+
+  it('keeps small rates and coefficients readable', () => {
+    expect(columnDecimals([0.0125, 1.05])).toBe(4);
+    expect(columnDecimals([1250.123, 99.5])).toBe(2);
+  });
+
+  it('writes years without separators, and sums under a year header with them', () => {
+    expect(inferColumnType([2025, 2026], undefined, 'Год')).toBe('string');
+    expect(inferColumnType([4218450300, 1384220000], undefined, 'Премия за год')).toBe('number');
+  });
+
+  it('reads a named UTC zone as UTC', () => {
+    expect(parseCellDate('2026-09-22 10:30:00 UTC')?.date.toISOString()).toBe('2026-09-22T10:30:00.000Z');
   });
 
   it('does not move a midnight date to another day', () => {

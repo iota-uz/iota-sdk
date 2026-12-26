@@ -14,4 +14,12 @@ describe('Menu', () => {
     expect(run).toHaveBeenCalledOnce();
     expect(screen.queryByRole('menu', { hidden: true })).toBeNull();
   });
+
+  it('leaves the focus where the action put it', () => {
+    let field!: HTMLInputElement;
+    render(() => <><input ref={field}/><Menu><MenuButton>Open</MenuButton><MenuItems><MenuItem><button type="button" onClick={() => field.focus()}>Rename</button></MenuItem></MenuItems></Menu></>);
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    fireEvent.click(screen.getByText('Rename'));
+    expect(document.activeElement).toBe(field);
+  });
 });

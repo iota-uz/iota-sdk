@@ -320,13 +320,7 @@
       "ReadOnly": "Фақат ўқиш",
       "Archived": "Архив",
       "Retry": "Қайта уриниш",
-      "DismissNotification": "Хабарни ёпиш",
-      "OneMember": "1 аъзо",
-      "MemberCount": "{{count}} аъзо",
-      "MemberCount_one": "{{count}} аъзо",
-      "MemberCount_few": "{{count}} аъзолар",
-      "MemberCount_many": "{{count}} аъзолар",
-      "MemberCount_other": "{{count}} аъзолар"
+      "DismissNotification": "Хабарни ёпиш"
     },
     "Share": {
       "Title": "Чатга рухсат",

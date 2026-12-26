@@ -17,10 +17,10 @@ const PADDING = { sm: 'px-3 py-4', md: 'px-4 py-8', lg: 'px-6 py-12' };
 export function EmptyState(input: EmptyStateProps) {
     const props = mergeProps({ className: '', size: 'md' as const }, input);
     return (<div class={`mx-auto max-w-sm text-center ${PADDING[props.size]} ${props.className}`}>
-      <Show when={props.icon}><div class="bichat-text-3 mb-3 flex justify-center">{props.icon}</div></Show>
+      <Show when={props.icon}>{(icon) => <div class="bichat-text-3 mb-3 flex justify-center">{icon()}</div>}</Show>
       <p class="bichat-label bichat-text m-0 font-medium">{props.title}</p>
       <Show when={props.description}><p class="bichat-label bichat-text-2 m-0 mt-1">{props.description}</p></Show>
-      <Show when={props.action}><div class="mt-3">{props.action}</div></Show>
+      <Show when={props.action}>{(action) => <div class="mt-3">{action()}</div>}</Show>
     </div>);
 }
 export default EmptyState;

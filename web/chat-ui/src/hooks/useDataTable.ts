@@ -1,12 +1,14 @@
 import { createComputed, createMemo, createSignal, on } from 'solid-js';
 import type { RenderTableData } from '../types';
-import { type CellFormatOptions, type ColumnType, type FormattedCell, columnDecimals, formatCellValue, inferColumnType } from '../utils/columnTypes';
+import { type CellFormatOptions, type ColumnType, type FormattedCell, columnDecimals, formatCellValue, inferColumnType, isBlank, parseCellDate } from '../utils/columnTypes';
 import { intlLocale } from '../utils/format';
 export interface ColumnMeta {
     index: number;
     name: string;
     header: string;
     type: ColumnType;
+    /** Decimal places shared by the whole numeric column. */
+    decimals: number;
     width: number | null;
     visible: boolean;
 }
@@ -63,7 +65,9 @@ function sortKey(value: unknown, type: ColumnType): number | string | null {
         return null;
     if (type === 'string' || type === 'url' || type === 'null')
         return String(value);
-    const key = type === 'boolean' ? Number(String(value).toLowerCase() === 'true') : type === 'date' ? new Date(String(value)).getTime() : Number(value);
+    if (isBlank(value))
+        return null;
+    const key = type === 'boolean' ? Number(String(value).toLowerCase() === 'true') : type === 'date' ? parseCellDate(String(value))?.date.getTime() ?? NaN : Number(value);
     return Number.isNaN(key) ? null : key;
 }
 export function useDataTable(source: RenderTableData | (() => RenderTableData), options: DataTableOptions = {}): UseDataTableReturn {
@@ -90,7 +94,7 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
         const type = inferColumnType(values, table().columnTypes?.[index], header === name ? name : `${header} ${name}`);
         return { index, name, header, type, decimals: type === 'number' ? columnDecimals(values) : 0 };
     }));
-    const columns = createMemo<ColumnMeta[]>(() => columnBase().map(({ index, name, header, type }) => ({ index, name, header, type, width: widths().get(index) ?? null, visible: !hidden().has(index) })));
+    const columns = createMemo<ColumnMeta[]>(() => columnBase().map(({ index, name, header, type, decimals }) => ({ index, name, header, type, decimals, width: widths().get(index) ?? null, visible: !hidden().has(index) })));
     const visibleColumns = createMemo(() => columns().filter((column) => column.visible));
     const formatCell = (value: unknown, index: number) => {
         const column = columnBase()[index];
@@ -123,7 +127,7 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
         for (const column of visibleColumns()) {
             if (column.type !== 'number')
                 continue;
-            const present = rows().map((row) => row[column.index]).filter((value) => !isEmpty(value));
+            const present = rows().map((row) => row[column.index]).filter((value) => !isBlank(value));
             const numbers = present.map(Number).filter((value) => !Number.isNaN(value));
             if (numbers.length === 0)
                 continue;
@@ -198,7 +202,7 @@ export function useDataTable(source: RenderTableData | (() => RenderTableData), 
                 if (isEmpty(value))
                     return '';
                 // Spreadsheets read an ungrouped number in the reader's own decimal notation.
-                return column.type === 'number' ? (decimalComma ? String(value).replace('.', ',') : String(value)) : clean(formatCell(value, column.index).display);
+                return column.type === 'number' ? clean(decimalComma ? String(value).replace('.', ',') : String(value)).trim() : clean(formatCell(value, column.index).display);
             };
             const shown = visibleColumns();
             return [shown.map((column) => clean(column.header)), ...rows().map((row) => shown.map((column) => cell(row, column)))].map((line) => line.join('\t')).join('\n');

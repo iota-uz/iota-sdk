@@ -44,12 +44,17 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
     };
     return (<SolidErrorBoundary fallback={(cause, reset) => {
             const error = report(cause);
+            const content = () => {
+                const fallback = props.fallback;
+                // Solid may compile a JSX prop to an accessor without arguments; only a render callback takes the error.
+                return typeof fallback === 'function' && fallback.length > 0 ? fallback(error, reset) : fallback as JSX.Element ?? <DefaultErrorContent error={error} onReset={reset}/>;
+            };
             // The configured fallback can crash too, for example without a translation context.
             return (<SolidErrorBoundary fallback={(secondary) => {
                     report(secondary);
                     return <ErrorPanel title={props.emergencyStrings?.title || 'Something went wrong'} text={props.emergencyStrings?.fallback || 'An unexpected UI error occurred.'} retry={props.emergencyStrings?.retry || 'Try again'} onReset={reset}/>;
                 }}>
-              {typeof props.fallback === 'function' ? props.fallback(error, reset) : props.fallback ?? <DefaultErrorContent error={error} onReset={reset}/>}
+              {content()}
             </SolidErrorBoundary>);
         }}>{props.children}</SolidErrorBoundary>);
 }

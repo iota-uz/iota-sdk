@@ -1,5 +1,5 @@
 /** The assistant's questions in a dialog, with a review step before sending. */
-import { Show, createSignal } from 'solid-js';
+import { Show, createEffect, createSignal, on } from 'solid-js';
 import { X } from '../icons';
 import { type PendingQuestion, type QuestionAnswers } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
@@ -22,6 +22,18 @@ export default function QuestionForm(props: QuestionFormProps) {
     const [error, setError] = createSignal<string | null>(null);
     const questions = () => props.pendingQuestion.questions;
     const reviewing = () => step() >= questions().length;
+    createEffect(on(() => props.pendingQuestion.id, () => {
+        setStep(0);
+        setAnswers({});
+        setError(null);
+    }, { defer: true }));
+    // The step is kept by its place: a refresh of the same questions must not drop the text being typed.
+    const stepView = () => {
+        const at = step();
+        const initial = questions()[at];
+        const current = () => questions()[at] ?? initial;
+        return <QuestionStep question={current()} selectedAnswers={answers()} onAnswer={(answer) => setAnswers({ ...answers(), [current().id]: answer })}/>;
+    };
     const cancel = () => {
         if (!submitting())
             props.onCancel();
@@ -60,7 +72,7 @@ export default function QuestionForm(props: QuestionFormProps) {
               <button type="button" onClick={cancel} disabled={submitting()} class="bichat-icon-btn" aria-label={t('BiChat.Common.Close')} title={t('BiChat.Common.Close')}><X size={18}/></button>
             </div>
             <div class="min-h-0 flex-1 overflow-y-auto px-5 py-1">
-              <Show when={!reviewing() && questions()[step()]} keyed fallback={<ConfirmationStep questions={questions()} answers={answers()}/>}>{(question) => <QuestionStep question={question} selectedAnswers={answers()} onAnswer={(answer) => setAnswers({ ...answers(), [question.id]: answer })}/>}</Show>
+              <Show when={!reviewing() && `${props.pendingQuestion.id}:${step()}`} keyed fallback={<ConfirmationStep questions={questions()} answers={answers()}/>}>{(_step) => stepView()}</Show>
               <Show when={error()}><p class="bichat-note m-0 mt-3" role="alert"><span class="bichat-dot bichat-dot--error" aria-hidden="true"/>{error()}</p></Show>
             </div>
             <div class="flex justify-end gap-2 px-5 pb-5 pt-4">

@@ -256,7 +256,8 @@
   --bichat-z-sticky: 20;
   --bichat-z-overlay: 30;
   --bichat-z-modal: 40;
-  --bichat-z-popover: 50;
+  /* Above the host's drawer (600), modal (700) and command (800) layers, below its toasts (900). */
+  --bichat-z-popover: 850;
   --bichat-z-toast: 60;
   --bichat-z-tooltip: 70;
 
@@ -493,7 +494,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 /* --- Containers --- */
 .bichat-card { border: 1px solid var(--bichat-color-border); border-radius: var(--bichat-radius-lg); background-color: var(--bichat-color-surface); }
 .bichat-menu {
-  z-index: var(--bichat-z-popover, 50); min-width: 11rem; max-width: calc(100vw - 1rem); padding: 0.25rem;
+  z-index: var(--bichat-z-popover, 850); min-width: 11rem; max-width: calc(100vw - 1rem); padding: 0.25rem;
   border: 1px solid var(--bichat-color-border); border-radius: var(--bichat-radius-lg);
   background-color: var(--bichat-color-surface-raised); color: var(--bichat-color-text);
   box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.16), 0 2px 6px -2px rgb(0 0 0 / 0.08);
@@ -510,7 +511,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-menu-sep { height: 1px; margin: 0.25rem 0.375rem; background-color: var(--bichat-color-border-subtle); }
 
 .bichat-backdrop { background-color: rgb(0 0 0 / 0.4); }
-.dark .bichat-backdrop { background-color: rgb(0 0 0 / 0.6); }
+:is(.dark, [data-theme="dark"]) .bichat-backdrop { background-color: rgb(0 0 0 / 0.6); }
 .bichat-dialog {
   border: 1px solid var(--bichat-color-border); border-radius: var(--bichat-radius-xl);
   background-color: var(--bichat-color-surface-raised); color: var(--bichat-color-text);
@@ -732,11 +733,11 @@ label.bichat-option:hover { background-color: var(--bichat-color-hover); }
   background: var(--bichat-color-gray-400);
 }
 
-.dark .bichat-messages::-webkit-scrollbar-thumb {
+:is(.dark, [data-theme="dark"]) .bichat-messages::-webkit-scrollbar-thumb {
   background: var(--bichat-color-gray-600);
 }
 
-.dark .bichat-messages::-webkit-scrollbar-thumb:hover {
+:is(.dark, [data-theme="dark"]) .bichat-messages::-webkit-scrollbar-thumb:hover {
   background: var(--bichat-color-gray-500);
 }
 
@@ -839,7 +840,7 @@ label.bichat-option:hover { background-color: var(--bichat-color-hover); }
   animation: bichat-thinking-shimmer 4.5s linear infinite;
 }
 
-.dark .bichat-thinking-shimmer {
+:is(.dark, [data-theme="dark"]) .bichat-thinking-shimmer {
   -webkit-mask-image: linear-gradient(
     -45deg,
     rgba(0, 0, 0, 1) 15%,
@@ -1002,8 +1003,8 @@ label.bichat-option:hover { background-color: var(--bichat-color-hover); }
 .bichat-code .token.string { color: #032f62; }
 .bichat-code .token.function, .bichat-code .token.class-name { color: #6f42c1; }
 .bichat-code .token.number, .bichat-code .token.boolean { color: #005cc5; }
-.dark .bichat-code .token.comment { color: #6a9955; }
-.dark .bichat-code .token.keyword { color: #569cd6; }
-.dark .bichat-code .token.string { color: #ce9178; }
-.dark .bichat-code .token.function { color: #dcdcaa; }
-.dark .bichat-code .token.number, .dark .bichat-code .token.boolean { color: #b5cea8; }
+:is(.dark, [data-theme="dark"]) .bichat-code .token.comment { color: #6a9955; }
+:is(.dark, [data-theme="dark"]) .bichat-code .token.keyword { color: #569cd6; }
+:is(.dark, [data-theme="dark"]) .bichat-code .token.string { color: #ce9178; }
+:is(.dark, [data-theme="dark"]) .bichat-code .token.function { color: #dcdcaa; }
+:is(.dark, [data-theme="dark"]) .bichat-code .token.number, :is(.dark, [data-theme="dark"]) .bichat-code .token.boolean { color: #b5cea8; }

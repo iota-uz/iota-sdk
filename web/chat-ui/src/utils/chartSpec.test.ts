@@ -58,4 +58,10 @@ describe('chartSpec parsing', () => {
       logarithmic: true,
     });
   });
+
+  it('labels daily timestamps with their own days and keeps the time of hourly ones', () => {
+    const spec = (times: number[]) => parseChartDataFromSpec({ chart: { type: 'line' }, title: { text: 'T' }, series: [{ name: 'S', data: times.map((x) => ({ x, y: 1 })) }], xaxis: { type: 'datetime' } });
+    expect(spec([Date.UTC(2026, 0, 1), Date.UTC(2026, 0, 2)])?.labels).toEqual(['2026-01-01', '2026-01-02']);
+    expect(spec([new Date(2026, 0, 1, 9, 30).getTime(), new Date(2026, 0, 1, 10, 30).getTime()])?.labels).toEqual(['2026-01-01 09:30', '2026-01-01 10:30']);
+  });
 });

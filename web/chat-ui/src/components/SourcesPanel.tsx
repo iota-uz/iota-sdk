@@ -1,6 +1,7 @@
 import { createSignal, createUniqueId, For, Show } from 'solid-js';
 import { CaretRight } from '../icons';
 import type { Citation } from '../types';
+import { safeUrl } from '../utils/safeUrl';
 import { useTranslation } from '../hooks/useTranslation';
 interface SourcesPanelProps {
     citations: Citation[];
@@ -15,17 +16,18 @@ function extractDomain(url: string): string {
 }
 function Source(props: { citation: Citation; index: number }) {
     const { t } = useTranslation();
+    const url = () => safeUrl(props.citation.url);
     const body = () => (<>
       <span class="w-5 flex-shrink-0 text-right bichat-meta">{props.index + 1}</span>
       <span class="min-w-0 flex-1">
-        <span class={`block bichat-label ${props.citation.url ? 'bichat-link' : 'font-medium bichat-text'}`}>{props.citation.title || t('BiChat.Sources.SourceN', { n: String(props.index + 1) })}</span>
+        <span class={`block bichat-label ${url() ? 'bichat-link' : 'font-medium bichat-text'}`}>{props.citation.title || t('BiChat.Sources.SourceN', { n: String(props.index + 1) })}</span>
         <Show when={props.citation.excerpt}><span class="line-clamp-2 bichat-label bichat-text-2">{props.citation.excerpt}</span></Show>
         <Show when={extractDomain(props.citation.url ?? '')}>{domain => <span class="block truncate bichat-meta">{domain()}</span>}</Show>
       </span>
     </>);
     return (<li>
-      <Show when={props.citation.url} fallback={<div class="flex gap-2.5 px-2 py-1.5">{body()}</div>}>
-        <a href={props.citation.url} target="_blank" rel="noopener noreferrer" class="bichat-row flex gap-2.5 px-2 py-1.5 no-underline">{body()}</a>
+      <Show when={url()} fallback={<div class="flex gap-2.5 px-2 py-1.5">{body()}</div>}>
+        <a href={url()} target="_blank" rel="noopener noreferrer" class="bichat-row flex gap-2.5 px-2 py-1.5 no-underline">{body()}</a>
       </Show>
     </li>);
 }

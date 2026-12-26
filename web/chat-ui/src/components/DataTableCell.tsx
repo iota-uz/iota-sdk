@@ -1,6 +1,7 @@
 import { Match, Show, Switch, createSignal } from 'solid-js';
 import type { FormattedCell } from '../utils/columnTypes';
 import { useTranslation } from '../hooks/useTranslation';
+import { safeUrl } from '../utils/safeUrl';
 import { CopyButton } from './CopyButton';
 interface DataTableCellProps {
     formatted: FormattedCell;
@@ -10,20 +11,10 @@ interface DataTableCellProps {
     isSticky?: boolean;
     stickyOffset?: string;
 }
-const SAFE_URL_PROTOCOLS = ['http:', 'https:', 'mailto:'];
-function safeHref(input: string): string | undefined {
-    try {
-        const url = new URL(input);
-        return SAFE_URL_PROTOCOLS.includes(url.protocol) ? url.href : undefined;
-    }
-    catch {
-        return undefined;
-    }
-}
 export function DataTableCell(props: DataTableCellProps) {
     const { t } = useTranslation();
     const [hovered, setHovered] = createSignal(false);
-    const href = () => props.formatted.type === 'url' ? safeHref(props.formatted.display) : undefined;
+    const href = () => props.formatted.type === 'url' ? safeUrl(props.formatted.display) : undefined;
     const long = () => props.formatted.display.length > 28 || Boolean(props.width);
     return (<td class={props.alignment === 'right' ? 'bichat-num' : props.formatted.type === 'date' ? 'whitespace-nowrap tabular-nums' : ''} data-sticky={props.isSticky ? true : undefined} style={props.isSticky ? { left: props.stickyOffset ?? '0' } : undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       <Switch fallback={<span class="bichat-cell" style={props.width ? { 'max-width': `${props.width - 24}px` } : undefined} title={long() ? props.formatted.display : undefined}>{props.formatted.display}</span>}>
@@ -31,7 +22,7 @@ export function DataTableCell(props: DataTableCellProps) {
         <Match when={href()}><a href={href()} target="_blank" rel="noopener noreferrer" class="bichat-link bichat-cell" title={props.formatted.display}>{props.formatted.display}</a></Match>
       </Switch>
       <Show when={props.onCopy && hovered() && !props.formatted.isNull}>
-        <CopyButton text={String(props.formatted.raw)} onCopy={props.onCopy} label={t('BiChat.DataTable.Copy')} class={`bichat-cell-copy ${props.alignment === 'right' ? 'left-1' : 'right-1'}`}/>
+        <CopyButton text={typeof props.formatted.raw === 'object' ? props.formatted.display : String(props.formatted.raw)} onCopy={props.onCopy} label={t('BiChat.DataTable.Copy')} class={`bichat-cell-copy ${props.alignment === 'right' ? 'left-1' : 'right-1'}`}/>
       </Show>
     </td>);
 }

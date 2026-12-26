@@ -1,5 +1,5 @@
 /** Page frame: a sidebar that becomes a drawer on phones, and the main content. */
-import { type JSX, Show, mergeProps } from 'solid-js';
+import { type JSX, Show, createEffect, mergeProps } from 'solid-js';
 import { Portal as HostPortal } from '@iota-uz/sdk/solid';
 import { createHorizontalSwipe } from '../hooks/createHorizontalSwipe';
 import { List } from '../icons';
@@ -27,7 +27,10 @@ export function BiChatLayout(input: BiChatLayoutProps) {
     const props = mergeProps({ className: '' }, input);
     const { t } = useTranslation();
     const sidebar = useSidebarState();
-    useKeyboardShortcuts(props.onNewChat ? [{ key: 'n', ctrl: true, callback: () => props.onNewChat?.(), description: 'New chat' }] : []);
+    createEffect(() => {
+        if (props.onNewChat)
+            useKeyboardShortcuts([{ key: 'n', ctrl: true, callback: () => props.onNewChat?.(), description: 'New chat' }]);
+    });
     const swipe = createHorizontalSwipe({ left: -120, ignore: 'input,textarea,select', onEnd: (_event, info) => {
             if (info.offset.x < -SWIPE_CLOSE_PX)
                 sidebar.closeMobile();

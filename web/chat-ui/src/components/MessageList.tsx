@@ -56,16 +56,18 @@ export function MessageList(props: MessageListProps) {
             queueMicrotask(scroll.handleScrollToBottom);
     }, { defer: true }));
     // Rows are keyed by turn id: an update of one turn keeps the state (edit form, table sort) of the others.
-    const ids = createMemo(() => messaging.turns.map(turn => turn.id), [], { equals: sameIds });
-    const positions = createMemo(() => new Map(messaging.turns.map((turn, index) => [turn.id, index])));
+    // `messaging` changes with every streamed token; the memo passes on only a new list.
+    const turns = createMemo(() => messaging.turns);
+    const ids = createMemo(() => turns().map(turn => turn.id), [], { equals: sameIds });
+    const positions = createMemo(() => new Map(turns().map((turn, index) => [turn.id, index])));
     const Turn = (row: { id: string }) => {
         const index = () => positions().get(row.id) ?? 0;
-        const turn = createMemo<ConversationTurn>(previous => messaging.turns.find(candidate => candidate.id === row.id) ?? previous!);
-        const isLast = () => index() === messaging.turns.length - 1;
-        const startsDay = () => {
-            const previous = messaging.turns[index() - 1];
+        const turn = createMemo<ConversationTurn>(previous => positions().has(row.id) ? turns()[index()] : previous!);
+        const isLast = () => index() === turns().length - 1;
+        const startsDay = createMemo(() => {
+            const previous = turns()[index() - 1];
             return previous ? !isSameDay(new Date(turn().createdAt), new Date(previous.createdAt)) : !isSameDay(new Date(turn().createdAt), new Date());
-        };
+        });
         return (<>
           <Show when={startsDay()}><DateSeparator date={new Date(turn().createdAt)}/></Show>
           <TurnBubble turn={turn()} isLastTurn={isLast()} renderUserTurn={props.renderUserTurn} renderAssistantTurn={props.renderAssistantTurn} userTurnProps={{ allowEdit: !props.readOnly && isLast(), showAuthorName: Boolean(session.session?.isGroup), hideAvatar: true }} assistantTurnProps={props.readOnly ? { allowRegenerate: false } : undefined}/>
@@ -81,7 +83,7 @@ export function MessageList(props: MessageListProps) {
         <div class="bichat-column min-w-0 space-y-6">
           <Show when={session.fetching && messaging.turns.length === 0}><MessageListSkeleton /></Show>
           <For each={ids()}>{id => <Turn id={id}/>}</For>
-          <Show when={props.historyArtifactSlot}><div class="min-w-0" data-bichat-history-artifact>{props.historyArtifactSlot}</div></Show>
+          <Show when={props.historyArtifactSlot}>{(slot) => <div class="min-w-0" data-bichat-history-artifact>{slot()}</div>}</Show>
           <Show when={messaging.isStreaming && messaging.streamingContent}>
             <div class="prose min-w-0">
               <Suspense fallback={<div class="whitespace-pre-wrap">{messaging.streamingContent}</div>}><MarkdownRenderer content={streamingMarkdown()} sendDisabled/></Suspense>

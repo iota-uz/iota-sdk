@@ -165,12 +165,12 @@ export function UserMessage(input: UserMessageProps) {
     createEffect(on(() => props.turnId, () => setEditing(false), { defer: true }));
     const classes = createMemo(() => mergeClassNames(defaultClassNames, props.classNames));
     const attachments = createMemo(() => props.turn.attachments.map(withPreview));
-    const images = createMemo(() => attachments().filter(attachment => isImage(attachment) && (attachment.preview || attachment.url)).map(attachment => ({ ...attachment, base64Data: attachment.base64Data || '', preview: attachment.preview || attachment.url || '' }) as ImageAttachment));
+    const viewable = (attachment: Attachment) => isImage(attachment) && Boolean(attachment.preview || attachment.url);
+    const images = createMemo(() => attachments().filter(viewable).map(attachment => ({ ...attachment, base64Data: attachment.base64Data || '', preview: attachment.preview || attachment.url || '' }) as ImageAttachment));
     const viewAttachment = (index: number) => {
         const target = attachments()[index];
-        const imageIndex = images().findIndex(image => image.id === target?.id && image.filename === target?.filename);
-        if (target && isImage(target) && imageIndex >= 0)
-            setSelectedImage(imageIndex);
+        if (target && viewable(target))
+            setSelectedImage(attachments().slice(0, index).filter(viewable).length);
     };
     const canEdit = () => !!props.onEdit && !!props.turnId && props.allowEdit;
     const copy = () => props.onCopy ? props.onCopy(props.turn.content) : navigator.clipboard.writeText(props.turn.content);

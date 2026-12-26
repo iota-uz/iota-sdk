@@ -47,7 +47,7 @@ export function DataTableToolbar(props: DataTableToolbarProps) {
               </button>)}</For>
             <Show when={hidden() > 0}>
               <div class="bichat-menu-sep"/>
-              <button type="button" class="bichat-menu-item" onClick={() => props.onResetColumnVisibility()}><span class="w-4 shrink-0"/>{t('BiChat.DataTable.ShowAllColumns')}</button>
+              <button type="button" role="menuitem" class="bichat-menu-item" onClick={() => props.onResetColumnVisibility()}><span class="w-4 shrink-0"/>{t('BiChat.DataTable.ShowAllColumns')}</button>
             </Show>
           </PopoverPanel>
         </Popover>
