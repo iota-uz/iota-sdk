@@ -21,24 +21,38 @@ import { PanelSkeletonBody } from './Skeleton'
 function reserveTabLine(header: HTMLElement) {
   if (typeof ResizeObserver === 'undefined') return
   const property = '--lens-tab-actions-space'
-  const tabGap = 8
+  const stacked = 'data-stacked'
   let card: HTMLElement | null = null
   const release = () => {
     card?.style.removeProperty(property)
+    card?.removeAttribute(stacked)
     card = null
   }
-  const observer = new ResizeObserver(() => {
+  const measure = () => {
     // A tab that is mounted but hidden (a print run) has no say.
-    if (header.offsetWidth === 0) return
+    if (!header.offsetWidth) return
     const owner = header.closest<HTMLElement>('.lens-tab-group-card')
-    if (!owner || getComputedStyle(header).position !== 'absolute') {
+    const style = getComputedStyle(header)
+    if (!owner || style.position !== 'absolute') {
       release()
       return
     }
-    card = owner
-    const inset = Number.parseFloat(getComputedStyle(header).right) || 0
-    card.style.setProperty(property, `${header.offsetWidth + inset + tabGap}px`)
-  })
+    if (card !== owner) {
+      release()
+      card = owner
+      observer.observe(owner)
+    }
+    // The controls, plus the 8px between them and the switch.
+    const space = header.offsetWidth + (parseFloat(style.right) || 0) + 8
+    owner.style.setProperty(property, `${space}px`)
+    // The switch takes its own line when the card's name would keep less than
+    // 192px of the shared one. The switch grows to 512px and has 24px of
+    // margins; its `scrollWidth` is the same on either line, so the answer does
+    // not change with the layout it chooses. A card with no name ignores this.
+    const tabs = owner.querySelector('[role="tablist"]')!.scrollWidth
+    owner.toggleAttribute(stacked, Math.min(tabs, 512) + space + 216 > owner.clientWidth)
+  }
+  const observer = new ResizeObserver(measure)
   observer.observe(header)
   onCleanup(() => {
     observer.disconnect()

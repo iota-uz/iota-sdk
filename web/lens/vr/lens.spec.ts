@@ -834,7 +834,7 @@ for (const [storyId, canvasCount] of componentStateStories) {
   }
 }
 
-for (const width of [1440, 1024, 700, 390]) {
+for (const width of [1440, 1024, 800, 700, 390]) {
   test(`tabs stay clickable beside the panel controls at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })
     await openStory(page, 'layout-fit--tab-actions', 2)
@@ -855,6 +855,16 @@ for (const width of [1440, 1024, 700, 390]) {
           const taken = [...node.querySelectorAll('[role="tablist"], .lens-panel-group-header h3, .lens-panel-group-header h2')].map((item) => item.getBoundingClientRect())
           return controls.filter((a) => taken.some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)).length
         })).toBe(0)
+        // The controls' room must not come out of the card's own name.
+        await expect.poll(() => card.evaluate((node) => {
+          const title = node.querySelector('.lens-panel-group-header h3, .lens-panel-group-header h2')!.getBoundingClientRect()
+          const strip = node.querySelector('[role="tablist"]')!.getBoundingClientRect()
+          return {
+            readable: title.width >= 100 && title.height < 50,
+            apart: title.right <= strip.left || title.bottom <= strip.top,
+            contained: node.scrollWidth <= node.clientWidth,
+          }
+        })).toEqual({ readable: true, apart: true, contained: true })
       }
       await card.locator('.lens-panel-export-button').click({ timeout: 5_000 })
       await expect(page.getByRole('menu')).toBeVisible()

@@ -4226,6 +4226,21 @@
       top: 0.75rem;
     }
 
+    /* Where the name, the switch and the controls cannot share a line, the
+       switch takes the next one and the controls stay with the name. */
+    .lens-tab-group-card[data-stacked] > .lens-panel-group-header:has(~ .lens-tabstrip) {
+      grid-area: auto;
+      grid-column: 1 / -1;
+      padding-inline-end: var(--lens-tab-actions-space);
+    }
+
+    .lens-tab-group-card[data-stacked] > .lens-panel-group-header ~ .lens-tabstrip {
+      grid-area: auto;
+      grid-column: 1 / -1;
+      margin: 0.75rem 0.75rem 0;
+      max-width: calc(100% - 1.5rem);
+    }
+
     /* Beside a titled switch the controls share the title's line. */
     .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > .lens-panel-header-bare {
       top: 0;
