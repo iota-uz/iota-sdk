@@ -211,6 +211,6 @@ describe('attachArtifactsToTurns table artifacts', () => {
     const turns = [{ id: 't', sessionId: 's', createdAt: '', userTurn: { id: 'u', content: '', attachments: [], createdAt: '' }, assistantTurn: { id: 'a', role: MessageRole.Assistant, content: '', citations: [], artifacts: [], codeOutputs: [], lifecycle: 'complete', createdAt: '', toolCalls: [call('c1'), call('c2')] } }] as unknown as ConversationTurn[];
     const stored: SessionArtifact = { id: 'art-1', sessionId: 's', messageId: 'a', type: 'table', name: 'T', sizeBytes: 0, createdAt: '', metadata: { query: 'SELECT 1', columns: ['number'], rows: [['P-1']], record_urls: { number: ['/p/1'] } } };
     const tables = attachArtifactsToTurns(turns, [stored])[0].assistantTurn!.renderTables!;
-    expect(tables.map((table) => table.recordUrls?.number)).toEqual(tables.map(() => ['/p/1']));
+    expect(tables.map((table) => table.recordUrls?.number)).toEqual([['/p/1'], ['/p/1']]);
   });
 });

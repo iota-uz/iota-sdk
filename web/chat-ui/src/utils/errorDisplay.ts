@@ -84,6 +84,10 @@ function inferErrorCode(error: unknown): string {
     if (isOfflineNow()) {
         return 'offline';
     }
+    // A refusal before the RPC handler comes as code http_error with the status.
+    if (extractStatus(error) === 403) {
+        return 'forbidden';
+    }
     if (error instanceof AppletRPCException) {
         const code = String(error.code || '').toLowerCase().trim();
         if (code) {
