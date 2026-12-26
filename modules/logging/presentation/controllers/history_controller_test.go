@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -108,7 +109,7 @@ func TestHistoryController_ListsFiltersWithTranslatedLabels(t *testing.T) {
 	suite := newHistorySuite(t, permissions.ViewLogs)
 
 	html := suite.GET("/admin/history?fb=1&f=resource:is:finance.expense,finance.payment").Expect(t).Status(http.StatusOK).HTML()
-	for _, field := range []string{"Period", "Resource", "Action", "Channel", "Result"} {
+	for _, field := range []string{"Performed by", "Period", "Resource", "Action", "Channel", "Result"} {
 		require.NotEmpty(t, html.Elements(`//*[@data-fb-label="`+field+`"]`), field)
 	}
 	require.Equal(t, "resource:is:finance.expense,finance.payment", html.Element(`//input[@name="f"][@data-fb-chip="0"]`).Attr("value"))
@@ -147,8 +148,9 @@ func TestHistoryController_ShowsTimeInTheApplicationZone(t *testing.T) {
 	datetime := page.Element(`//time`).Attr("datetime")
 	occurred, err := time.Parse(time.RFC3339, datetime)
 	require.NoError(t, err)
-	require.Equal(t, occurred.In(tashkent).Format("2006-01-02 15:04"), shown)
-	require.NotContains(t, shown, "UTC")
+	require.Equal(t, occurred.In(tashkent).Format("15:04"), shown)
+	require.Equal(t, occurred.In(tashkent).Format("2006-01-02 15:04"), page.Element(`//time`).Attr("title"))
+	require.Equal(t, occurred.In(tashkent).Format(time.DateOnly), page.Element(`//h2[@data-day]`).Attr("data-day"))
 }
 
 func TestHistoryController_FiltersByPeriodInTheApplicationZone(t *testing.T) {
@@ -242,4 +244,108 @@ func TestHistoryController_ShowsTranslatedValuesAndObjectCaptions(t *testing.T) 
 
 	html := suite.GET("/admin/history?resource=contract&id=7").Expect(t).Status(http.StatusOK).HTML()
 	require.Equal(t, "contract: Contract A-7", html.Element(`//h1`).Text())
+}
+
+// recordAs stores a payment purpose change through a channel, by the named user.
+func recordAs(t *testing.T, suite *itf.Suite, id string, channel businessevent.Channel, userID uint, firstName string) {
+	t.Helper()
+	env := suite.Env()
+	email, err := internet.NewEmail("history-ui-" + strings.ToLower(firstName) + "@example.com")
+	require.NoError(t, err)
+	ctx := history.WithExecution(
+		composables.WithUser(env.Ctx, user.New(firstName, "Primerov", email, user.UILanguageEN, user.WithID(userID))),
+		history.Execution{Channel: channel, OperationID: "op_" + id},
+	)
+	_, err = history.NewWriter(itf.GetService[history.Registry](env), persistence.NewBusinessEventRepository()).Record(ctx, history.Input{
+		Type: "finance.payment.purpose_changed", Version: 1, Outcome: businessevent.OutcomeSucceeded,
+		Subjects: []businessevent.Subject{{Resource: "payment", ID: id}},
+		Changes: []businessevent.Change{{Resource: "payment", ID: id, Fields: []fielddiff.Diff{
+			{Field: "purpose", Before: fielddiff.Present(json.RawMessage(`"Old"`)), After: fielddiff.Present(json.RawMessage(`"New"`))},
+		}}},
+	})
+	require.NoError(t, err)
+}
+
+func TestHistoryController_TabsSplitPeopleFromMachines(t *testing.T) {
+	t.Parallel()
+	suite := newHistorySuite(t, permissions.ViewLogs)
+	recordAs(t, suite, "301", businessevent.ChannelUI, 301, "Boris")
+	recordAs(t, suite, "302", businessevent.ChannelAPI, 302, "Clara")
+	recordAs(t, suite, "303", businessevent.ChannelJob, 303, "Dmitry")
+
+	shows := func(query string, present, absent []string) {
+		t.Helper()
+		response := suite.GET("/admin/history/events" + query).Expect(t).Status(http.StatusOK).Contains(`data-state="ready"`)
+		for _, id := range present {
+			response.Contains("payment #" + id)
+		}
+		for _, id := range absent {
+			response.NotContains("payment #" + id)
+		}
+	}
+	shows("", []string{"301", "104"}, []string{"302", "303"})
+	shows("?tab=api", []string{"302"}, []string{"301", "303"})
+	shows("?tab=auto", []string{"303"}, []string{"301", "302"})
+	shows("?tab=all", []string{"301", "302", "303"}, nil)
+	// A link made before the tabs names its channel, which decides alone.
+	shows("?fb=1&f=channel:is:job", []string{"303"}, []string{"301", "302"})
+	// One object and one actor are shown whole, wherever the events came from.
+	shows("?resource=payment&id=302", []string{"302"}, []string{"301"})
+	shows("?actor=303&actor_name=Dmitry", []string{"303"}, []string{"301"})
+	shows("?tab=all&fb=1&f=actor:is:301,302", []string{"301", "302"}, []string{"303", "104"})
+
+	html := suite.GET("/admin/history?fb=1&f=channel:is:job&f=period:after:2026-01-01").Expect(t).Status(http.StatusOK).HTML()
+	people := html.Element(`//a[contains(@href, "tab=people")]`).Attr("href")
+	require.NotContains(t, people, "channel", "a tab decides the channel itself")
+	require.Contains(t, people, "period")
+	require.NotEmpty(t, html.Elements(`//*[@value="301"]`), "people are offered as a filter")
+	require.Empty(t, html.Elements(`//*[@value="302"]`), "a caller of the API is not an employee to pick")
+}
+
+func TestHistoryController_FindsAnObjectByNameAndLinksToIt(t *testing.T) {
+	t.Parallel()
+	suite := newHistorySuite(t, permissions.ViewLogs)
+	registry := itf.GetService[history.Registry](suite.Env())
+	require.NoError(t, registry.Register(history.Definition{
+		Type: "finance.payment.checked", Version: 1, Category: businessevent.CategoryBusiness,
+		TitleKey: "Payments.History.Checked", DescriptionKey: "Payments.History.CheckedSummary",
+		Resources: []history.Resource{{
+			Name: "payment",
+			URLs: func(context.Context, []string) (map[string]string, error) {
+				return map[string]string{"302": "/finance/payments/302"}, nil
+			},
+			Search: func(_ context.Context, query string) ([]string, error) {
+				if strings.Contains("PAY-0302", query) {
+					return []string{"302"}, nil
+				}
+				return nil, nil
+			},
+		}},
+	}))
+	recordAs(t, suite, "302", businessevent.ChannelAPI, 302, "Clara")
+
+	page := suite.GET("/admin/history/events?q=0302").Expect(t).Status(http.StatusOK).
+		Contains("payment #302").
+		NotContains("payment #104").HTML()
+	require.Equal(t, "payment #302", strings.TrimSpace(page.Element(`//summary//a[@href="/finance/payments/302"]`).Text()))
+	suite.GET("/admin/history/events?q=nothing").Expect(t).Status(http.StatusOK).Contains(`data-state="empty"`)
+	require.Equal(t, "0302", suite.GET("/admin/history?q=0302").Expect(t).Status(http.StatusOK).HTML().Element(`//input[@name="q"]`).Attr("value"))
+}
+
+func TestHistoryController_AppendsTheNextPageUnderTheSameDay(t *testing.T) {
+	t.Parallel()
+	suite := newHistorySuite(t, permissions.ViewLogs)
+	day := time.Date(2026, 3, 5, 8, 0, 0, 0, time.UTC)
+	for i := range history.DefaultLimit + 1 {
+		recordPurposeChange(t, suite, "9"+strconv.Itoa(i), "op_page_"+strconv.Itoa(i), day.Add(time.Duration(i)*time.Minute))
+	}
+
+	first := suite.GET("/admin/history/events?fb=1&f=period:on:2026-03-05").Expect(t).Status(http.StatusOK).HTML()
+	require.Len(t, first.Elements(`//h2[@data-day="2026-03-05"]`), 1)
+	next := first.Element(`//*[@data-history-more]`).Attr("hx-get")
+	require.Contains(t, next, "/admin/history/events?")
+
+	second := suite.GET(next).Expect(t).Status(http.StatusOK).Contains("payment #90<").HTML()
+	require.Empty(t, second.Elements(`//h2[@data-day]`), "the day's heading is already on screen")
+	require.Empty(t, second.Elements(`//*[@data-history-more]`))
 }

@@ -159,7 +159,76 @@ func (r *PgBusinessEventRepository) Find(ctx context.Context, params businesseve
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	const position = "COALESCE(occurred_at, created_at)"
+	where, arg, args := findClauses(tenantID, params)
+	if params.After != nil {
+		where = append(where, "("+eventPosition+", event_id) < ("+arg(params.After.Time)+", "+arg(params.After.ID)+")")
+	}
+	query := `SELECT ` + businessEventColumns + ` FROM action_logs WHERE ` + strings.Join(where, " AND ") +
+		` ORDER BY ` + eventPosition + ` DESC, event_id DESC LIMIT ` + arg(params.Limit)
+	rows, err := tx.Query(ctx, query, *args...)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	defer rows.Close()
+	result := make([]businessevent.Event, 0, params.Limit)
+	for rows.Next() {
+		e, err := scanBusinessEvent(rows)
+		if err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
+		result = append(result, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	return result, nil
+}
+
+func (r *PgBusinessEventRepository) Actors(ctx context.Context, params businessevent.FindParams) ([]businessevent.ActorSnapshot, error) {
+	const op serrors.Op = "PgBusinessEventRepository.Actors"
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	tx, err := composables.UseTx(ctx)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	where, arg, args := findClauses(tenantID, params)
+	where = append(where, "actor_kind = "+arg(string(businessevent.ActorUser)))
+	query := `SELECT actor_snapshot FROM (
+		SELECT DISTINCT ON (actor_id) actor_snapshot FROM action_logs WHERE ` + strings.Join(where, " AND ") + `
+		ORDER BY actor_id, occurred_at DESC
+	) actors ORDER BY actor_snapshot->>'last_name', actor_snapshot->>'first_name' LIMIT ` + arg(params.Limit)
+	rows, err := tx.Query(ctx, query, *args...)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	defer rows.Close()
+	result := make([]businessevent.ActorSnapshot, 0)
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
+		var actor businessevent.ActorSnapshot
+		if err := json.Unmarshal(data, &actor); err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
+		result = append(result, actor)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	return result, nil
+}
+
+// eventPosition orders the timeline; legacy events have no occurred_at.
+const eventPosition = "COALESCE(occurred_at, created_at)"
+
+// findClauses are the conditions of params, joined by AND, with the function that adds an argument to
+// args. The page (After, Limit) is up to the caller.
+func findClauses(tenantID uuid.UUID, params businessevent.FindParams) ([]string, func(any) string, *[]any) {
 	args := []any{tenantID, params.Readable}
 	where := []string{"tenant_id = $1", "(cardinality(resources) = 0 OR resources && $2)"}
 	arg := func(v any) string {
@@ -176,6 +245,12 @@ func (r *PgBusinessEventRepository) Find(ctx context.Context, params businesseve
 	}
 	if len(params.Resources) > 0 {
 		where = append(where, "resources && "+arg(params.Resources)+"::text[]")
+	}
+	if params.SubjectRefs != nil {
+		where = append(where, "subject_refs && "+arg(params.SubjectRefs)+"::text[]")
+	}
+	if len(params.ActorIDs) > 0 {
+		where = append(where, "COALESCE(actor_id, user_id::text) = ANY("+arg(params.ActorIDs)+"::text[])")
 	}
 	if params.ActorID != "" {
 		where = append(where, "COALESCE(actor_id, user_id::text) = "+arg(params.ActorID))
@@ -202,33 +277,12 @@ func (r *PgBusinessEventRepository) Find(ctx context.Context, params businesseve
 		where = append(where, "outcome = ANY("+arg(outcomes)+")")
 	}
 	if !params.From.IsZero() {
-		where = append(where, position+" >= "+arg(params.From))
+		where = append(where, eventPosition+" >= "+arg(params.From))
 	}
 	if !params.To.IsZero() {
-		where = append(where, position+" < "+arg(params.To))
+		where = append(where, eventPosition+" < "+arg(params.To))
 	}
-	if params.After != nil {
-		where = append(where, "("+position+", event_id) < ("+arg(params.After.Time)+", "+arg(params.After.ID)+")")
-	}
-	query := `SELECT ` + businessEventColumns + ` FROM action_logs WHERE ` + strings.Join(where, " AND ") +
-		` ORDER BY ` + position + ` DESC, event_id DESC LIMIT ` + arg(params.Limit)
-	rows, err := tx.Query(ctx, query, args...)
-	if err != nil {
-		return nil, serrors.Wrap(op, err)
-	}
-	defer rows.Close()
-	result := make([]businessevent.Event, 0, params.Limit)
-	for rows.Next() {
-		e, err := scanBusinessEvent(rows)
-		if err != nil {
-			return nil, serrors.Wrap(op, err)
-		}
-		result = append(result, e)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, serrors.Wrap(op, err)
-	}
-	return result, nil
+	return where, arg, &args
 }
 
 // restrictionClause keeps events none of whose objects of the restricted resource lies outside its

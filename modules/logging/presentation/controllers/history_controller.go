@@ -77,7 +77,7 @@ func (c *HistoryController) Index(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	registry := c.filterRegistry(r)
+	registry := c.filterRegistry(r, c.actorOptions(r))
 	filters := historypage.ParseFilters(r.URL.Query(), registry.Schema())
 	props := &historypage.PageProps{
 		BasePath:  c.basePath,
@@ -91,15 +91,21 @@ func (c *HistoryController) Index(w http.ResponseWriter, r *http.Request) {
 
 // Events renders the timeline. It only reads, so the error state may retry it freely.
 func (c *HistoryController) Events(w http.ResponseWriter, r *http.Request) {
-	filters := historypage.ParseFilters(r.URL.Query(), c.filterRegistry(r).Schema())
-	props := &historypage.EventsProps{BasePath: c.basePath, RetryURL: r.URL.RequestURI(), Filters: filters}
+	filters := historypage.ParseFilters(r.URL.Query(), c.filterRegistry(r, nil).Schema())
 	now := historyNow(r)
+	props := &historypage.EventsProps{BasePath: c.basePath, RetryURL: r.URL.RequestURI(), Filters: filters}
+	if loc, ok := composables.UseLocation(r.Context()); ok {
+		props.Location = loc
+	}
 	result, err := c.service.History(r.Context(), filters.Query(now.Location(), now))
-	props.Groups = historypage.Group(result.Items)
+	props.Days = historypage.Days(result.Items, now.Location())
 	if result.NextCursor != nil {
 		next := r.URL.Query()
 		next.Set("cursor", *result.NextCursor)
-		props.NextURL = c.basePath + "?" + next.Encode()
+		if len(props.Days) > 0 {
+			next.Set("day", props.Days[len(props.Days)-1].Key)
+		}
+		props.NextURL = c.basePath + "/events?" + next.Encode()
 	}
 	switch {
 	case errors.Is(err, history.ErrForbidden):
@@ -109,7 +115,7 @@ func (c *HistoryController) Events(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		composables.UseLogger(r.Context()).WithError(err).Error("failed to read business history")
 		props.State = historypage.StateError
-	case len(props.Groups) == 0:
+	case len(props.Days) == 0:
 		props.State = historypage.StateEmpty
 	}
 	templ.Handler(historypage.Events(props)).ServeHTTP(w, r)
@@ -125,7 +131,7 @@ func historyNow(r *http.Request) time.Time {
 }
 
 // filterRegistry lists the chip builder's fields. A page pinned to one object has no resource field.
-func (c *HistoryController) filterRegistry(r *http.Request) *filterbuilder.Registry {
+func (c *HistoryController) filterRegistry(r *http.Request, actors []filterbuilder.Option) *filterbuilder.Registry {
 	t := func(key string) string { return intl.MustT(r.Context(), key) }
 	is := []filterq.Operator{filterq.OpIs}
 	fields := []filterbuilder.FieldDef{{
@@ -143,6 +149,10 @@ func (c *HistoryController) filterRegistry(r *http.Request) *filterbuilder.Regis
 	}
 	return filterbuilder.NewRegistry(append(fields,
 		filterbuilder.FieldDef{
+			Key: historypage.FieldActor, Type: filterq.FieldTypeReference, Label: t("BusinessHistory.Filters.Actor"),
+			Operators: is, Options: actors,
+		},
+		filterbuilder.FieldDef{
 			Key: historypage.FieldEventType, Type: filterq.FieldTypeReference, Label: t("BusinessHistory.Filters.Action"),
 			Operators: is, Options: c.actionOptions(r),
 		},
@@ -155,6 +165,22 @@ func (c *HistoryController) filterRegistry(r *http.Request) *filterbuilder.Regis
 			Operators: is, Options: c.outcomeOptions(r),
 		},
 	)...)
+}
+
+// actorOptions lists the people with events in the journal. The page works without them, so a failure
+// only empties the list.
+func (c *HistoryController) actorOptions(r *http.Request) []filterbuilder.Option {
+	actors, err := c.service.Actors(r.Context(), historypage.PeopleChannels...)
+	if err != nil {
+		composables.UseLogger(r.Context()).WithError(err).Error("failed to list the people of business history")
+		return nil
+	}
+	options := make([]filterbuilder.Option, len(actors))
+	for i, actor := range actors {
+		options[i] = filterbuilder.Opt(actor.Identity(), historypage.ActorName(&actor))
+	}
+	c.sortOptions(r, options)
+	return options
 }
 
 func (c *HistoryController) scopeTitle(r *http.Request, f historypage.Filters) string {

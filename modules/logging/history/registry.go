@@ -34,7 +34,8 @@ type Field struct {
 	Name     string
 	LabelKey string
 	Type     ValueType
-	// Redact keeps only the fact that the field changed; its values are dropped before storage.
+	// Redact keeps only the fact that the field changed; its values are dropped before storage, and
+	// values stored before the field was redacted are hidden from every reader.
 	Redact bool
 	// ReadPermission hides stored values from readers without it.
 	ReadPermission *permission.Permission
@@ -54,6 +55,16 @@ type ValueLabelFunc func(ctx context.Context, value string) string
 // such as a document number or a person's name. It is called once per resource per page with every
 // ID shown on it; IDs it omits keep the caption recorded with the event, if any, or their ID.
 type SubjectLabelsFunc func(ctx context.Context, ids []string) (map[string]string, error)
+
+// SubjectURLsFunc returns the in-application addresses of the pages of the given objects of one
+// resource, keyed by ID; an object without a page is omitted. Like SubjectLabelsFunc it is called once
+// per resource per page.
+type SubjectURLsFunc func(ctx context.Context, ids []string) (map[string]string, error)
+
+// SubjectSearchFunc returns the IDs of the objects of one resource matching what a reader typed, such
+// as a part of a document number. It should return its best matches only: the search uses at most
+// MaxSearchMatches of them.
+type SubjectSearchFunc func(ctx context.Context, query string) ([]string, error)
 
 // VisibilityFunc tells which objects of a resource the reader in ctx may see. It is called once per
 // read, before pagination.
@@ -94,6 +105,10 @@ type Resource struct {
 	// with one batched call per page. An object it no longer knows, e.g. a deleted one, keeps the
 	// caption recorded with its latest event shown (businessevent.Subject.Label).
 	Labels SubjectLabelsFunc
+	// URLs, when set, links the objects of the resource on the history page to their own pages.
+	URLs SubjectURLsFunc
+	// Search, when set, lets the history page find the events of an object by what it is called.
+	Search SubjectSearchFunc
 	// Visible, when set, limits the reader to some objects of the resource: an event naming an object
 	// outside the set is hidden as a whole, before pagination, so pages and cursors only count events
 	// the reader may see. Without it every object of a readable resource is visible.
@@ -169,6 +184,8 @@ type Registry struct {
 	definitions map[definitionKey]Definition
 	labelKeys   map[string]string
 	labels      map[string]SubjectLabelsFunc
+	urls        map[string]SubjectURLsFunc
+	searches    map[string]SubjectSearchFunc
 	visibility  map[string]VisibilityFunc
 }
 
@@ -177,6 +194,8 @@ func NewRegistry() *Registry {
 		definitions: make(map[definitionKey]Definition),
 		labelKeys:   make(map[string]string),
 		labels:      make(map[string]SubjectLabelsFunc),
+		urls:        make(map[string]SubjectURLsFunc),
+		searches:    make(map[string]SubjectSearchFunc),
 		visibility:  make(map[string]VisibilityFunc),
 	}
 }
@@ -201,10 +220,16 @@ func (r *Registry) Register(defs ...Definition) error {
 			if res.LabelKey != "" {
 				r.labelKeys[res.Name] = res.LabelKey
 			}
-			// A resource's caption provider and visibility apply to every event type naming it; the
-			// first definition that sets one provides it.
+			// A resource's providers and visibility apply to every event type naming it; the first
+			// definition that sets one provides it.
 			if _, ok := r.labels[res.Name]; !ok && res.Labels != nil {
 				r.labels[res.Name] = res.Labels
+			}
+			if _, ok := r.urls[res.Name]; !ok && res.URLs != nil {
+				r.urls[res.Name] = res.URLs
+			}
+			if _, ok := r.searches[res.Name]; !ok && res.Search != nil {
+				r.searches[res.Name] = res.Search
 			}
 			if _, ok := r.visibility[res.Name]; !ok && res.Visible != nil {
 				r.visibility[res.Name] = res.Visible
@@ -239,14 +264,14 @@ func (r *Registry) Definitions() []Definition {
 }
 
 // Resources lists every resource named by a registered event type, sorted by name, with its label
-// key, caption provider and visibility.
+// key, providers and visibility.
 func (r *Registry) Resources() []Resource {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	byName := map[string]Resource{}
 	for _, d := range r.definitions {
 		for _, res := range d.Resources {
-			byName[res.Name] = Resource{Name: res.Name, LabelKey: r.labelKeys[res.Name], Labels: r.labels[res.Name], Visible: r.visibility[res.Name]}
+			byName[res.Name] = Resource{Name: res.Name, LabelKey: r.labelKeys[res.Name], Labels: r.labels[res.Name], URLs: r.urls[res.Name], Search: r.searches[res.Name], Visible: r.visibility[res.Name]}
 		}
 	}
 	result := make([]Resource, 0, len(byName))

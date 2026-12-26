@@ -1,11 +1,15 @@
 package history
 
 import (
+	"context"
 	"fmt"
+	"time"
 
 	icons "github.com/iota-uz/icons/phosphor"
 	"github.com/iota-uz/iota-sdk/components/base/badge"
 	"github.com/iota-uz/iota-sdk/components/base/button"
+	"github.com/iota-uz/iota-sdk/components/base/input"
+	"github.com/iota-uz/iota-sdk/components/base/tab"
 	"github.com/iota-uz/iota-sdk/components/scaffold/filterbuilder"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/components"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
@@ -52,6 +56,19 @@ func channelVariant(channel string) badge.Variant {
 	return badge.VariantGray
 }
 
+// dayTitle is «today», «yesterday» or the date.
+func dayTitle(ctx context.Context, day time.Time) string {
+	today := time.Now().In(day.Location())
+	pageCtx := composables.UsePageCtx(ctx)
+	switch day.Format(time.DateOnly) {
+	case today.Format(time.DateOnly):
+		return pageCtx.T("BusinessHistory.Today")
+	case today.AddDate(0, 0, -1).Format(time.DateOnly):
+		return pageCtx.T("BusinessHistory.Yesterday")
+	}
+	return composables.FormatDate(ctx, day)
+}
+
 templ Index(props *PageProps) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	@layouts.Authenticated(layouts.AuthenticatedProps{
@@ -67,6 +84,15 @@ templ Index(props *PageProps) {
 				<h1 class="text-2xl font-medium">{ props.Scope }</h1>
 				<p class="text-sm text-300">{ pageCtx.T("BusinessHistory.Meta.Subtitle") }</p>
 			</div>
+			if props.Filters.ID == "" {
+				@tab.List(tab.ListProps{Class: "border-primary"}) {
+					for _, t := range Tabs {
+						@tab.Link(props.Filters.TabURL(props.BasePath, t), t == props.Filters.ActiveTab()) {
+							{ pageCtx.T("BusinessHistory.Tabs." + string(t)) }
+						}
+					}
+				}
+			}
 			@filters(props)
 			<div
 				id="history-events"
@@ -96,6 +122,24 @@ templ filters(props *PageProps) {
 		if f.ID != "" {
 			<input type="hidden" name="id" value={ f.ID }/>
 			<input type="hidden" name="resource" value={ f.Resource }/>
+		} else {
+			@input.Text(&input.Props{
+				Placeholder:  pageCtx.T("BusinessHistory.Search"),
+				WrapperClass: templ.Classes("w-full sm:w-72"),
+				AddonLeft:    &input.Addon{Component: icons.MagnifyingGlass(icons.Props{Size: "18"})},
+				Attrs: templ.Attributes{
+					"id":                     "history-search",
+					"name":                   "q",
+					"value":                  f.Search,
+					"maxlength":              "100",
+					"autocomplete":           "off",
+					"aria-label":             pageCtx.T("BusinessHistory.Search"),
+					"@keydown.enter.prevent": "$el.form.requestSubmit()",
+				},
+			})
+		}
+		if f.Tab != "" {
+			<input type="hidden" name="tab" value={ string(f.Tab) }/>
 		}
 		if f.Actor != "" {
 			<input type="hidden" name="actor" value={ f.Actor }/>
@@ -129,58 +173,63 @@ templ Events(props *EventsProps) {
 			@state(icons.WarningCircle(icons.Props{Size: "32"}), "error", pageCtx.T("BusinessHistory.States.Error.Title"), pageCtx.T("BusinessHistory.States.Error.Text")) {
 				@button.Secondary(button.Props{
 					Size:  button.SizeNormal,
-					Attrs: templ.Attributes{"hx-get": props.RetryURL, "hx-target": "#history-events", "hx-swap": "innerHTML"},
+					Attrs: templ.Attributes{"type": "button", "hx-get": props.RetryURL, "hx-target": "closest [data-state=error]", "hx-swap": "outerHTML"},
 				}) {
 					{ pageCtx.T("BusinessHistory.States.Error.Retry") }
 				}
 			}
 		case StateEmpty:
 			@state(icons.ClockCounterClockwise(icons.Props{Size: "32"}), "empty", pageCtx.T("BusinessHistory.States.Empty.Title"), pageCtx.T("BusinessHistory.States.Empty.Text")) {
-				if props.Filters.Filtered() {
+				if props.Filters.ActiveTab() != TabAll {
+					@button.Secondary(button.Props{Size: button.SizeNormal, Href: props.Filters.TabURL(props.BasePath, TabAll)}) {
+						{ pageCtx.T("BusinessHistory.States.Empty.ShowAll") }
+					}
+				} else if props.Filters.Filtered() {
 					@button.Secondary(button.Props{Size: button.SizeNormal, Href: props.Filters.Scope().URL(props.BasePath)}) {
 						{ pageCtx.T("BusinessHistory.Filters.Clear") }
 					}
 				}
 			}
 		default:
-			<div class="flex flex-col gap-3" data-state="ready">
-				for _, group := range props.Groups {
-					<div class="rounded-lg border border-primary bg-surface-300">
-						@event(props, group[0])
-						if len(group) > 1 {
-							<details class="border-t border-primary">
-								<summary class="cursor-pointer px-4 py-3 text-sm text-300">
-									{ pageCtx.T("BusinessHistory.Group.More", map[string]any{"Count": len(group) - 1}) }
-								</summary>
-								for _, e := range group[1:] {
-									<div class="border-t border-primary">
-										@event(props, e)
-									</div>
-								}
-							</details>
-						}
-					</div>
+			<div class="flex flex-col gap-2" data-state="ready">
+				for i, day := range props.Days {
+					if i > 0 || day.Key != props.Filters.Day {
+						<h2 class="mt-4 text-sm font-medium text-200 first:mt-0" data-day={ day.Key }>{ dayTitle(ctx, day.Date) }</h2>
+					}
+					for _, group := range day.Groups {
+						<div class="rounded-lg border border-primary bg-surface-300">
+							@event(props, group[0])
+							if len(group) > 1 {
+								<details class="border-t border-primary">
+									<summary class="cursor-pointer px-4 py-2 text-sm text-300">
+										{ pageCtx.T("BusinessHistory.Group.More", map[string]any{"Count": len(group) - 1}) }
+									</summary>
+									for _, e := range group[1:] {
+										<div class="border-t border-primary">
+											@event(props, e)
+										</div>
+									}
+								</details>
+							}
+						</div>
+					}
 				}
 			</div>
-			<div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-				<span class="text-sm text-300">{ pageCtx.T("BusinessHistory.OnlyAccessible") }</span>
-				<div class="flex gap-3">
-					if props.Filters.Cursor != "" {
-						@button.Secondary(button.Props{Size: button.SizeNormal, Href: props.Filters.URL(props.BasePath)}) {
-							{ pageCtx.T("BusinessHistory.First") }
-						}
-					}
-					if props.NextURL != "" {
-						@button.Secondary(button.Props{
-							Size: button.SizeNormal,
-							Href: props.NextURL,
-							Icon: icons.ArrowRight(icons.Props{Size: "16"}),
-						}) {
-							{ pageCtx.T("BusinessHistory.Next") }
-						}
+			if props.NextURL != "" {
+				<div
+					class="mt-2 flex justify-center p-4"
+					data-history-more
+					hx-get={ props.NextURL }
+					hx-trigger="intersect once, click"
+					hx-swap="outerHTML"
+				>
+					@button.Secondary(button.Props{Size: button.SizeNormal, Attrs: templ.Attributes{"type": "button"}}) {
+						{ pageCtx.T("BusinessHistory.Next") }
 					}
 				</div>
-			</div>
+			} else {
+				<p class="mt-4 text-sm text-300">{ pageCtx.T("BusinessHistory.OnlyAccessible") }</p>
+			}
 	}
 }
 
@@ -195,27 +244,45 @@ templ state(icon templ.Component, name, title, text string) {
 	</div>
 }
 
+// eventTime is the time of day under its day's heading; the full date stays in the tooltip.
+templ eventTime(props *EventsProps, e Event) {
+	if props.Location != nil {
+		{{ full, _ := composables.FormatDateTime(ctx, e.OccurredAt) }}
+		<time datetime={ TimeValue(e.OccurredAt) } title={ full }>{ e.OccurredAt.In(props.Location).Format("15:04") }</time>
+	} else {
+		@components.LocalDateTime(TimeValue(e.OccurredAt))
+	}
+}
+
 templ event(props *EventsProps, e Event) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	<details class="group">
-		<summary class="grid cursor-pointer list-none grid-cols-1 gap-2 px-4 py-3 md:grid-cols-[11rem_1fr_14rem_10rem] md:items-center md:gap-4">
-			<span class="text-sm text-300">
-				@components.LocalDateTime(TimeValue(e.OccurredAt))
+		<summary class={ "grid cursor-pointer list-none grid-cols-1 gap-1 px-4 py-2 hover:bg-surface-400 md:items-center md:gap-4", templ.KV("md:grid-cols-[3rem_1fr_14rem]", props.Location != nil), templ.KV("md:grid-cols-[10rem_1fr_14rem]", props.Location == nil) }>
+			<span class="text-sm tabular-nums text-300">
+				@eventTime(props, e)
 			</span>
 			<div class="flex min-w-0 flex-col">
-				<span class="font-medium">{ e.Title }</span>
-				if len(e.Subjects) > 0 {
-					<span class="truncate text-sm text-300">
-						for i, s := range e.Subjects {
-							if i > 0 {
-								{ ", " }
-							}
-							<span title={ s.Resource + " #" + s.ID }>{ s.Label }</span>
+				<div class="flex flex-wrap items-baseline gap-x-2">
+					<span class="font-medium">{ e.Title }</span>
+					for _, s := range e.Subjects {
+						if s.URL != nil {
+							<a href={ templ.URL(*s.URL) } title={ s.Resource + " #" + s.ID } class="text-sm text-brand-500 hover:underline dark:text-brand-400">{ s.Label }</a>
+						} else {
+							<span class="text-sm text-300" title={ s.Resource + " #" + s.ID }>{ s.Label }</span>
 						}
+					}
+				</div>
+				for _, f := range e.Highlights() {
+					<span class="truncate text-sm text-300" data-highlight={ f.Field }>
+						{ f.Label }:
+						if !Blank(f.Before) {
+							{ f.Before.Text } →
+						}
+						<span class="text-200">{ f.After.Text }</span>
 					</span>
 				}
 			</div>
-			<div class="text-sm">
+			<div class="flex min-w-0 flex-wrap items-center gap-2 text-sm md:justify-end">
 				if name := ActorName(e.Actor); name != "" {
 					<a
 						href={ templ.SafeURL(props.Filters.URL(props.BasePath, "actor", e.Actor.Identity(), "actor_name", name)) }
@@ -226,10 +293,10 @@ templ event(props *EventsProps, e Event) {
 				} else {
 					<span class="text-300">{ pageCtx.T("BusinessHistory.UnknownActor") }</span>
 				}
-			</div>
-			<div class="flex flex-wrap gap-2">
-				@badge.New(badge.Props{Variant: channelVariant(e.Channel), Class: templ.Classes("px-2")}) {
-					{ pageCtx.T("BusinessHistory.Channels." + e.Channel) }
+				if e.Channel != string(businessevent.ChannelUI) {
+					@badge.New(badge.Props{Variant: channelVariant(e.Channel), Class: templ.Classes("px-2")}) {
+						{ pageCtx.T("BusinessHistory.Channels." + e.Channel) }
+					}
 				}
 				if e.Outcome != "" && e.Outcome != businessevent.OutcomeSucceeded {
 					@badge.New(badge.Props{Variant: outcomeVariants[e.Outcome], Class: templ.Classes("px-2")}) {
@@ -245,60 +312,78 @@ templ event(props *EventsProps, e Event) {
 			if e.LegacyIncomplete {
 				<p class="text-sm text-300">{ pageCtx.T("BusinessHistory.Details.LegacyIncomplete") }</p>
 			}
-			for _, c := range e.Display {
-				<div class="flex flex-col gap-2">
-					<div class="flex items-center justify-between gap-2 text-sm font-medium">
-						<span title={ c.Resource + " #" + c.ID }>{ c.Subject }</span>
-					</div>
-					<div class="overflow-hidden rounded-lg border border-primary">
-						<div class="hidden grid-cols-3 bg-surface-500 px-3 py-2 text-sm text-300 md:grid">
-							<span>{ pageCtx.T("BusinessHistory.Details.Field") }</span>
-							<span>{ pageCtx.T("BusinessHistory.Details.Before") }</span>
-							<span>{ pageCtx.T("BusinessHistory.Details.After") }</span>
-						</div>
-						for _, f := range c.Fields {
-							<div class="grid grid-cols-1 gap-1 border-t border-primary px-3 py-2 text-sm first:border-t-0 md:grid-cols-3 md:first:border-t">
-								<span class="font-medium md:font-normal">{ f.Label }</span>
-								<span class="break-words">
-									<span class="text-300 md:hidden">{ pageCtx.T("BusinessHistory.Details.Before") }: </span>
-									@fieldValue(f.Before)
-								</span>
-								<span class="break-words">
-									<span class="text-300 md:hidden">{ pageCtx.T("BusinessHistory.Details.After") }: </span>
-									@fieldValue(f.After)
-								</span>
-							</div>
-						}
-					</div>
-				</div>
+			for _, c := range e.Tables() {
+				@changeTable(c)
 			}
 			if len(e.Changes) > 0 {
 				<p class="text-xs text-300">{ pageCtx.T("BusinessHistory.Details.OnlyAllowed") }</p>
 			}
-			<dl class="grid grid-cols-1 gap-x-4 gap-y-1 text-xs text-300 sm:grid-cols-[10rem_1fr]">
-				if e.Initiator != nil {
-					<dt>{ pageCtx.T("BusinessHistory.Details.Initiator") }</dt>
-					<dd class="break-all">{ ActorName(e.Initiator) }</dd>
-				}
-				<dt>{ pageCtx.T("BusinessHistory.Details.EventType") }</dt>
-				<dd class="break-all">{ fmt.Sprintf("%s v%d", e.EventType, e.SchemaVersion) }</dd>
-				if e.OperationID != nil {
-					<dt>{ pageCtx.T("BusinessHistory.Details.Operation") }</dt>
-					<dd class="break-all">{ *e.OperationID }</dd>
-				}
-				if e.RequestID != "" {
-					<dt>{ pageCtx.T("BusinessHistory.Details.Request") }</dt>
-					<dd class="break-all">{ e.RequestID }</dd>
-				}
-				if e.RunID != "" {
-					<dt>{ pageCtx.T("BusinessHistory.Details.Run") }</dt>
-					<dd class="break-all">{ e.RunID }</dd>
-				}
-				<dt>{ pageCtx.T("BusinessHistory.Details.Event") }</dt>
-				<dd class="break-all">{ e.EventID }</dd>
-			</dl>
+			if e.Initiator != nil {
+				<p class="text-sm"><span class="text-300">{ pageCtx.T("BusinessHistory.Details.Initiator") }:</span> { ActorName(e.Initiator) }</p>
+			}
+			<details class="text-xs text-300">
+				<summary class="cursor-pointer">{ pageCtx.T("BusinessHistory.Details.Technical") }</summary>
+				<dl class="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[10rem_1fr]">
+					<dt>{ pageCtx.T("BusinessHistory.Details.EventType") }</dt>
+					<dd class="break-all">{ fmt.Sprintf("%s v%d", e.EventType, e.SchemaVersion) }</dd>
+					<dt>{ pageCtx.T("BusinessHistory.Filters.Channel") }</dt>
+					<dd class="break-all">{ pageCtx.T("BusinessHistory.Channels." + e.Channel) }</dd>
+					if e.OperationID != nil {
+						<dt>{ pageCtx.T("BusinessHistory.Details.Operation") }</dt>
+						<dd class="break-all">{ *e.OperationID }</dd>
+					}
+					if e.RequestID != "" {
+						<dt>{ pageCtx.T("BusinessHistory.Details.Request") }</dt>
+						<dd class="break-all">{ e.RequestID }</dd>
+					}
+					if e.RunID != "" {
+						<dt>{ pageCtx.T("BusinessHistory.Details.Run") }</dt>
+						<dd class="break-all">{ e.RunID }</dd>
+					}
+					<dt>{ pageCtx.T("BusinessHistory.Details.Event") }</dt>
+					<dd class="break-all">{ e.EventID }</dd>
+				</dl>
+			</details>
 		</div>
 	</details>
+}
+
+templ changeTable(c ChangeTable) {
+	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	{{ both := c.Before && c.After }}
+	<div class="flex flex-col gap-2">
+		<span class="text-sm font-medium" title={ c.Resource + " #" + c.ID }>{ c.Subject }</span>
+		<div class="overflow-hidden rounded-lg border border-primary">
+			if both {
+				<div class="hidden grid-cols-3 bg-surface-500 px-3 py-2 text-sm text-300 md:grid">
+					<span>{ pageCtx.T("BusinessHistory.Details.Field") }</span>
+					<span>{ pageCtx.T("BusinessHistory.Details.Before") }</span>
+					<span>{ pageCtx.T("BusinessHistory.Details.After") }</span>
+				</div>
+			}
+			for _, f := range c.Fields {
+				<div class={ "grid grid-cols-1 gap-1 border-t border-primary px-3 py-2 text-sm first:border-t-0 md:grid-cols-3", templ.KV("md:first:border-t", both) }>
+					<span class="text-300">{ f.Label }</span>
+					if c.Before {
+						<span class={ "break-words", templ.KV("md:col-span-2", !both) }>
+							if both {
+								<span class="text-300 md:hidden">{ pageCtx.T("BusinessHistory.Details.Before") }: </span>
+							}
+							@fieldValue(f.Before)
+						</span>
+					}
+					if c.After {
+						<span class={ "break-words", templ.KV("md:col-span-2", !both) }>
+							if both {
+								<span class="text-300 md:hidden">{ pageCtx.T("BusinessHistory.Details.After") }: </span>
+							}
+							@fieldValue(f.After)
+						</span>
+					}
+				</div>
+			}
+		</div>
+	</div>
 }
 
 templ fieldValue(v loghistory.ValueDisplay) {

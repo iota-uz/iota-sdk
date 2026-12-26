@@ -2,6 +2,7 @@ package persistence_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"sync"
@@ -302,4 +303,46 @@ func (d documentFixture) ctxReader() context.Context {
 
 func documentFixtureReader(ctx context.Context) context.Context {
 	return historyFixture{ctx: ctx}.as(permissions.ViewLogs, salaryRead)
+}
+
+// Search and the list of people must not reveal what the timeline hides: both go through the same
+// permissions and object visibility.
+func TestHistoryService_SearchAndActorsRespectVisibility(t *testing.T) {
+	t.Parallel()
+	d := newDocumentFixture(t, func(r *history.Resource) {
+		r.Search = func(_ context.Context, query string) ([]string, error) {
+			if query == "broken" {
+				return nil, errors.New("search is down")
+			}
+			return []string{"d1", "d3"}, nil
+		}
+		r.URLs = func(context.Context, []string) (map[string]string, error) {
+			return map[string]string{"d3": "/edo/d3"}, nil
+		}
+	})
+	ctx := d.ctxReader()
+	search := func(query string) (history.Result, error) {
+		return d.service.History(ctx, history.Query{Scope: all(), Search: query})
+	}
+
+	found, err := search(" letter ")
+	require.NoError(t, err)
+	require.Equal(t, []string{"d3", "d1"}, subjectIDs(found))
+	require.Equal(t, "/edo/d3", *found.Items[0].Subjects[0].URL)
+	actors, err := d.service.Actors(ctx, businessevent.ChannelUI)
+	require.NoError(t, err)
+	require.Len(t, actors, 1)
+	require.Equal(t, "Karimova", actors[0].LastName)
+
+	d.restrict(history.VisibleIDs("d1"))
+	found, err = search("letter")
+	require.NoError(t, err)
+	require.Equal(t, []string{"d1"}, subjectIDs(found))
+	d.restrict(history.VisibleIDs())
+	actors, err = d.service.Actors(ctx, businessevent.ChannelUI)
+	require.NoError(t, err)
+	require.Empty(t, actors, "the people behind hidden events stay hidden")
+
+	_, err = search("broken")
+	require.ErrorContains(t, err, "search is down", "a partial answer would read as nothing found")
 }

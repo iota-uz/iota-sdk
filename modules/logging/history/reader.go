@@ -27,7 +27,7 @@ func (r *Registry) ForReader(e businessevent.Event, can func(permission.Permissi
 		fields := make([]fielddiff.Diff, len(c.Fields))
 		for j, d := range c.Fields {
 			field, ok := resource.field(d.Field)
-			if !known || !ok || (field.ReadPermission != nil && !can(*field.ReadPermission)) {
+			if !known || !ok || field.Redact || (field.ReadPermission != nil && !can(*field.ReadPermission)) {
 				d.Before, d.After = hide(d.Before), hide(d.After)
 			}
 			fields[j] = d
