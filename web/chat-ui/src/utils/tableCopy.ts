@@ -3,7 +3,7 @@ import type { RenderTableData } from '../types';
 import type { ColumnMeta, UseDataTableReturn } from '../hooks/useDataTable';
 import type { TranslateParams } from '../hooks/useTranslation';
 import { formatNumber } from './format';
-import { safeUrl } from './safeUrl';
+import { recordUrl, safeUrl } from './safeUrl';
 export interface CopiedCell {
     text: string;
     href?: string;
@@ -16,7 +16,7 @@ export interface CopiedTable {
     notes: string[];
 }
 type Translate = (key: string, params?: TranslateParams) => string;
-type TableView = Pick<UseDataTableReturn, 'visibleColumns' | 'rows' | 'formatCell' | 'searchQuery'>;
+type TableView = Pick<UseDataTableReturn, 'visibleColumns' | 'rows' | 'formatCell' | 'searchQuery' | 'rowPlace'>;
 /** Rows the reader does not have: cut by the server, or filtered out by the search in the card. */
 export function tableNotes(table: RenderTableData, view: Pick<TableView, 'rows' | 'searchQuery'>, t: Translate, locale: string): string[] {
     const loaded = table.rows.length;
@@ -36,7 +36,7 @@ export function copiedTable(table: RenderTableData, view: TableView, t: Translat
         const formatted = view.formatCell(row[column.index], column.index);
         if (formatted.isNull)
             return { text: '' };
-        return { text: formatted.display, href: formatted.type === 'url' ? safeUrl(formatted.display) : undefined };
+        return { text: formatted.display, href: recordUrl(table.recordUrls?.[column.name]?.[view.rowPlace(row)]) ?? (formatted.type === 'url' ? safeUrl(formatted.display) : undefined) };
     };
     return {
         title: table.title,
