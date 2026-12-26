@@ -16,12 +16,12 @@
 import type { ChatDataSource, ConversationTurn, CodeOutput, Attachment, PendingQuestion, QuestionAnswers, SendMessageOptions, SessionDebugUsage, ActivityStep, } from "../types";
 import { MessageRole } from "../types";
 import type { RateLimiter } from "../utils/RateLimiter";
-import { normalizeRPCError } from "../utils/errorDisplay";
+import { errorCauseText, normalizeRPCError } from "../utils/errorDisplay";
 import { loadQueue, saveQueue } from "../utils/queueStorage";
 import { loadDebugMode, saveDebugMode } from "../utils/debugModeStorage";
 import { clearReasoningEffort, loadReasoningEffort, saveReasoningEffort, } from "../utils/reasoningEffortStorage";
 import { getSessionDebugUsage } from "../utils/debugTrace";
-import { ARTIFACT_TOOL_NAMES, createPendingTurn, createCompactedSystemTurn, generateTempId, parseSlashCommand, readDebugLimitsFromGlobalContext, readReasoningEffortOptionsFromGlobalContext, type ParsedSlashCommand, } from "../context/chatHelpers";
+import { ARTIFACT_TOOL_NAMES, createPendingTurn, createCompactedSystemTurn, generateTempId, parseSlashCommand, readDebugLimits, readGlobalExtensions, readReasoningEffortOptions, type ParsedSlashCommand, } from "../context/chatHelpers";
 import type { ChatMachineConfig, ChatMachineState, SessionSnapshot, MessagingSnapshot, InputSnapshot, LastSendAttempt, } from "./types";
 import { deriveSessionSnapshot, deriveMessagingSnapshot, deriveInputSnapshot, deriveDebugMode, } from "./selectors";
 import { applyTurnLifecycleForPendingQuestion, isOpenQuestionStatus, pendingQuestionFromInterrupt, } from "./hitlLifecycle";
@@ -143,11 +143,14 @@ export class ChatMachine {
     readonly updateQueueItem: (index: number, content: string) => void;
     readonly setReasoningEffort: (effort: string) => void;
     readonly setModel: (model: string | undefined) => void;
+    private readonly translate: NonNullable<ChatMachineConfig["translate"]>;
     constructor(config: ChatMachineConfig) {
         this.dataSource = config.dataSource;
         this.rateLimiter = config.rateLimiter;
         this.onSessionCreated = config.onSessionCreated;
-        this.reasoningEffortOptions = this.buildReasoningEffortOptions();
+        this.translate = config.translate ?? ((key) => key);
+        const extensions = config.extensions ?? readGlobalExtensions();
+        this.reasoningEffortOptions = readReasoningEffortOptions(extensions) ?? null;
         this.reasoningEffortOptionSet = this.reasoningEffortOptions
             ? new Set(this.reasoningEffortOptions)
             : null;
@@ -163,7 +166,7 @@ export class ChatMachine {
                 error: null,
                 errorRetryable: false,
                 debugModeBySession: {},
-                debugLimits: readDebugLimitsFromGlobalContext(),
+                debugLimits: readDebugLimits(extensions),
                 reasoningEffort: initialReasoningEffort,
                 reasoningEffortOptions: this.reasoningEffortOptions ?? undefined,
                 model: undefined,
@@ -213,13 +216,6 @@ export class ChatMachine {
         this.updateQueueItem = this._updateQueueItem.bind(this);
         this.setReasoningEffort = this._setReasoningEffort.bind(this);
         this.setModel = this._setModel.bind(this);
-    }
-    private buildReasoningEffortOptions(): string[] | null {
-        const options = readReasoningEffortOptionsFromGlobalContext();
-        if (!options || options.length === 0) {
-            return null;
-        }
-        return options;
     }
     // Keep outbound payloads constrained to server-declared options.
     private sanitizeReasoningEffort(effort: string | undefined): string | undefined {
@@ -560,7 +556,7 @@ export class ChatMachine {
             }
             const normalized = normalizeRPCError(err, "Failed to load session");
             this._updateSession({
-                error: normalized.userMessage,
+                error: errorCauseText(err, this.translate, normalized.userMessage),
                 errorRetryable: normalized.retryable,
                 fetching: false,
             });
@@ -852,6 +848,14 @@ export class ChatMachine {
             streamErrorRetryable: false,
         });
     }
+    /** Applies a title or pin change made elsewhere, for example in the chat list. */
+    applySessionDetails(sessionId: string, details: { title: string; pinned: boolean }): void {
+        const session = this.state.session.session;
+        if (!session || session.id !== sessionId || (session.title === details.title && session.pinned === details.pinned)) {
+            return;
+        }
+        this._updateSession({ session: { ...session, ...details } });
+    }
     private _notifySessionsUpdated(reason: string, sessionId?: string): void {
         if (typeof window === "undefined") {
             return;
@@ -887,6 +891,10 @@ export class ChatMachine {
     }
     private _setMessage(message: string): void {
         this._updateInput({ message });
+    }
+    private _text(key: string, fallback: string, params?: Record<string, string | number>): string {
+        const text = this.translate(key, params);
+        return text === key ? fallback : text;
     }
     private _setInputError(error: string | null): void {
         this._updateInput({ inputError: error });
@@ -944,7 +952,7 @@ export class ChatMachine {
             }
             catch (err) {
                 const normalized = normalizeRPCError(err, "Failed to clear session history");
-                this._updateInput({ inputError: normalized.userMessage });
+                this._updateInput({ inputError: errorCauseText(err, this.translate, normalized.userMessage) });
             }
             finally {
                 this._updateMessaging({ loading: false, isStreaming: false });
@@ -984,7 +992,7 @@ export class ChatMachine {
             }
             catch (err) {
                 const normalized = normalizeRPCError(err, "Failed to compact session history");
-                this._updateInput({ inputError: normalized.userMessage });
+                this._updateInput({ inputError: errorCauseText(err, this.translate, normalized.userMessage) });
             }
             finally {
                 this._updateMessaging({
@@ -1303,7 +1311,7 @@ export class ChatMachine {
             const timeUntilNext = this.rateLimiter.getTimeUntilNextRequest();
             const seconds = Math.ceil(timeUntilNext / 1000);
             this._updateInput({
-                inputError: `Rate limit exceeded. Please wait ${seconds} seconds before sending another message.`,
+                inputError: this._text("BiChat.Input.RateLimited", `Rate limit exceeded. Please wait ${seconds} seconds before sending another message.`, { seconds }),
             });
             return;
         }
@@ -1607,7 +1615,7 @@ export class ChatMachine {
             }
             else {
                 this._updateSession({
-                    error: result.error || "Failed to submit answers",
+                    error: this._text("BiChat.InlineQuestion.SubmitFailed", result.error || "Failed to submit answers"),
                     errorRetryable: false,
                 });
             }
@@ -1618,7 +1626,7 @@ export class ChatMachine {
             }
             const normalized = normalizeRPCError(err, "Failed to submit answers");
             this._updateSession({
-                error: normalized.userMessage,
+                error: errorCauseText(err, this.translate, normalized.userMessage),
                 errorRetryable: normalized.retryable,
             });
         }
@@ -1687,7 +1695,7 @@ export class ChatMachine {
             }
             else {
                 this._updateSession({
-                    error: result.error || "Failed to reject question",
+                    error: this._text("BiChat.InlineQuestion.DismissFailed", result.error || "Failed to reject question"),
                     errorRetryable: false,
                 });
             }
@@ -1698,7 +1706,7 @@ export class ChatMachine {
             }
             const normalized = normalizeRPCError(err, "Failed to reject question");
             this._updateSession({
-                error: normalized.userMessage,
+                error: errorCauseText(err, this.translate, normalized.userMessage),
                 errorRetryable: normalized.retryable,
             });
         }

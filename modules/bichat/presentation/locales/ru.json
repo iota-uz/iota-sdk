@@ -24,12 +24,23 @@
       "Generic": "Произошла ошибка",
       "Label": "Ошибка",
       "SomethingWentWrong": "Что-то пошло не так",
-      "UnexpectedError": "Произошла непредвиденная ошибка. Попробуйте снова."
+      "UnexpectedError": "Произошла непредвиденная ошибка. Попробуйте снова.",
+      "Offline": "Нет связи. Проверьте интернет и повторите.",
+      "Timeout": "Сервер долго не отвечает. Повторите запрос.",
+      "Aborted": "Запрос отменён.",
+      "Forbidden": "У вас нет доступа к этому действию.",
+      "NotFound": "Не найдено. Возможно, уже удалено.",
+      "PayloadTooLarge": "Файлы слишком большие. Уберите часть и отправьте снова.",
+      "InvalidRequest": "Запрос не принят. Обновите страницу и повторите.",
+      "TooManyRequests": "Слишком много запросов. Подождите немного и повторите.",
+      "Server": "Ошибка на сервере. Повторите чуть позже.",
+      "Network": "Не удалось связаться с сервером. Проверьте связь и повторите.",
+      "SessionLoadFailed": "Не удалось открыть чат"
     },
     "Retry": {
       "Title": "Повторить",
-      "Subtitle": "Что-то пошло не так. Хотите попробовать снова?",
-      "Button": "Попробовать снова",
+      "Subtitle": "Ответ не получен.",
+      "Button": "Повторить",
       "Label": "Повторить"
     },
     "Cancel": "Отмена",
@@ -52,7 +63,7 @@
       "CompactedSummary": "Сжатое резюме"
     },
     "InlineQuestion": {
-      "InputNeeded": "Требуется ввод",
+      "InputNeeded": "Нужно уточнить",
       "WaitingForDetails": "Ожидание деталей вопроса от ассистента...",
       "AnswerSubmitted": "Ответ отправлен",
       "DismissalSubmitted": "Запрос закрыт",
@@ -60,9 +71,13 @@
       "Next": "Далее",
       "Back": "Назад",
       "OtherOption": "Другое",
-      "TypeYourAnswer": "Введите ваш ответ...",
-      "SelectAllThatApply": "Выберите все подходящие",
-      "Dismiss": "Закрыть"
+      "TypeYourAnswer": "Свой вариант ответа",
+      "SelectAllThatApply": "Можно выбрать несколько",
+      "Dismiss": "Закрыть",
+      "SubmitFailed": "Не удалось отправить ответ",
+      "DismissFailed": "Не удалось закрыть вопрос",
+      "RetryHint": "Ответ не был принят. Проверьте его и отправьте ещё раз.",
+      "Unavailable": "Вопрос не удалось показать. Закройте его и повторите запрос."
     },
     "Thinking": {
       "Thinking": "Думаю",
@@ -71,7 +86,8 @@
       "Synthesizing": "Синтезирую",
       "Computing": "Вычисляю",
       "WorkingOnIt": "Работаю над этим",
-      "AriaLabel": "ИИ: {{verb}}"
+      "AriaLabel": "ИИ: {{verb}}",
+      "Done": "Обдумал запрос"
     },
     "Tools": {
       "sql_execute": "Выполняю запрос к базе данных",
@@ -92,7 +108,7 @@
       "export_to_pdf": "Экспортирую в PDF",
       "artifact_reader": "Читаю загруженный файл",
       "ask_user_question": "Задаю вопрос",
-      "task": "Делегирую — {{agent}}",
+      "task": "Поручаю: {{agent}}",
       "get_current_time": "Получение текущего времени",
       "render_table": "Построение интерактивной таблицы"
     },
@@ -106,7 +122,7 @@
     "ContextMenu": "Контекстное меню",
     "Archive": {
       "Banner": "Архивный баннер",
-      "Archived": "Этот чат был архивирован",
+      "Archived": "Чат в архиве",
       "Restore": "Восстановить",
       "Restoring": "Восстановление...",
       "RestoreFailed": "Не удалось восстановить"
@@ -116,20 +132,31 @@
       "FailedToCopy": "Не удалось скопировать сообщение",
       "CopyMessage": "Копировать сообщение",
       "Copying": "Копирование...",
-      "Regenerate": "Перегенерировать ответ",
-      "Regenerating": "Перегенерация...",
+      "Regenerate": "Ответить заново",
+      "Regenerating": "Отвечаю заново...",
       "EditMessage": "Редактировать сообщение",
       "Copy": "Копировать",
       "Copied": "Скопировано",
       "Save": "Сохранить",
       "Cancel": "Отмена",
-      "CopyFailed": "Ошибка"
+      "CopyFailed": "Не удалось скопировать",
+      "EditHint": "Ctrl+Enter — отправить, Esc — отменить",
+      "SaveAndSend": "Отправить"
     },
     "Attachment": {
       "PreviewUnavailable": "Предпросмотр недоступен",
       "Remove": "Удалить вложение",
       "InvalidFile": "Недопустимый файл",
-      "SelectFiles": "Выбрать файлы"
+      "SelectFiles": "Выбрать файлы",
+      "ErrorType": "«{{name}}» нельзя прикрепить: такой тип файла не поддерживается",
+      "ErrorSize": "«{{name}}» больше {{max}} МБ",
+      "ErrorCount": "Можно прикрепить не больше {{max}} файлов",
+      "ErrorRead": "Не удалось прочитать «{{name}}»",
+      "View": "Открыть {{name}}",
+      "RemoveNamed": "Убрать {{name}}",
+      "Empty": "Файлов нет",
+      "Count": "файлов: {{count}}",
+      "More": "ещё {{count}}"
     },
     "Image": {
       "Close": "Закрыть",
@@ -139,7 +166,8 @@
       "Next": "Следующее изображение",
       "ZoomOut": "Уменьшить",
       "ZoomIn": "Увеличить",
-      "ResetZoom": "Сбросить масштаб"
+      "ResetZoom": "Сбросить масштаб",
+      "RotateRight": "Повернуть"
     },
     "Sources": {
       "Source": "источник",
@@ -149,7 +177,7 @@
       "SourceN": "Источник {{n}}"
     },
     "Table": {
-      "QueryResults": "Результаты запроса",
+      "QueryResults": "Результат запроса",
       "OneRowLoaded": "Загружена 1 строка",
       "RowsLoaded": "Загружено {{count}} строк",
       "TruncatedSuffix": "(обрезано)",
@@ -158,11 +186,12 @@
       "ExportUnavailable": "Экспорт недоступен",
       "NoRows": "Нет строк для отображения.",
       "Showing": "Показано {{from}}–{{to}} из {{total}}",
-      "RowsLabel": "Строк",
+      "RowsLabel": "Строк на странице",
       "Prev": "Назад",
       "Next": "Вперёд",
-      "PageOf": "Страница {{page}} из {{total}}",
-      "TruncatedNotice": "Таблица обрезана из-за лимита ответа. Уточните SQL-запрос или экспортируйте для полного набора данных."
+      "PageOf": "{{page}} из {{total}}",
+      "TruncatedNotice": "Показаны не все строки. Уточните вопрос или выгрузите таблицу.",
+      "RowCount": "строк: {{count}}"
     },
     "DataTable": {
       "Search": "Поиск...",
@@ -175,13 +204,13 @@
       "SummarizeColumn": "Анализировать столбец",
       "UniqueValues": "Уникальные значения",
       "HideColumn": "Скрыть столбец",
-      "ToggleColumns": "Показать/скрыть столбцы",
+      "ToggleColumns": "Выбрать столбцы",
       "Columns": "Столбцы",
       "ShowAllColumns": "Показать все столбцы",
       "StatsSum": "Сумма",
-      "StatsAvg": "Средн.",
-      "StatsMin": "Мин",
-      "StatsMax": "Макс",
+      "StatsAvg": "Среднее",
+      "StatsMin": "Минимум",
+      "StatsMax": "Максимум",
       "Prompt": {
         "SummarizeColumn": "Подведи итог по столбцу «{{column}}» из результатов запроса",
         "UniqueValues": "Перечисли уникальные значения в столбце «{{column}}» из результатов запроса"
@@ -191,37 +220,40 @@
       "SortedBy": "Сортировка: {{column}}",
       "ClearSort": "Сбросить сортировку",
       "Copy": "Копировать",
-      "CopyTable": "Копировать таблицу в буфер обмена",
+      "CopyTable": "Копировать таблицу",
       "TableCopied": "Таблица скопирована в буфер обмена",
       "FirstPage": "Первая страница",
       "LastPage": "Последняя страница",
-      "SummaryRow": "Итого",
+      "SummaryRow": "Итоги",
       "Expand": "Развернуть",
-      "Collapse": "Свернуть"
+      "Collapse": "Свернуть",
+      "Yes": "Да",
+      "No": "Нет",
+      "Pages": "Страницы таблицы",
+      "RowNumber": "№"
     },
     "Sidebar": {
       "ChatHistory": "История чатов",
       "CloseSidebar": "Закрыть боковую панель",
-      "ChatSessions": "Сессии чата",
+      "ChatSessions": "Чаты",
       "MoreChats": "Ещё {{count}} чатов",
       "SearchChats": "Поиск чатов...",
       "CreateNewChat": "Создать новый чат",
       "ArchivedChats": "Архивные чаты",
-      "PinnedChats": "Закрепленные чаты",
+      "PinnedChats": "Закреплённые чаты",
       "NoChatsYet": "Чатов пока нет",
-      "CreateOneToGetStarted": "Создайте один, чтобы начать!",
-      "FailedToLoadSessions": "Не удалось загрузить сессии",
+      "CreateOneToGetStarted": "Начните с первого вопроса",
+      "FailedToLoadSessions": "Не удалось загрузить чаты",
       "ChatRenamedSuccessfully": "Чат успешно переименован",
       "FailedToRenameChat": "Не удалось переименовать чат",
-      "TitleRegenerated": "Заголовок перегенерирован",
-      "FailedToRegenerateTitle": "Не удалось перегенерировать заголовок",
+      "TitleRegenerated": "Название обновлено",
+      "FailedToRegenerateTitle": "Не удалось обновить название",
       "ChatOptions": "Параметры чата",
       "PinChat": "Закрепить чат",
       "UnpinChat": "Открепить чат",
       "RenameChat": "Переименовать чат",
-      "RegenerateTitle": "Перегенерировать заголовок",
+      "RegenerateTitle": "Придумать название заново",
       "ArchiveChat": "Архивировать чат",
-      "ArchiveChatSession": "Архивировать сессию чата",
       "ArchiveChatMessage": "Архивировать этот чат? Вы сможете восстановить его позже из раздела Архивные чаты.",
       "ArchiveButton": "Архивировать",
       "MyChats": "Мои чаты",
@@ -230,7 +262,7 @@
       "DeleteChat": "Удалить чат",
       "ChatArchived": "Чат архивирован",
       "GroupChat": "Групповой чат",
-      "SharedWithYou": "Поделились с вами",
+      "SharedWithYou": "Вам открыли доступ",
       "FailedToArchiveChat": "Не удалось архивировать чат",
       "FailedToRestoreChat": "Не удалось восстановить чат",
       "FailedToTogglePin": "Не удалось изменить закрепление",
@@ -238,24 +270,25 @@
       "Collapse": "Свернуть",
       "ExpandSidebar": "Развернуть боковую панель",
       "Expand": "Развернуть",
-      "NoChatsFound": "Нет результатов для \"{{query}}\"",
+      "NoChatsFound": "По запросу «{{query}}» ничего не найдено",
       "Settings": "Настройки",
-      "MissingPermission": "Нет разрешения для BiChat"
+      "MissingPermission": "Нет доступа к чату",
+      "SearchOlder": "Искать в более старых чатах",
+      "ShowOlder": "Показать более старые"
     },
     "Welcome": {
       "QuickStart": "Быстрый старт",
-      "Disclaimer": "Работает на ИИ. Возможны ошибки.",
-      "Prompt1Category": "Анализ данных",
+      "Disclaimer": "Ответы готовит ИИ. Проверяйте важные цифры.",
       "Prompt1Text": "Покажи сводку ключевых показателей",
-      "Prompt2Category": "Отчёты",
       "Prompt2Text": "Сформируй отчёт за текущий период",
-      "Prompt3Category": "Аналитика",
-      "Prompt3Text": "Какие тенденции можно выявить в данных?"
+      "Prompt3Text": "Какие тенденции можно выявить в данных?",
+      "Title": "Чем помочь?",
+      "Subtitle": "Задайте вопрос о данных своими словами."
     },
     "Common": {
       "Loading": "Загрузка...",
       "Generating": "Генерация...",
-      "Untitled": "Безымянный чат",
+      "Untitled": "Чат без названия",
       "Clear": "Очистить поиск",
       "Cancel": "Отмена",
       "Back": "Назад",
@@ -267,35 +300,31 @@
       "ScrollToBottom": "Прокрутить вниз",
       "Search": "Поиск",
       "Confirm": "Подтвердить",
-      "Undo": "Отменить",
+      "Undo": "Вернуть",
       "TryAgain": "Попробовать снова",
-      "PleaseWait": "Подождите..."
+      "PleaseWait": "Подождите...",
+      "Dialog": "Окно",
+      "Delete": "Удалить"
     },
     "ScrollToBottom": {
       "NewMessages": "Новые сообщения"
     },
     "Chat": {
-      "UntitledSession": "Сессия без названия",
+      "UntitledSession": "Чат без названия",
       "NewChat": "Новый чат",
       "GoBack": "Назад",
       "Pinned": "Закреплено",
       "ReadOnly": "Только чтение",
       "Archived": "Архив",
       "Retry": "Повторить",
-      "DismissNotification": "Закрыть уведомление",
-      "OneMember": "1 участник",
-      "MemberCount": "{{count}} участников",
-      "MemberCount_one": "{{count}} участник",
-      "MemberCount_few": "{{count}} участника",
-      "MemberCount_many": "{{count}} участников",
-      "MemberCount_other": "{{count}} участников"
+      "DismissNotification": "Закрыть уведомление"
     },
     "Share": {
-      "Title": "Поделиться",
+      "Title": "Доступ к чату",
       "Button": "Поделиться",
       "RoleLabel": "Роль",
-      "RoleEditor": "Редактор",
-      "RoleViewer": "Просмотр",
+      "RoleEditor": "Может писать",
+      "RoleViewer": "Может читать",
       "RoleOwner": "Владелец",
       "RoleReadOnly": "Только чтение",
       "Members": "Участники",
@@ -305,16 +334,17 @@
       "NoUsersAvailable": "Нет доступных пользователей",
       "NoSearchResults": "Ничего не найдено",
       "Add": "Добавить",
-      "Remove": "Удалить",
-      "RemoveConfirmTitle": "Удалить участника",
-      "RemoveConfirmMessage": "Удалить {{name}} из этой сессии?",
-      "Unsupported": "Совместный доступ недоступен для этой сессии",
+      "Remove": "Закрыть доступ",
+      "RemoveConfirmTitle": "Закрыть доступ?",
+      "RemoveConfirmMessage": "{{name}} больше не увидит этот чат.",
+      "Unsupported": "К этому чату нельзя открыть доступ",
       "LoadFailed": "Не удалось загрузить участников",
       "MemberAdded": "Участник добавлен",
       "AddFailed": "Не удалось добавить участника",
       "UpdateFailed": "Не удалось обновить роль",
       "MemberRemoved": "Участник удалён",
-      "RemoveFailed": "Не удалось удалить участника"
+      "RemoveFailed": "Не удалось удалить участника",
+      "MembersCount": "участников: {{count}}"
     },
     "Archived": {
       "RestoreButton": "Восстановить",
@@ -325,7 +355,7 @@
       "SearchArchivedChats": "Поиск архивных чатов...",
       "NoArchivedChats": "Нет архивных чатов",
       "NoArchivedChatsDescription": "У вас пока нет архивных чатов. Когда вы архивируете чат из основного списка, он появится здесь.",
-      "NoResults": "Результаты не найдены",
+      "NoResults": "Ничего не найдено",
       "NoResultsDescription": "Попробуйте другой поисковый запрос",
       "FailedToLoadChats": "Не удалось загрузить архивные чаты",
       "RestoreChat": "Восстановить чат",
@@ -338,53 +368,58 @@
       "FailedToLoad": "Не удалось загрузить чаты организации",
       "IncludeArchived": "Включить архивные",
       "OrganizationChats": "Чаты организации",
-      "OrganizationChatSessions": "Сессии чатов организации",
-      "LoadMore": "Загрузить еще",
+      "OrganizationChatSessions": "Чаты организации",
+      "LoadMore": "Загрузить ещё",
       "NoChatsFound": "Чаты не найдены",
       "NoChatsInOrg": "В этой организации пока нет чатов",
       "NoActiveChatsInOrg": "В этой организации нет активных чатов",
       "ChatFound": "{{count}} чат найден",
       "ChatsFound": "Найдено: {{count}}",
-      "NoChatsFromUser": "Нет чатов от {{firstName}} {{lastName}}"
+      "NoChatsFromUser": "Нет чатов от {{firstName}} {{lastName}}",
+      "UserFilter": "Сотрудник",
+      "ClearUser": "Показать чаты всех сотрудников",
+      "UnknownOwner": "Владелец не указан"
     },
     "Artifacts": {
-      "Title": "Артефакты",
-      "ToggleShow": "Показать артефакты",
-      "ToggleHide": "Скрыть артефакты",
+      "Title": "Материалы",
+      "ToggleShow": "Показать материалы",
+      "ToggleHide": "Скрыть материалы",
       "Resize": "Изменить размер панели",
-      "Loading": "Загрузка артефактов...",
-      "Empty": "Пока нет артефактов",
-      "EmptySubtitle": "Артефакты появятся здесь по мере общения",
+      "Loading": "Загрузка материалов...",
+      "Empty": "Материалов пока нет",
+      "EmptySubtitle": "Здесь появятся таблицы, графики и файлы из чата",
       "Back": "Назад",
       "Refresh": "Обновить",
       "LoadMore": "Загрузить ещё",
       "LoadingMore": "Загрузка...",
-      "FailedToLoad": "Не удалось загрузить артефакты",
-      "Unsupported": "Панель артефактов недоступна для этого источника.",
+      "FailedToLoad": "Не удалось загрузить материалы",
+      "Unsupported": "Материалы в этом чате недоступны.",
       "Download": "Скачать",
       "OpenInNewTab": "Открыть в новой вкладке",
-      "DownloadUnavailable": "URL скачивания недоступен.",
-      "ImageUnavailable": "URL изображения недоступен.",
-      "ChartUnavailable": "Метаданные графика в неподдерживаемом формате.",
-      "PreviewLoading": "Загрузка превью...",
-      "PreviewUnavailable": "Превью недоступно.",
-      "PreviewNotSupported": "Этот тип файла нельзя просмотреть.",
-      "OfficePreviewUnavailable": "Превью Office недоступно. Откройте или скачайте файл.",
-      "TextPreviewFailed": "Не удалось загрузить текстовое превью.",
-      "TextPreviewTruncated": "Превью сокращено. Откройте файл для полного просмотра.",
-      "Rename": "Переименовать артефакт",
+      "DownloadUnavailable": "Файл больше недоступен",
+      "ImageUnavailable": "Изображение недоступно",
+      "ChartUnavailable": "График не удалось построить",
+      "PreviewLoading": "Загрузка предпросмотра...",
+      "PreviewUnavailable": "Предпросмотр недоступен",
+      "PreviewNotSupported": "Для этого типа файлов нет предпросмотра",
+      "OfficePreviewUnavailable": "Скачайте файл, чтобы посмотреть его.",
+      "TextPreviewFailed": "Не удалось загрузить текст файла",
+      "TextPreviewTruncated": "Показано начало файла. Откройте его, чтобы увидеть всё.",
+      "Rename": "Переименовать",
       "RenameFailed": "Не удалось переименовать",
-      "Delete": "Удалить артефакт",
-      "DeleteConfirm": "Удалить загруженный артефакт? Это действие нельзя отменить.",
+      "Delete": "Удалить файл",
+      "DeleteConfirm": "Файл удалится без возможности восстановить.",
       "DeleteFailed": "Не удалось удалить",
       "GroupCharts": "Графики",
       "GroupTables": "Таблицы",
       "GroupCodeOutputs": "Результаты кода",
-      "GroupExports": "Экспорты",
+      "GroupExports": "Выгрузки",
       "GroupAttachments": "Вложения",
       "GroupOther": "Другое",
       "EmptyHint": "Перетащите файлы сюда или нажмите кнопку прикрепления",
-      "AttachFiles": "Прикрепить файлы"
+      "AttachFiles": "Прикрепить файлы",
+      "Untitled": "Без названия",
+      "UploadFailed": "Не удалось загрузить файлы"
     },
     "Input": {
       "Placeholder": "Введите сообщение...",
@@ -394,7 +429,7 @@
       "DropFiles": "Перетащите файлы сюда",
       "FilesAdded": "Файлы добавлены",
       "DismissError": "Закрыть ошибку",
-      "ShiftEnterHint": "Shift+Enter для новой строки",
+      "ShiftEnterHint": "Shift+Enter — новая строка",
       "FileInput": "Выбор файла",
       "MessageInput": "Ввод сообщения",
       "MessagesQueued": "{{count}} в очереди",
@@ -406,17 +441,25 @@
       "ReasoningEffortLow": "Низкое",
       "ReasoningEffortMedium": "Среднее",
       "ReasoningEffortHigh": "Высокое",
-      "ReasoningEffortXHigh": "Максимальное"
+      "ReasoningEffortXHigh": "Максимальное",
+      "RateLimited": "Слишком много сообщений подряд. Повторите через {{seconds}} с.",
+      "TextRequired": "Напишите, что сделать с файлами",
+      "QueueHint": "Сообщение уйдёт после этого ответа",
+      "Stop": "Остановить ответ",
+      "AddToQueue": "Отправить после этого ответа",
+      "QueueTitle": "Следующие вопросы",
+      "Model": "Модель"
     },
     "Assistant": {
       "Explanation": "Объяснение"
     },
     "CodeOutput": {
       "Title": "Результат кода",
-      "CodeOutput": "Результат кода"
+      "CodeOutput": "Результат кода",
+      "Failed": "Код завершился с ошибкой"
     },
     "System": {
-      "ConversationSummary": "Краткое содержание",
+      "ConversationSummary": "Краткое содержание чата",
       "LoadingSummary": "Загрузка краткого содержания...",
       "ShowMore": "Показать больше",
       "ShowLess": "Показать меньше"
@@ -433,66 +476,76 @@
       "Confirm": "Подтвердить",
       "Submitting": "Отправка...",
       "ReviewTitle": "Проверьте ваши ответы",
-      "ReviewDescription": "Пожалуйста, проверьте ответы перед отправкой",
-      "Skip": "Пропустить"
+      "ReviewDescription": "Проверьте ответы перед отправкой",
+      "Skip": "Без ответа",
+      "Step": "{{current}} из {{total}}"
     },
-  "StreamError": {
-    "Retry": "Повторить",
-    "Regenerate": "Перегенерировать",
-    "Failed": {
-      "Title": "Не удалось получить ответ",
-      "Details": "При обработке запроса произошла ошибка. Повторите попытку."
+    "StreamError": {
+      "Retry": "Повторить",
+      "Regenerate": "Ответить заново",
+      "Failed": {
+        "Title": "Не удалось получить ответ",
+        "Details": "При обработке запроса произошла ошибка. Повторите попытку."
+      },
+      "AdminAction": "Проблему должен устранить системный администратор.",
+      "OpenBilling": "Перейти к пополнению",
+      "OpenAPIKeys": "Открыть API-ключи",
+      "OpenStatus": "Проверить статус OpenAI",
+      "ProviderBalance": {
+        "Title": "ИИ временно недоступен",
+        "Details": "На счёте сервиса ИИ закончились средства."
+      },
+      "ProviderBilling": {
+        "Title": "Достигнут лимит расходов на ИИ",
+        "Details": "Организация или проект достигли установленного лимита расходов либо использования."
+      },
+      "ProviderAuth": {
+        "Title": "Нужно проверить доступ к сервису ИИ",
+        "Details": "API-ключ, членство в организации или настройка разрешённых IP указаны неверно."
+      },
+      "ProviderAccess": {
+        "Title": "Доступ к сервису ИИ ограничен",
+        "Details": "Текущей учётной записи, сети или региону запрещено выполнять этот запрос."
+      },
+      "ProviderRateLimit": {
+        "Title": "Слишком много запросов к ИИ",
+        "Details": "Подождите немного и повторите запрос. Частые повторы могут увеличить задержку."
+      },
+      "ProviderContextLimit": {
+        "Title": "Диалог стал слишком большим",
+        "Details": "Начните более короткий диалог, удалите крупные вложения или сократите текущий контекст."
+      },
+      "ProviderRequest": {
+        "Title": "Неверная настройка запроса к ИИ",
+        "Details": "Системному администратору нужно проверить выбранную модель и параметры запроса."
+      },
+      "ProviderConnection": {
+        "Title": "Нет связи с сервисом ИИ",
+        "Details": "Запрос превысил время ожидания или соединение прервалось. Попробуйте снова."
+      },
+      "ProviderUnavailable": {
+        "Title": "Сервис ИИ временно недоступен",
+        "Details": "Повторите запрос через некоторое время."
+      },
+      "ProviderIncomplete": {
+        "Title": "Ответ получен не полностью",
+        "Details": "Полученная часть ответа сохранена. Продолжите или повторите запрос."
+      },
+      "Unknown": {
+        "Title": "Не удалось получить ответ",
+        "Details": "Повторите запрос. Если ошибка повторится, сообщите администратору."
+      },
+      "TechnicalDetails": "Технические подробности"
     },
-    "AdminAction": "Проблему должен устранить системный администратор.",
-    "OpenBilling": "Перейти к пополнению",
-    "OpenAPIKeys": "Открыть API-ключи",
-    "OpenStatus": "Проверить статус OpenAI",
-    "ProviderBalance": {
-      "Title": "Закончились средства на балансе OpenAI",
-      "Details": "Запросы к ИИ временно недоступны: на счёте OpenAI API закончились средства."
-    },
-    "ProviderBilling": {
-      "Title": "Достигнут финансовый лимит OpenAI",
-      "Details": "Организация или проект достигли установленного лимита расходов либо использования."
-    },
-    "ProviderAuth": {
-      "Title": "Нужно проверить доступ к OpenAI",
-      "Details": "API-ключ, членство в организации или настройка разрешённых IP указаны неверно."
-    },
-    "ProviderAccess": {
-      "Title": "Доступ к OpenAI ограничен",
-      "Details": "Текущей учётной записи, сети или региону запрещено выполнять этот запрос."
-    },
-    "ProviderRateLimit": {
-      "Title": "Слишком много запросов к OpenAI",
-      "Details": "Подождите немного и повторите запрос. Частые повторы могут увеличить задержку."
-    },
-    "ProviderContextLimit": {
-      "Title": "Диалог стал слишком большим",
-      "Details": "Начните более короткий диалог, удалите крупные вложения или сократите текущий контекст."
-    },
-    "ProviderRequest": {
-      "Title": "Некорректная настройка запроса к OpenAI",
-      "Details": "Системному администратору нужно проверить выбранную модель и параметры запроса."
-    },
-    "ProviderConnection": {
-      "Title": "Не удалось связаться с OpenAI",
-      "Details": "Запрос превысил время ожидания или соединение прервалось. Попробуйте снова."
-    },
-    "ProviderUnavailable": {
-      "Title": "OpenAI временно недоступен",
-      "Details": "Провайдер не смог завершить запрос. Повторите попытку через некоторое время."
-    },
-    "ProviderIncomplete": {
-      "Title": "OpenAI вернул неполный ответ",
-      "Details": "Полученная часть ответа сохранена. Продолжите или повторите запрос."
-    }
-  },
     "Chart": {
       "NoData": "Нет данных",
       "Download": "Скачать график",
       "DownloadPNG": "Скачать PNG",
-      "Exporting": "Экспорт..."
+      "Exporting": "Экспорт...",
+      "Title": "График",
+      "RestOfSlices": "Прочее",
+      "ShowTable": "Показать таблицей",
+      "ShowChart": "Показать графиком"
     },
     "Alert": {
       "Retry": "Повторить"
@@ -505,16 +558,16 @@
     },
     "Slash": {
       "CommandsList": "Команды",
-      "ClearDescription": "Очистить разговор",
+      "ClearDescription": "Очистить чат",
       "DebugDescription": "Панель отладки",
-      "CompactDescription": "Сжать разговор",
+      "CompactDescription": "Сжать историю чата",
       "NoMatches": "Нет подходящих команд",
-      "CompactingTitle": "Сжатие разговора...",
-      "CompactingSubtitle": "Это может занять некоторое время",
-      "ErrorNoArguments": "Команды не принимают аргументы",
-      "ErrorSessionRequired": "Эта команда требует активную сессию чата",
-      "ErrorClearFailed": "Не удалось очистить разговор",
-      "ErrorCompactFailed": "Не удалось сжать разговор",
+      "CompactingTitle": "Сжимаю историю чата...",
+      "CompactingSubtitle": "Это займёт немного времени",
+      "ErrorNoArguments": "Команда не принимает текст после названия",
+      "ErrorSessionRequired": "Команда работает только в начатом чате",
+      "ErrorClearFailed": "Не удалось очистить чат",
+      "ErrorCompactFailed": "Не удалось сжать историю чата",
       "ErrorUnknownCommand": "Неизвестная команда",
       "ErrorNoAttachments": "Команды не поддерживают вложения"
     },
@@ -530,6 +583,11 @@
       "MinutesAgo": "{{count}} мин. назад",
       "HoursAgo": "{{count}} ч. назад",
       "DaysAgo": "{{count}} дн. назад"
+    },
+    "Activity": {
+      "Failed": "ошибка",
+      "Completed": "готово",
+      "InProgress": "выполняется"
     }
   }
 }

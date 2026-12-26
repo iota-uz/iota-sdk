@@ -1,18 +1,10 @@
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
-/**
- * AssistantTurnView Component (Layer 4 - Backward Compatible)
- * Displays assistant messages with markdown, charts, sources, downloads, code outputs, and streaming cursor
- *
- * Uses turn-based architecture - receives a ConversationTurn and displays
- * the assistantTurn content.
- *
- * For more customization, use the AssistantMessage component directly with slots.
- */
+/** The assistant's answer of a turn, wired to the chat's actions. */
+import { Show, mergeProps } from 'solid-js';
 import { useChatSession, useChatMessaging } from '../context/ChatContext';
 import { useIotaContext } from '../context/IotaContext';
-import { AssistantMessage, type AssistantMessageSlots, type AssistantMessageClassNames, type RegenerateModelOption, } from './AssistantMessage';
-import { SystemMessage } from './SystemMessage';
 import type { ConversationTurn } from '../types';
+import { AssistantMessage, type AssistantMessageSlots, type AssistantMessageClassNames } from './AssistantMessage';
+import { SystemMessage } from './SystemMessage';
 export interface AssistantTurnViewProps {
     /** The conversation turn containing the assistant response */
     turn: ConversationTurn;
@@ -33,22 +25,17 @@ export interface AssistantTurnViewProps {
     /** Whether regenerate action should be available */
     allowRegenerate?: boolean;
 }
-export function AssistantTurnView(solidProps1Input: AssistantTurnViewProps) {
-    const solidProps1 = mergeProps({ isLastTurn: false, isStreaming: false, allowRegenerate: true } as const, solidProps1Input);
-    const solidState2 = useChatSession();
-    const solidState3 = useChatMessaging();
-    const iotaContext = useIotaContext();
-    const regenerateModels = createMemo<RegenerateModelOption[] | undefined>(() => {
-        const models = iotaContext.extensions?.llm?.models;
-        if (!models || models.length < 2) {
-            return undefined;
-        }
-        return models.map((m) => ({ id: m.id, label: m.label }));
-    });
-    const assistantTurn = createMemo(() => solidProps1.turn.assistantTurn);
-    return <Show when={!(!assistantTurn())}>{_visible => {
-            return <Show when={assistantTurn()!.role === 'system'} fallback={<AssistantMessage turn={assistantTurn()!} turnId={solidProps1.turn.id} isLastTurn={solidProps1.isLastTurn} isStreaming={solidProps1.isStreaming} pendingQuestion={solidState3.pendingQuestion} slots={solidProps1.slots} classNames={solidProps1.classNames} onCopy={solidState3.handleCopy} onRegenerate={solidProps1.allowRegenerate ? solidState3.handleRegenerate : undefined} regenerateModels={solidProps1.allowRegenerate ? regenerateModels() : undefined} onSendMessage={solidState3.sendMessage} sendDisabled={solidState3.loading || solidProps1.isStreaming} hideAvatar={solidProps1.hideAvatar} hideActions={solidProps1.hideActions} hideTimestamp={solidProps1.hideTimestamp} showDebug={solidState2.debugMode}/>}>
-            <SystemMessage content={assistantTurn()!.content} createdAt={assistantTurn()!.createdAt} onCopy={solidState3.handleCopy} hideActions={solidProps1.hideActions} hideTimestamp={solidProps1.hideTimestamp}/></Show>;
-        }}</Show>;
+export function AssistantTurnView(input: AssistantTurnViewProps) {
+    const props = mergeProps({ isLastTurn: false, isStreaming: false, allowRegenerate: true }, input);
+    const session = useChatSession();
+    const messaging = useChatMessaging();
+    const iota = useIotaContext();
+    const models = () => {
+        const available = iota.extensions?.llm?.models ?? [];
+        return props.allowRegenerate && available.length > 1 ? available.map(({ id, label }) => ({ id, label })) : undefined;
+    };
+    return (<Show when={props.turn.assistantTurn}>{(turn) => (<Show when={turn().role === 'system'} fallback={<AssistantMessage turn={turn()} turnId={props.turn.id} isLastTurn={props.isLastTurn} isStreaming={props.isStreaming} pendingQuestion={messaging.pendingQuestion} slots={props.slots} classNames={props.classNames} onCopy={messaging.handleCopy} onRegenerate={props.allowRegenerate ? messaging.handleRegenerate : undefined} regenerateModels={models()} onSendMessage={messaging.sendMessage} sendDisabled={messaging.loading || props.isStreaming} hideAvatar={props.hideAvatar} hideActions={props.hideActions} hideTimestamp={props.hideTimestamp} showDebug={session.debugMode}/>}>
+        <SystemMessage content={turn().content} createdAt={turn().createdAt} onCopy={messaging.handleCopy} hideActions={props.hideActions} hideTimestamp={props.hideTimestamp}/>
+      </Show>)}</Show>);
 }
 export default AssistantTurnView;

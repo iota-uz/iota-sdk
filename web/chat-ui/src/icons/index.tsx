@@ -81,6 +81,8 @@ export const Paperclip = (props: IconProps) => <Icon {...props} name="Paperclip"
 export const PencilSimple = (props: IconProps) => <Icon {...props} name="PencilSimple"/>;
 export const PencilSimpleLine = (props: IconProps) => <Icon {...props} name="PencilSimpleLine"/>;
 export const Plus = (props: IconProps) => <Icon {...props} name="Plus"/>;
+export const PushPin = (props: IconProps) => <Icon {...props} name="PushPin"/>;
+export const PushPinSlash = (props: IconProps) => <Icon {...props} name="PushPinSlash"/>;
 export const ShareNetwork = (props: IconProps) => <Icon {...props} name="ShareNetwork"/>;
 export const Sidebar = (props: IconProps) => <Icon {...props} name="Sidebar"/>;
 export const Spinner = (props: IconProps) => <Icon {...props} name="Spinner"/>;
