@@ -35,6 +35,8 @@ interface InteractiveTableCardProps {
     /** False hides the export button. */
     exportable?: boolean;
 }
+/** The empty edge of a cell: covering no more than this hides nothing. */
+const CELL_PADDING = 12;
 export function InteractiveTableCard(props: InteractiveTableCardProps) {
     const { t, locale } = useTranslation();
     const dt = useDataTable(() => props.table, { ...props.options, format: { locale, yes: t('BiChat.DataTable.Yes'), no: t('BiChat.DataTable.No') } });
@@ -90,7 +92,7 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
     createEffect(on(createMemo(() => props.table.id), () => setCharted(false), { defer: true }));
     // The row menu stays at the right edge; a line shows that it covers columns the reader can scroll to.
     const markOverflow = (area: HTMLDivElement) => {
-        const update = () => { area.dataset.more = String(area.scrollWidth - area.clientWidth - area.scrollLeft > 1); };
+        const update = () => { area.dataset.more = String(area.scrollWidth - area.clientWidth - area.scrollLeft > CELL_PADDING); };
         area.addEventListener('scroll', update, { passive: true });
         if (typeof ResizeObserver === 'undefined')
             return;

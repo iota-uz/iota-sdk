@@ -156,6 +156,18 @@ test('a table with too many rows offers no chart until a search narrows it', asy
  await expect(card.getByTestId('bichat-table-chart-toggle')).toBeVisible();
 });
 
+test('long names stay apart on a phone', async ({ page }) => {
+ // False green: the full name is kept in a tooltip, so the drawn text itself is read.
+ await page.setViewportSize({ width: 390, height: 844 });
+ await page.goto('/gallery.html?only=table');
+ const card = page.getByTestId('bichat-table-card');
+ await card.getByTestId('bichat-table-search').fill('Отделение');
+ await card.getByTestId('bichat-table-chart-toggle').click();
+ await expect(card.locator('.apexcharts-yaxis-texts-g text tspan')).toHaveCount(27);
+ const names = await card.locator('.apexcharts-yaxis-texts-g text tspan').allTextContents();
+ expect(new Set(names).size).toBe(27);
+});
+
 test('a question about a row names it by what is on screen', async ({ page }) => {
  // False green: a message with extra parts would also contain these, so it is compared in full.
  await page.goto('/gallery.html?only=table-names');

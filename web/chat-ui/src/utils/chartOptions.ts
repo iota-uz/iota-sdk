@@ -160,7 +160,7 @@ export function chartOptions(data: ChartData, model: ChartModel, theme: ChartThe
             ...(typeof axis.min === 'number' || typeof axis.max === 'number' ? {} : scale),
             logarithmic,
             title: axisTitle(readText(axis.title)),
-            labels: model.horizontal ? { style: labelStyle, maxWidth: narrow ? 120 : 220 } : valueLabels,
+            labels: model.horizontal ? { style: labelStyle, maxWidth: narrow ? 160 : 220 } : valueLabels,
         })),
     };
 }
