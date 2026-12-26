@@ -131,7 +131,7 @@ func (f *Formatter) FormatCompact(amount int64, decimals int) string {
 
 	// Format to the specified number of decimal places
 	formattedValue := strconv.FormatFloat(value, 'f', decimals, 64)
-	if rounded, err := strconv.ParseFloat(formattedValue, 64); err == nil && rounded >= 1_000 && suffix != "B" {
+	if strings.HasPrefix(formattedValue, "1000") && suffix != "B" {
 		value /= 1_000
 		suffix = nextCompactSuffix(suffix)
 		formattedValue = strconv.FormatFloat(value, 'f', decimals, 64)
@@ -191,7 +191,7 @@ func (f *Formatter) FormatCompactBigInt(amount *big.Int, decimals int) string {
 	}
 
 	formattedValue := value.Text('f', decimals)
-	if rounded, ok := new(big.Float).SetString(formattedValue); ok && rounded.Cmp(thousand) >= 0 && suffix != "B" {
+	if strings.HasPrefix(formattedValue, "1000") && suffix != "B" {
 		value.Quo(value, thousand)
 		suffix = nextCompactSuffix(suffix)
 		formattedValue = value.Text('f', decimals)
