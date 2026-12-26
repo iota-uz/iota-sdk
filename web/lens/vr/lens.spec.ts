@@ -8,6 +8,7 @@ const componentStateStories = [
   ['component-states--stats', 0],
   ['component-states--charts', 6],
   ['component-states--tabs', 3],
+  ['component-states--titled-tabs', 1],
 ] as const
 
 const storyIds = [
@@ -827,6 +828,34 @@ for (const [storyId, canvasCount] of componentStateStories) {
       })
     }
   }
+}
+
+// What is left of a panel's header shares the group's title line with the
+// switch, and must never lie over a tab or the title.
+for (const width of [1366, 1100, 760, 390]) {
+  test(`tab groups keep the title, the panel header and the switch apart at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    for (const [storyId, canvasCount] of [['component-states--titled-tabs', 1], ['component-states--tabs', 3]] as const) {
+      await openStory(page, storyId, canvasCount)
+      const groups = page.locator('.lens-tab-group-card')
+      for (let group = 0; group < await groups.count(); group++) {
+        const tabs = groups.nth(group).getByRole('tab')
+        for (let tab = await tabs.count() - 1; tab >= 0; tab--) {
+          await tabs.nth(tab).click({ timeout: 2000 })
+          await expect(tabs.nth(tab)).toHaveAttribute('aria-selected', 'true')
+          expect(await groups.nth(group).evaluate((card) => {
+            const box = (node: Element) => node.getBoundingClientRect()
+            const shown = [...card.querySelectorAll('.lens-panel-group-header > .lens-panel-title, .lens-tabstrip, .lens-panel-header-bare > .lens-panel-heading > *, .lens-panel-header-bare > .lens-panel-actions > *')]
+              .filter((node) => box(node).width > 0)
+            return shown.flatMap((a, i) => shown.slice(i + 1).filter((b) => {
+              const [p, q] = [box(a), box(b)]
+              return p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1
+            }).map((b) => `${a.className} × ${b.className}`))
+          })).toEqual([])
+        }
+      }
+    }
+  })
 }
 
 test('dashboard subtitle punctuation follows its visible neighbors across a wrap', async ({ page }) => {
