@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Rebuild the BiChat interface (@iota-uz/sdk/chat-ui): one quiet design system in place of gradients, coloured tiles and pills, light and dark; tables with localized numbers, dates and totals; charts on the theme palette with a table view; a phone layout; keyboard and screen reader fixes; translated errors in every locale. Office files are no longer sent to Microsoft's online viewer. `TabBar` no longer takes `compact`."
+}

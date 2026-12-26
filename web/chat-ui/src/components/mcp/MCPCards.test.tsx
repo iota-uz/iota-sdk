@@ -29,7 +29,7 @@ describe('MCPApprovalCard', () => {
     expect(screen.getByRole('link', { name: /Review full plan/ }).getAttribute('href')).toBe('/mcp/plans/p1');
     fireEvent.click(screen.getByLabelText('Remember for 24 h'));
     fireEvent.click(screen.getByRole('button', { name: 'Approve & apply' }));
-    expect(await screen.findByText('✦ Applied')).toBeTruthy();
+    expect(await screen.findByText('Applied')).toBeTruthy();
     expect(s.calls[0]!.body).toEqual({ plan_hash: 'h1', remember_grant: { ttl_hours: 24 } });
     expect(onApproved).toHaveBeenCalledWith(expect.objectContaining({ operation_id: 'op1' }));
     expect(screen.getByRole('link', { name: /Invoices/ }).getAttribute('href')).toBe('/finance/invoices');

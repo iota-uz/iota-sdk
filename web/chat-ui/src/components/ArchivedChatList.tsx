@@ -1,18 +1,19 @@
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
-import { Archive, ArrowLeft } from '../icons';
+/** Page with archived chats: search, open, rename, restore. */
+import { For, Index, Show, createEffect, createMemo, createSignal, mergeProps, on } from 'solid-js';
+import { ArrowLeft } from '../icons';
 import SessionItem from './SessionItem';
+import SessionSkeleton from './SessionSkeleton';
 import SearchInput from './SearchInput';
 import DateGroupHeader from './DateGroupHeader';
-import LoadingSpinner from './LoadingSpinner';
-import ConfirmModal from './ConfirmModal';
 import { EmptyState } from './EmptyState';
 import { ToastContainer } from './ToastContainer';
 import { sessionTitle } from '../utils/sessionTitle';
 import { useTranslation } from '../hooks/useTranslation';
+import { announceSessionsUpdated } from '../hooks/useSidebarSessions';
 import { useToast, type UseToastReturn } from '../hooks/useToast';
 import { groupSessionsByDate } from '../utils/sessionGrouping';
-import { staggerContainerVariants } from '../animations/variants';
-import type { Session, ChatDataSource } from '../types';
+import { localizedErrorDisplay } from '../utils/errorDisplay';
+import type { ChatDataSource, Session } from '../types';
 export interface ArchivedChatListProps {
     dataSource: ChatDataSource;
     onBack: () => void;
@@ -21,153 +22,97 @@ export interface ArchivedChatListProps {
     className?: string;
     toast?: UseToastReturn;
 }
-export default function ArchivedChatList(solidProps1Input: ArchivedChatListProps) {
-    const solidProps1 = mergeProps({ className: '' } as const, solidProps1Input);
-    const solidState2 = useTranslation();
-    const localToast = useToast();
-    const toast = createMemo(() => solidProps1.toast ?? localToast);
-    const shouldRenderToastContainer = createMemo(() => !solidProps1.toast);
-    // Search state
-    const [searchQuery, setSearchQuery] = createSignal('');
-    // Session data
+const PAGE_SIZE = 100;
+const MAX_PAGES = 20;
+export default function ArchivedChatList(input: ArchivedChatListProps) {
+    const props = mergeProps({ className: '' }, input);
+    const { t } = useTranslation();
+    const ownToast = useToast();
+    const toast = () => props.toast ?? ownToast;
+    const [query, setQuery] = createSignal('');
     const [sessions, setSessions] = createSignal<Session[]>([]);
     const [loading, setLoading] = createSignal(true);
-    // Refresh key
-    const [refreshKey, setRefreshKey] = createSignal(0);
-    // Confirm modal state for restore action
-    const [showConfirm, setShowConfirm] = createSignal(false);
-    const [sessionToRestore, setSessionToRestore] = createSignal<string | null>(null);
-    // Fetch archived sessions
-    const fetchSessions = async () => {
+    const [error, setError] = createSignal('');
+    let request = 0;
+    const load = async () => {
+        const current = ++request;
+        setLoading(true);
+        setError('');
         try {
-            setLoading(true);
-            const result = await solidProps1.dataSource.listSessions({
-                limit: 100,
-                includeArchived: true,
-            });
-            setSessions(result.sessions.filter((s) => s.status === 'archived'));
+            // The API returns archived chats mixed with active ones, so every page is read.
+            const archived: Session[] = [];
+            for (let page = 0; page < MAX_PAGES; page += 1) {
+                const result = await props.dataSource.listSessions({ limit: PAGE_SIZE, offset: page * PAGE_SIZE, includeArchived: true });
+                if (current !== request)
+                    return;
+                archived.push(...result.sessions.filter((session) => session.status === 'archived'));
+                setSessions([...archived]);
+                if (!result.hasMore || result.sessions.length === 0)
+                    break;
+            }
         }
-        catch (err) {
-            console.error('Failed to load archived sessions:', err);
+        catch (reason) {
+            console.error('Failed to load archived sessions:', reason);
+            if (current === request)
+                setError(localizedErrorDisplay(reason, t, '').description);
         }
         finally {
-            setLoading(false);
+            if (current === request)
+                setLoading(false);
         }
     };
-    createEffect(on(() => [fetchSessions, refreshKey()], () => {
-        const cleanup = untrack(() => {
-            fetchSessions();
-        });
-        if (typeof cleanup === "function")
-            onCleanup(cleanup);
-    }));
-    const handleRestoreRequest = (sessionId: string) => {
-        setSessionToRestore(sessionId);
-        setShowConfirm(true);
-    };
-    const confirmRestore = async () => {
-        const restoredSessionID = sessionToRestore();
-        if (!restoredSessionID) {
-            return;
-        }
+    createEffect(on(() => props.dataSource, () => { void load(); }));
+    const restore = async (id: string) => {
         try {
-            await solidProps1.dataSource.unarchiveSession(restoredSessionID);
-            window.dispatchEvent(new CustomEvent('bichat:sessions-updated', {
-                detail: { reason: 'restored', sessionId: restoredSessionID },
-            }));
-            setRefreshKey((k) => k + 1);
-            toast().success(solidState2.t('BiChat.Archived.ChatRestoredSuccessfully'));
+            await props.dataSource.unarchiveSession(id);
+            setSessions((list) => list.filter((session) => session.id !== id));
+            announceSessionsUpdated('restored', id);
+            toast().success(t('BiChat.Archived.ChatRestoredSuccessfully'));
         }
-        catch (err) {
-            console.error('Failed to restore session:', err);
-            toast().error(solidState2.t('BiChat.Archived.FailedToRestoreChat'));
-        }
-        finally {
-            setShowConfirm(false);
-            setSessionToRestore(null);
+        catch (reason) {
+            console.error('Failed to restore session:', reason);
+            toast().error(t('BiChat.Archived.FailedToRestoreChat'));
         }
     };
-    const handleRenameSession = async (sessionId: string, newTitle: string) => {
+    const rename = async (id: string, title: string) => {
         try {
-            await solidProps1.dataSource.renameSession(sessionId, newTitle);
-            toast().success(solidState2.t('BiChat.Sidebar.ChatRenamedSuccessfully'));
-            setRefreshKey((k) => k + 1);
+            await props.dataSource.renameSession(id, title);
+            setSessions((list) => list.map((session) => session.id === id ? { ...session, title } : session));
         }
-        catch (err) {
-            console.error('Failed to update session title:', err);
-            toast().error(solidState2.t('BiChat.Sidebar.FailedToRenameChat'));
+        catch (reason) {
+            console.error('Failed to rename session:', reason);
+            toast().error(t('BiChat.Sidebar.FailedToRenameChat'));
         }
     };
-    // Filter by search query
-    const filteredSessions = createMemo(() => {
-        if (!searchQuery().trim()) {
-            return sessions();
-        }
-        const q = createMemo(() => searchQuery().toLowerCase());
-        return sessions().filter((s) => sessionTitle(s.title, solidState2.t).toLowerCase().includes(q()));
+    const matching = createMemo(() => {
+        const text = query().trim().toLowerCase();
+        return text ? sessions().filter((session) => sessionTitle(session.title, t).toLowerCase().includes(text)) : sessions();
     });
-    // Group sessions by date
-    const sessionGroups = createMemo(() => {
-        const groups = createMemo(() => groupSessionsByDate(filteredSessions(), solidState2.t));
-        return Array.isArray(groups())
-            ? groups().map((group) => ({
-                ...group,
-                sessions: Array.isArray(group.sessions) ? group.sessions : [],
-            }))
-            : [];
-    });
-    const isEmpty = createMemo(() => sessions().length === 0);
-    const isEmptyAfterSearch = createMemo(() => filteredSessions().length === 0 && !!searchQuery());
-    return (<div class={`flex-1 flex flex-col bg-gray-50 dark:bg-gray-900 ${solidProps1.className}`}>
-      {/* Header */}
-      <div class="border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-6 py-4">
-        <div class="flex items-center gap-3 mb-4">
-          <button onClick={solidProps1.onBack} class="inline-flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors text-gray-600 dark:text-gray-400" aria-label={solidState2.t('BiChat.Archived.BackToChats')}>
-            <ArrowLeft size={20} className="w-5 h-5"/>
-            {solidState2.t('BiChat.Common.Back')}
-          </button>
+    const groups = createMemo(() => groupSessionsByDate(matching(), t));
+    return (<div class={`bichat-page flex min-h-0 min-w-0 flex-1 flex-col ${props.className}`}>
+      <header class="bichat-header">
+        <button type="button" onClick={() => props.onBack()} class="bichat-icon-btn" aria-label={t('BiChat.Archived.BackToChats')} title={t('BiChat.Archived.BackToChats')}><ArrowLeft size={18}/></button>
+        <h1 class="bichat-header-title">{t('BiChat.Archived.Title')}</h1>
+      </header>
+      <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+        <div class="bichat-column">
+          <Show when={sessions().length > 0}><SearchInput value={query()} onChange={setQuery} placeholder={t('BiChat.Archived.SearchArchivedChats')}/></Show>
+          <Show when={error()}>
+            <div class="bichat-note py-4" role="alert"><span class="bichat-dot bichat-dot--error"/><div><p class="bichat-text m-0">{t('BiChat.Archived.FailedToLoadChats')}</p><p class="m-0">{error()}</p><button type="button" class="bichat-link mt-1" onClick={() => void load()}>{t('BiChat.Retry.Label')}</button></div></div>
+          </Show>
+          <Show when={!loading() || sessions().length > 0} fallback={<SessionSkeleton/>}>
+            <Index each={groups()}>{(group) => (<section>
+                <DateGroupHeader groupName={group().name}/>
+                <ul class="m-0 list-none p-0"><For each={group().sessions}>{(session) => <li><SessionItem session={session} isActive={session.id === props.activeSessionId} mode="archived" testIdPrefix="archived" onSelect={(id) => props.onSessionSelect(id)} onRestore={() => void restore(session.id)} onRename={(title) => void rename(session.id, title)}/></li>}</For></ul>
+              </section>)}</Index>
+            <Show when={matching().length === 0 && !error()}>
+              <Show when={query().trim()} fallback={<EmptyState size="lg" title={t('BiChat.Archived.NoArchivedChats')} description={t('BiChat.Archived.NoArchivedChatsDescription')}/>}>
+                <EmptyState size="lg" title={t('BiChat.Archived.NoResults')} action={<button type="button" class="bichat-link" onClick={() => setQuery('')}>{t('BiChat.Search.Clear')}</button>}/>
+              </Show>
+            </Show>
+          </Show>
         </div>
-
-        <div class="flex items-center gap-2 mb-4">
-          <Archive size={24} className="w-6 h-6 text-gray-600 dark:text-gray-400"/>
-          <h1 class="text-2xl font-bold text-gray-900 dark:text-white">
-            {solidState2.t('BiChat.Archived.Title')}
-          </h1>
-        </div>
-
-        {/* Search */}
-        <SearchInput value={searchQuery()} onChange={setSearchQuery} placeholder={solidState2.t('BiChat.Archived.SearchArchivedChats')}/>
       </div>
-
-      {/* Content */}
-      <div class="flex-1 overflow-y-auto">
-        {loading() && sessions().length === 0 ? (<div class="flex items-center justify-center h-full">
-            <LoadingSpinner />
-          </div>) : isEmpty() ? (<div class="flex items-center justify-center h-full px-6">
-            <EmptyState icon={<Archive size={48} className="text-gray-400 dark:text-gray-500"/>} title={solidState2.t('BiChat.Archived.NoArchivedChats')} description={solidState2.t('BiChat.Archived.NoArchivedChatsDescription')}/>
-          </div>) : isEmptyAfterSearch() ? (<div class="flex items-center justify-center h-full px-6">
-            <EmptyState icon={<Archive size={48} className="text-gray-400 dark:text-gray-500"/>} title={solidState2.t('BiChat.Archived.NoResults')} description={solidState2.t('BiChat.Archived.NoResultsDescription', {
-                query: searchQuery(),
-            })}/>
-          </div>) : (<div class="px-4 py-4 space-y-4">
-            {sessionGroups().map((group) => (<div>
-                <DateGroupHeader groupName={group.name} count={group.sessions.length}/>
-                <ul class="space-y-1 mt-3 mb-4" role="list">
-                  {group.sessions.map((session) => (<li class="opacity-70">
-                      <SessionItem session={session} isActive={session.id === solidProps1.activeSessionId} mode="archived" testIdPrefix="archived" onSelect={() => solidProps1.onSessionSelect?.(session.id)} onRestore={() => handleRestoreRequest(session.id)} onRename={(newTitle) => handleRenameSession(session.id, newTitle)}/>
-                    </li>))}
-                </ul>
-              </div>))}
-          </div>)}
-      </div>
-
-      {/* Confirm Restore Modal */}
-      <ConfirmModal isOpen={showConfirm()} title={solidState2.t('BiChat.Archived.RestoreChat')} message={solidState2.t('BiChat.Archived.RestoreChatMessage')} confirmText={solidState2.t('BiChat.Archived.RestoreButton')} cancelText={solidState2.t('BiChat.Common.Cancel')} isDanger={false} onConfirm={confirmRestore} onCancel={() => {
-            setShowConfirm(false);
-            setSessionToRestore(null);
-        }}/>
-
-      {/* Toast notifications */}
-      {shouldRenderToastContainer() && (<ToastContainer toasts={toast().toasts} onDismiss={toast().dismiss}/>)}
+      <Show when={!props.toast}><ToastContainer toasts={ownToast.toasts} onDismiss={ownToast.dismiss}/></Show>
     </div>);
 }

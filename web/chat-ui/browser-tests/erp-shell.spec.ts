@@ -66,10 +66,10 @@ for (const viewport of [mobile, { width: 1280, height: 900 }]) {
  });
 }
 
-test('owner without author data gets the viewer initials, never U', async ({ page }) => {
+test('own messages carry no avatar, with or without author data', async ({ page }) => {
  await page.setViewportSize(mobile);
  await page.goto('/erp.html?session=1&nameless=1');
  const list = page.getByTestId('bichat-message-list');
- await expect(list.getByText('МФ', { exact: true })).toBeVisible();
- await expect(list.getByText('U', { exact: true })).toHaveCount(0);
+ await expect(list.locator('.bichat-bubble').first()).toBeVisible();
+ await expect(list.locator('.bichat-avatar')).toHaveCount(0);
 });

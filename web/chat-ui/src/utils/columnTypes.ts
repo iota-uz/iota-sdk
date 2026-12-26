@@ -1,3 +1,4 @@
+import { formatDate, formatNumber, formatTime } from './format';
 export type ColumnType = 'string' | 'number' | 'boolean' | 'date' | 'url' | 'null';
 export interface FormattedCell {
     display: string;
@@ -5,114 +6,78 @@ export interface FormattedCell {
     type: ColumnType;
     isNull: boolean;
 }
+export interface CellFormatOptions {
+    locale?: string;
+    /** Decimal places shared by a whole numeric column, so its decimal marks line up. */
+    decimals?: number;
+    yes?: string;
+    no?: string;
+}
 const URL_PATTERN = /^https?:\/\//i;
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?)?$/;
+const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?(?:\s+[A-Z]{3,4})?)?$/;
+// Numbers under these headers name a thing, a person or a year. Separators and totals would be wrong for them.
+const IDENTIFIER_HEADER = /(^|[\s_.,(/-])(id|ids|uuid|code|no|phone|tel|zip|inn|tin|pinfl|jshshir|stir|mfo|year|yil|kod|telefon|raqam|raqami|hisob|ид|код|номер|тел|телефон|инн|пинфл|жшшир|стир|мфо|окэд|счет|счёт|р\/с|год|йил|рақам|рақами|ҳисоб)(?=$|[\s_.,)/:-])|№|#/i;
 const MAX_SAMPLE = 20;
-// Long integers (phone numbers, IDs) lose meaning when formatted with thousand
-// separators and may exceed the safe integer range.
-function isLongInteger(v: unknown): boolean {
-    if (typeof v === 'number') {
-        return Number.isInteger(v) && Math.abs(v) >= 1e9;
-    }
-    if (typeof v === 'string') {
-        return /^\d{10,}$/.test(v.trim());
-    }
-    return false;
-}
-export function inferColumnType(values: unknown[], backendHint?: string): ColumnType {
-    const nonNull = values.filter((v) => v !== null && v !== undefined);
-    const sample = nonNull.slice(0, MAX_SAMPLE);
-    // Override backend 'number' hint when all values look like identifiers (phone numbers, IDs).
-    if (backendHint === 'number' && sample.length > 0 && sample.every(isLongInteger)) {
-        return 'string';
-    }
-    if (backendHint) {
-        switch (backendHint) {
-            case 'number':
-                return 'number';
-            case 'boolean':
-                return 'boolean';
-            case 'date':
-                return 'date';
-            default:
-                return 'string';
-        }
-    }
-    if (nonNull.length === 0) {
+const isNumeric = (value: unknown) => typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value)));
+/** Phone numbers, personal numbers, cards and accounts: recognisable by their digits alone. */
+const looksLikeIdentifier = (value: unknown) => /^(998\d{9}|\d{14}|\d{16,}|0\d+)$/.test(String(value).trim());
+export function inferColumnType(values: unknown[], backendHint?: string, header = ''): ColumnType {
+    const sample = values.filter((value) => value !== null && value !== undefined).slice(0, MAX_SAMPLE);
+    const every = (test: (value: unknown) => boolean) => sample.length > 0 && sample.every(test);
+    if (backendHint === 'number' || (!backendHint && every(isNumeric)))
+        return IDENTIFIER_HEADER.test(header) || every(looksLikeIdentifier) ? 'string' : 'number';
+    if (backendHint)
+        return backendHint === 'boolean' || backendHint === 'date' ? backendHint : every((value) => URL_PATTERN.test(String(value))) ? 'url' : 'string';
+    if (sample.length === 0)
         return 'null';
-    }
-    if (sample.every((v) => typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v))))) {
-        if (sample.every(isLongInteger)) {
-            return 'string';
-        }
-        return 'number';
-    }
-    if (sample.every((v) => typeof v === 'boolean' || v === 'true' || v === 'false')) {
+    if (every((value) => typeof value === 'boolean' || value === 'true' || value === 'false'))
         return 'boolean';
-    }
-    if (sample.every((v) => typeof v === 'string' && ISO_DATE_PATTERN.test(v))) {
+    if (every((value) => typeof value === 'string' && DATE_PATTERN.test(value)))
         return 'date';
-    }
-    if (sample.length > 0 && sample.every((v) => typeof v === 'string' && URL_PATTERN.test(v))) {
-        return 'url';
-    }
-    return 'string';
+    return every((value) => typeof value === 'string' && URL_PATTERN.test(value)) ? 'url' : 'string';
 }
-export function formatCellValue(value: unknown, type: ColumnType): FormattedCell {
-    if (value === null || value === undefined) {
-        return { display: 'NULL', raw: value, type, isNull: true };
+/** Decimal places for a column: none for whole numbers, two for sums, more only for small rates. */
+export function columnDecimals(values: unknown[]): number {
+    let decimals = 0;
+    let largest = 0;
+    for (const value of values) {
+        const number = Number(value);
+        if (value === null || value === undefined || !Number.isFinite(number))
+            continue;
+        largest = Math.max(largest, Math.abs(number));
+        decimals = Math.max(decimals, (/\.(\d+)/.exec(number.toFixed(6).replace(/0+$/, ''))?.[1] ?? '').length);
     }
+    // Amounts read as money: 300,50 rather than 300,5.
+    if (decimals === 1 && largest >= 1000)
+        return 2;
+    return Math.min(decimals, largest < 1 ? 4 : 2);
+}
+function formatDateCell(text: string, locale?: string): string {
+    const match = DATE_PATTERN.exec(text.trim());
+    if (!match)
+        return text;
+    const [, year, month, day, hour = '00', minute = '00', second = '00', zone] = match;
+    const written = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+    // Midnight is how a date without a time is stored. Shifting it by a zone would invent a time.
+    if (hour === '00' && minute === '00' && second === '00')
+        return formatDate(written, locale);
+    const instant = zone ? new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}${zone === 'Z' ? 'Z' : zone.replace(/^([+-]\d{2}):?(\d{2})?$/, (_all, hours: string, minutes = '00') => `${hours}:${minutes}`)}`) : written;
+    return Number.isNaN(instant.getTime()) ? text : `${formatDate(instant, locale)} ${formatTime(instant)}`;
+}
+export function formatCellValue(value: unknown, type: ColumnType, options: CellFormatOptions = {}): FormattedCell {
+    if (value === null || value === undefined)
+        return { display: '—', raw: value, type, isNull: true };
+    const cell = (display: string): FormattedCell => ({ display, raw: value, type, isNull: false });
     switch (type) {
         case 'number': {
-            const num = typeof value === 'number' ? value : Number(value);
-            if (!isFinite(num)) {
-                return { display: String(value), raw: value, type, isNull: false };
-            }
-            // Large integers (≥10 digits) are typically identifiers (phone numbers, IDs)
-            // — display without thousand separators to preserve readability.
-            if (Number.isInteger(num) && Math.abs(num) >= 1e9) {
-                return { display: String(num), raw: value, type, isNull: false };
-            }
-            const display = new Intl.NumberFormat(undefined, {
-                maximumFractionDigits: 6,
-            }).format(num);
-            return { display, raw: value, type, isNull: false };
+            const number = Number(value);
+            return cell(Number.isFinite(number) ? formatNumber(number, options.locale, { minimumFractionDigits: options.decimals ?? 0, maximumFractionDigits: options.decimals ?? 6 }) : String(value));
         }
-        case 'boolean': {
-            const bool = typeof value === 'boolean' ? value : String(value).toLowerCase() === 'true';
-            return { display: bool ? 'true' : 'false', raw: value, type, isNull: false };
-        }
-        case 'date': {
-            const str = String(value);
-            const date = new Date(str);
-            if (isNaN(date.getTime())) {
-                return { display: str, raw: value, type, isNull: false };
-            }
-            const now = new Date();
-            const sameCalendarDay = date.toDateString() === now.toDateString();
-            let display: string;
-            if (sameCalendarDay) {
-                display = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-            }
-            else {
-                const diffDays = Math.abs(now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24);
-                if (diffDays < 365) {
-                    display = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-                }
-                else {
-                    display = date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-                }
-            }
-            return { display, raw: value, type, isNull: false };
-        }
-        case 'url': {
-            return { display: String(value), raw: value, type, isNull: false };
-        }
-        default: {
-            const str = typeof value === 'object'
-                ? JSON.stringify(value)
-                : String(value);
-            return { display: str, raw: value, type, isNull: false };
-        }
+        case 'boolean':
+            return cell(String(value).toLowerCase() === 'true' ? options.yes ?? 'true' : options.no ?? 'false');
+        case 'date':
+            return cell(formatDateCell(String(value), options.locale));
+        default:
+            return cell(typeof value === 'object' ? JSON.stringify(value) : String(value));
     }
 }

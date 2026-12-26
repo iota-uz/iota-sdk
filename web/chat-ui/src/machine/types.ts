@@ -14,6 +14,8 @@ export interface ChatMachineConfig {
     dataSource: ChatDataSource;
     rateLimiter: RateLimiter;
     onSessionCreated?: (sessionId: string) => void;
+    /** Localizes the error text the machine stores for the interface. Without it the text stays English. */
+    translate?: (key: string, params?: Record<string, string | number | boolean>) => string;
 }
 // ---------------------------------------------------------------------------
 // Internal state

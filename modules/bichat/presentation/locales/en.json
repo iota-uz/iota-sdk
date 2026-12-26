@@ -24,12 +24,23 @@
       "Generic": "An error occurred",
       "Label": "Error",
       "SomethingWentWrong": "Something went wrong",
-      "UnexpectedError": "An unexpected error occurred. Please try again."
+      "UnexpectedError": "An unexpected error occurred. Please try again.",
+      "Offline": "No connection. Check the internet and try again.",
+      "Timeout": "The server took too long to answer. Try again.",
+      "Aborted": "The request was cancelled.",
+      "Forbidden": "You do not have access to this action.",
+      "NotFound": "Not found. It may have been deleted.",
+      "PayloadTooLarge": "The files are too large. Remove some and send again.",
+      "InvalidRequest": "The request was not accepted. Reload the page and try again.",
+      "TooManyRequests": "Too many requests. Wait a little and try again.",
+      "Server": "Server error. Try again a little later.",
+      "Network": "Could not reach the server. Check the connection and try again.",
+      "SessionLoadFailed": "Could not open the chat"
     },
     "Retry": {
       "Title": "Retry",
-      "Subtitle": "Something went wrong. Would you like to try again?",
-      "Button": "Try again",
+      "Subtitle": "The answer was not received.",
+      "Button": "Retry",
       "Label": "Retry"
     },
     "Cancel": "Cancel",
@@ -52,7 +63,7 @@
       "CompactedSummary": "Compacted Summary"
     },
     "InlineQuestion": {
-      "InputNeeded": "Input needed",
+      "InputNeeded": "A question for you",
       "WaitingForDetails": "Waiting for the question details from the assistant...",
       "AnswerSubmitted": "Answer submitted",
       "DismissalSubmitted": "Dismissal submitted",
@@ -60,9 +71,13 @@
       "Next": "Next",
       "Back": "Back",
       "OtherOption": "Other",
-      "TypeYourAnswer": "Type your answer...",
-      "SelectAllThatApply": "Select all that apply",
-      "Dismiss": "Dismiss"
+      "TypeYourAnswer": "Your own answer",
+      "SelectAllThatApply": "You can choose several",
+      "Dismiss": "Dismiss",
+      "SubmitFailed": "Could not send the answer",
+      "DismissFailed": "Could not close the question",
+      "RetryHint": "The answer was not accepted. Check it and send again.",
+      "Unavailable": "The question could not be shown. Close it and ask again."
     },
     "Thinking": {
       "Thinking": "Thinking",
@@ -106,7 +121,7 @@
     "ContextMenu": "Context menu",
     "Archive": {
       "Banner": "Archive banner",
-      "Archived": "This chat session has been archived",
+      "Archived": "This chat is archived",
       "Restore": "Restore",
       "Restoring": "Restoring...",
       "RestoreFailed": "Restore Failed"
@@ -123,13 +138,24 @@
       "Copied": "Copied",
       "Save": "Save",
       "Cancel": "Cancel",
-      "CopyFailed": "Failed"
+      "CopyFailed": "Could not copy",
+      "EditHint": "Ctrl+Enter to send, Esc to cancel",
+      "SaveAndSend": "Send"
     },
     "Attachment": {
       "PreviewUnavailable": "Preview unavailable",
       "Remove": "Remove attachment",
       "InvalidFile": "Invalid file",
-      "SelectFiles": "Select files"
+      "SelectFiles": "Select files",
+      "ErrorType": "“{{name}}” cannot be attached: this file type is not supported",
+      "ErrorSize": "“{{name}}” is larger than {{max}} MB",
+      "ErrorCount": "You can attach up to {{max}} files",
+      "ErrorRead": "Could not read “{{name}}”",
+      "View": "Open {{name}}",
+      "RemoveNamed": "Remove {{name}}",
+      "Empty": "No files attached",
+      "Count": "{{count}} files",
+      "More": "{{count}} more"
     },
     "Image": {
       "Close": "Close",
@@ -139,7 +165,8 @@
       "Next": "Next image",
       "ZoomOut": "Zoom out",
       "ZoomIn": "Zoom in",
-      "ResetZoom": "Reset zoom"
+      "ResetZoom": "Reset zoom",
+      "RotateRight": "Rotate"
     },
     "Sources": {
       "Source": "source",
@@ -158,11 +185,12 @@
       "ExportUnavailable": "Export is unavailable",
       "NoRows": "No rows to display.",
       "Showing": "Showing {{from}}-{{to}} of {{total}}",
-      "RowsLabel": "Rows",
+      "RowsLabel": "Rows per page",
       "Prev": "Prev",
       "Next": "Next",
-      "PageOf": "Page {{page}} / {{total}}",
-      "TruncatedNotice": "This table is truncated by the tool response limit. Refine the SQL query or export for a fuller dataset."
+      "PageOf": "{{page}} of {{total}}",
+      "TruncatedNotice": "Only part of the rows is shown. Narrow the question or export the table.",
+      "RowCount": "{{count}} rows"
     },
     "DataTable": {
       "Search": "Search...",
@@ -175,13 +203,13 @@
       "SummarizeColumn": "Summarize column",
       "UniqueValues": "Show unique values",
       "HideColumn": "Hide column",
-      "ToggleColumns": "Toggle columns",
+      "ToggleColumns": "Choose columns",
       "Columns": "Columns",
       "ShowAllColumns": "Show all columns",
       "StatsSum": "Sum",
-      "StatsAvg": "Avg",
-      "StatsMin": "Min",
-      "StatsMax": "Max",
+      "StatsAvg": "Average",
+      "StatsMin": "Minimum",
+      "StatsMax": "Maximum",
       "Prompt": {
         "SummarizeColumn": "Summarize the \"{{column}}\" column from the query results",
         "UniqueValues": "List unique values in the \"{{column}}\" column from the query results"
@@ -191,13 +219,17 @@
       "SortedBy": "Sorted by: {{column}}",
       "ClearSort": "Clear sort",
       "Copy": "Copy",
-      "CopyTable": "Copy table to clipboard",
+      "CopyTable": "Copy table",
       "TableCopied": "Table copied to clipboard",
       "FirstPage": "First page",
       "LastPage": "Last page",
-      "SummaryRow": "Summary",
+      "SummaryRow": "Totals",
       "Expand": "Expand",
-      "Collapse": "Collapse"
+      "Collapse": "Collapse",
+      "Yes": "Yes",
+      "No": "No",
+      "Pages": "Table pages",
+      "RowNumber": "#"
     },
     "Sidebar": {
       "ChatHistory": "Chat history",
@@ -240,7 +272,9 @@
       "Expand": "Expand",
       "NoChatsFound": "No results for \"{{query}}\"",
       "Settings": "Settings",
-      "MissingPermission": "Missing permission for BiChat"
+      "MissingPermission": "Missing permission for BiChat",
+      "SearchOlder": "Search older chats",
+      "ShowOlder": "Show older chats"
     },
     "Welcome": {
       "QuickStart": "Quick Start",
@@ -250,7 +284,9 @@
       "Prompt2Category": "Reports",
       "Prompt2Text": "Generate a report for the current period",
       "Prompt3Category": "Insights",
-      "Prompt3Text": "What trends can you identify in the data?"
+      "Prompt3Text": "What trends can you identify in the data?",
+      "Title": "How can I help?",
+      "Description": "Ask about your data in your own words."
     },
     "Common": {
       "Loading": "Loading...",
@@ -269,7 +305,9 @@
       "Confirm": "Confirm",
       "Undo": "Undo",
       "TryAgain": "Try Again",
-      "PleaseWait": "Please wait..."
+      "PleaseWait": "Please wait...",
+      "Dialog": "Dialog",
+      "Delete": "Delete"
     },
     "ScrollToBottom": {
       "NewMessages": "New messages"
@@ -291,11 +329,11 @@
       "MemberCount_other": "{{count}} members"
     },
     "Share": {
-      "Title": "Share",
+      "Title": "Chat access",
       "Button": "Share",
       "RoleLabel": "Role",
-      "RoleEditor": "Editor",
-      "RoleViewer": "Viewer",
+      "RoleEditor": "Can write",
+      "RoleViewer": "Can read",
       "RoleOwner": "Owner",
       "RoleReadOnly": "Read-only",
       "Members": "Members",
@@ -305,16 +343,17 @@
       "NoUsersAvailable": "No users available",
       "NoSearchResults": "No results found",
       "Add": "Add",
-      "Remove": "Remove",
-      "RemoveConfirmTitle": "Remove member",
-      "RemoveConfirmMessage": "Remove {{name}} from this session?",
+      "Remove": "Remove access",
+      "RemoveConfirmTitle": "Remove access?",
+      "RemoveConfirmMessage": "{{name}} will no longer see this chat.",
       "Unsupported": "Sharing is not available for this session",
       "LoadFailed": "Failed to load members",
       "MemberAdded": "Member added",
       "AddFailed": "Failed to add member",
       "UpdateFailed": "Failed to update role",
       "MemberRemoved": "Member removed",
-      "RemoveFailed": "Failed to remove member"
+      "RemoveFailed": "Failed to remove member",
+      "MembersCount": "{{count}} members"
     },
     "Archived": {
       "RestoreButton": "Restore",
@@ -345,7 +384,10 @@
       "NoActiveChatsInOrg": "No active chats in this organization",
       "ChatFound": "{{count}} chat found",
       "ChatsFound": "{{count}} chats found",
-      "NoChatsFromUser": "No chats from {{firstName}} {{lastName}}"
+      "NoChatsFromUser": "No chats from {{firstName}} {{lastName}}",
+      "UserFilter": "Employee",
+      "ClearUser": "Show chats of all employees",
+      "UnknownOwner": "Owner unknown"
     },
     "Artifacts": {
       "Title": "Artifacts",
@@ -363,13 +405,13 @@
       "Unsupported": "Artifacts panel is not available for this data source.",
       "Download": "Download",
       "OpenInNewTab": "Open in new tab",
-      "DownloadUnavailable": "Download URL is not available for this artifact.",
+      "DownloadUnavailable": "The file is no longer available",
       "ImageUnavailable": "Image URL is not available for this artifact.",
-      "ChartUnavailable": "Chart metadata is not in a renderable format.",
+      "ChartUnavailable": "The chart could not be drawn",
       "PreviewLoading": "Loading preview...",
       "PreviewUnavailable": "Preview is unavailable for this artifact.",
-      "PreviewNotSupported": "This file type cannot be previewed inline.",
-      "OfficePreviewUnavailable": "Office preview is unavailable. Open or download the file.",
+      "PreviewNotSupported": "No preview for this file type",
+      "OfficePreviewUnavailable": "Download the file to view it.",
       "TextPreviewFailed": "Failed to load text preview.",
       "TextPreviewTruncated": "Preview is truncated. Open the file to view full content.",
       "Rename": "Rename artifact",
@@ -384,7 +426,9 @@
       "GroupAttachments": "Attachments",
       "GroupOther": "Other",
       "EmptyHint": "Drag and drop files here or use the attach button",
-      "AttachFiles": "Attach files"
+      "AttachFiles": "Attach files",
+      "Untitled": "Untitled",
+      "UploadFailed": "Could not upload the files"
     },
     "Input": {
       "Placeholder": "Type your message...",
@@ -394,7 +438,7 @@
       "DropFiles": "Drop files here",
       "FilesAdded": "Files added",
       "DismissError": "Dismiss error",
-      "ShiftEnterHint": "Shift+Enter for new line",
+      "ShiftEnterHint": "Shift+Enter for a new line",
       "FileInput": "File input",
       "MessageInput": "Message input",
       "MessagesQueued": "{{count}} queued",
@@ -406,14 +450,22 @@
       "ReasoningEffortLow": "Low",
       "ReasoningEffortMedium": "Medium",
       "ReasoningEffortHigh": "High",
-      "ReasoningEffortXHigh": "Maximum"
+      "ReasoningEffortXHigh": "Maximum",
+      "RateLimited": "Too many messages in a row. Try again in {{seconds}} s.",
+      "TextRequired": "Add a question about the attached files",
+      "QueueHint": "The message will be sent after this answer",
+      "Stop": "Stop",
+      "AddToQueue": "Send after this answer",
+      "QueueTitle": "Next in line",
+      "Model": "Model"
     },
     "Assistant": {
       "Explanation": "Explanation"
     },
     "CodeOutput": {
       "Title": "Code Output",
-      "CodeOutput": "Code output"
+      "CodeOutput": "Code output",
+      "Failed": "The code did not finish"
     },
     "System": {
       "ConversationSummary": "Conversation Summary",
@@ -433,66 +485,76 @@
       "Confirm": "Confirm",
       "Submitting": "Submitting...",
       "ReviewTitle": "Review your answers",
-      "ReviewDescription": "Please review your answers before submitting",
-      "Skip": "Skip"
+      "ReviewDescription": "Check your answers before sending",
+      "Skip": "No answer",
+      "Step": "{{current}} of {{total}}"
     },
-  "StreamError": {
-    "Retry": "Retry",
-    "Regenerate": "Regenerate",
-    "Failed": {
-      "Title": "Could not get a response",
-      "Details": "Something went wrong while processing your request. Try again."
+    "StreamError": {
+      "Retry": "Retry",
+      "Regenerate": "Regenerate",
+      "Failed": {
+        "Title": "Could not get a response",
+        "Details": "Something went wrong while processing your request. Try again."
+      },
+      "AdminAction": "A system administrator must resolve this issue.",
+      "OpenBilling": "Open OpenAI billing",
+      "OpenAPIKeys": "Open API keys",
+      "OpenStatus": "Check OpenAI status",
+      "ProviderBalance": {
+        "Title": "OpenAI balance has run out",
+        "Details": "AI requests are temporarily unavailable because the OpenAI API account has no remaining balance."
+      },
+      "ProviderBilling": {
+        "Title": "OpenAI billing limit reached",
+        "Details": "The organization or project has reached an OpenAI spending or usage limit."
+      },
+      "ProviderAuth": {
+        "Title": "OpenAI credentials need attention",
+        "Details": "The API key, organization membership, or IP access configuration is invalid."
+      },
+      "ProviderAccess": {
+        "Title": "OpenAI access is restricted",
+        "Details": "The current account, network, or region is not permitted to make this request."
+      },
+      "ProviderRateLimit": {
+        "Title": "OpenAI is receiving too many requests",
+        "Details": "Wait briefly and try again. Repeated retries may make the delay longer."
+      },
+      "ProviderContextLimit": {
+        "Title": "The conversation is too large",
+        "Details": "Start a shorter conversation, remove large attachments, or compact the current context."
+      },
+      "ProviderRequest": {
+        "Title": "OpenAI request configuration is invalid",
+        "Details": "A system administrator must check the selected model and request configuration."
+      },
+      "ProviderConnection": {
+        "Title": "Could not reach OpenAI",
+        "Details": "The request timed out or the connection was interrupted. Try again."
+      },
+      "ProviderUnavailable": {
+        "Title": "OpenAI is temporarily unavailable",
+        "Details": "The provider could not complete the request. Try again shortly."
+      },
+      "ProviderIncomplete": {
+        "Title": "OpenAI returned an incomplete answer",
+        "Details": "The partial answer was preserved. Continue or retry to complete it."
+      },
+      "Unknown": {
+        "Title": "The answer was interrupted",
+        "Details": "Try again. If the error repeats, tell your administrator."
+      },
+      "TechnicalDetails": "Technical details"
     },
-    "AdminAction": "A system administrator must resolve this issue.",
-    "OpenBilling": "Open OpenAI billing",
-    "OpenAPIKeys": "Open API keys",
-    "OpenStatus": "Check OpenAI status",
-    "ProviderBalance": {
-      "Title": "OpenAI balance has run out",
-      "Details": "AI requests are temporarily unavailable because the OpenAI API account has no remaining balance."
-    },
-    "ProviderBilling": {
-      "Title": "OpenAI billing limit reached",
-      "Details": "The organization or project has reached an OpenAI spending or usage limit."
-    },
-    "ProviderAuth": {
-      "Title": "OpenAI credentials need attention",
-      "Details": "The API key, organization membership, or IP access configuration is invalid."
-    },
-    "ProviderAccess": {
-      "Title": "OpenAI access is restricted",
-      "Details": "The current account, network, or region is not permitted to make this request."
-    },
-    "ProviderRateLimit": {
-      "Title": "OpenAI is receiving too many requests",
-      "Details": "Wait briefly and try again. Repeated retries may make the delay longer."
-    },
-    "ProviderContextLimit": {
-      "Title": "The conversation is too large",
-      "Details": "Start a shorter conversation, remove large attachments, or compact the current context."
-    },
-    "ProviderRequest": {
-      "Title": "OpenAI request configuration is invalid",
-      "Details": "A system administrator must check the selected model and request configuration."
-    },
-    "ProviderConnection": {
-      "Title": "Could not reach OpenAI",
-      "Details": "The request timed out or the connection was interrupted. Try again."
-    },
-    "ProviderUnavailable": {
-      "Title": "OpenAI is temporarily unavailable",
-      "Details": "The provider could not complete the request. Try again shortly."
-    },
-    "ProviderIncomplete": {
-      "Title": "OpenAI returned an incomplete answer",
-      "Details": "The partial answer was preserved. Continue or retry to complete it."
-    }
-  },
     "Chart": {
       "NoData": "No data available",
       "Download": "Download chart",
       "DownloadPNG": "Download PNG",
-      "Exporting": "Exporting..."
+      "Exporting": "Exporting...",
+      "Title": "Chart",
+      "Other": "Other",
+      "ShowTable": "Show as a table",
+      "ShowChart": "Show as a chart"
     },
     "Alert": {
       "Retry": "Retry"
@@ -530,6 +592,11 @@
       "MinutesAgo": "{{count}}m ago",
       "HoursAgo": "{{count}}h ago",
       "DaysAgo": "{{count}}d ago"
+    },
+    "Activity": {
+      "Failed": "failed",
+      "Completed": "done",
+      "InProgress": "in progress"
     }
   }
 }

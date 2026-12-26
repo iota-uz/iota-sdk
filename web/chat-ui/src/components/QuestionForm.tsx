@@ -1,145 +1,76 @@
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
-/**
- * QuestionForm Component
- * Multi-step modal wizard for answering pending questions
- * Includes question steps and confirmation step with progress indicator
- * Supports custom "Other" text input for all questions
- */
+/** The assistant's questions in a dialog, with a review step before sending. */
+import { Show, createSignal } from 'solid-js';
 import { X } from '../icons';
-import { type PendingQuestion, type QuestionAnswers, type QuestionAnswerData } from '../types';
+import { type PendingQuestion, type QuestionAnswers } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
+import { errorCauseText } from '../utils/errorDisplay';
+import { canLeaveQuestion } from '../utils/questionFormUtils';
 import QuestionStep from './QuestionStep';
 import ConfirmationStep from './ConfirmationStep';
-import { LoadingSpinner } from './LoadingSpinner';
-import { isQuestionAnswered, validateAnswers } from '../utils/questionFormUtils';
+import { InlineDialog, InlineDialogBackdrop, InlineDialogPanel, InlineDialogTitle } from './InlineDialog';
 interface QuestionFormProps {
     pendingQuestion: PendingQuestion;
     sessionId: string;
     onSubmit: (answers: QuestionAnswers) => Promise<void>;
     onCancel: () => void;
 }
-export default function QuestionForm(solidProps1: QuestionFormProps) {
-    const solidState2 = useTranslation();
-    const [currentStep, setCurrentStep] = createSignal(0);
+export default function QuestionForm(props: QuestionFormProps) {
+    const { t } = useTranslation();
+    const [step, setStep] = createSignal(0);
     const [answers, setAnswers] = createSignal<QuestionAnswers>({});
-    const [isSubmitting, setIsSubmitting] = createSignal(false);
+    const [submitting, setSubmitting] = createSignal(false);
     const [error, setError] = createSignal<string | null>(null);
-    const questions = solidProps1.pendingQuestion.questions;
-    const isConfirmationStep = createMemo(() => currentStep() === questions.length);
-    const isFirstStep = createMemo(() => currentStep() === 0);
-    const isLastStep = createMemo(() => currentStep() === questions.length - 1);
-    // Check if current question is answered
-    const currentQuestionAnswered = createMemo(() => isConfirmationStep() ||
-        (questions[currentStep()]?.id &&
-            isQuestionAnswered(answers()[questions[currentStep()].id])));
-    const handleAnswer = (answerData: QuestionAnswerData) => {
-        const currentQuestion = questions[currentStep()];
-        if (currentQuestion) {
-            setAnswers((prev) => ({
-                ...prev,
-                [currentQuestion.id]: answerData,
-            }));
-        }
+    const questions = () => props.pendingQuestion.questions;
+    const reviewing = () => step() >= questions().length;
+    const cancel = () => {
+        if (!submitting())
+            props.onCancel();
     };
-    const handleNext = () => {
-        if (!currentQuestionAnswered()) {
+    const next = async (event: Event) => {
+        event.preventDefault();
+        if (submitting())
+            return;
+        if (!reviewing()) {
+            if (canLeaveQuestion(questions()[step()], answers()))
+                setStep(step() + 1);
             return;
         }
-        if (isLastStep()) {
-            setCurrentStep(isConfirmationStep() ? currentStep() : currentStep() + 1);
-        }
-        else {
-            setCurrentStep(currentStep() + 1);
-        }
-    };
-    const handleBack = () => {
-        if (currentStep() > 0) {
-            setCurrentStep(currentStep() - 1);
-        }
-    };
-    const handleSubmitAnswers = async () => {
-        const validationError = validateAnswers(questions, answers(), solidState2.t);
-        if (validationError) {
-            setError(validationError);
-            return;
-        }
-        setIsSubmitting(true);
+        setSubmitting(true);
         setError(null);
         try {
-            await solidProps1.onSubmit?.(answers());
+            await props.onSubmit(answers());
         }
-        catch (err) {
-            const errorMessage = err instanceof Error ? err.message : solidState2.t('BiChat.Error.Generic');
-            setError(errorMessage);
-            setIsSubmitting(false);
+        catch (cause) {
+            setError(errorCauseText(cause, t, t('BiChat.InlineQuestion.SubmitFailed')));
+        }
+        finally {
+            setSubmitting(false);
         }
     };
-    // Calculate progress text
-    const totalSteps = questions.length + 1;
-    const progressText = createMemo(() => isConfirmationStep() ? solidState2.t('BiChat.QuestionForm.Step', { current: totalSteps, total: totalSteps })
-        : solidState2.t('BiChat.QuestionForm.Step', { current: currentStep() + 1, total: totalSteps }));
-    return (<div class="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
-      {/* Modal Container */}
-      <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-        {/* Header */}
-        <div class="border-b border-gray-200 dark:border-gray-700 p-6">
-          <div class="flex items-center justify-between mb-4">
-            <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
-              {solidState2.t('BiChat.QuestionForm.Title')}
-            </h2>
-            <button onClick={solidProps1.onCancel} disabled={isSubmitting()} class="cursor-pointer text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 disabled:opacity-50" aria-label={solidState2.t('BiChat.Common.Close')}>
-              <X className="w-6 h-6"/>
-            </button>
-          </div>
-
-          {/* Progress Indicator */}
-          <div class="text-sm text-gray-600 dark:text-gray-400">
-            {progressText()}
-          </div>
-
-          {/* Progress Bar */}
-          <div class="mt-3 h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-            <div class="h-full bg-primary-600 transition-all duration-300" style={{
-            "width": `${((currentStep() + 1) / totalSteps) * 100}%`
-        }}/>
-          </div>
-        </div>
-
-        {/* Content */}
-        <div class="p-6">
-          {error() && (<div class="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
-              <p class="text-red-700 dark:text-red-400 text-sm">{error()}</p>
-            </div>)}
-
-          {isConfirmationStep() ? (<ConfirmationStep questions={questions} answers={answers()}/>) : (<QuestionStep question={questions[currentStep()]!} selectedAnswers={answers()} onAnswer={handleAnswer}/>)}
-        </div>
-
-        {/* Footer */}
-        <div class="border-t border-gray-200 dark:border-gray-700 p-6 flex gap-3 justify-between">
-          {/* Back Button */}
-          {!isFirstStep() && (<button onClick={handleBack} disabled={isSubmitting()} class="cursor-pointer px-6 py-2 text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors">
-              {solidState2.t('BiChat.QuestionForm.Back')}
-            </button>)}
-
-          <div class="flex-1"/>
-
-          {isConfirmationStep() ? (<>
-              {/* Cancel Button */}
-              <button onClick={solidProps1.onCancel} disabled={isSubmitting()} class="cursor-pointer px-6 py-2 text-gray-700 dark:text-gray-300 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 font-medium transition-colors">
-                {solidState2.t('BiChat.Message.Cancel')}
+    return (<InlineDialog open onClose={cancel} label={t('BiChat.QuestionForm.Title')}>
+      <InlineDialogBackdrop class="bichat-backdrop fixed inset-0"/>
+      <div class="fixed inset-0 flex items-center justify-center p-4">
+        <InlineDialogPanel class="bichat-dialog flex max-h-full w-full max-w-lg flex-col overflow-hidden">
+          <form onSubmit={(event) => void next(event)} class="flex min-h-0 flex-col">
+            <div class="flex items-start gap-3 pb-3 pl-5 pr-3 pt-4">
+              <div class="min-w-0 flex-1">
+                <InlineDialogTitle class="bichat-dialog-title">{t('BiChat.QuestionForm.Title')}</InlineDialogTitle>
+                <p class="bichat-meta m-0" aria-live="polite">{t('BiChat.QuestionForm.Step', { current: step() + 1, total: questions().length + 1 })}</p>
+              </div>
+              <button type="button" onClick={cancel} disabled={submitting()} class="bichat-icon-btn" aria-label={t('BiChat.Common.Close')} title={t('BiChat.Common.Close')}><X size={18}/></button>
+            </div>
+            <div class="min-h-0 flex-1 overflow-y-auto px-5 py-1">
+              <Show when={!reviewing() && questions()[step()]} keyed fallback={<ConfirmationStep questions={questions()} answers={answers()}/>}>{(question) => <QuestionStep question={question} selectedAnswers={answers()} onAnswer={(answer) => setAnswers({ ...answers(), [question.id]: answer })}/>}</Show>
+              <Show when={error()}><p class="bichat-note m-0 mt-3" role="alert"><span class="bichat-dot bichat-dot--error" aria-hidden="true"/>{error()}</p></Show>
+            </div>
+            <div class="flex justify-end gap-2 px-5 pb-5 pt-4">
+              <Show when={step() > 0}><button type="button" onClick={() => setStep(step() - 1)} disabled={submitting()} class="bichat-btn bichat-btn--quiet">{t('BiChat.QuestionForm.Back')}</button></Show>
+              <button type="submit" disabled={submitting() || (!reviewing() && !canLeaveQuestion(questions()[step()], answers()))} class="bichat-btn bichat-btn--primary">
+                {submitting() ? t('BiChat.QuestionForm.Submitting') : reviewing() ? t('BiChat.QuestionForm.Confirm') : t('BiChat.QuestionForm.Next')}
               </button>
-
-              {/* Submit Button */}
-              <button onClick={handleSubmitAnswers} disabled={isSubmitting()} class="cursor-pointer px-6 py-2 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors flex items-center gap-2">
-                {isSubmitting() && <LoadingSpinner size="sm"/>}
-                {isSubmitting() ? solidState2.t('BiChat.QuestionForm.Submitting') : solidState2.t('BiChat.QuestionForm.Confirm')}
-              </button>
-            </>) : (
-        /* Next Button */
-        <button onClick={handleNext} disabled={!currentQuestionAnswered() || isSubmitting()} class="cursor-pointer px-6 py-2 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors">
-              {solidState2.t('BiChat.QuestionForm.Next')}
-            </button>)}
-        </div>
+            </div>
+          </form>
+        </InlineDialogPanel>
       </div>
-    </div>);
+    </InlineDialog>);
 }

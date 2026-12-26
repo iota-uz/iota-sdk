@@ -24,7 +24,18 @@
       "Generic": "发生错误",
       "Label": "错误",
       "SomethingWentWrong": "出了点问题",
-      "UnexpectedError": "发生意外错误。请重试。"
+      "UnexpectedError": "发生意外错误。请重试。",
+      "Offline": "没有网络连接。请检查网络后重试。",
+      "Timeout": "服务器响应超时。请重试。",
+      "Aborted": "请求已取消。",
+      "Forbidden": "您没有执行此操作的权限。",
+      "NotFound": "未找到，可能已被删除。",
+      "PayloadTooLarge": "文件过大。请移除部分文件后重新发送。",
+      "InvalidRequest": "请求未被接受。请刷新页面后重试。",
+      "TooManyRequests": "请求过多。请稍后重试。",
+      "Server": "服务器错误。请稍后重试。",
+      "Network": "无法连接服务器。请检查网络后重试。",
+      "SessionLoadFailed": "无法打开对话"
     },
     "Retry": {
       "Title": "重试",
@@ -52,7 +63,7 @@
       "CompactedSummary": "压缩摘要"
     },
     "InlineQuestion": {
-      "InputNeeded": "需要输入",
+      "InputNeeded": "需要您确认",
       "WaitingForDetails": "正在等待助手的提问详情...",
       "AnswerSubmitted": "答案已提交",
       "DismissalSubmitted": "已关闭该请求",
@@ -60,9 +71,13 @@
       "Next": "下一步",
       "Back": "返回",
       "OtherOption": "其他",
-      "TypeYourAnswer": "输入您的答案...",
-      "SelectAllThatApply": "选择所有适用项",
-      "Dismiss": "关闭"
+      "TypeYourAnswer": "输入您的回答",
+      "SelectAllThatApply": "可多选",
+      "Dismiss": "关闭",
+      "SubmitFailed": "无法发送回答",
+      "DismissFailed": "无法关闭问题",
+      "RetryHint": "回答未被接受。请检查后重新发送。",
+      "Unavailable": "无法显示问题。请关闭后重新提问。"
     },
     "Thinking": {
       "Thinking": "思考中",
@@ -123,13 +138,24 @@
       "Copied": "已复制",
       "Save": "保存",
       "Cancel": "取消",
-      "CopyFailed": "失败"
+      "CopyFailed": "复制失败",
+      "EditHint": "Ctrl+Enter 发送，Esc 取消",
+      "SaveAndSend": "发送"
     },
     "Attachment": {
       "PreviewUnavailable": "预览不可用",
       "Remove": "移除附件",
       "InvalidFile": "无效文件",
-      "SelectFiles": "选择文件"
+      "SelectFiles": "选择文件",
+      "ErrorType": "无法附加“{{name}}”：不支持该文件类型",
+      "ErrorSize": "“{{name}}”超过 {{max}} MB",
+      "ErrorCount": "最多可附加 {{max}} 个文件",
+      "ErrorRead": "无法读取“{{name}}”",
+      "View": "打开 {{name}}",
+      "RemoveNamed": "移除 {{name}}",
+      "Empty": "没有文件",
+      "Count": "{{count}} 个文件",
+      "More": "还有 {{count}} 个"
     },
     "Image": {
       "Close": "关闭",
@@ -139,7 +165,8 @@
       "Next": "下一张图片",
       "ZoomOut": "缩小",
       "ZoomIn": "放大",
-      "ResetZoom": "重置缩放"
+      "ResetZoom": "重置缩放",
+      "RotateRight": "旋转"
     },
     "Sources": {
       "Source": "来源",
@@ -158,11 +185,12 @@
       "ExportUnavailable": "无法导出",
       "NoRows": "没有可显示的行。",
       "Showing": "显示 {{from}}–{{to}}，共 {{total}} 条",
-      "RowsLabel": "行",
+      "RowsLabel": "每页行数",
       "Prev": "上一页",
       "Next": "下一页",
-      "PageOf": "第 {{page}} 页，共 {{total}} 页",
-      "TruncatedNotice": "此表因工具响应限制而被截断。请优化 SQL 查询或导出以获取完整数据集。"
+      "PageOf": "{{page}} / {{total}}",
+      "TruncatedNotice": "仅显示部分行。请细化问题或导出表格。",
+      "RowCount": "{{count}} 行"
     },
     "DataTable": {
       "Search": "搜索...",
@@ -175,7 +203,7 @@
       "SummarizeColumn": "汇总列",
       "UniqueValues": "显示唯一值",
       "HideColumn": "隐藏列",
-      "ToggleColumns": "切换列",
+      "ToggleColumns": "选择列",
       "Columns": "列",
       "ShowAllColumns": "显示所有列",
       "StatsSum": "总和",
@@ -191,13 +219,17 @@
       "SortedBy": "排序: {{column}}",
       "ClearSort": "清除排序",
       "Copy": "复制",
-      "CopyTable": "复制表格到剪贴板",
+      "CopyTable": "复制表格",
       "TableCopied": "表格已复制到剪贴板",
       "FirstPage": "第一页",
       "LastPage": "最后一页",
       "SummaryRow": "汇总",
       "Expand": "展开",
-      "Collapse": "收起"
+      "Collapse": "收起",
+      "Yes": "是",
+      "No": "否",
+      "Pages": "表格分页",
+      "RowNumber": "#"
     },
     "Sidebar": {
       "ChatHistory": "聊天记录",
@@ -240,7 +272,9 @@
       "Expand": "展开",
       "NoChatsFound": "未找到\"{{query}}\"的结果",
       "Settings": "设置",
-      "MissingPermission": "缺少BiChat权限"
+      "MissingPermission": "缺少BiChat权限",
+      "SearchOlder": "搜索更早的对话",
+      "ShowOlder": "显示更早的对话"
     },
     "Welcome": {
       "QuickStart": "快速入门",
@@ -250,7 +284,9 @@
       "Prompt2Category": "报告",
       "Prompt2Text": "生成当前期间的报告",
       "Prompt3Category": "洞察",
-      "Prompt3Text": "您能在数据中识别哪些趋势？"
+      "Prompt3Text": "您能在数据中识别哪些趋势？",
+      "Title": "需要什么帮助？",
+      "Description": "用自己的话询问您的数据。"
     },
     "Common": {
       "Loading": "加载中...",
@@ -269,7 +305,9 @@
       "Confirm": "确认",
       "Undo": "撤销",
       "TryAgain": "重试",
-      "PleaseWait": "请稍候..."
+      "PleaseWait": "请稍候...",
+      "Dialog": "对话框",
+      "Delete": "删除"
     },
     "ScrollToBottom": {
       "NewMessages": "新消息"
@@ -287,11 +325,11 @@
       "MemberCount": "{{count}} 位成员"
     },
     "Share": {
-      "Title": "分享",
+      "Title": "对话访问权限",
       "Button": "分享",
       "RoleLabel": "角色",
-      "RoleEditor": "编辑者",
-      "RoleViewer": "查看者",
+      "RoleEditor": "可编辑",
+      "RoleViewer": "可查看",
       "RoleOwner": "所有者",
       "RoleReadOnly": "只读",
       "Members": "成员",
@@ -301,16 +339,17 @@
       "NoUsersAvailable": "没有可用用户",
       "NoSearchResults": "未找到结果",
       "Add": "添加",
-      "Remove": "移除",
-      "RemoveConfirmTitle": "移除成员",
-      "RemoveConfirmMessage": "确定要将 {{name}} 从此会话中移除吗？",
+      "Remove": "移除权限",
+      "RemoveConfirmTitle": "移除权限？",
+      "RemoveConfirmMessage": "{{name}} 将无法再查看此对话。",
       "Unsupported": "此会话不支持分享功能",
       "LoadFailed": "加载成员失败",
       "MemberAdded": "成员已添加",
       "AddFailed": "添加成员失败",
       "UpdateFailed": "更新角色失败",
       "MemberRemoved": "成员已移除",
-      "RemoveFailed": "移除成员失败"
+      "RemoveFailed": "移除成员失败",
+      "MembersCount": "{{count}} 位成员"
     },
     "Archived": {
       "RestoreButton": "恢复",
@@ -341,7 +380,10 @@
       "NoActiveChatsInOrg": "此组织无活跃聊天",
       "ChatFound": "找到 {{count}} 个聊天",
       "ChatsFound": "找到 {{count}} 个聊天",
-      "NoChatsFromUser": "没有来自 {{firstName}} {{lastName}} 的聊天"
+      "NoChatsFromUser": "没有来自 {{firstName}} {{lastName}} 的聊天",
+      "UserFilter": "员工",
+      "ClearUser": "显示所有员工的对话",
+      "UnknownOwner": "所有者未知"
     },
     "Artifacts": {
       "Title": "工件",
@@ -359,13 +401,13 @@
       "Unsupported": "此数据源不支持工件面板。",
       "Download": "下载",
       "OpenInNewTab": "在新标签页打开",
-      "DownloadUnavailable": "下载URL不可用。",
+      "DownloadUnavailable": "文件已不可用",
       "ImageUnavailable": "图片URL不可用。",
-      "ChartUnavailable": "图表元数据格式不可渲染。",
+      "ChartUnavailable": "无法绘制图表",
       "PreviewLoading": "加载预览...",
       "PreviewUnavailable": "预览不可用。",
-      "PreviewNotSupported": "此文件类型无法内联预览。",
-      "OfficePreviewUnavailable": "Office预览不可用。请打开或下载文件。",
+      "PreviewNotSupported": "此文件类型不支持预览",
+      "OfficePreviewUnavailable": "请下载文件后查看。",
       "TextPreviewFailed": "加载文本预览失败。",
       "TextPreviewTruncated": "预览已截断。打开文件查看完整内容。",
       "Rename": "重命名工件",
@@ -380,7 +422,9 @@
       "GroupAttachments": "附件",
       "GroupOther": "其他",
       "EmptyHint": "将文件拖放到此处或使用附加按钮",
-      "AttachFiles": "附加文件"
+      "AttachFiles": "附加文件",
+      "Untitled": "未命名",
+      "UploadFailed": "无法上传文件"
     },
     "Input": {
       "Placeholder": "输入您的消息...",
@@ -390,7 +434,7 @@
       "DropFiles": "将文件拖放到这里",
       "FilesAdded": "文件已添加",
       "DismissError": "关闭错误",
-      "ShiftEnterHint": "Shift+Enter换行",
+      "ShiftEnterHint": "Shift+Enter 换行",
       "FileInput": "文件输入",
       "MessageInput": "消息输入",
       "MessagesQueued": "{{count}}条排队中",
@@ -402,14 +446,22 @@
       "ReasoningEffortLow": "低",
       "ReasoningEffortMedium": "中等",
       "ReasoningEffortHigh": "高",
-      "ReasoningEffortXHigh": "最高"
+      "ReasoningEffortXHigh": "最高",
+      "RateLimited": "消息发送过于频繁。请在 {{seconds}} 秒后重试。",
+      "TextRequired": "请说明如何处理这些文件",
+      "QueueHint": "消息将在本次回答后发送",
+      "Stop": "停止",
+      "AddToQueue": "在本次回答后发送",
+      "QueueTitle": "排队消息",
+      "Model": "模型"
     },
     "Assistant": {
       "Explanation": "解释"
     },
     "CodeOutput": {
       "Title": "代码输出",
-      "CodeOutput": "代码输出"
+      "CodeOutput": "代码输出",
+      "Failed": "代码执行失败"
     },
     "System": {
       "ConversationSummary": "对话摘要",
@@ -429,8 +481,9 @@
       "Confirm": "确认",
       "Submitting": "提交中...",
       "ReviewTitle": "检查您的答案",
-      "ReviewDescription": "提交前请检查您的答案",
-      "Skip": "跳过"
+      "ReviewDescription": "发送前请检查回答",
+      "Skip": "未回答",
+      "Step": "{{current}} / {{total}}"
     },
     "StreamError": {
       "Retry": "重试",
@@ -438,13 +491,66 @@
       "Failed": {
         "Title": "无法获取回复",
         "Details": "处理请求时出错。请重试。"
+      },
+      "Unknown": {
+        "Title": "回答已中断",
+        "Details": "请重试。如果仍然出错，请联系管理员。"
+      },
+      "TechnicalDetails": "技术详情",
+      "AdminAction": "此问题需要系统管理员处理。",
+      "OpenBilling": "打开 OpenAI 账单",
+      "OpenAPIKeys": "打开 API 密钥",
+      "OpenStatus": "查看 OpenAI 状态",
+      "ProviderBalance": {
+        "Title": "OpenAI 余额已用完",
+        "Details": "OpenAI API 账户没有余额，AI 请求暂时不可用。"
+      },
+      "ProviderBilling": {
+        "Title": "已达到 OpenAI 账单上限",
+        "Details": "组织或项目已达到 OpenAI 的消费或用量上限。"
+      },
+      "ProviderAuth": {
+        "Title": "OpenAI 凭据需要检查",
+        "Details": "API 密钥、组织成员资格或 IP 访问配置无效。"
+      },
+      "ProviderAccess": {
+        "Title": "OpenAI 访问受限",
+        "Details": "当前账户、网络或地区无权发出此请求。"
+      },
+      "ProviderRateLimit": {
+        "Title": "OpenAI 收到的请求过多",
+        "Details": "请稍等片刻后重试。反复重试可能会延长等待时间。"
+      },
+      "ProviderContextLimit": {
+        "Title": "对话过长",
+        "Details": "请开始较短的对话，移除较大的附件，或压缩当前上下文。"
+      },
+      "ProviderRequest": {
+        "Title": "OpenAI 请求配置无效",
+        "Details": "系统管理员需要检查所选模型和请求配置。"
+      },
+      "ProviderConnection": {
+        "Title": "无法连接 OpenAI",
+        "Details": "请求超时或连接中断。请重试。"
+      },
+      "ProviderUnavailable": {
+        "Title": "OpenAI 暂时不可用",
+        "Details": "服务商未能完成请求。请稍后重试。"
+      },
+      "ProviderIncomplete": {
+        "Title": "OpenAI 返回了不完整的回答",
+        "Details": "已保留部分回答。请继续或重试以完成。"
       }
     },
     "Chart": {
       "NoData": "无可用数据",
       "Download": "下载图表",
       "DownloadPNG": "下载PNG",
-      "Exporting": "导出中..."
+      "Exporting": "导出中...",
+      "Title": "图表",
+      "Other": "其他",
+      "ShowTable": "以表格显示",
+      "ShowChart": "以图表显示"
     },
     "Alert": {
       "Retry": "重试"
@@ -482,6 +588,11 @@
       "MinutesAgo": "{{count}}分钟前",
       "HoursAgo": "{{count}}小时前",
       "DaysAgo": "{{count}}天前"
+    },
+    "Activity": {
+      "Failed": "失败",
+      "Completed": "完成",
+      "InProgress": "进行中"
     }
   }
 }

@@ -59,8 +59,9 @@ function toChartSeriesFromApex(value: unknown): ChartSeries[] | null {
                 data.push(point);
                 continue;
             }
-            if (isRecord(point) && typeof point.y === 'number' && Number.isFinite(point.y)) {
-                data.push(point.y);
+            const y = isRecord(point) ? point.y : Array.isArray(point) ? point[1] : undefined;
+            if (typeof y === 'number' && Number.isFinite(y)) {
+                data.push(y);
                 continue;
             }
             return null;
@@ -73,6 +74,15 @@ function toChartSeriesFromApex(value: unknown): ChartSeries[] | null {
         result.push({ name, data });
     }
     return result.length > 0 ? result : null;
+}
+/** Category labels carried by the points themselves: `{x, y}` or `[x, y]`. */
+function labelsFromPoints(series: unknown, datetime: boolean): string[] | undefined {
+    const points = Array.isArray(series) && isRecord(series[0]) && Array.isArray(series[0].data) ? series[0].data : [];
+    const labels = points.map((point) => isRecord(point) ? point.x : Array.isArray(point) ? point[0] : undefined);
+    if (labels.length === 0 || labels.some((label) => typeof label !== 'string' && typeof label !== 'number')) {
+        return undefined;
+    }
+    return labels.map((label) => datetime && typeof label === 'number' ? new Date(label).toISOString().slice(0, 10) : String(label));
 }
 function normalizeChartType(value: unknown): ChartData['chartType'] | null {
     if (typeof value !== 'string') {
@@ -129,7 +139,8 @@ function parseApexChartDataFromSpec(spec: Record<string, unknown>, fallbackTitle
         return null;
     }
     const labels = toStringArray(options.labels) ||
-        (isRecord(options.xaxis) ? toStringArray(options.xaxis.categories) : undefined);
+        (isRecord(options.xaxis) ? toStringArray(options.xaxis.categories) : undefined) ||
+        labelsFromPoints(seriesRaw, isRecord(options.xaxis) && options.xaxis.type === 'datetime');
     const colors = toStringArray(options.colors);
     const height = chart && typeof chart.height === 'number' && Number.isFinite(chart.height)
         ? chart.height

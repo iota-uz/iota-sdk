@@ -2,6 +2,7 @@
  * File Utilities
  * Validation, conversion, and formatting for file attachments
  */
+import { formatBytes } from './format';
 const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20MB
 const ALLOWED_MIME_TYPES = new Set<string>([
     'image/jpeg',
@@ -52,6 +53,23 @@ export const ATTACHMENT_ACCEPT_ATTRIBUTE = Array.from(ALLOWED_EXTENSIONS).join('
 export function isImageMimeType(mimeType: string): boolean {
     return mimeType.toLowerCase().startsWith('image/');
 }
+export type AttachmentErrorCode = 'type' | 'size' | 'count' | 'read';
+/** Carries a code so the interface can show its own localized text instead of `message`. */
+export class AttachmentError extends Error {
+    constructor(readonly code: AttachmentErrorCode, message: string, readonly params: Record<string, string | number> = {}) {
+        super(message);
+        this.name = 'AttachmentError';
+    }
+}
+const ATTACHMENT_ERROR_KEYS: Record<AttachmentErrorCode, string> = {
+    type: 'BiChat.Attachment.ErrorType',
+    size: 'BiChat.Attachment.ErrorSize',
+    count: 'BiChat.Attachment.ErrorCount',
+    read: 'BiChat.Attachment.ErrorRead',
+};
+export function attachmentErrorText(error: unknown, t: (key: string, params?: Record<string, string | number>) => string): string {
+    return error instanceof AttachmentError ? t(ATTACHMENT_ERROR_KEYS[error.code], error.params) : t('BiChat.Attachment.InvalidFile');
+}
 /**
  * Validates a file against size and type constraints
  * @throws Error if validation fails
@@ -64,12 +82,12 @@ export function validateAttachmentFile(file: File, maxSizeBytes: number = MAX_FI
     const mimeAllowed = mimeType !== '' && ALLOWED_MIME_TYPES.has(mimeType);
     const extensionAllowed = extension !== '' && ALLOWED_EXTENSIONS.has(extension);
     if (!mimeAllowed && !extensionAllowed) {
-        throw new Error(`Invalid file type: ${mimeType || extension || 'unknown'}`);
+        throw new AttachmentError('type', `Invalid file type: ${mimeType || extension || 'unknown'}`, { name: fileName });
     }
     if (file.size > maxSizeBytes) {
         const sizeMB = (file.size / 1024 / 1024).toFixed(1);
         const maxSizeMB = (maxSizeBytes / 1024 / 1024).toFixed(0);
-        throw new Error(`File too large: ${sizeMB}MB exceeds ${maxSizeMB}MB limit`);
+        throw new AttachmentError('size', `File too large: ${sizeMB}MB exceeds ${maxSizeMB}MB limit`, { name: fileName, max: maxSizeMB });
     }
 }
 /**
@@ -78,7 +96,7 @@ export function validateAttachmentFile(file: File, maxSizeBytes: number = MAX_FI
 export function validateImageFile(file: File, maxSizeBytes: number = MAX_FILE_SIZE_BYTES): void {
     validateAttachmentFile(file, maxSizeBytes);
     if (!isImageMimeType(file.type)) {
-        throw new Error(`Invalid file type: ${file.type}. Only image files are allowed.`);
+        throw new AttachmentError('type', `Invalid file type: ${file.type}. Only image files are allowed.`, { name: file.name });
     }
 }
 /**
@@ -161,7 +179,7 @@ export async function convertToBase64(file: File): Promise<string> {
         }
         catch (err) {
             const details = err instanceof Error ? ` (${err.message})` : '';
-            throw new Error(`Failed to read file: ${file.name}${details}`);
+            throw new AttachmentError('read', `Failed to read file: ${file.name}${details}`, { name: file.name });
         }
     }
 }
@@ -171,17 +189,9 @@ export async function convertToBase64(file: File): Promise<string> {
 export function createDataUrl(base64: string, mimeType: string): string {
     return `data:${mimeType};base64,${base64}`;
 }
-/**
- * Formats file size in human-readable format
- */
-export function formatFileSize(bytes: number): string {
-    if (bytes < 1024) {
-        return `${bytes} B`;
-    }
-    if (bytes < 1024 * 1024) {
-        return `${(bytes / 1024).toFixed(1)} KB`;
-    }
-    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+/** Formats a file size in human-readable, locale-aware units. */
+export function formatFileSize(bytes: number, locale?: string): string {
+    return formatBytes(bytes, locale);
 }
 /**
  * Validates multiple files don't exceed count limit
@@ -190,17 +200,17 @@ export function formatFileSize(bytes: number): string {
 export function validateFileCount(currentCount: number, newCount: number, maxCount: number = 10): void {
     const total = currentCount + newCount;
     if (total > maxCount) {
-        throw new Error(`Cannot attach more than ${maxCount} files (attempting to add ${total})`);
+        throw new AttachmentError('count', `Cannot attach more than ${maxCount} files (attempting to add ${total})`, { max: maxCount });
     }
 }
 // ─── Shared file visual metadata ──────────────────────────────────────────────
-import { File, FileCode, FileCsv, FileDoc, FilePdf, FileText, FileXls, Image as ImageIcon, ChartBar, } from '../icons';
+import { File, FileCode, FileCsv, FileDoc, FilePdf, FileText, FileXls, Image as ImageIcon, ChartBar, Table as TableIcon, } from '../icons';
 export interface FileVisual {
     /** Phosphor icon component */
     icon: typeof File;
-    /** Tailwind text-color classes for the icon (light + dark) */
+    /** Class for the icon colour. The same for every type: the icon and label name the type. */
     iconColor: string;
-    /** Tailwind background classes for the icon container (light + dark) */
+    /** Class for the icon container background */
     bgColor: string;
     /** Short label (PDF, CSV, XLS, etc.) */
     label: string;
@@ -217,8 +227,8 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
     if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|bmp)$/.test(name)) {
         return {
             icon: ImageIcon,
-            iconColor: 'text-violet-600 dark:text-violet-400',
-            bgColor: 'bg-violet-100 dark:bg-violet-900/40',
+            iconColor: 'bichat-text-2',
+            bgColor: 'bichat-fill',
             label: 'IMG',
         };
     }
@@ -226,8 +236,8 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
     if (mime.includes('pdf') || name.endsWith('.pdf')) {
         return {
             icon: FilePdf,
-            iconColor: 'text-red-500 dark:text-red-400',
-            bgColor: 'bg-red-100 dark:bg-red-900/40',
+            iconColor: 'bichat-text-2',
+            bgColor: 'bichat-fill',
             label: 'PDF',
         };
     }
@@ -238,8 +248,8 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
         /\.xlsx?$/.test(name)) {
         return {
             icon: FileXls,
-            iconColor: 'text-emerald-600 dark:text-emerald-400',
-            bgColor: 'bg-emerald-100 dark:bg-emerald-900/40',
+            iconColor: 'bichat-text-2',
+            bgColor: 'bichat-fill',
             label: 'XLS',
         };
     }
@@ -247,8 +257,8 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
     if (mime.includes('csv') || mime.includes('tab-separated') || /\.(csv|tsv)$/.test(name)) {
         return {
             icon: FileCsv,
-            iconColor: 'text-emerald-600 dark:text-emerald-400',
-            bgColor: 'bg-emerald-100 dark:bg-emerald-900/40',
+            iconColor: 'bichat-text-2',
+            bgColor: 'bichat-fill',
             label: 'CSV',
         };
     }
@@ -256,8 +266,8 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
     if (mime.includes('wordprocessingml') || mime.includes('msword') || /\.docx?$/.test(name)) {
         return {
             icon: FileDoc,
-            iconColor: 'text-blue-600 dark:text-blue-400',
-            bgColor: 'bg-blue-100 dark:bg-blue-900/40',
+            iconColor: 'bichat-text-2',
+            bgColor: 'bichat-fill',
             label: 'DOC',
         };
     }
@@ -271,8 +281,8 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
                     : 'CODE';
         return {
             icon: FileCode,
-            iconColor: 'text-violet-500 dark:text-violet-400',
-            bgColor: 'bg-violet-100 dark:bg-violet-900/40',
+            iconColor: 'bichat-text-2',
+            bgColor: 'bichat-fill',
             label: l,
         };
     }
@@ -280,23 +290,30 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
     if (mime.startsWith('text/') || /\.(txt|md|log)$/.test(name)) {
         return {
             icon: FileText,
-            iconColor: 'text-gray-500 dark:text-gray-400',
-            bgColor: 'bg-gray-100 dark:bg-gray-800',
+            iconColor: 'bichat-text-2',
+            bgColor: 'bichat-fill',
             label: 'TEXT',
         };
     }
     // Fallback
     return {
         icon: File,
-        iconColor: 'text-gray-400 dark:text-gray-500',
-        bgColor: 'bg-gray-100 dark:bg-gray-800',
+        iconColor: 'bichat-text-2',
+        bgColor: 'bichat-fill',
         label: (mime.split('/')[1] || 'FILE').toUpperCase().slice(0, 4),
     };
 }
 /** Chart-specific visual (not mime-based, used for artifact type = 'chart') */
 export const CHART_VISUAL: FileVisual = {
     icon: ChartBar,
-    iconColor: 'text-indigo-600 dark:text-indigo-400',
-    bgColor: 'bg-indigo-100 dark:bg-indigo-900/40',
+    iconColor: 'bichat-text-2',
+    bgColor: 'bichat-fill',
     label: 'CHART',
+};
+/** Visual of a table artifact */
+export const TABLE_VISUAL: FileVisual = {
+    icon: TableIcon,
+    iconColor: 'bichat-text-2',
+    bgColor: 'bichat-fill',
+    label: 'TABLE',
 };

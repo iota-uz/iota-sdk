@@ -105,72 +105,49 @@ export function MCPApprovalCard(props: MCPApprovalCardProps) {
         )}
       </Match>
       <Match when={true}>
-        <section
-          class={`my-2 max-w-xl overflow-hidden rounded-xl border border-amber-200 bg-white shadow-sm dark:border-amber-900/60 dark:bg-gray-900 ${props.class ?? ''}`}
-          aria-label={t('approvalTitle')}
-          data-mcp-plan={props.plan.id}
-        >
-          <header class="flex items-center justify-between gap-2 border-b border-amber-100 bg-amber-50/70 px-3 py-2 dark:border-amber-900/40 dark:bg-amber-950/30">
-            <span class="text-xs font-medium uppercase tracking-wide text-amber-800 dark:text-amber-300">⚑ {t('approvalTitle')}</span>
-            <span class="text-xs text-gray-500 dark:text-gray-400">{count()}</span>
-          </header>
-          <div class="space-y-2 px-3 py-2.5">
-            <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{props.plan.title || props.plan.summary || count()}</p>
-            <Show when={props.plan.title && props.plan.summary}><p class="text-sm text-gray-600 dark:text-gray-400">{props.plan.summary}</p></Show>
+        <section class={`bichat-card my-2 max-w-xl ${props.class ?? ''}`} aria-label={t('approvalTitle')} data-mcp-plan={props.plan.id}>
+          <div class="space-y-1.5 px-4 pb-3 pt-3.5">
+            <p class="bichat-meta m-0 flex flex-wrap items-center gap-2">
+              <span class={`bichat-dot ${phase() === 'rejected' ? '' : 'bichat-dot--warning'}`} aria-hidden="true"/>
+              <span role={phase() === 'rejected' ? 'status' : undefined}>{phase() === 'rejected' ? t('rejected') : t('approvalTitle')}</span>
+              <span class="ml-auto">{count()}</span>
+            </p>
+            <h4 class="bichat-card-title">{props.plan.title || props.plan.summary || count()}</h4>
+            <Show when={props.plan.title && props.plan.summary}><p class="bichat-label bichat-text-2 m-0">{props.plan.summary}</p></Show>
             <Show when={props.plan.policy_reasons?.length}>
-              <ul class="space-y-0.5 text-xs text-amber-800 dark:text-amber-300"><For each={props.plan.policy_reasons}>{(r) => <li>• {r}</li>}</For></ul>
+              <ul class="bichat-label bichat-text m-0 list-disc space-y-0.5 pl-4"><For each={props.plan.policy_reasons}>{(r) => <li>{r}</li>}</For></ul>
             </Show>
-            <Show when={props.plan.client_name}><p class="text-xs text-gray-500 dark:text-gray-400">✦ {t('byAgent')} {props.plan.client_name}</p></Show>
-            <Show when={phase() === 'rejected'}><p role="status" class="text-sm font-medium text-gray-600 dark:text-gray-300">{t('rejected')}</p></Show>
-            <Show when={error()}><p role="alert" class="text-xs text-red-600 dark:text-red-400">{error()}</p></Show>
+            <Show when={props.plan.client_name}><p class="bichat-meta m-0">{t('byAgent')} {props.plan.client_name}</p></Show>
+            <Show when={error()}><p role="alert" class="bichat-note m-0"><span class="bichat-dot bichat-dot--error" aria-hidden="true"/>{error()}</p></Show>
             <Show when={noteOpen() && phase() !== 'rejected'}>
-              <label class="block space-y-1">
-                <span class="text-xs text-gray-600 dark:text-gray-400">{t('noteLabel')}</span>
-                <textarea
-                  class="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
-                  rows={2}
-                  maxLength={1000}
-                  value={note()}
-                  onInput={(e) => setNote(e.currentTarget.value)}
-                />
+              <label class="block space-y-1 pt-1">
+                <span class="bichat-label bichat-text-2">{t('noteLabel')}</span>
+                <textarea ref={(node) => queueMicrotask(() => node.focus())} class="bichat-input block" rows={2} maxLength={1000} value={note()} onInput={(e) => setNote(e.currentTarget.value)}/>
+              </label>
+            </Show>
+            <Show when={!noteOpen() && phase() !== 'rejected'}>
+              <label class="bichat-label bichat-text-2 inline-flex cursor-pointer items-center gap-2 pt-1">
+                <input type="checkbox" class="bichat-check" checked={remember()} disabled={busy()} onChange={(e) => setRemember(e.currentTarget.checked)}/>
+                {t('rememberDay')}
               </label>
             </Show>
           </div>
           <Show when={phase() !== 'rejected'}>
-            <footer class="flex flex-col gap-2 border-t border-gray-100 px-3 py-2 dark:border-gray-800 sm:flex-row sm:items-center sm:justify-between">
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <label class="inline-flex cursor-pointer items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400">
-                  <input type="checkbox" class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-gray-600" checked={remember()} disabled={busy()} onChange={(e) => setRemember(e.currentTarget.checked)} />
-                  {t('rememberDay')}
-                </label>
-                <a href={href()} class="text-xs text-primary-600 hover:underline dark:text-primary-400">{t('fullPlan')} →</a>
-              </div>
-              <div class="flex gap-2">
-                <Show
-                  when={noteOpen()}
-                  fallback={
-                    <button type="button" class="rounded-lg px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-60 dark:text-gray-300 dark:hover:bg-gray-800" disabled={busy()} onClick={() => setNoteOpen(true)}>
-                      {t('reject')}
-                    </button>
-                  }
-                >
-                  <button type="button" class="rounded-lg px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800" disabled={busy()} onClick={() => setNoteOpen(false)}>{t('cancel')}</button>
-                  <button type="button" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60" disabled={busy()} aria-busy={phase() === 'rejecting' || undefined} onClick={() => void reject()}>
-                    {t('sendReject')}
-                  </button>
-                </Show>
-                <Show when={!noteOpen()}>
-                  <button
-                    type="button"
-                    class="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50 disabled:opacity-60"
-                    disabled={busy()}
-                    aria-busy={phase() === 'applying' || undefined}
-                    onClick={() => void approve()}
-                  >
+            <footer class="bichat-line-subtle flex flex-wrap items-center gap-2 border-t px-4 py-2.5">
+              <a href={href()} class="bichat-link bichat-label mr-auto">{t('fullPlan')}</a>
+              <Show
+                when={noteOpen()}
+                fallback={<>
+                  <button type="button" class="bichat-btn" disabled={busy()} onClick={() => setNoteOpen(true)}>{t('reject')}</button>
+                  <button type="button" class="bichat-btn bichat-btn--primary" disabled={busy()} aria-busy={phase() === 'applying' || undefined} onClick={() => void approve()}>
+                    <Show when={phase() === 'applying'}><span class="bichat-spinner" aria-hidden="true"/></Show>
                     {phase() === 'applying' ? t('applying') : t('approve')}
                   </button>
-                </Show>
-              </div>
+                </>}
+              >
+                <button type="button" class="bichat-btn" disabled={busy()} onClick={() => setNoteOpen(false)}>{t('cancel')}</button>
+                <button type="button" class="bichat-btn bichat-btn--danger" disabled={busy()} aria-busy={phase() === 'rejecting' || undefined} onClick={() => void reject()}>{t('sendReject')}</button>
+              </Show>
             </footer>
           </Show>
         </section>

@@ -24,7 +24,18 @@
       "Generic": "Ocorreu um erro",
       "Label": "Erro",
       "SomethingWentWrong": "Algo deu errado",
-      "UnexpectedError": "Ocorreu um erro inesperado. Tente novamente."
+      "UnexpectedError": "Ocorreu um erro inesperado. Tente novamente.",
+      "Offline": "Sem conexão. Verifique a internet e tente novamente.",
+      "Timeout": "O servidor demorou para responder. Tente novamente.",
+      "Aborted": "A solicitação foi cancelada.",
+      "Forbidden": "Você não tem acesso a esta ação.",
+      "NotFound": "Não encontrado. Talvez tenha sido excluído.",
+      "PayloadTooLarge": "Os arquivos são grandes demais. Remova alguns e envie novamente.",
+      "InvalidRequest": "A solicitação não foi aceita. Recarregue a página e tente novamente.",
+      "TooManyRequests": "Muitas solicitações. Aguarde um pouco e tente novamente.",
+      "Server": "Erro no servidor. Tente novamente mais tarde.",
+      "Network": "Não foi possível acessar o servidor. Verifique a conexão e tente novamente.",
+      "SessionLoadFailed": "Não foi possível abrir o chat"
     },
     "Retry": {
       "Title": "Tentar novamente",
@@ -52,7 +63,7 @@
       "CompactedSummary": "Resumo compactado"
     },
     "InlineQuestion": {
-      "InputNeeded": "Entrada necessária",
+      "InputNeeded": "Uma pergunta para você",
       "WaitingForDetails": "Aguardando os detalhes da pergunta do assistente...",
       "AnswerSubmitted": "Resposta enviada",
       "DismissalSubmitted": "Solicitação fechada",
@@ -60,9 +71,13 @@
       "Next": "Avançar",
       "Back": "Voltar",
       "OtherOption": "Outro",
-      "TypeYourAnswer": "Digite sua resposta...",
-      "SelectAllThatApply": "Selecione todas as opções aplicáveis",
-      "Dismiss": "Fechar"
+      "TypeYourAnswer": "Sua própria resposta",
+      "SelectAllThatApply": "Você pode escolher várias",
+      "Dismiss": "Fechar",
+      "SubmitFailed": "Não foi possível enviar a resposta",
+      "DismissFailed": "Não foi possível fechar a pergunta",
+      "RetryHint": "A resposta não foi aceita. Verifique e envie novamente.",
+      "Unavailable": "Não foi possível mostrar a pergunta. Feche-a e pergunte novamente."
     },
     "Thinking": {
       "Thinking": "Pensando",
@@ -123,13 +138,24 @@
       "Copied": "Copiado",
       "Save": "Salvar",
       "Cancel": "Cancelar",
-      "CopyFailed": "Falhou"
+      "CopyFailed": "Não foi possível copiar",
+      "EditHint": "Ctrl+Enter para enviar, Esc para cancelar",
+      "SaveAndSend": "Enviar"
     },
     "Attachment": {
       "PreviewUnavailable": "Pré-visualização indisponível",
       "Remove": "Remover anexo",
       "InvalidFile": "Arquivo inválido",
-      "SelectFiles": "Selecionar arquivos"
+      "SelectFiles": "Selecionar arquivos",
+      "ErrorType": "Não é possível anexar “{{name}}”: tipo de arquivo não suportado",
+      "ErrorSize": "“{{name}}” tem mais de {{max}} MB",
+      "ErrorCount": "É possível anexar até {{max}} arquivos",
+      "ErrorRead": "Não foi possível ler “{{name}}”",
+      "View": "Abrir {{name}}",
+      "RemoveNamed": "Remover {{name}}",
+      "Empty": "Nenhum arquivo",
+      "Count": "{{count}} arquivos",
+      "More": "mais {{count}}"
     },
     "Image": {
       "Close": "Fechar",
@@ -139,7 +165,8 @@
       "Next": "Próxima imagem",
       "ZoomOut": "Diminuir zoom",
       "ZoomIn": "Aumentar zoom",
-      "ResetZoom": "Redefinir zoom"
+      "ResetZoom": "Redefinir zoom",
+      "RotateRight": "Girar"
     },
     "Sources": {
       "Source": "fonte",
@@ -158,11 +185,12 @@
       "ExportUnavailable": "Exportação indisponível",
       "NoRows": "Nenhuma linha para exibir.",
       "Showing": "Exibindo {{from}}–{{to}} de {{total}}",
-      "RowsLabel": "Linhas",
+      "RowsLabel": "Linhas por página",
       "Prev": "Anterior",
       "Next": "Próxima",
-      "PageOf": "Página {{page}} de {{total}}",
-      "TruncatedNotice": "Esta tabela foi truncada pelo limite de resposta da ferramenta. Refine a consulta SQL ou exporte para obter um conjunto de dados mais completo."
+      "PageOf": "{{page}} de {{total}}",
+      "TruncatedNotice": "Apenas parte das linhas é exibida. Refine a pergunta ou exporte a tabela.",
+      "RowCount": "{{count}} linhas"
     },
     "DataTable": {
       "Search": "Pesquisar...",
@@ -175,13 +203,13 @@
       "SummarizeColumn": "Resumir coluna",
       "UniqueValues": "Mostrar valores únicos",
       "HideColumn": "Ocultar coluna",
-      "ToggleColumns": "Alternar colunas",
+      "ToggleColumns": "Escolher colunas",
       "Columns": "Colunas",
       "ShowAllColumns": "Mostrar todas as colunas",
       "StatsSum": "Soma",
       "StatsAvg": "Média",
-      "StatsMin": "Mín",
-      "StatsMax": "Máx",
+      "StatsMin": "Mínimo",
+      "StatsMax": "Máximo",
       "Prompt": {
         "SummarizeColumn": "Resumir a coluna \"{{column}}\" dos resultados da consulta",
         "UniqueValues": "Listar valores únicos na coluna \"{{column}}\" dos resultados da consulta"
@@ -191,13 +219,17 @@
       "SortedBy": "Ordenado por: {{column}}",
       "ClearSort": "Limpar ordenação",
       "Copy": "Copiar",
-      "CopyTable": "Copiar tabela para a área de transferência",
+      "CopyTable": "Copiar tabela",
       "TableCopied": "Tabela copiada para a área de transferência",
       "FirstPage": "Primeira página",
       "LastPage": "Última página",
-      "SummaryRow": "Resumo",
+      "SummaryRow": "Totais",
       "Expand": "Expandir",
-      "Collapse": "Recolher"
+      "Collapse": "Recolher",
+      "Yes": "Sim",
+      "No": "Não",
+      "Pages": "Páginas da tabela",
+      "RowNumber": "Nº"
     },
     "Sidebar": {
       "ChatHistory": "Histórico de chats",
@@ -240,7 +272,9 @@
       "Expand": "Expandir",
       "NoChatsFound": "Nenhum resultado para \"{{query}}\"",
       "Settings": "Configurações",
-      "MissingPermission": "Permissão ausente para o BiChat"
+      "MissingPermission": "Permissão ausente para o BiChat",
+      "SearchOlder": "Buscar em chats mais antigos",
+      "ShowOlder": "Mostrar mais antigos"
     },
     "Welcome": {
       "QuickStart": "Início Rápido",
@@ -250,7 +284,9 @@
       "Prompt2Category": "Relatórios",
       "Prompt2Text": "Gere um relatório para o período atual",
       "Prompt3Category": "Insights",
-      "Prompt3Text": "Quais tendências você consegue identificar nos dados?"
+      "Prompt3Text": "Quais tendências você consegue identificar nos dados?",
+      "Title": "Como posso ajudar?",
+      "Description": "Pergunte sobre seus dados com suas palavras."
     },
     "Common": {
       "Loading": "Carregando...",
@@ -269,7 +305,9 @@
       "Confirm": "Confirmar",
       "Undo": "Desfazer",
       "TryAgain": "Tentar novamente",
-      "PleaseWait": "Aguarde..."
+      "PleaseWait": "Aguarde...",
+      "Dialog": "Janela",
+      "Delete": "Excluir"
     },
     "ScrollToBottom": {
       "NewMessages": "Novas mensagens"
@@ -291,11 +329,11 @@
       "MemberCount_other": "{{count}} membros"
     },
     "Share": {
-      "Title": "Compartilhar",
+      "Title": "Acesso ao chat",
       "Button": "Compartilhar",
       "RoleLabel": "Função",
-      "RoleEditor": "Editor",
-      "RoleViewer": "Visualizador",
+      "RoleEditor": "Pode escrever",
+      "RoleViewer": "Pode ler",
       "RoleOwner": "Proprietário",
       "RoleReadOnly": "Somente leitura",
       "Members": "Membros",
@@ -305,16 +343,17 @@
       "NoUsersAvailable": "Nenhum usuário disponível",
       "NoSearchResults": "Nenhum resultado encontrado",
       "Add": "Adicionar",
-      "Remove": "Remover",
-      "RemoveConfirmTitle": "Remover membro",
-      "RemoveConfirmMessage": "Remover {{name}} desta sessão?",
+      "Remove": "Remover acesso",
+      "RemoveConfirmTitle": "Remover acesso?",
+      "RemoveConfirmMessage": "{{name}} não verá mais este chat.",
       "Unsupported": "O compartilhamento não está disponível para esta sessão",
       "LoadFailed": "Falha ao carregar membros",
       "MemberAdded": "Membro adicionado",
       "AddFailed": "Falha ao adicionar membro",
       "UpdateFailed": "Falha ao atualizar função",
       "MemberRemoved": "Membro removido",
-      "RemoveFailed": "Falha ao remover membro"
+      "RemoveFailed": "Falha ao remover membro",
+      "MembersCount": "{{count}} participantes"
     },
     "Archived": {
       "RestoreButton": "Restaurar",
@@ -345,7 +384,10 @@
       "NoActiveChatsInOrg": "Não há chats ativos nesta organização",
       "ChatFound": "{{count}} chat encontrado",
       "ChatsFound": "{{count}} chats encontrados",
-      "NoChatsFromUser": "Nenhum chat de {{firstName}} {{lastName}}"
+      "NoChatsFromUser": "Nenhum chat de {{firstName}} {{lastName}}",
+      "UserFilter": "Funcionário",
+      "ClearUser": "Mostrar chats de todos",
+      "UnknownOwner": "Proprietário desconhecido"
     },
     "Artifacts": {
       "Title": "Artefatos",
@@ -363,13 +405,13 @@
       "Unsupported": "O painel de artefatos não está disponível para esta fonte de dados.",
       "Download": "Baixar",
       "OpenInNewTab": "Abrir em nova aba",
-      "DownloadUnavailable": "A URL de download não está disponível para este artefato.",
+      "DownloadUnavailable": "O arquivo não está mais disponível",
       "ImageUnavailable": "A URL da imagem não está disponível para este artefato.",
-      "ChartUnavailable": "Os metadados do gráfico não estão em um formato renderizável.",
+      "ChartUnavailable": "Não foi possível desenhar o gráfico",
       "PreviewLoading": "Carregando pré-visualização...",
       "PreviewUnavailable": "A pré-visualização não está disponível para este artefato.",
-      "PreviewNotSupported": "Este tipo de arquivo não pode ser pré-visualizado inline.",
-      "OfficePreviewUnavailable": "A pré-visualização do Office não está disponível. Abra ou baixe o arquivo.",
+      "PreviewNotSupported": "Sem pré-visualização para este tipo de arquivo",
+      "OfficePreviewUnavailable": "Baixe o arquivo para visualizá-lo.",
       "TextPreviewFailed": "Falha ao carregar a pré-visualização de texto.",
       "TextPreviewTruncated": "A pré-visualização foi truncada. Abra o arquivo para ver o conteúdo completo.",
       "Rename": "Renomear artefato",
@@ -384,7 +426,9 @@
       "GroupAttachments": "Anexos",
       "GroupOther": "Outros",
       "EmptyHint": "Arraste e solte arquivos aqui ou use o botão de anexar",
-      "AttachFiles": "Anexar arquivos"
+      "AttachFiles": "Anexar arquivos",
+      "Untitled": "Sem título",
+      "UploadFailed": "Não foi possível enviar os arquivos"
     },
     "Input": {
       "Placeholder": "Digite sua mensagem...",
@@ -406,14 +450,22 @@
       "ReasoningEffortLow": "Baixo",
       "ReasoningEffortMedium": "Médio",
       "ReasoningEffortHigh": "Alto",
-      "ReasoningEffortXHigh": "Máximo"
+      "ReasoningEffortXHigh": "Máximo",
+      "RateLimited": "Muitas mensagens seguidas. Tente novamente em {{seconds}} s.",
+      "TextRequired": "Escreva o que fazer com os arquivos",
+      "QueueHint": "A mensagem será enviada após esta resposta",
+      "Stop": "Parar",
+      "AddToQueue": "Enviar após esta resposta",
+      "QueueTitle": "Próximas mensagens",
+      "Model": "Modelo"
     },
     "Assistant": {
       "Explanation": "Explicação"
     },
     "CodeOutput": {
       "Title": "Saída do código",
-      "CodeOutput": "Saída do código"
+      "CodeOutput": "Saída do código",
+      "Failed": "O código terminou com erro"
     },
     "System": {
       "ConversationSummary": "Resumo da conversa",
@@ -433,8 +485,9 @@
       "Confirm": "Confirmar",
       "Submitting": "Enviando...",
       "ReviewTitle": "Revise suas respostas",
-      "ReviewDescription": "Por favor, revise suas respostas antes de enviar",
-      "Skip": "Pular"
+      "ReviewDescription": "Verifique as respostas antes de enviar",
+      "Skip": "Sem resposta",
+      "Step": "{{current}} de {{total}}"
     },
     "StreamError": {
       "Retry": "Tentar novamente",
@@ -442,13 +495,66 @@
       "Failed": {
         "Title": "Não foi possível obter uma resposta",
         "Details": "Ocorreu um erro ao processar a solicitação. Tente novamente."
+      },
+      "Unknown": {
+        "Title": "A resposta foi interrompida",
+        "Details": "Tente novamente. Se o erro se repetir, avise o administrador."
+      },
+      "TechnicalDetails": "Detalhes técnicos",
+      "AdminAction": "Um administrador do sistema precisa resolver este problema.",
+      "OpenBilling": "Abrir a cobrança da OpenAI",
+      "OpenAPIKeys": "Abrir as chaves de API",
+      "OpenStatus": "Ver o status da OpenAI",
+      "ProviderBalance": {
+        "Title": "O saldo da OpenAI acabou",
+        "Details": "As solicitações de IA estão indisponíveis porque a conta da API da OpenAI está sem saldo."
+      },
+      "ProviderBilling": {
+        "Title": "Limite de cobrança da OpenAI atingido",
+        "Details": "A organização ou o projeto atingiu um limite de gasto ou de uso da OpenAI."
+      },
+      "ProviderAuth": {
+        "Title": "As credenciais da OpenAI precisam de atenção",
+        "Details": "A chave de API, a participação na organização ou a configuração de acesso por IP é inválida."
+      },
+      "ProviderAccess": {
+        "Title": "O acesso à OpenAI está restrito",
+        "Details": "A conta, a rede ou a região atual não pode fazer esta solicitação."
+      },
+      "ProviderRateLimit": {
+        "Title": "A OpenAI está recebendo solicitações demais",
+        "Details": "Aguarde um pouco e tente novamente. Tentativas repetidas podem aumentar a espera."
+      },
+      "ProviderContextLimit": {
+        "Title": "A conversa ficou grande demais",
+        "Details": "Inicie uma conversa mais curta, remova anexos grandes ou compacte o contexto atual."
+      },
+      "ProviderRequest": {
+        "Title": "A configuração da solicitação à OpenAI é inválida",
+        "Details": "Um administrador do sistema precisa verificar o modelo e a configuração."
+      },
+      "ProviderConnection": {
+        "Title": "Não foi possível acessar a OpenAI",
+        "Details": "O tempo da solicitação esgotou ou a conexão foi interrompida. Tente novamente."
+      },
+      "ProviderUnavailable": {
+        "Title": "A OpenAI está temporariamente indisponível",
+        "Details": "O provedor não concluiu a solicitação. Tente novamente em breve."
+      },
+      "ProviderIncomplete": {
+        "Title": "A OpenAI retornou uma resposta incompleta",
+        "Details": "A resposta parcial foi mantida. Continue ou tente novamente para concluí-la."
       }
     },
     "Chart": {
       "NoData": "Nenhum dado disponível",
       "Download": "Baixar gráfico",
       "DownloadPNG": "Baixar PNG",
-      "Exporting": "Exportando..."
+      "Exporting": "Exportando...",
+      "Title": "Gráfico",
+      "Other": "Outros",
+      "ShowTable": "Mostrar como tabela",
+      "ShowChart": "Mostrar como gráfico"
     },
     "Alert": {
       "Retry": "Tentar novamente"
@@ -486,6 +592,11 @@
       "MinutesAgo": "{{count}}m atrás",
       "HoursAgo": "{{count}}h atrás",
       "DaysAgo": "{{count}}d atrás"
+    },
+    "Activity": {
+      "Failed": "falhou",
+      "Completed": "concluído",
+      "InProgress": "em andamento"
     }
   }
 }

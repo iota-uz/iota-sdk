@@ -15,6 +15,8 @@ import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMou
 import type { ChatDataSource, ChatSessionStateValue, ChatMessagingStateValue, ChatInputStateValue, } from '../types';
 import { RateLimiter, type RateLimiterConfig } from '../utils/RateLimiter';
 import { ChatMachine } from '../machine/ChatMachine';
+import { translateKey } from '../hooks/useTranslation';
+import { useOptionalIotaContext } from './IotaContext';
 // ---------------------------------------------------------------------------
 // Internal context — holds the machine instance
 // ---------------------------------------------------------------------------
@@ -51,6 +53,7 @@ const DEFAULT_RATE_LIMIT_CONFIG: RateLimiterConfig = {
 // Provider
 // ---------------------------------------------------------------------------
 export function ChatSessionProvider(solidProps1: ChatSessionProviderProps) {
+    const iota = useOptionalIotaContext();
     // Create machine once (stable across re-renders)
     const machineRef = { current: null } as {
         current: (ChatMachine | null) | null;
@@ -65,6 +68,7 @@ export function ChatSessionProvider(solidProps1: ChatSessionProviderProps) {
             get onSessionCreated() {
                 return solidProps1.onSessionCreated;
             },
+            translate: iota ? (key, params) => translateKey(iota.locale.translations, key, params) : undefined,
         });
     }
     const machine = machineRef.current;
@@ -88,6 +92,14 @@ export function ChatSessionProvider(solidProps1: ChatSessionProviderProps) {
         if (typeof cleanup === "function")
             onCleanup(cleanup);
     }));
+    onMount(() => {
+        const onDetails = (event: Event) => {
+            const detail = (event as CustomEvent<{ sessionId: string; title: string; pinned: boolean }>).detail;
+            machine.applySessionDetails(detail.sessionId, { title: detail.title, pinned: detail.pinned });
+        };
+        window.addEventListener('bichat:session-details', onDetails);
+        onCleanup(() => window.removeEventListener('bichat:session-details', onDetails));
+    });
     // Cleanup on unmount
     createEffect(on(() => [machine], () => {
         const cleanup = untrack(() => {

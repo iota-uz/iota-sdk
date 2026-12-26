@@ -24,12 +24,23 @@
       "Generic": "Xatolik yuz berdi",
       "Label": "Xato",
       "SomethingWentWrong": "Nimadir xato ketdi",
-      "UnexpectedError": "Kutilmagan xatolik yuz berdi. Qayta urinib ko'ring."
+      "UnexpectedError": "Kutilmagan xatolik yuz berdi. Qayta urinib ko'ring.",
+      "Offline": "Алоқа йўқ. Интернетни текшириб, қайта уриниб кўринг.",
+      "Timeout": "Сервер узоқ жавоб бермаяпти. Қайта уриниб кўринг.",
+      "Aborted": "Сўров бекор қилинди.",
+      "Forbidden": "Бу амал учун рухсатингиз йўқ.",
+      "NotFound": "Топилмади. Эҳтимол, ўчирилган.",
+      "PayloadTooLarge": "Файллар жуда катта. Бир қисмини олиб ташлаб, қайта юборинг.",
+      "InvalidRequest": "Сўров қабул қилинмади. Саҳифани янгилаб, қайта уриниб кўринг.",
+      "TooManyRequests": "Сўровлар жуда кўп. Бироз кутиб, қайта уриниб кўринг.",
+      "Server": "Серверда хато. Бироздан кейин қайта уриниб кўринг.",
+      "Network": "Серверга уланиб бўлмади. Алоқани текшириб, қайта уриниб кўринг.",
+      "SessionLoadFailed": "Чатни очиб бўлмади"
     },
     "Retry": {
       "Title": "Qayta urinish",
-      "Subtitle": "Nimadir xato ketdi. Qayta urinib ko'rmoqchimisiz?",
-      "Button": "Qayta urinish",
+      "Subtitle": "Жавоб олинмади.",
+      "Button": "Такрорлаш",
       "Label": "Qayta urinish"
     },
     "Cancel": "Bekor qilish",
@@ -52,7 +63,7 @@
       "CompactedSummary": "Ixcham xulosa"
     },
     "InlineQuestion": {
-      "InputNeeded": "Kiritish kerak",
+      "InputNeeded": "Аниқлаштириш керак",
       "WaitingForDetails": "Yordamchidan savol tafsilotlari kutilmoqda...",
       "AnswerSubmitted": "Javob yuborildi",
       "DismissalSubmitted": "So'rov yopildi",
@@ -60,9 +71,13 @@
       "Next": "Keyingisi",
       "Back": "Orqaga",
       "OtherOption": "Boshqa",
-      "TypeYourAnswer": "Javobingizni yozing...",
-      "SelectAllThatApply": "Tegishli barchasini tanlang",
-      "Dismiss": "Yopish"
+      "TypeYourAnswer": "Ўз жавобингиз",
+      "SelectAllThatApply": "Бир нечтасини танлаш мумкин",
+      "Dismiss": "Yopish",
+      "SubmitFailed": "Жавобни юбориб бўлмади",
+      "DismissFailed": "Саволни ёпиб бўлмади",
+      "RetryHint": "Жавоб қабул қилинмади. Уни текшириб, қайта юборинг.",
+      "Unavailable": "Саволни кўрсатиб бўлмади. Уни ёпиб, сўровни такрорланг."
     },
     "Thinking": {
       "Thinking": "O'ylamoqda",
@@ -106,7 +121,7 @@
     "ContextMenu": "Kontekst menyusi",
     "Archive": {
       "Banner": "Arxiv banneri",
-      "Archived": "Bu chat arxivlangan",
+      "Archived": "Чат архивда",
       "Restore": "Tiklash",
       "Restoring": "Tiklanmoqda...",
       "RestoreFailed": "Tiklab bo'lmadi"
@@ -123,13 +138,24 @@
       "Copied": "Nusxalandi",
       "Save": "Saqlash",
       "Cancel": "Bekor qilish",
-      "CopyFailed": "Xato"
+      "CopyFailed": "Нусхалаб бўлмади",
+      "EditHint": "Ctrl+Enter — юбориш, Esc — бекор қилиш",
+      "SaveAndSend": "Юбориш"
     },
     "Attachment": {
       "PreviewUnavailable": "Ko'rib chiqish mavjud emas",
       "Remove": "Ilovani olib tashlash",
       "InvalidFile": "Noto'g'ri fayl",
-      "SelectFiles": "Fayllarni tanlash"
+      "SelectFiles": "Fayllarni tanlash",
+      "ErrorType": "«{{name}}» файлини бириктириб бўлмайди: бу турдаги файллар қўллаб-қувватланмайди",
+      "ErrorSize": "«{{name}}» {{max}} МБ дан катта",
+      "ErrorCount": "Кўпи билан {{max}} та файл бириктириш мумкин",
+      "ErrorRead": "«{{name}}» файлини ўқиб бўлмади",
+      "View": "{{name}} файлини очиш",
+      "RemoveNamed": "{{name}} файлини олиб ташлаш",
+      "Empty": "Файллар йўқ",
+      "Count": "{{count}} та файл",
+      "More": "яна {{count}} та"
     },
     "Image": {
       "Close": "Yopish",
@@ -139,7 +165,8 @@
       "Next": "Keyingi rasm",
       "ZoomOut": "Kichiklashtirish",
       "ZoomIn": "Kattalashtirish",
-      "ResetZoom": "Masshtabni qaytarish"
+      "ResetZoom": "Masshtabni qaytarish",
+      "RotateRight": "Буриш"
     },
     "Sources": {
       "Source": "manba",
@@ -158,11 +185,12 @@
       "ExportUnavailable": "Eksport mavjud emas",
       "NoRows": "Ko'rsatiladigan qatorlar yo'q.",
       "Showing": "{{from}}–{{to}} / {{total}}",
-      "RowsLabel": "Qatorlar",
+      "RowsLabel": "Саҳифадаги қаторлар",
       "Prev": "Oldingi",
       "Next": "Keyingi",
-      "PageOf": "Sahifa {{page}} / {{total}}",
-      "TruncatedNotice": "Jadval asbob javobi limiti tufayli qisqartirilgan. To'liq ma'lumot uchun SQL so'rovini aniqlang yoki eksport qiling."
+      "PageOf": "{{page}} / {{total}}",
+      "TruncatedNotice": "Қаторларнинг бир қисми кўрсатилган. Саволни аниқлаштиринг ёки жадвални юклаб олинг.",
+      "RowCount": "{{count}} қатор"
     },
     "DataTable": {
       "Search": "Qidirish...",
@@ -175,13 +203,13 @@
       "SummarizeColumn": "Ustunni tahlil qilish",
       "UniqueValues": "Noyob qiymatlar",
       "HideColumn": "Ustunni yashirish",
-      "ToggleColumns": "Ustunlarni ko'rsatish/yashirish",
+      "ToggleColumns": "Устунларни танлаш",
       "Columns": "Ustunlar",
       "ShowAllColumns": "Barcha ustunlarni ko'rsatish",
       "StatsSum": "Yig'indi",
-      "StatsAvg": "O'rtacha",
-      "StatsMin": "Min",
-      "StatsMax": "Maks",
+      "StatsAvg": "Ўртача",
+      "StatsMin": "Минимум",
+      "StatsMax": "Максимум",
       "Prompt": {
         "SummarizeColumn": "So'rov natijalaridagi \"{{column}}\" ustunini umumlashtiring",
         "UniqueValues": "So'rov natijalaridagi \"{{column}}\" ustunidagi noyob qiymatlarni ro'yxatlang"
@@ -191,13 +219,17 @@
       "SortedBy": "Saralash: {{column}}",
       "ClearSort": "Saralashni bekor qilish",
       "Copy": "Nusxalash",
-      "CopyTable": "Jadvalni vaqtinchalik xotiraga nusxalash",
+      "CopyTable": "Жадвални нусхалаш",
       "TableCopied": "Jadval vaqtinchalik xotiraga nusxalandi",
       "FirstPage": "Birinchi sahifa",
       "LastPage": "Oxirgi sahifa",
-      "SummaryRow": "Jami",
+      "SummaryRow": "Жами",
       "Expand": "Kengaytirish",
-      "Collapse": "Yig'ish"
+      "Collapse": "Yig'ish",
+      "Yes": "Ҳа",
+      "No": "Йўқ",
+      "Pages": "Жадвал саҳифалари",
+      "RowNumber": "№"
     },
     "Sidebar": {
       "ChatHistory": "Chat tarixi",
@@ -240,7 +272,9 @@
       "Expand": "Ochish",
       "NoChatsFound": "\"{{query}}\" bo'yicha natija topilmadi",
       "Settings": "Sozlamalar",
-      "MissingPermission": "BiChat uchun ruxsat yo'q"
+      "MissingPermission": "BiChat uchun ruxsat yo'q",
+      "SearchOlder": "Эскироқ чатлардан қидириш",
+      "ShowOlder": "Эскироқларини кўрсатиш"
     },
     "Welcome": {
       "QuickStart": "Tezkor boshlash",
@@ -250,7 +284,9 @@
       "Prompt2Category": "Hisobotlar",
       "Prompt2Text": "Joriy davr uchun hisobot yarating",
       "Prompt3Category": "Tahlillar",
-      "Prompt3Text": "Ma'lumotlarda qanday tendentsiyalarni aniqlash mumkin?"
+      "Prompt3Text": "Ma'lumotlarda qanday tendentsiyalarni aniqlash mumkin?",
+      "Title": "Қандай ёрдам берай?",
+      "Description": "Маълумотлар ҳақида ўз сўзларингиз билан сўранг."
     },
     "Common": {
       "Loading": "Yuklanmoqda...",
@@ -269,7 +305,9 @@
       "Confirm": "Tasdiqlash",
       "Undo": "Bekor qilish",
       "TryAgain": "Qayta urinish",
-      "PleaseWait": "Kutib turing..."
+      "PleaseWait": "Kutib turing...",
+      "Dialog": "Ойна",
+      "Delete": "Ўчириш"
     },
     "ScrollToBottom": {
       "NewMessages": "Yangi xabarlar"
@@ -291,11 +329,11 @@
       "MemberCount_other": "{{count}} a'zolar"
     },
     "Share": {
-      "Title": "Ulashish",
+      "Title": "Чатга рухсат",
       "Button": "Ulashish",
       "RoleLabel": "Rol",
-      "RoleEditor": "Muharrir",
-      "RoleViewer": "Ko'ruvchi",
+      "RoleEditor": "Ёза олади",
+      "RoleViewer": "Ўқий олади",
       "RoleOwner": "Egasi",
       "RoleReadOnly": "Faqat o'qish",
       "Members": "A'zolar",
@@ -305,16 +343,17 @@
       "NoUsersAvailable": "Foydalanuvchilar mavjud emas",
       "NoSearchResults": "Natijalar topilmadi",
       "Add": "Qo'shish",
-      "Remove": "O'chirish",
-      "RemoveConfirmTitle": "A'zoni o'chirish",
-      "RemoveConfirmMessage": "{{name}}ni bu sessiyadan o'chirishni xohlaysizmi?",
+      "Remove": "Рухсатни бекор қилиш",
+      "RemoveConfirmTitle": "Рухсат бекор қилинсинми?",
+      "RemoveConfirmMessage": "{{name}} бу чатни бошқа кўра олмайди.",
       "Unsupported": "Bu sessiya uchun ulashish imkoniyati mavjud emas",
       "LoadFailed": "A'zolarni yuklashda xatolik",
       "MemberAdded": "A'zo qo'shildi",
       "AddFailed": "A'zoni qo'shishda xatolik",
       "UpdateFailed": "Rolni yangilashda xatolik",
       "MemberRemoved": "A'zo o'chirildi",
-      "RemoveFailed": "A'zoni o'chirishda xatolik"
+      "RemoveFailed": "A'zoni o'chirishda xatolik",
+      "MembersCount": "{{count}} иштирокчи"
     },
     "Archived": {
       "RestoreButton": "Qayta tiklash",
@@ -345,37 +384,40 @@
       "NoActiveChatsInOrg": "Ushbu tashkilotda faol chatlar yo'q",
       "ChatFound": "{{count}} чат топилди",
       "ChatsFound": "{{count}} чат топилди",
-      "NoChatsFromUser": "{{firstName}} {{lastName}} дан чатлар топилмади"
+      "NoChatsFromUser": "{{firstName}} {{lastName}} дан чатлар топилмади",
+      "UserFilter": "Ходим",
+      "ClearUser": "Барча ходимлар чатларини кўрсатиш",
+      "UnknownOwner": "Эгаси кўрсатилмаган"
     },
     "Artifacts": {
-      "Title": "Artefaktlar",
-      "ToggleShow": "Artefaktlarni ko'rsatish",
-      "ToggleHide": "Artefaktlarni yashirish",
+      "Title": "Материаллар",
+      "ToggleShow": "Материалларни кўрсатиш",
+      "ToggleHide": "Материалларни яшириш",
       "Resize": "Panel o'lchamini o'zgartirish",
-      "Loading": "Artefaktlar yuklanmoqda...",
-      "Empty": "Hali artefaktlar yo'q",
-      "EmptySubtitle": "Suhbat davomida artefaktlar shu yerda paydo bo'ladi",
+      "Loading": "Материаллар юкланмоқда...",
+      "Empty": "Ҳозирча материаллар йўқ",
+      "EmptySubtitle": "Чатдаги жадваллар, графиклар ва файллар шу ерда кўринади",
       "Back": "Orqaga",
       "Refresh": "Yangilash",
       "LoadMore": "Ko'proq yuklash",
       "LoadingMore": "Yuklanmoqda...",
-      "FailedToLoad": "Artefaktlarni yuklab bo'lmadi",
-      "Unsupported": "Ushbu manba uchun artefaktlar paneli mavjud emas.",
+      "FailedToLoad": "Материалларни юклаб бўлмади",
+      "Unsupported": "Бу чатда материаллар мавжуд эмас.",
       "Download": "Yuklab olish",
       "OpenInNewTab": "Yangi tabda ochish",
-      "DownloadUnavailable": "Yuklab olish URL mavjud emas.",
+      "DownloadUnavailable": "Файл энди мавжуд эмас",
       "ImageUnavailable": "Rasm URL mavjud emas.",
-      "ChartUnavailable": "Grafik metadatalari qo'llab-quvvatlanmaydigan formatda.",
+      "ChartUnavailable": "Графикни чизиб бўлмади",
       "PreviewLoading": "Ko'rib chiqish yuklanmoqda...",
       "PreviewUnavailable": "Ko'rib chiqish mavjud emas.",
-      "PreviewNotSupported": "Ushbu fayl turini ko'rib chiqib bo'lmaydi.",
-      "OfficePreviewUnavailable": "Office ko'rib chiqishi mavjud emas. Faylni oching yoki yuklab oling.",
+      "PreviewNotSupported": "Бу турдаги файллар учун олдиндан кўриш йўқ",
+      "OfficePreviewUnavailable": "Кўриш учун файлни юклаб олинг.",
       "TextPreviewFailed": "Matn ko'rib chiqishni yuklab bo'lmadi.",
       "TextPreviewTruncated": "Ko'rib chiqish qisqartirilgan. To'liq matn uchun faylni oching.",
-      "Rename": "Artefaktni qayta nomlash",
+      "Rename": "Номини ўзгартириш",
       "RenameFailed": "Qayta nomlash muvaffaqiyatsiz",
-      "Delete": "Artefaktni o'chirish",
-      "DeleteConfirm": "Yuklangan artefaktni o'chirish? Bu amalni bekor qilib bo'lmaydi.",
+      "Delete": "Файлни ўчириш",
+      "DeleteConfirm": "Файлни қайта тиклаб бўлмайди.",
       "DeleteFailed": "O'chirish muvaffaqiyatsiz",
       "GroupCharts": "Grafiklar",
       "GroupTables": "Jadvallar",
@@ -384,7 +426,9 @@
       "GroupAttachments": "Biriktirmalar",
       "GroupOther": "Boshqa",
       "EmptyHint": "Fayllarni bu yerga tashlang yoki biriktirish tugmasini bosing",
-      "AttachFiles": "Fayllarni biriktirish"
+      "AttachFiles": "Fayllarni biriktirish",
+      "Untitled": "Номсиз",
+      "UploadFailed": "Файлларни юклаб бўлмади"
     },
     "Input": {
       "Placeholder": "Xabaringizni kiriting...",
@@ -394,7 +438,7 @@
       "DropFiles": "Fayllarni bu yerga tashlang",
       "FilesAdded": "Fayllar qo'shildi",
       "DismissError": "Xatoni yopish",
-      "ShiftEnterHint": "Yangi qator uchun Shift+Enter",
+      "ShiftEnterHint": "Shift+Enter — янги қатор",
       "FileInput": "Fayl tanlash",
       "MessageInput": "Xabar kiritish",
       "MessagesQueued": "{{count}} navbatda",
@@ -406,14 +450,22 @@
       "ReasoningEffortLow": "Past",
       "ReasoningEffortMedium": "O'rtacha",
       "ReasoningEffortHigh": "Yuqori",
-      "ReasoningEffortXHigh": "Maksimal"
+      "ReasoningEffortXHigh": "Maksimal",
+      "RateLimited": "Кетма-кет жуда кўп хабар. {{seconds}} сониядан кейин уриниб кўринг.",
+      "TextRequired": "Файллар билан нима қилиш кераклигини ёзинг",
+      "QueueHint": "Хабар шу жавобдан кейин юборилади",
+      "Stop": "Жавобни тўхтатиш",
+      "AddToQueue": "Шу жавобдан кейин юбориш",
+      "QueueTitle": "Кейинги саволлар",
+      "Model": "Модель"
     },
     "Assistant": {
       "Explanation": "Tushuntirish"
     },
     "CodeOutput": {
       "Title": "Kod natijasi",
-      "CodeOutput": "Kod natijasi"
+      "CodeOutput": "Kod natijasi",
+      "Failed": "Код хато билан тугади"
     },
     "System": {
       "ConversationSummary": "Suhbat xulosasi",
@@ -433,66 +485,76 @@
       "Confirm": "Tasdiqlash",
       "Submitting": "Yuborilmoqda...",
       "ReviewTitle": "Javoblaringizni ko'rib chiqing",
-      "ReviewDescription": "Yuborishdan oldin javoblaringizni ko'rib chiqing",
-      "Skip": "O'tkazib yuborish"
+      "ReviewDescription": "Юборишдан олдин жавобларни текширинг",
+      "Skip": "Жавобсиз",
+      "Step": "{{current}} / {{total}}"
     },
-  "StreamError": {
-    "Retry": "Қайта уриниш",
-    "Regenerate": "Қайта яратиш",
-    "Failed": {
-      "Title": "Жавоб олиб бўлмади",
-      "Details": "Сўровни қайта ишлашда хатолик юз берди. Қайта уриниб кўринг."
+    "StreamError": {
+      "Retry": "Қайта уриниш",
+      "Regenerate": "Қайта яратиш",
+      "Failed": {
+        "Title": "Жавоб олиб бўлмади",
+        "Details": "Сўровни қайта ишлашда хатолик юз берди. Қайта уриниб кўринг."
+      },
+      "AdminAction": "Муаммони тизим администратори ҳал қилиши керак.",
+      "OpenBilling": "OpenAI биллингини очиш",
+      "OpenAPIKeys": "API калитларини очиш",
+      "OpenStatus": "OpenAI ҳолатини текшириш",
+      "ProviderBalance": {
+        "Title": "OpenAI балансидаги маблағ тугади",
+        "Details": "OpenAI API ҳисобида маблағ қолмагани сабабли AI сўровлари вақтинча ишламайди."
+      },
+      "ProviderBilling": {
+        "Title": "OpenAI молиявий лимити тугади",
+        "Details": "Ташкилот ёки лойиҳа харажат ёхуд фойдаланиш лимитига етди."
+      },
+      "ProviderAuth": {
+        "Title": "OpenAI рухсатларини текшириш керак",
+        "Details": "API калити, ташкилот аъзолиги ёки рухсат этилган IP созламаси нотўғри."
+      },
+      "ProviderAccess": {
+        "Title": "OpenAI хизматига кириш чекланган",
+        "Details": "Жорий ҳисоб, тармоқ ёки ҳудуд бу сўровни юбора олмайди."
+      },
+      "ProviderRateLimit": {
+        "Title": "OpenAI сўровлари жуда кўп",
+        "Details": "Бироз кутинг ва қайта уриниб кўринг."
+      },
+      "ProviderContextLimit": {
+        "Title": "Суҳбат ҳажми жуда катта",
+        "Details": "Қисқароқ суҳбат бошланг, катта файлларни олиб ташланг ёки контекстни қисқартиринг."
+      },
+      "ProviderRequest": {
+        "Title": "OpenAI сўрови нотўғри созланган",
+        "Details": "Тизим администратори модел ва сўров параметрларини текшириши керак."
+      },
+      "ProviderConnection": {
+        "Title": "OpenAI билан алоқа ўрнатилмади",
+        "Details": "Сўров вақти тугади ёки алоқа узилди. Қайта уриниб кўринг."
+      },
+      "ProviderUnavailable": {
+        "Title": "OpenAI вақтинча ишламаяпти",
+        "Details": "Провайдер сўровни якунлай олмади. Бироздан сўнг қайта уриниб кўринг."
+      },
+      "ProviderIncomplete": {
+        "Title": "OpenAI жавоби тўлиқ эмас",
+        "Details": "Жавобнинг олинган қисми сақланди. Давом эттиринг ёки қайта уриниб кўринг."
+      },
+      "Unknown": {
+        "Title": "Жавоб олинмади",
+        "Details": "Сўровни такрорланг. Хато такрорланса, администраторга хабар беринг."
+      },
+      "TechnicalDetails": "Техник тафсилотлар"
     },
-    "AdminAction": "Муаммони тизим администратори ҳал қилиши керак.",
-    "OpenBilling": "OpenAI биллингини очиш",
-    "OpenAPIKeys": "API калитларини очиш",
-    "OpenStatus": "OpenAI ҳолатини текшириш",
-    "ProviderBalance": {
-      "Title": "OpenAI балансидаги маблағ тугади",
-      "Details": "OpenAI API ҳисобида маблағ қолмагани сабабли AI сўровлари вақтинча ишламайди."
-    },
-    "ProviderBilling": {
-      "Title": "OpenAI молиявий лимити тугади",
-      "Details": "Ташкилот ёки лойиҳа харажат ёхуд фойдаланиш лимитига етди."
-    },
-    "ProviderAuth": {
-      "Title": "OpenAI рухсатларини текшириш керак",
-      "Details": "API калити, ташкилот аъзолиги ёки рухсат этилган IP созламаси нотўғри."
-    },
-    "ProviderAccess": {
-      "Title": "OpenAI хизматига кириш чекланган",
-      "Details": "Жорий ҳисоб, тармоқ ёки ҳудуд бу сўровни юбора олмайди."
-    },
-    "ProviderRateLimit": {
-      "Title": "OpenAI сўровлари жуда кўп",
-      "Details": "Бироз кутинг ва қайта уриниб кўринг."
-    },
-    "ProviderContextLimit": {
-      "Title": "Суҳбат ҳажми жуда катта",
-      "Details": "Қисқароқ суҳбат бошланг, катта файлларни олиб ташланг ёки контекстни қисқартиринг."
-    },
-    "ProviderRequest": {
-      "Title": "OpenAI сўрови нотўғри созланган",
-      "Details": "Тизим администратори модел ва сўров параметрларини текшириши керак."
-    },
-    "ProviderConnection": {
-      "Title": "OpenAI билан алоқа ўрнатилмади",
-      "Details": "Сўров вақти тугади ёки алоқа узилди. Қайта уриниб кўринг."
-    },
-    "ProviderUnavailable": {
-      "Title": "OpenAI вақтинча ишламаяпти",
-      "Details": "Провайдер сўровни якунлай олмади. Бироздан сўнг қайта уриниб кўринг."
-    },
-    "ProviderIncomplete": {
-      "Title": "OpenAI жавоби тўлиқ эмас",
-      "Details": "Жавобнинг олинган қисми сақланди. Давом эттиринг ёки қайта уриниб кўринг."
-    }
-  },
     "Chart": {
       "NoData": "Ma'lumotlar yo'q",
       "Download": "Grafikni yuklab olish",
       "DownloadPNG": "PNG yuklab olish",
-      "Exporting": "Eksport qilinmoqda..."
+      "Exporting": "Eksport qilinmoqda...",
+      "Title": "График",
+      "Other": "Бошқа",
+      "ShowTable": "Жадвал кўринишида",
+      "ShowChart": "График кўринишида"
     },
     "Alert": {
       "Retry": "Qayta urinish"
@@ -530,6 +592,11 @@
       "MinutesAgo": "{{count}} daqiqa oldin",
       "HoursAgo": "{{count}} soat oldin",
       "DaysAgo": "{{count}} kun oldin"
+    },
+    "Activity": {
+      "Failed": "хато",
+      "Completed": "тайёр",
+      "InProgress": "бажарилмоқда"
     }
   }
 }

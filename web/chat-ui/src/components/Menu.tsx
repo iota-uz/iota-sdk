@@ -15,6 +15,11 @@ interface MenuContext {
     content?: HTMLElement;
 }
 const Context = createContext<MenuContext>();
+/** Reads `children` once: every read creates the elements again, and a second menu would stay mounted in its portal. */
+function renderChildren(props: { children?: JSX.Element | ((state: MenuState) => JSX.Element) }, state: MenuState) {
+    const content = props.children;
+    return typeof content === 'function' && content.length > 0 ? content(state) : content as JSX.Element;
+}
 function context() {
     const value = useContext(Context);
     if (!value)
@@ -43,7 +48,7 @@ export function Menu(props: LayerProps) {
     onMount(() => { document.addEventListener('pointerdown', outside); document.addEventListener('focusin', outside); });
     onCleanup(() => { document.removeEventListener('pointerdown', outside); document.removeEventListener('focusin', outside); });
     return <Context.Provider value={menu}><Dynamic component={props.as ?? 'div'} ref={(node: HTMLElement) => { menu.root = node; }} class={typeof props.className === 'function' ? props.className(state) : props.className ?? props.class}>
-  {typeof props.children === 'function' ? props.children(state) : props.children}
+  {renderChildren(props, state)}
  </Dynamic></Context.Provider>;
 }
 export function MenuButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -79,7 +84,7 @@ export function MenuItems(props: LayerProps & {
     transition?: boolean;
 }) {
     const menu = context();
-    const [position, setPosition] = createSignal<JSX.CSSProperties>({});
+    const [position, setPosition] = createSignal<JSX.CSSProperties>({ position: 'fixed', visibility: 'hidden' });
     let frame = 0;
     const measure = () => {
         const trigger = menu.trigger;
@@ -90,14 +95,14 @@ export function MenuItems(props: LayerProps & {
         const size = content.getBoundingClientRect();
         const above = props.anchor?.includes('top') ?? false;
         let left = props.anchor?.includes('end') ? rect.right - size.width : rect.left;
-        let top = above ? rect.top - size.height - 8 : rect.bottom + 8;
+        let top = above ? rect.top - size.height - 4 : rect.bottom + 4;
         if (top + size.height > window.innerHeight - 8)
-            top = Math.max(8, rect.top - size.height - 8);
+            top = Math.max(8, rect.top - size.height - 4);
         left = Math.max(8, Math.min(left, window.innerWidth - size.width - 8));
         setPosition({ position: 'fixed', left: left + 'px', top: Math.max(8, top) + 'px' });
     };
     const keyDown = (event: KeyboardEvent) => {
-        const items = Array.from(menu.content?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []);
+        const items = Array.from(menu.content?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? []);
         const index = items.indexOf(document.activeElement as HTMLElement);
         if (event.key === 'Escape') {
             event.preventDefault();
@@ -112,14 +117,14 @@ export function MenuItems(props: LayerProps & {
     createEffect(() => {
         if (!menu.open())
             return;
-        frame = requestAnimationFrame(() => { measure(); menu.content?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled]),button:not([disabled]),input:not([disabled])')?.focus(); });
+        frame = requestAnimationFrame(() => { measure(); menu.content?.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled]),button:not([disabled]),input:not([disabled])')?.focus(); });
         window.addEventListener('resize', measure);
         document.addEventListener('scroll', measure, true);
         onCleanup(() => { cancelAnimationFrame(frame); window.removeEventListener('resize', measure); document.removeEventListener('scroll', measure, true); });
     });
     return <Show when={menu.open()}><Portal mount={document.getElementById('iota-client-route-portals') ?? document.body}>
   <div ref={node => { menu.content = node; }} id={menu.id} role="menu" class={typeof props.className === 'function' ? props.className({ open: true, close: () => menu.setOpen(false) }) : props.className ?? props.class} style={position()} onKeyDown={keyDown}>
-   {typeof props.children === 'function' ? props.children({ open: true, close: () => menu.setOpen(false, true) }) : props.children}
+   {renderChildren(props, { open: true, close: () => menu.setOpen(false, true) })}
   </div>
  </Portal></Show>;
 }
@@ -130,7 +135,7 @@ export function MenuItem(props: {
     const menu = context();
     const [focused, setFocused] = createSignal(false);
     const state: MenuState = { get open() { return menu.open(); }, get focus() { return focused(); }, get active() { return focused(); }, close: () => menu.setOpen(false, true) };
-    const content = children(() => typeof props.children === 'function' ? props.children(state) : props.children);
+    const content = children(() => renderChildren(props, state));
     createEffect(() => {
         for (const node of content.toArray())
             if (node instanceof HTMLElement) {
