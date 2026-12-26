@@ -191,7 +191,10 @@
       "Next": "Next",
       "PageOf": "{{page}} of {{total}}",
       "TruncatedNotice": "Only part of the rows is shown. Narrow the question or export the table.",
-      "RowCount": "{{count}} rows"
+      "RowCount": "{{count}} rows",
+      "PartOfRows": "Incomplete table: {{loaded}} of {{total}} rows loaded.",
+      "PartOfRowsUnknown": "Incomplete table: {{loaded}} rows loaded, the rest are not shown.",
+      "FilteredBySearch": "Only rows matching “{{query}}”: {{shown}} of {{total}}."
     },
     "DataTable": {
       "Search": "Search...",
@@ -213,7 +216,9 @@
       "StatsMax": "Maximum",
       "Prompt": {
         "SummarizeColumn": "Summarize the \"{{column}}\" column from the query results",
-        "UniqueValues": "List unique values in the \"{{column}}\" column from the query results"
+        "UniqueValues": "List unique values in the \"{{column}}\" column from the query results",
+        "WhyRow": "Table \"{{table}}\", row: {{row}}. Explain where these figures come from and what they are made up of.",
+        "RowDetails": "Table \"{{table}}\", row: {{row}}. Break this row down: show the records behind it."
       },
       "NoMatchingRows": "No rows match your search",
       "ClearSearchAction": "Clear search",
@@ -230,7 +235,14 @@
       "Yes": "Yes",
       "No": "No",
       "Pages": "Table pages",
-      "RowNumber": "#"
+      "RowNumber": "#",
+      "RowActions": "Ask about this row",
+      "WhyRow": "Where do these figures come from?",
+      "RowDetails": "Break this row down",
+      "ChartMeasure": "Measure",
+      "ChartUnavailable": "These rows cannot be drawn as a chart. Change the search or the columns, or go back to the table.",
+      "ChartWithoutTotals": "Total rows left out of the chart: {{count}}.",
+      "ChartDateGaps": "Some dates are missing: the points are evenly spaced, but the time between them is not."
     },
     "Sidebar": {
       "ChatHistory": "Chat history",
@@ -572,18 +584,21 @@
     },
     "Slash": {
       "CommandsList": "Commands",
-      "ClearDescription": "Clear conversation",
-      "DebugDescription": "Toggle debug panel",
-      "CompactDescription": "Compact conversation",
+      "ClearDescription": "Permanently deletes all messages and files of this chat.",
+      "DebugDescription": "Shows or hides the request steps and token usage.",
+      "CompactDescription": "Replaces the messages with a short summary. Files of the chat are deleted.",
       "NoMatches": "No matching commands",
-      "CompactingTitle": "Compacting conversation...",
+      "CompactingTitle": "Shortening the chat history...",
       "CompactingSubtitle": "This may take a moment",
-      "ErrorNoArguments": "Slash commands do not accept arguments",
-      "ErrorSessionRequired": "This command requires an active chat session",
-      "ErrorClearFailed": "Failed to clear conversation",
-      "ErrorCompactFailed": "Failed to compact conversation",
+      "ErrorNoArguments": "Type the command on its own, without any text after it",
+      "ErrorSessionRequired": "This command works only in a chat that has messages",
+      "ErrorClearFailed": "Could not clear the chat",
+      "ErrorCompactFailed": "Could not shorten the chat history",
       "ErrorUnknownCommand": "Unknown command",
-      "ErrorNoAttachments": "Slash commands do not support attachments"
+      "ErrorNoAttachments": "Commands cannot be sent with files",
+      "CompactTitle": "Shorten the chat history",
+      "ClearTitle": "Clear the chat",
+      "DebugTitle": "Answer debugging"
     },
     "DateGroup": {
       "Today": "Today",

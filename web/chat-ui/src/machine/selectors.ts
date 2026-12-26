@@ -19,6 +19,7 @@ export function deriveSessionSnapshot(state: ChatMachineState, methods: Pick<Ses
         debugMode: deriveDebugMode(state),
         sessionDebugUsage: getSessionDebugUsage(state.messaging.turns),
         debugLimits: state.session.debugLimits,
+        debugAllowed: state.session.debugAllowed,
         reasoningEffort: state.session.reasoningEffort,
         reasoningEffortOptions: state.session.reasoningEffortOptions,
         model: state.session.model,

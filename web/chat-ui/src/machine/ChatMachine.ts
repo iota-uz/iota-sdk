@@ -168,6 +168,7 @@ export class ChatMachine {
                 errorRetryable: false,
                 debugModeBySession: {},
                 debugLimits: readDebugLimits(extensions),
+                debugAllowed: extensions?.debug?.allowed === true,
                 reasoningEffort: initialReasoningEffort,
                 reasoningEffortOptions: this.reasoningEffortOptions ?? undefined,
                 model: undefined,
@@ -469,7 +470,7 @@ export class ChatMachine {
         saveDebugMode(sessionId, enabled);
     }
     private _hydrateDebugModeForSession(sessionId: string | undefined): void {
-        if (!sessionId || sessionId === "new") {
+        if (!sessionId || sessionId === "new" || !this.state.session.debugAllowed) {
             return;
         }
         if (this.state.session.debugModeBySession[sessionId] === true) {
@@ -976,7 +977,7 @@ export class ChatMachine {
                 }
                 this._updateMessaging({
                     turns: applyTurnLifecycleForPendingQuestion([
-                        createCompactedSystemTurn(curSessionId, "Compacting conversation history..."),
+                        createCompactedSystemTurn(curSessionId, this._text("BiChat.Slash.CompactingTitle", "Compacting conversation history...")),
                     ], null),
                     pendingQuestion: null,
                 });
@@ -1305,7 +1306,7 @@ export class ChatMachine {
         const trimmedContent = content.trim();
         if (trimmedContent.startsWith("/")) {
             const maybeCommand = parseSlashCommand(content);
-            if (!maybeCommand) {
+            if (!maybeCommand || (maybeCommand.name === "/debug" && !this.state.session.debugAllowed)) {
                 this._updateInput({ inputError: "BiChat.Slash.ErrorUnknownCommand" });
                 return;
             }
@@ -1548,15 +1549,7 @@ export class ChatMachine {
         });
     }
     private async _handleCopy(text: string): Promise<void> {
-        if (typeof navigator === "undefined" || !navigator.clipboard) {
-            return;
-        }
-        try {
-            await navigator.clipboard.writeText(text);
-        }
-        catch {
-            // Clipboard write can fail if page doesn't have focus (Permissions Policy)
-        }
+        await navigator.clipboard.writeText(text);
     }
     // ── HITL ────────────────────────────────────────────────────────────────
     private async _handleSubmitQuestionAnswers(answers: QuestionAnswers): Promise<void> {

@@ -191,7 +191,10 @@
       "Next": "Keyingi",
       "PageOf": "{{page}} / {{total}}",
       "TruncatedNotice": "Qatorlarning bir qismi ko'rsatilgan. Savolni aniqlashtiring yoki jadvalni yuklab oling.",
-      "RowCount": "{{count}} qator"
+      "RowCount": "{{count}} qator",
+      "PartOfRows": "Jadval to'liq emas: {{total}} qatordan {{loaded}} tasi yuklangan.",
+      "PartOfRowsUnknown": "Jadval to'liq emas: {{loaded}} ta qator yuklangan, qolganlari ko'rsatilmagan.",
+      "FilteredBySearch": "Faqat \"{{query}}\" qidiruvi bo'yicha qatorlar: {{total}} tadan {{shown}} tasi."
     },
     "DataTable": {
       "Search": "Qidirish...",
@@ -213,7 +216,9 @@
       "StatsMax": "Maksimum",
       "Prompt": {
         "SummarizeColumn": "So'rov natijalaridagi \"{{column}}\" ustunini umumlashtiring",
-        "UniqueValues": "So'rov natijalaridagi \"{{column}}\" ustunidagi noyob qiymatlarni ro'yxatlang"
+        "UniqueValues": "So'rov natijalaridagi \"{{column}}\" ustunidagi noyob qiymatlarni ro'yxatlang",
+        "WhyRow": "\"{{table}}\" jadvali, qator: {{row}}. Bu raqamlar qayerdan olingani va nimalardan tashkil topganini tushuntiring.",
+        "RowDetails": "\"{{table}}\" jadvali, qator: {{row}}. Bu qatorni batafsil yoriting: u qaysi yozuvlardan tashkil topganini ko'rsating."
       },
       "NoMatchingRows": "Qidiruvga mos qatorlar topilmadi",
       "ClearSearchAction": "Qidiruvni tozalash",
@@ -230,7 +235,14 @@
       "Yes": "Ha",
       "No": "Yo'q",
       "Pages": "Jadval sahifalari",
-      "RowNumber": "№"
+      "RowNumber": "№",
+      "RowActions": "Qator haqida savol",
+      "WhyRow": "Bu raqamlar qayerdan olingan?",
+      "RowDetails": "Qatorni batafsil ko'rsatish",
+      "ChartMeasure": "Ko'rsatkich",
+      "ChartUnavailable": "Bu qatorlar bo'yicha grafik chizib bo'lmaydi. Qidiruv yoki ustunlarni o'zgartiring yoki jadvalga qayting.",
+      "ChartWithoutTotals": "Jami qatorlari grafikda ko'rsatilmagan: {{count}}.",
+      "ChartDateGaps": "Ayrim sanalar yo'q: nuqtalar teng oraliqda turadi, ular orasidagi vaqt esa har xil."
     },
     "Sidebar": {
       "ChatHistory": "Chat tarixi",
@@ -572,18 +584,21 @@
     },
     "Slash": {
       "CommandsList": "Buyruqlar",
-      "ClearDescription": "Suhbatni tozalash",
-      "DebugDescription": "Nosozliklarni tuzatish paneli",
-      "CompactDescription": "Suhbatni qisqartirish",
+      "ClearDescription": "Bu suhbatdagi barcha xabar va fayllar butunlay o'chiriladi.",
+      "DebugDescription": "So'rov bosqichlari va tokenlar sarfini ko'rsatadi yoki yashiradi.",
+      "CompactDescription": "Yozishmalar o'rniga ularning qisqacha mazmuni qoladi. Suhbat fayllari o'chiriladi.",
       "NoMatches": "Mos buyruqlar topilmadi",
-      "CompactingTitle": "Suhbat qisqartirilmoqda...",
+      "CompactingTitle": "Suhbat tarixi qisqartirilmoqda...",
       "CompactingSubtitle": "Bu biroz vaqt olishi mumkin",
-      "ErrorNoArguments": "Buyruqlar argumentlarni qabul qilmaydi",
-      "ErrorSessionRequired": "Bu buyruq faol chat sessiyasini talab qiladi",
+      "ErrorNoArguments": "Buyruqdan keyin matn yozib bo'lmaydi",
+      "ErrorSessionRequired": "Buyruq faqat boshlangan suhbatda ishlaydi",
       "ErrorClearFailed": "Suhbatni tozalab bo'lmadi",
-      "ErrorCompactFailed": "Suhbatni qisqartirib bo'lmadi",
+      "ErrorCompactFailed": "Suhbat tarixini qisqartirib bo'lmadi",
       "ErrorUnknownCommand": "Noma'lum buyruq",
-      "ErrorNoAttachments": "Buyruqlar biriktirmalarni qo'llab-quvvatlamaydi"
+      "ErrorNoAttachments": "Buyruqni fayllar bilan birga yuborib bo'lmaydi",
+      "CompactTitle": "Suhbat tarixini qisqartirish",
+      "ClearTitle": "Suhbatni tozalash",
+      "DebugTitle": "Javoblarni tekshirish rejimi"
     },
     "DateGroup": {
       "Today": "Bugun",

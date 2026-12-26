@@ -31,6 +31,7 @@ export interface SessionState {
     errorRetryable: boolean;
     debugModeBySession: Record<string, boolean>;
     debugLimits: DebugLimits | null;
+    debugAllowed: boolean;
     reasoningEffort: string | undefined;
     reasoningEffortOptions?: string[];
     model: string | undefined;
@@ -79,6 +80,7 @@ export interface SessionSnapshot {
     debugMode: boolean;
     sessionDebugUsage: SessionDebugUsage;
     debugLimits: DebugLimits | null;
+    debugAllowed: boolean;
     reasoningEffort: string | undefined;
     reasoningEffortOptions: string[] | undefined;
     model: string | undefined;

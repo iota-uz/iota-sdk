@@ -672,6 +672,7 @@ export interface ChatSessionStateValue {
     debugMode: boolean;
     sessionDebugUsage: SessionDebugUsage;
     debugLimits: DebugLimits | null;
+    debugAllowed: boolean;
     reasoningEffort: string | undefined;
     reasoningEffortOptions: string[] | undefined;
     model: string | undefined;
