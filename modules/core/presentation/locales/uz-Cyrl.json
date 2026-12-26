@@ -1738,7 +1738,7 @@
       "TOTPHelp": "Agar siz authenticator ilovasiga kirishni yo'qotgan bo'lsangiz, siz tizimga kira olmaysiz. Buning o'rniga tiklash kodini ishlating.",
       "SMSHelp": "Kod 10 daqiqa davomida amal qiladi. Agar uni olmay qolsangiz, yangi kod so'rashga harakat qiling yoki tiklash kodini ishlating.",
       "EmailHelp": "Email pochtangizni tasdiqlash kodi uchun tekshiring. U 10 daqiqa davomida amal qiladi yoki tiklash kodini ishlating.",
-      "RecoveryCodeHelp": "Har bir tiklash kodi faqat bir marta ishlatilishi mumkin. Agar tiklash kodlari tugab qolgan bo'lsa, siz akkaunt sozlamalarida yangisini yarata olasiz."
+      "RecoveryCodeHelp": "Ҳар бир тиклаш коди фақат бир марта ишлатилиши мумкин. Агар тиклаш кодлари тугаб қолган бўлса, аккаунт созламаларида янгисини яратишингиз мумкин."
     }
   },
   "multilang": {

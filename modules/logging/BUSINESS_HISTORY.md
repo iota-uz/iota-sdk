@@ -155,9 +155,9 @@ fails on a missing, untranslated or duplicate label.
 | `core.user.permission_granted` | Permission granted to user | `core.user` + `core.permission` | — (link) | `core/UserService.Create`, `core/UserService.Update` | `TestCoreHistory_RecordsServiceMutations (shared link code)` |
 | `core.user.permission_revoked` | Permission revoked from user | `core.user` + `core.permission` | — (link) | `core/UserService.Update` | `TestCoreHistory_RecordsServiceMutations (shared link code)` |
 | `core.user.two_factor_enabled` | Two-factor sign-in turned on | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.ConfirmSetup`, `core/TwoFactorService.ConfirmSetupAndActivate` | `TestAccountSecurity_Lifecycle` |
-| `core.user.two_factor_changed` | Two-factor method replaced | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.ConfirmSetup` | `TestAccountSecurity_Lifecycle` |
-| `core.user.two_factor_disabled` | Two-factor sign-in turned off | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.Disable` | `TestAccountSecurity_Lifecycle` |
-| `core.user.recovery_codes_reissued` | Recovery codes reissued | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.RegenerateRecoveryCodes` | `TestAccountSecurity_Lifecycle` |
+| `core.user.two_factor_changed` | Two-factor method replaced | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.ConfirmSetup`, `core/TwoFactorService.ConfirmSetupAndActivate` | `TestAccountSecurity_Lifecycle` |
+| `core.user.two_factor_disabled` | Two-factor sign-in turned off | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.Disable`, `core/TwoFactorService.Manage` | `TestAccountSecurity_Lifecycle` |
+| `core.user.recovery_codes_reissued` | Recovery codes reissued | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.RegenerateRecoveryCodes`, `core/TwoFactorService.Manage`, `core/TwoFactorService.VerifyRecoveryLogin` | `TestAccountSecurity_Lifecycle` |
 | `core.role.created` | Role created | `core.role` | name, description | `core/RoleService.Create` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.role.updated` | Role changed | `core.role` | name, description | `core/RoleService.Update` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.role.deleted` | Role deleted | `core.role` | name, description | `core/RoleService.Delete` | `TestCoreHistory_RecordsServiceMutations` |
