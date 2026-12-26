@@ -61,7 +61,7 @@ export function DataTableToolbar(props: DataTableToolbarProps) {
       </Show>
       <CopyButton onCopy={props.onCopyTable} label={t('BiChat.DataTable.CopyTable')}/>
       <Show when={props.onExpand}>
-        <button type="button" onClick={() => props.onExpand?.()} class="bichat-icon-btn bichat-icon-btn--sm" aria-label={t('BiChat.DataTable.Expand')} title={t('BiChat.DataTable.Expand')}><ArrowsOut size={16}/></button>
+        <button type="button" onClick={() => props.onExpand?.()} class="bichat-icon-btn bichat-icon-btn--sm bichat-table-expand" aria-label={t('BiChat.DataTable.Expand')} title={t('BiChat.DataTable.Expand')}><ArrowsOut size={16}/></button>
       </Show>
     </div>);
 }

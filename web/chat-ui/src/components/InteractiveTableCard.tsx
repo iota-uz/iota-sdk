@@ -1,5 +1,5 @@
 /** A query result: search, sorting, column choice, totals, export and a full-window view. */
-import { For, Show, createEffect, createSignal, createMemo, on, onCleanup, onMount } from 'solid-js';
+import { For, Show, createComputed, createMemo, createSignal, on } from 'solid-js';
 import { CaretLeft, CaretRight } from '../icons';
 import type { RenderTableData } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
@@ -35,8 +35,6 @@ interface InteractiveTableCardProps {
     /** False hides the export button. */
     exportable?: boolean;
 }
-/** The empty edge of a cell: covering no more than this hides nothing. */
-const CELL_PADDING = 12;
 export function InteractiveTableCard(props: InteractiveTableCardProps) {
     const { t, locale } = useTranslation();
     const dt = useDataTable(() => props.table, { ...props.options, format: { locale, yes: t('BiChat.DataTable.Yes'), no: t('BiChat.DataTable.No') } });
@@ -88,18 +86,9 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
     const copied = () => copiedTable(props.table, dt, t, locale);
     registerAnswerTable({ table: () => props.table, read: copied });
     const [charted, setCharted] = createSignal(false);
-    const chartPlan = createMemo(() => tableChartPlan(dt.columns, dt.rows));
-    createEffect(on(createMemo(() => props.table.id), () => setCharted(false), { defer: true }));
-    // The row menu stays at the right edge; a line shows that it covers columns the reader can scroll to.
-    const markOverflow = (area: HTMLDivElement) => {
-        const update = () => { area.dataset.more = String(area.scrollWidth - area.clientWidth - area.scrollLeft > CELL_PADDING); };
-        area.addEventListener('scroll', update, { passive: true });
-        if (typeof ResizeObserver === 'undefined')
-            return;
-        const observer = new ResizeObserver(update);
-        onMount(() => { observer.observe(area); observer.observe(area.firstElementChild!); });
-        onCleanup(() => observer.disconnect());
-    };
+    const chartPlan = createMemo(() => tableChartPlan(dt.columns, dt.rows, props.table.rows));
+    // Together with the reset inside useDataTable, before anything is drawn from the new rows.
+    createComputed(on(createMemo(() => props.table.id), () => setCharted(false), { defer: true }));
     return (<Expandable expanded={!props.host && expanded()} title={title()} onCollapse={() => setExpanded(false)}>
       <section class={`flex w-full min-w-0 flex-col ${fullscreen() ? 'min-h-0 flex-1' : ''} ${props.host || fullscreen() ? '' : 'bichat-card overflow-hidden'}`} data-testid="bichat-table-card" aria-label={title()}>
         <header class="bichat-card-head">
@@ -112,8 +101,8 @@ export function InteractiveTableCard(props: InteractiveTableCardProps) {
           </DataTableToolbar></Show>
         </header>
         <Show when={!charted()} fallback={<TableChart plan={chartPlan()} table={props.table} view={dt} title={title()} isFullscreen={fullscreen()}/>}>
-        <div ref={markOverflow} class={`min-w-0 overflow-auto ${fullscreen() ? 'min-h-0 flex-1' : 'max-h-[26rem]'}`} tabIndex={0} role="group" aria-label={title()}>
-          <table class="bichat-table">
+        <div class={`min-w-0 overflow-auto ${fullscreen() ? 'min-h-0 flex-1' : 'max-h-[26rem]'}`} tabIndex={0} role="group" aria-label={title()}>
+          <table class={`bichat-table ${asking() ? 'bichat-table--asking' : ''}`}>
             <DataTableHeader columns={dt.visibleColumns} sort={dt.sort} onToggleSort={dt.toggleSort} onColumnResize={dt.setColumnWidth} onToggleVisibility={dt.toggleColumnVisibility} onSendMessage={props.onSendMessage} sendDisabled={props.sendDisabled} showRowNumbers={numbered()} showRowMenu={asking()}/>
             <tbody>
               <For each={dt.pageRows} fallback={<tr><td colSpan={dt.visibleColumns.length + (numbered() ? 1 : 0) + (asking() ? 1 : 0)} class="bichat-table-empty">
