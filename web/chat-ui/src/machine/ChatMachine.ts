@@ -37,6 +37,7 @@ const MAX_QUEUE_SIZE = 5;
 const RUN_MARKER_PREFIX = "bichat.run.";
 /** Interval (ms) for polling stream status when another tab has an active generation. */
 const PASSIVE_POLL_INTERVAL_MS = 2000;
+const STOPPED_RUN_POLL_MS = 300;
 function getRunMarkerKey(sessionId: string): string {
     return `${RUN_MARKER_PREFIX}${sessionId}`;
 }
@@ -85,6 +86,7 @@ export class ChatMachine {
     private state: ChatMachineState;
     // ── Refs (mutable, no subscription) ─────────────────────────────────────
     private abortController: AbortController | null = null;
+    private stopRequest: Promise<void> | undefined;
     private lastSendAttempt: LastSendAttempt | null = null;
     /** Prevents fetchSession effect from clobbering state while stream is active. */
     private sendingSessionId: string | null = null;
@@ -830,6 +832,7 @@ export class ChatMachine {
                 return;
             }
             if (err instanceof Error && err.name === "AbortError") {
+                await this._reopenStoppedQuestion(sessionId, epoch);
                 return;
             }
             console.warn("[ChatMachine] resumeStream failed, switching to status polling fallback:", err);
@@ -862,6 +865,21 @@ export class ChatMachine {
             this._startPassivePolling(sessionId, err instanceof ResumeTransportError
                 ? clearRecoveredTransportError
                 : undefined);
+        }
+    }
+    /** The server reopens a question once its stopped run has ended. Read earlier, the question still looks submitted and locks the composer. */
+    private async _reopenStoppedQuestion(sessionId: string, epoch: number): Promise<void> {
+        const status = this.state.messaging.pendingQuestion?.status;
+        if (status !== "ANSWER_SUBMITTED" && status !== "REJECT_SUBMITTED") {
+            return;
+        }
+        await this.stopRequest;
+        while (this._isCurrentEpoch(epoch) &&
+            (await this.dataSource.getStreamStatus?.(sessionId).catch(() => null))?.active) {
+            await new Promise((resolve) => setTimeout(resolve, STOPPED_RUN_POLL_MS));
+        }
+        if (this._isCurrentEpoch(epoch)) {
+            await this._syncSessionFromServer(sessionId, true, epoch).catch(() => false);
         }
     }
     // =====================================================================
@@ -905,7 +923,7 @@ export class ChatMachine {
                 clearRunMarker(sessionId);
                 announceRun("stopped", sessionId);
                 if (this.dataSource.stopGeneration) {
-                    this.dataSource.stopGeneration(sessionId).catch(() => {
+                    this.stopRequest = this.dataSource.stopGeneration(sessionId).catch(() => {
                         // Non-fatal; local abort still stops the stream
                     });
                 }

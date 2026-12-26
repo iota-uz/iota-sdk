@@ -321,7 +321,7 @@ export function MessageInput(input: MessageInputProps & {
               </Show>
             </span>
             <Show when={showStop()}>
-              <button type="button" onClick={() => props.onCancelStreaming?.()} disabled={props.disabled || props.fetching} class="bichat-icon-btn bichat-composer-stop" aria-label={t('BiChat.Input.Stop')} title={t('BiChat.Input.Stop')}><Stop size={16} weight="fill"/></button>
+              <button type="button" onClick={() => props.onCancelStreaming?.()} disabled={props.fetching} class="bichat-icon-btn bichat-composer-stop" aria-label={t('BiChat.Input.Stop')} title={t('BiChat.Input.Stop')}><Stop size={16} weight="fill"/></button>
             </Show>
             <Show when={!showStop() || hasText()}>
               <button type="submit" disabled={!canSubmit()} class="bichat-composer-send" aria-label={t(props.loading ? 'BiChat.Input.AddToQueue' : 'BiChat.Input.SendMessage')} title={t(props.loading ? 'BiChat.Input.AddToQueue' : 'BiChat.Input.SendMessage')}><PaperPlaneRight size={16} weight="fill"/></button>

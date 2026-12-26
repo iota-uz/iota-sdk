@@ -98,6 +98,31 @@ test('an answer read as it arrives, a stopped one and a colleague\'s one leave n
  await expect(marks(page)).toHaveCount(1);
 });
 
+test('an answer that goes on after a clarifying question can be stopped', async ({ page, context }) => {
+ await prepare(context);
+ await open(page);
+ await chat(page, 's2', 'question');
+ await row(page, 's2').click();
+ const form = page.getByTestId('bichat-question-form');
+ await form.getByText('Этот месяц').click();
+ await page.getByTestId('bichat-question-submit').click();
+ await form.getByText('ОСАГО').click();
+ await page.getByTestId('bichat-question-submit').click();
+ await expect(form).toHaveCount(0);
+ await page.getByRole('button', { name: 'Остановить ответ' }).click({ timeout: 5_000 });
+ expect(await page.evaluate(() => window.answers.stopped)).toEqual(['s2']);
+ // The server ends the run a moment later. Read before that, the question still looks submitted and the chat stays locked.
+ await finish(page, 's2', 'cancelled');
+ await expect(form).toBeVisible();
+ await row(page, 's1').click();
+ // Falsely green if marks do not work here at all: s1 gets one below.
+ await ask(page);
+ await row(page, 's3').click();
+ await finish(page, 's1');
+ await expect(mark(page, 's1')).toBeVisible();
+ await expect(marks(page)).toHaveCount(1);
+});
+
 test('a reload keeps the mark, finds an answer that ended meanwhile and marks nothing else', async ({ page, context }) => {
  await prepare(context);
  await open(page);
