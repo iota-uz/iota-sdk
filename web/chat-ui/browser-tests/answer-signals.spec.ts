@@ -290,6 +290,23 @@ test('marks of chats that are gone are dropped although the list is not complete
  await expect(page).toHaveTitle(TITLE);
 });
 
+test('a late word that a chat is gone does not take the mark of a newer answer', async ({ page, context }) => {
+ await prepare(context);
+ await open(page, 'screen=chat&session=s3&signals=1&more=1');
+ const old = { at: Date.now() - 10 * 60_000 };
+ for (const id of ['far-1', 'far-2']) {
+  await seed(page, id, old);
+  await chat(page, id, 'leaving');
+ }
+ await open(page, 'screen=chat&session=s3&signals=1&more=1');
+ await seed(page, 'far-1', { runId: 'newer' });
+ for (const id of ['far-1', 'far-2']) await chat(page, id, 'gone');
+ // Falsely green if the lookups have not ended: far-2 has no newer answer and must lose its mark.
+ await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('bichat.answer.')))).toEqual(['bichat.answer.t.1.far-1']);
+ await page.waitForTimeout(300);
+ expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bichat.answer.t.1.far-1') ?? 'null')?.runId)).toBe('newer');
+});
+
 test('clearing the storage in another tab clears the marks here', async ({ page, context }) => {
  await prepare(context);
  await open(page, 'screen=chat&session=s3&signals=1');

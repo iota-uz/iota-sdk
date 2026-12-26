@@ -326,7 +326,8 @@ export function AnswerSignalsProvider(props: AnswerSignalsProviderProps) {
                 else if (!lookedUp.has(sessionId)) {
                     lookedUp.add(sessionId);
                     void lookUp(sessionId).then((chat) => {
-                        if (!disposed && (chat === null || chat?.session.status === 'archived'))
+                        // A newer run may have started while the chat was looked up.
+                        if (!disposed && store.read(sessionId)?.runId === mark.runId && (chat === null || chat?.session.status === 'archived'))
                             put(sessionId, undefined);
                     });
                 }

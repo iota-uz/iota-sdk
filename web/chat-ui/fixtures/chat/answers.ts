@@ -11,7 +11,7 @@ channel.onmessage = message => { for (const listener of listeners) listener(mess
 const publish = (event: ActiveRunDelivery) => { channel.postMessage(event); for (const listener of [...listeners]) listener(event); };
 
 // What the server knows about a chat, shared by the tabs too: chats created here, and chats that are not as the list says.
-type ChatState = 'created' | 'gone' | 'denied' | 'resume-failed' | 'question' | 'empty' | 'broken' | 'slow';
+type ChatState = 'created' | 'gone' | 'leaving' | 'denied' | 'resume-failed' | 'question' | 'empty' | 'broken' | 'slow';
 const CHATS = 'fixture.chats';
 const readChats = (): Record<string, ChatState> => JSON.parse(localStorage.getItem(CHATS) ?? '{}');
 const setChat = (sessionId: string, state: ChatState) => localStorage.setItem(CHATS, JSON.stringify({ ...readChats(), [sessionId]: state }));
@@ -39,6 +39,8 @@ export function makeAnsweringSource({ channelDown, lost, broken, more }: { chann
    if (id === broken || state === 'broken') throw new Error('failed to fetch');
    if (state === 'slow') return new Promise<never>(() => {});
    if (state === 'gone') return null;
+   // Deleted too, but the answer comes only when a test says 'gone'.
+   if (state === 'leaving') { while (readChats()[id] === 'leaving') await new Promise(resolve => setTimeout(resolve, 50)); return null; }
    if (state === 'denied') throw Object.assign(new Error('permission denied'), { code: 'forbidden' });
    const found = (await base.fetchSession(id))!;
    const chat = { ...found, session: { ...found.session, id } };
