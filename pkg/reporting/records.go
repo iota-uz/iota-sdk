@@ -75,12 +75,7 @@ func (c *Catalog) CompileRecords(p Plan, group map[string]any, measure string) (
 			return nil, err
 		}
 		out.Args = append(out.Args, bound)
-		expression, given := fmt.Sprintf("(%s)::%s", compiled.groups[dimension.Name], cast), fmt.Sprintf("$%d::%s", len(out.Args), cast)
-		if fields[dimension.Name].Type == "date" && dimension.Bucket == "" {
-			// The stored result has no fractions of a second.
-			expression, given = "date_trunc('second', "+expression+")", "date_trunc('second', "+given+")"
-		}
-		conditions = append(conditions, expression+" IS NOT DISTINCT FROM "+given)
+		conditions = append(conditions, fmt.Sprintf("(%s)::%s IS NOT DISTINCT FROM $%d::%s", compiled.groups[dimension.Name], cast, len(out.Args), cast))
 	}
 
 	selects, orders := []string{}, []string{}
@@ -186,7 +181,7 @@ func groupValue(f Field, value any) (any, string, error) {
 		}
 		for _, layout := range []string{time.RFC3339Nano, "2006-01-02"} {
 			if at, err := time.Parse(layout, s); err == nil {
-				return at.Format("2006-01-02T15:04:05.999999999"), cast, nil
+				return at.Format("2006-01-02T15:04:05"), cast, nil
 			}
 		}
 	}

@@ -168,6 +168,9 @@ func (c *Catalog) Compile(p Plan) (*Compiled, error) {
 				return nil, ErrPlan
 			}
 			expression = fmt.Sprintf("date_trunc('%s', %s::timestamp)::date", dim.Bucket, expression)
+		} else if f.Type == "date" && p.Mode == "aggregate" {
+			// The result shows no fractions of a second, so neither do its groups.
+			expression = fmt.Sprintf("date_trunc('second', %s::timestamp)", expression)
 		}
 		selects = append(selects, expression+" AS "+quote(dim.Name))
 		groups = append(groups, expression)

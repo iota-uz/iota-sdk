@@ -104,5 +104,5 @@ func TestCompileRecordsMatchesATimestampByItsSecond(t *testing.T) {
 	require.NoError(t, err)
 	got, err := c.CompileRecords(aggregate.Plan, map[string]any{"issued": "2026-02-01T10:00:00Z", "currency": "UZS"}, "premium")
 	require.NoError(t, err)
-	require.Contains(t, got.SQL, `date_trunc('second', ("issued")::timestamp) IS NOT DISTINCT FROM date_trunc('second', $`)
+	require.Contains(t, got.SQL, `(date_trunc('second', "issued"::timestamp))::timestamp IS NOT DISTINCT FROM $`)
 }
