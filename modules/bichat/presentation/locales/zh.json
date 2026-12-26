@@ -614,6 +614,8 @@
       "CompactingSubtitle": "这可能需要一些时间",
       "ErrorNoArguments": "请单独输入命令，后面不要加文字",
       "ErrorSessionRequired": "此命令只能在已开始的聊天中使用",
+      "ErrorAnswerInProgress": "请等待回答完成后再输入命令",
+      "ErrorNewAnswer": "聊天中出现了新的回答。请阅读后再输入命令",
       "ErrorClearFailed": "清除对话失败",
       "ErrorCompactFailed": "无法精简聊天记录",
       "ErrorUnknownCommand": "未知命令",

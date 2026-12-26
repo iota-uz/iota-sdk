@@ -614,6 +614,8 @@
       "CompactingSubtitle": "Бу бироз вақт олиши мумкин",
       "ErrorNoArguments": "Буйруқдан кейин матн ёзиб бўлмайди",
       "ErrorSessionRequired": "Буйруқ фақат бошланган суҳбатда ишлайди",
+      "ErrorAnswerInProgress": "Жавоб тугашини кутинг ва буйруқни такрорланг",
+      "ErrorNewAnswer": "Суҳбатда янги жавоб пайдо бўлди. Уни ўқинг ва буйруқни такрорланг",
       "ErrorClearFailed": "Суҳбатни тозалаб бўлмади",
       "ErrorCompactFailed": "Суҳбат тарихини қисқартириб бўлмади",
       "ErrorUnknownCommand": "Номаълум буйруқ",

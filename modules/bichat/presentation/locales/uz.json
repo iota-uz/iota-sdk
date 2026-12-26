@@ -614,6 +614,8 @@
       "CompactingSubtitle": "Bu biroz vaqt olishi mumkin",
       "ErrorNoArguments": "Buyruqdan keyin matn yozib bo'lmaydi",
       "ErrorSessionRequired": "Buyruq faqat boshlangan suhbatda ishlaydi",
+      "ErrorAnswerInProgress": "Javob tugashini kuting va buyruqni takrorlang",
+      "ErrorNewAnswer": "Suhbatda yangi javob paydo bo'ldi. Uni o'qing va buyruqni takrorlang",
       "ErrorClearFailed": "Suhbatni tozalab bo'lmadi",
       "ErrorCompactFailed": "Suhbat tarixini qisqartirib bo'lmadi",
       "ErrorUnknownCommand": "Noma'lum buyruq",

@@ -505,6 +505,21 @@ test('/compact asks before it replaces the chat', async ({ page }) => {
  await expect.poll(ran).toEqual(['compact']);
 });
 
+test('/clear and /compact wait for an answer from another tab', async ({ page }) => {
+ // False green: the commands could be broken everywhere, so the tests above open the same dialog in a free chat.
+ await page.goto('/gallery.html?screen=chat&mode=working');
+ await expect(page.getByTestId('bichat-row-menu').first()).toBeVisible();
+ const input = page.getByTestId('bichat-message-input');
+ for (const command of ['/clear', '/compact']) {
+  await input.fill(command);
+  await input.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('Дождитесь конца ответа');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(input).toHaveValue(command);
+ }
+ expect(await page.evaluate(() => (window as unknown as { commands: string[] }).commands)).toEqual([]);
+});
+
 test('rows ask nothing while an answer runs in another tab or a question is open', async ({ page }) => {
  // False green: the menu may be closed for any reason, so in a free chat the same item is enabled.
  for (const [mode, enabled] of [['ok', true], ['working', false], ['question', false]] as const) {

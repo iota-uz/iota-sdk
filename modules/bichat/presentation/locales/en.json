@@ -614,6 +614,8 @@
       "CompactingSubtitle": "This may take a moment",
       "ErrorNoArguments": "Type the command on its own, without any text after it",
       "ErrorSessionRequired": "This command works only in a chat that has messages",
+      "ErrorAnswerInProgress": "Wait until the answer is finished, then repeat the command",
+      "ErrorNewAnswer": "A new answer has appeared in the chat. Read it, then repeat the command",
       "ErrorClearFailed": "Could not clear the chat",
       "ErrorCompactFailed": "Could not shorten the chat history",
       "ErrorUnknownCommand": "Unknown command",

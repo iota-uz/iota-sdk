@@ -614,6 +614,8 @@
       "CompactingSubtitle": "Это займёт немного времени",
       "ErrorNoArguments": "Команда не принимает текст после названия",
       "ErrorSessionRequired": "Команда работает только в начатом чате",
+      "ErrorAnswerInProgress": "Дождитесь конца ответа и повторите команду",
+      "ErrorNewAnswer": "В чате появился новый ответ. Прочитайте его и повторите команду",
       "ErrorClearFailed": "Не удалось очистить чат",
       "ErrorCompactFailed": "Не удалось сократить историю чата",
       "ErrorUnknownCommand": "Неизвестная команда",

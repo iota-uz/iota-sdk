@@ -13,7 +13,7 @@
  * Zero React dependency. Designed for `useSyncExternalStore`:
  * three subscribe/getSnapshot pairs map to the existing 3-context split.
  */
-import type { ChatDataSource, ConversationTurn, CodeOutput, Attachment, PendingQuestion, QuestionAnswers, SendMessageOptions, SessionDebugUsage, ActivityStep, } from "../types";
+import type { ChatDataSource, ConversationTurn, CodeOutput, Attachment, PendingQuestion, QuestionAnswers, QueuedMessage, SendMessageOptions, SessionDebugUsage, ActivityStep, } from "../types";
 import { MessageRole } from "../types";
 import type { RateLimiter } from "../utils/RateLimiter";
 import { errorCauseText, normalizeRPCError } from "../utils/errorDisplay";
@@ -88,6 +88,8 @@ export class ChatMachine {
     private abortController: AbortController | null = null;
     private stopRequest: Promise<void> | undefined;
     private lastSendAttempt: LastSendAttempt | null = null;
+    /** What the queue held when the reader typed the command that now waits for a confirmation. */
+    private queuedBeforeCommand: QueuedMessage[] = [];
     /** Prevents fetchSession effect from clobbering state while stream is active. */
     private sendingSessionId: string | null = null;
     /**
@@ -269,6 +271,7 @@ export class ChatMachine {
             isStreaming: false,
             loading: false,
             generationInProgress: false,
+            isCompacting: false,
             streamError: null,
             streamErrorRetryable: false,
         });
@@ -389,6 +392,9 @@ export class ChatMachine {
     private _updateMessaging(patch: Partial<typeof this.state.messaging>): void {
         Object.assign(this.state.messaging, patch);
         this._notifyMessaging();
+        if (this.state.input.commandToConfirm && this._isAnswerRunning()) {
+            this._refuseCommand("BiChat.Slash.ErrorAnswerInProgress");
+        }
         // sessionDebugUsage is derived from turns — only notify session listeners
         // when the derived usage actually changes (avoids re-renders during streaming).
         if ("turns" in patch) {
@@ -434,42 +440,34 @@ export class ChatMachine {
     private _isCurrentEpoch(epoch: number): boolean {
         return !this.disposed && this.viewEpoch === epoch;
     }
-    /** A send can't start while generating, mid-resume, or with an open question. */
+    /** An answer is being written, here or in another tab. */
+    private _isAnswerRunning(): boolean {
+        const { loading, isStreaming, generationInProgress } = this.state.messaging;
+        return loading || isStreaming || generationInProgress;
+    }
+    /** A queued message waits for the running answer, an open question and an unconfirmed command. */
     private _isBlockedForSend(): boolean {
-        return (this.state.messaging.loading ||
-            this.state.messaging.generationInProgress ||
+        return (this._isAnswerRunning() ||
+            this.state.input.commandToConfirm !== null ||
             isOpenQuestionStatus(this.state.messaging.pendingQuestion?.status));
     }
     /**
      * Send the next queued message, but only if we still own the view (`epoch`)
-     * and nothing is blocking (an in-flight generation or an open question). The
-     * item is dequeued optimistically and restored to the front if it turns out we
-     * can't send when the deferred tick fires — so a queued message is never
-     * silently dropped.
+     * and nothing is blocking. The item leaves the queue only when it is sent, so
+     * a queued message is never silently dropped.
      */
     private _drainQueueIfReady(epoch: number): void {
-        if (!this._isCurrentEpoch(epoch)) {
+        if (!this._isCurrentEpoch(epoch) || this.state.input.messageQueue.length === 0 || this._isBlockedForSend()) {
             return;
         }
-        const queue = this.state.input.messageQueue;
-        if (queue.length === 0 || this._isBlockedForSend()) {
-            return;
-        }
-        const next = queue[0];
-        this._updateInput({ messageQueue: queue.slice(1) });
         // Defer to avoid a reentrant send within the current call stack.
         setTimeout(() => {
-            if (!this._isCurrentEpoch(epoch)) {
+            const [next, ...rest] = this.state.input.messageQueue;
+            if (!next || !this._isCurrentEpoch(epoch) || this._isBlockedForSend()) {
                 return;
             }
-            if (this._isBlockedForSend()) {
-                // Became blocked between dequeue and now — put it back, don't drop it.
-                this._updateInput({
-                    messageQueue: [next, ...this.state.input.messageQueue],
-                });
-                return;
-            }
-            this._sendMessageCore(next.content, next.attachments);
+            this._updateInput({ messageQueue: rest });
+            void this._sendMessageCore(next.content, next.attachments, undefined, true);
         }, 0);
     }
     private _setDebugModeForSession(sessionId: string, enabled: boolean): void {
@@ -539,13 +537,11 @@ export class ChatMachine {
         this._updateSession({ fetching: true, error: null, errorRetryable: false });
         this._updateInput({ inputError: null });
         const fetchId = id;
+        const epoch = this.viewEpoch;
         this.dataSource
             .fetchSession(fetchId)
             .then((result) => {
-            if (this.fetchCancelled || this.disposed) {
-                return;
-            }
-            if (this.state.session.currentSessionId !== fetchId) {
+            if (this.fetchCancelled || !this._isCurrentEpoch(epoch)) {
                 return;
             }
             if (this.sendingSessionId === fetchId) {
@@ -562,10 +558,7 @@ export class ChatMachine {
             }
         })
             .catch((err) => {
-            if (this.fetchCancelled || this.disposed) {
-                return;
-            }
-            if (this.state.session.currentSessionId !== fetchId) {
+            if (this.fetchCancelled || !this._isCurrentEpoch(epoch)) {
                 return;
             }
             if (this.sendingSessionId === fetchId) {
@@ -605,6 +598,9 @@ export class ChatMachine {
         if (!Array.isArray(fetchedTurns)) {
             console.warn("[ChatMachine] Ignoring malformed turns payload from fetchSession");
             return;
+        }
+        if (this.state.input.commandToConfirm && this._hasUnseenAnswer(fetchedTurns, pendingQuestion)) {
+            this._refuseCommand("BiChat.Slash.ErrorNewAnswer");
         }
         const prev = this.state.messaging.turns;
         const localPartialTurn = prev
@@ -659,13 +655,11 @@ export class ChatMachine {
         if (!this.dataSource.getStreamStatus || !this.dataSource.resumeStream) {
             return;
         }
+        const epoch = this.viewEpoch;
         this.dataSource
             .getStreamStatus(sessionId)
             .then((status) => {
-            if (this.fetchCancelled || this.disposed) {
-                return;
-            }
-            if (this.state.session.currentSessionId !== sessionId) {
+            if (this.fetchCancelled || !this._isCurrentEpoch(epoch)) {
                 return;
             }
             if (this.sendingSessionId === sessionId) {
@@ -685,7 +679,9 @@ export class ChatMachine {
             }
         })
             .catch(() => {
-            this._updateMessaging({ generationInProgress: false });
+            if (this._isCurrentEpoch(epoch)) {
+                this._updateMessaging({ generationInProgress: false });
+            }
         });
     }
     private _stopPassivePolling(): void {
@@ -696,25 +692,23 @@ export class ChatMachine {
     }
     private _startPassivePolling(sessionId: string, onRecovered?: () => void): void {
         this._stopPassivePolling();
+        const epoch = this.viewEpoch;
+        // setSessionId and dispose stop the timer; the requests already sent are dropped by the epoch.
         this.passivePollingId = setInterval(() => {
-            if (this.disposed || this.state.session.currentSessionId !== sessionId) {
-                this._stopPassivePolling();
-                return;
-            }
             this.dataSource
                 .getStreamStatus?.(sessionId)
                 .then((status) => {
-                if (!status?.active) {
+                if (!status?.active && this._isCurrentEpoch(epoch)) {
                     this._stopPassivePolling();
                     this._updateMessaging({ generationInProgress: false });
                     this.dataSource
                         .fetchSession(sessionId)
                         .then((result) => {
-                        if (this.state.session.currentSessionId === sessionId &&
-                            result) {
+                        if (this._isCurrentEpoch(epoch) && result) {
                             this._setTurnsFromFetch(result.turns, result.pendingQuestion ?? null);
                             this._announceShownOutcome(sessionId);
                             onRecovered?.();
+                            this._drainQueueIfReady(epoch);
                         }
                     })
                         .catch((err) => {
@@ -962,15 +956,18 @@ export class ChatMachine {
         this._updateInput({ inputError: error });
     }
     // ── Slash commands ──────────────────────────────────────────────────────
-    private async _executeSlashCommand(command: ParsedSlashCommand): Promise<boolean> {
+    private async _executeSlashCommand(command: ParsedSlashCommand, queued: boolean): Promise<void> {
         if (command.hasArgs) {
             this._updateInput({ inputError: "BiChat.Slash.ErrorNoArguments" });
-            return true;
+            return;
         }
         this._updateSession({ error: null, errorRetryable: false });
-        this._updateInput({ inputError: null });
+        if (!queued) {
+            this._updateInput({ inputError: null });
+        }
         this._clearStreamError();
         if (command.name === "/debug") {
+            const epoch = this.viewEpoch;
             const debugMode = deriveDebugMode(this.state);
             const key = this.state.session.currentSessionId || "new";
             const nextDebugMode = !debugMode;
@@ -980,7 +977,7 @@ export class ChatMachine {
                 this.state.session.currentSessionId !== "new") {
                 try {
                     const result = await this.dataSource.fetchSession(this.state.session.currentSessionId);
-                    if (result) {
+                    if (result && this._isCurrentEpoch(epoch)) {
                         this._updateSession({ session: result.session });
                         this._setTurnsFromFetch(result.turns, result.pendingQuestion || null);
                     }
@@ -989,21 +986,27 @@ export class ChatMachine {
                     console.error("Failed to refresh session for debug mode:", err);
                 }
             }
-            this._updateInput({ message: "" });
-            return true;
+            if (!queued && this._isCurrentEpoch(epoch)) {
+                this._updateInput({ message: "" });
+            }
+            return;
         }
         const curSessionId = this.state.session.currentSessionId;
         if (!curSessionId || curSessionId === "new") {
             this._updateInput({ inputError: "BiChat.Slash.ErrorSessionRequired" });
-            return true;
+            return;
         }
         if (command.name === "/clear" || command.name === "/compact") {
+            if (this._isAnswerRunning()) {
+                this._updateInput({ inputError: "BiChat.Slash.ErrorAnswerInProgress" });
+                return;
+            }
             // Typed, picked, queued or sent by the host: every way ends here, so the question is asked here.
-            this._updateInput({ message: "", commandToConfirm: command.name });
-            return true;
+            this.queuedBeforeCommand = queued ? [] : this.state.input.messageQueue;
+            this._updateInput({ ...(queued ? {} : { message: "" }), commandToConfirm: command.name });
+            return;
         }
         this._updateInput({ inputError: "BiChat.Slash.ErrorUnknownCommand" });
-        return true;
     }
     private _insertOptimisticTurn(prevTurns: ConversationTurn[], tempTurn: ConversationTurn, replaceFromMessageID?: string): void {
         if (!replaceFromMessageID) {
@@ -1224,8 +1227,8 @@ export class ChatMachine {
         // on `!session && turns.length === 0`) and silently drop the message the user
         // just sent. Instead the turn stays, the error banner + Retry let them
         // re-send, and Retry replaces this turn (via replaceFromMessageID) rather
-        // than appending a duplicate. The prompt lives in the turn, so the input is
-        // cleared.
+        // than appending a duplicate. The input was cleared when the message was
+        // sent; what it holds now is the next one.
         if (this.lastSendAttempt) {
             this.lastSendAttempt = {
                 ...this.lastSendAttempt,
@@ -1235,7 +1238,6 @@ export class ChatMachine {
                 },
             };
         }
-        this._updateInput({ message: "", inputError: null });
         const turns = this._preservePartialAssistant(partialAssistantContent, tempTurn.id);
         this._updateMessaging({
             turns,
@@ -1293,6 +1295,12 @@ export class ChatMachine {
      */
     private _cancelCommand(): void {
         this._updateInput({ commandToConfirm: null });
+        this._drainQueueIfReady(this.viewEpoch);
+    }
+    /** The chat is no longer the one the reader was asked about: nothing is deleted, and they are told why. */
+    private _refuseCommand(reason: string): void {
+        this._updateInput({ commandToConfirm: null, inputError: reason });
+        this._drainQueueIfReady(this.viewEpoch);
     }
     private async _confirmCommand(): Promise<void> {
         const sessionId = this.state.session.currentSessionId;
@@ -1300,89 +1308,113 @@ export class ChatMachine {
         if (!command || !sessionId) {
             return;
         }
-        this._updateInput({ commandToConfirm: null });
-        await (command === "/clear" ? this._clearHistory(sessionId) : this._compactHistory(sessionId));
-    }
-    private async _compactHistory(sessionId: string): Promise<void> {
-        this._updateMessaging({
-            loading: true,
-            isCompacting: true,
-            streamingContent: "",
-        });
-        try {
-            const accepted = await this.dataSource.compactSessionHistory(sessionId);
-            if (!accepted.runId) {
-                throw new Error("Async compaction run metadata is missing");
-            }
-            this._updateMessaging({
-                turns: applyTurnLifecycleForPendingQuestion([
-                    createCompactedSystemTurn(sessionId, this._text("BiChat.Slash.CompactingTitle", "Compacting conversation history...")),
-                ], null),
-                pendingQuestion: null,
-            });
-            await this._resumeAcceptedRunOrPoll(sessionId, accepted.runId);
-            if (!this.state.messaging.generationInProgress) {
-                const result = await this.dataSource.fetchSession(sessionId);
-                if (result) {
-                    this._updateSession({ session: result.session });
-                    this._setTurnsFromFetch(result.turns, result.pendingQuestion || null);
-                }
-                else {
-                    this._setTurnsFromFetch([], null);
-                }
-                this._updateMessaging({ codeOutputs: [] });
-            }
-        }
-        catch (err) {
-            const normalized = normalizeRPCError(err, "Failed to compact session history");
-            this._updateInput({ inputError: errorCauseText(err, this.translate, normalized.userMessage) });
-        }
-        finally {
-            this._updateMessaging({
-                isCompacting: false,
-                loading: false,
-                isStreaming: false,
-            });
-        }
-    }
-    private async _clearHistory(sessionId: string): Promise<void> {
         const epoch = this.viewEpoch;
-        this._updateMessaging({ loading: true, streamingContent: "" });
+        this._updateInput({ commandToConfirm: null, inputError: null });
+        this._updateMessaging({ loading: true, isCompacting: command === "/compact", streamingContent: "" });
         try {
-            await this.dataSource.clearSessionHistory(sessionId);
-            const result = await this.dataSource.fetchSession(sessionId);
-            if (!this._isCurrentEpoch(epoch)) {
-                return;
+            if (await this._isHistoryAsShown(sessionId, epoch)) {
+                await (command === "/clear" ? this._clearHistory(sessionId, epoch) : this._compactHistory(sessionId, epoch));
             }
-            if (result) {
-                this._updateSession({ session: result.session });
-                this._setTurnsFromFetch(result.turns, result.pendingQuestion || null);
-            }
-            else {
-                this._setTurnsFromFetch([], null);
-            }
-            this._updateMessaging({ codeOutputs: [] });
         }
         catch (err) {
-            const normalized = normalizeRPCError(err, "Failed to clear session history");
             if (this._isCurrentEpoch(epoch)) {
+                const normalized = normalizeRPCError(err, command === "/clear" ? "Failed to clear session history" : "Failed to compact session history");
                 this._updateInput({ inputError: errorCauseText(err, this.translate, normalized.userMessage) });
             }
         }
         finally {
             if (this._isCurrentEpoch(epoch)) {
-                this._updateMessaging({ loading: false, isStreaming: false });
+                this._updateMessaging({ isCompacting: false, loading: false, isStreaming: false });
+                this._drainQueueIfReady(epoch);
             }
         }
+    }
+    /**
+     * The view does not hear about an answer that another tab has started since the page was loaded, so
+     * the server is asked right before the messages are deleted. Shows what the reader has not seen.
+     */
+    private async _isHistoryAsShown(sessionId: string, epoch: number): Promise<boolean> {
+        const status = await this.dataSource.getStreamStatus?.(sessionId);
+        if (!this._isCurrentEpoch(epoch)) {
+            return false;
+        }
+        if (status?.active) {
+            this._updateMessaging({ generationInProgress: true });
+            this._startPassivePolling(sessionId);
+            this._updateInput({ inputError: "BiChat.Slash.ErrorAnswerInProgress" });
+            return false;
+        }
+        const stored = await this.dataSource.fetchSession(sessionId);
+        if (!this._isCurrentEpoch(epoch)) {
+            return false;
+        }
+        if (stored && this._hasUnseenAnswer(stored.turns, stored.pendingQuestion)) {
+            this._updateSession({ session: stored.session });
+            this._setTurnsFromFetch(stored.turns, stored.pendingQuestion || null);
+            this._updateInput({ inputError: "BiChat.Slash.ErrorNewAnswer" });
+            return false;
+        }
+        return true;
+    }
+    /** Questions are not compared: one that failed to send has a temporary id on the screen. */
+    private _hasUnseenAnswer(turns: ConversationTurn[], pendingQuestion?: PendingQuestion | null): boolean {
+        const answer = (turn: ConversationTurn) => turn.assistantTurn && `${turn.assistantTurn.id}\n${turn.assistantTurn.content}`;
+        const shown = new Set(this.state.messaging.turns.map(answer));
+        return turns.some((turn) => turn.assistantTurn && !shown.has(answer(turn))) ||
+            Boolean(pendingQuestion && pendingQuestion.id !== this.state.messaging.pendingQuestion?.id);
+    }
+    private async _compactHistory(sessionId: string, epoch: number): Promise<void> {
+        const accepted = await this.dataSource.compactSessionHistory(sessionId);
+        if (!this._isCurrentEpoch(epoch)) {
+            return;
+        }
+        if (!accepted.runId) {
+            throw new Error("Async compaction run metadata is missing");
+        }
+        this._updateMessaging({
+            turns: applyTurnLifecycleForPendingQuestion([
+                createCompactedSystemTurn(sessionId, this._text("BiChat.Slash.CompactingTitle", "Compacting conversation history...")),
+            ], null),
+            pendingQuestion: null,
+        });
+        await this._resumeAcceptedRunOrPoll(sessionId, accepted.runId);
+        if (this._isCurrentEpoch(epoch) && !this.state.messaging.generationInProgress) {
+            await this._showNewHistory(sessionId, epoch);
+        }
+    }
+    private async _clearHistory(sessionId: string, epoch: number): Promise<void> {
+        await this.dataSource.clearSessionHistory(sessionId);
+        if (!this._isCurrentEpoch(epoch)) {
+            return;
+        }
+        // Messages left in the queue before the command belong to the deleted conversation.
+        this._updateInput({
+            messageQueue: this.state.input.messageQueue.filter((message) => !this.queuedBeforeCommand.includes(message)),
+        });
+        await this._showNewHistory(sessionId, epoch);
+    }
+    private async _showNewHistory(sessionId: string, epoch: number): Promise<void> {
+        const result = await this.dataSource.fetchSession(sessionId);
+        if (!this._isCurrentEpoch(epoch)) {
+            return;
+        }
+        if (result) {
+            this._updateSession({ session: result.session });
+        }
+        // _setTurnsFromFetch keeps a question or a partial answer the server does not have; here they are deleted too.
+        this.state.messaging.turns = [];
+        this._setTurnsFromFetch(result?.turns ?? [], result?.pendingQuestion || null);
+        this._updateMessaging({ codeOutputs: [] });
     }
     private async _sendMessageDirect(content: string, attachments: Attachment[], options?: SendMessageOptions): Promise<void> {
         return this._sendMessageCore(content, attachments, options);
     }
     /**
      * Core send-message logic. Handles slash commands, rate limiting, streaming,
-     * session creation, optimistic turns, and auto-queue-drain.
+     * session creation, optimistic turns, and auto-queue-drain. A `queued` message
+     * leaves the composer alone: its text and its error belong to what the reader does now.
      */
-    private async _sendMessageCore(content: string, attachments: Attachment[] = [], options?: SendMessageOptions): Promise<void> {
+    private async _sendMessageCore(content: string, attachments: Attachment[] = [], options?: SendMessageOptions, queued = false): Promise<void> {
         if (this.disposed) {
             return;
         }
@@ -1393,16 +1425,20 @@ export class ChatMachine {
         }
         const trimmedContent = content.trim();
         if (trimmedContent.startsWith("/")) {
-            const maybeCommand = parseSlashCommand(content);
-            if (!maybeCommand || (maybeCommand.name === "/debug" && !this.state.session.debugAllowed)) {
+            const epoch = this.viewEpoch;
+            const command = parseSlashCommand(content);
+            if (!command || (command.name === "/debug" && !this.state.session.debugAllowed)) {
                 this._updateInput({ inputError: "BiChat.Slash.ErrorUnknownCommand" });
-                return;
             }
-            if (attachments.length > 0) {
+            else if (attachments.length > 0) {
                 this._updateInput({ inputError: "BiChat.Slash.ErrorNoAttachments" });
-                return;
             }
-            await this._executeSlashCommand(maybeCommand);
+            else {
+                await this._executeSlashCommand(command, queued);
+            }
+            if (queued) {
+                this._drainQueueIfReady(epoch);
+            }
             return;
         }
         if (!this.rateLimiter.canMakeRequest()) {
@@ -1413,7 +1449,9 @@ export class ChatMachine {
             });
             return;
         }
-        this._updateInput({ message: "", inputError: null });
+        if (!queued) {
+            this._updateInput({ message: "", inputError: null });
+        }
         this._updateSession({ error: null, errorRetryable: false });
         this._clearStreamError();
         this._updateMessaging({
@@ -1674,6 +1712,9 @@ export class ChatMachine {
                 });
                 if (result.data) {
                     await this._resumeAcceptedRunOrPoll(curSessionId, result.data.runId);
+                    if (!this._isCurrentEpoch(epoch)) {
+                        return;
+                    }
                     if (!this.state.messaging.generationInProgress) {
                         const fetchResult = await this.dataSource.fetchSession(curSessionId);
                         if (!this._isCurrentEpoch(epoch)) {
@@ -1760,6 +1801,9 @@ export class ChatMachine {
                 });
                 if (result.data) {
                     await this._resumeAcceptedRunOrPoll(curSessionId, result.data.runId);
+                    if (!this._isCurrentEpoch(epoch)) {
+                        return;
+                    }
                     if (!this.state.messaging.generationInProgress &&
                         curSessionId !== "new") {
                         const fetchResult = await this.dataSource.fetchSession(curSessionId);

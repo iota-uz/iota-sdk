@@ -614,6 +614,8 @@
       "CompactingSubtitle": "Isso pode levar um momento",
       "ErrorNoArguments": "Digite o comando sozinho, sem texto depois dele",
       "ErrorSessionRequired": "Este comando funciona apenas em um chat já iniciado",
+      "ErrorAnswerInProgress": "Aguarde o fim da resposta e repita o comando",
+      "ErrorNewAnswer": "Uma nova resposta apareceu no chat. Leia-a e repita o comando",
       "ErrorClearFailed": "Falha ao limpar conversa",
       "ErrorCompactFailed": "Não foi possível resumir o histórico do chat",
       "ErrorUnknownCommand": "Comando desconhecido",
