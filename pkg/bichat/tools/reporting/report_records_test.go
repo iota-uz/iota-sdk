@@ -165,6 +165,38 @@ func TestDetailReportLinksRecordsWithoutShowingIDs(t *testing.T) {
 	require.NotContains(t, rows[1], "id-1")
 }
 
+// False green with a short number: the workbook refuses only what it would
+// round, and the identifier is in no workbook. The last case keeps that refusal.
+func TestALongHiddenIdentifierDoesNotRefuseTheReport(t *testing.T) {
+	t.Parallel()
+	const long = "9007199254740993"
+	definition, err := recordCatalog(t, "v1").Dataset("fixture")
+	require.NoError(t, err)
+	definition.Dimensions[3].Type = "number"
+	catalog, err := reporting.NewCatalog(definition)
+	require.NoError(t, err)
+	link := staticResolver{{Kind: "policy", ID: long}: "/policies/" + long}
+
+	detail := &bichatsql.QueryResult{Columns: []string{"number", "record_id", "premium_currency", "written_premium"}, ColumnTypes: []string{"string", "number", "string", "number"}, RowCount: 1, Rows: [][]any{{"P-1", long, "UZS", "20.5"}}}
+	plan := func(dimensions string) string {
+		return `{"dataset":"fixture","version":"v1","mode":"detail","measures":["written_premium"],"dimensions":[` + dimensions + `],"period":{"start":"2026-01-01","end_exclusive":"2026-07-01"}}`
+	}
+	tool := NewSemanticReportTool(catalog, &reportResultExecutor{detail}, t.TempDir(), "/exports")
+	out, err := tool.CallStructured(context.Background(), plan(`{"name":"number"}`))
+	require.NoError(t, err)
+	require.Equal(t, [][]any{{"P-1", long, "UZS", 20.5}}, out.Artifacts[1].Metadata["rows"])
+
+	rows := recordRows("30.5")
+	rows.ColumnTypes[3] = "number"
+	rows.Rows[0][3], rows.Rows[1][3] = long, "7"
+	set, err := NewReportRecords(catalog, &recordingExecutor{result: rows}, allowRecords, link).Open(context.Background(), storedFigure(t), 0, "written_premium")
+	require.NoError(t, err)
+	require.Equal(t, "/policies/"+long, set.URLs["number"][0])
+
+	_, err = tool.CallStructured(context.Background(), plan(`{"name":"number"},{"name":"record_id"}`))
+	require.ErrorIs(t, err, ErrExcelPrecision)
+}
+
 // False green if the drawer hid the column by its name: it only knows the links.
 func TestRecordsNameTheirHiddenColumnsWithoutAResolver(t *testing.T) {
 	set, err := NewReportRecords(recordCatalog(t, "v1"), &recordingExecutor{result: recordRows("30.5")}, allowRecords, nil).Open(context.Background(), storedFigure(t), 0, "written_premium")

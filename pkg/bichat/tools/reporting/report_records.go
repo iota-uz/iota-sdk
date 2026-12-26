@@ -42,7 +42,7 @@ type RecordAccess func(ctx context.Context, datasetID string) error
 // ReportRecords opens the records behind the figures of stored report tables.
 type ReportRecords struct {
 	catalog  *reporting.Catalog
-	executor bichatsql.QueryExecutor
+	executor *ReportExecutor
 	access   RecordAccess
 	resolver records.Resolver
 }
@@ -106,7 +106,11 @@ func (s *ReportRecords) Open(ctx context.Context, metadata map[string]any, row i
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
-	result, err := s.executor.ExecuteQuery(ctx, compiled.SQL, compiled.Args, 60*time.Second)
+	ids := make(map[string]bool, len(compiled.Links))
+	for _, link := range compiled.Links {
+		ids[link.IDColumn] = true
+	}
+	result, err := s.executor.executeWithIDs(ctx, compiled.SQL, compiled.Args, 60*time.Second, ids)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}

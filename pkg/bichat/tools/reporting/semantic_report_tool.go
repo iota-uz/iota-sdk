@@ -78,7 +78,7 @@ func (t *ReportCatalogTool) CallStructured(_ context.Context, input string) (*ty
 
 type SemanticReportTool struct {
 	catalog      *reporting.Catalog
-	executor     bichatsql.QueryExecutor
+	executor     *ReportExecutor
 	dir, baseURL string
 }
 
@@ -124,7 +124,7 @@ func (t *SemanticReportTool) CallStructured(ctx context.Context, input string) (
 	}
 	// A single SQL statement provides one PostgreSQL statement snapshot for all
 	// measures and detail. Export and control totals never re-query the source.
-	r, err := t.executor.ExecuteQuery(ctx, compiled.SQL, compiled.Args, 60*time.Second)
+	r, err := t.executor.executeWithIDs(ctx, compiled.SQL, compiled.Args, 60*time.Second, hidden)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
