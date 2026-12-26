@@ -480,3 +480,24 @@ test('the welcome screen takes the host\'s greeting and questions and still fill
  await expect(page.locator('.bichat-composer-input')).toHaveValue('Какая начисленная премия по ОСАГО за ноябрь 2026 года?');
  await expect(page.locator('.bichat-composer-input')).toBeFocused();
 });
+
+test('on a phone a long name wraps and the buttons of the offer keep their distance', async ({ page, context }) => {
+ await prepare(context);
+ await page.setViewportSize({ width: 390, height: 844 });
+ await open(page, 'screen=welcome&welcome=1');
+ const title = page.locator('.bichat-welcome-title');
+ await title.evaluate(node => { node.textContent = 'Добрый день, Абдурахмонмухаммадсаидазизхонбек'; });
+ // Falsely green if the name fits on one line: it has to wrap.
+ const box = (await title.boundingBox())!;
+ expect(box.height).toBeGreaterThan(64);
+ expect(await title.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+ expect(box.x + box.width).toBeLessThanOrEqual(390 - 16);
+ const logo = (await title.locator('xpath=preceding-sibling::*').boundingBox())!;
+ expect(Math.abs(logo.y + logo.height / 2 - (box.y + 16))).toBeLessThanOrEqual(1);
+ await page.clock.install();
+ await open(page);
+ await ask(page);
+ await page.clock.runFor(9_000);
+ const [text, button] = await Promise.all([page.getByTestId('bichat-notify-offer').locator('span').first().boundingBox(), page.getByTestId('bichat-notify-enable').boundingBox()]);
+ expect(button!.y - (text!.y + text!.height)).toBeGreaterThanOrEqual(6);
+});
