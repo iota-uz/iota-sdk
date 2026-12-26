@@ -161,3 +161,14 @@ func TestDetailReportLinksRecordsWithoutShowingIDs(t *testing.T) {
 	require.NotContains(t, rows[0], "record_id")
 	require.NotContains(t, rows[1], "id-1")
 }
+
+// Falsely green if the model's own title were given: the server names the column only without one.
+func TestReportTableSaysThatADateStandsForAPeriod(t *testing.T) {
+	ctx := intl.WithLocale(context.Background(), language.Russian)
+	for bucket, header := range map[string]string{"month": "issued (месяц)", "day": "issued"} {
+		compiled, err := recordCatalog(t, "v1").Compile(reporting.Plan{Dataset: "fixture", Version: "v1", Mode: "aggregate", Measures: []string{"written_premium"}, Dimensions: []reporting.Dimension{{Name: "issued", Bucket: bucket}}, Period: reporting.Period{Start: "2026-01-01", End: "2026-07-01"}})
+		require.NoError(t, err)
+		table := reportTable(ctx, compiled, &bichatsql.QueryResult{}, "", nil, 0)
+		require.Contains(t, table.Metadata["headers"], header)
+	}
+}
