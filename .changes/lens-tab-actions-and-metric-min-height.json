@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Lens: a panel's header controls no longer cover the tabs of its tab card, and KPI cells honour a host minimum height set with --lens-metric-cell-min-height (a plain min-height is ignored on the subgrid cells)."}

@@ -13,6 +13,39 @@ import { panelFailureCopy } from './panelFailure'
 import { PanelOverlay } from './PanelOverlay'
 import { PanelSkeletonBody } from './Skeleton'
 
+/**
+ * A tab card draws the header of its only panel over the tab switch's line, so
+ * the switch has to leave exactly that much room: the header's width depends on
+ * which controls, note and total this panel has, which no stylesheet can count.
+ */
+function reserveTabLine(header: HTMLElement) {
+  if (typeof ResizeObserver === 'undefined') return
+  const property = '--lens-tab-actions-space'
+  const tabGap = 8
+  let card: HTMLElement | null = null
+  const release = () => {
+    card?.style.removeProperty(property)
+    card = null
+  }
+  const observer = new ResizeObserver(() => {
+    // A tab that is mounted but hidden (a print run) has no say.
+    if (header.offsetWidth === 0) return
+    const owner = header.closest<HTMLElement>('.lens-tab-group-card')
+    if (!owner || getComputedStyle(header).position !== 'absolute') {
+      release()
+      return
+    }
+    card = owner
+    const inset = Number.parseFloat(getComputedStyle(header).right) || 0
+    card.style.setProperty(property, `${header.offsetWidth + inset + tabGap}px`)
+  })
+  observer.observe(header)
+  onCleanup(() => {
+    observer.disconnect()
+    release()
+  })
+}
+
 /** Header width (px) below which a stat tile folds export and expand into «⋯». */
 const compactHeaderWidth = 260
 
@@ -259,6 +292,7 @@ export function PanelFrame(props: PanelFrameProps) {
   // viewport, is what runs out of room.
   const [compactHeader, setCompactHeader] = createSignal(false)
   const watchHeader = (header: HTMLElement) => {
+    if (chrome?.titleIsRedundant) reserveTabLine(header)
     if (variant !== 'stat' || typeof ResizeObserver === 'undefined') return
     const measure = () => setCompactHeader(header.clientWidth > 0 && header.clientWidth < compactHeaderWidth)
     measure()

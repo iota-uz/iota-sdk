@@ -3953,6 +3953,21 @@
     grid-row: span 4;
   }
 
+  /* Hosts set a cell's minimum height with `--lens-metric-cell-min-height`. A
+     plain `min-height` is ignored on a subgrid, so the minimum is a zero-width
+     item that spans the cell's four rows and sizes them. */
+  .lens-metric-cell {
+    min-height: var(--lens-metric-cell-min-height, 0);
+  }
+
+  .lens-metric-row-columns > .lens-metric-cell::after {
+    content: '';
+    grid-area: 1 / 1 / -1 / 2;
+    width: 0;
+    min-height: var(--lens-metric-cell-min-height, 0);
+    pointer-events: none;
+  }
+
   .lens-metric-row-columns > .lens-metric-cell:has(> .lens-stat-metric, > .lens-stat-linked > .lens-stat-metric),
   .lens-metric-row-columns > .lens-metric-cell > .lens-stat-linked:has(> .lens-stat-metric),
   .lens-metric-row-columns > .lens-metric-cell .lens-stat-metric {
@@ -3964,6 +3979,7 @@
 
   .lens-metric-row-columns > .lens-metric-cell > .lens-stat-linked,
   .lens-metric-row-columns > .lens-metric-cell .lens-stat-metric {
+    grid-column: 1;
     grid-row: 1 / -1;
   }
 
@@ -4194,12 +4210,13 @@
 
   @container lens-tab-group (min-width: 40rem) {
     .lens-tab-group-card:not(:has(> .lens-panel-group-header)) > .lens-tabstrip {
-      max-width: calc(100% - 18rem);
+      max-width: calc(100% - max(18rem, var(--lens-tab-actions-space, 0px)));
     }
 
-    /* An export button alone ends the title line, after the switch. */
-    .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel > .lens-panel-header-bare .lens-export-control:only-child) > .lens-panel-group-header ~ .lens-tabstrip {
-      margin-inline-end: 3.25rem;
+    /* The panel's controls end the title line, after the switch, which keeps
+       clear of however wide they are (measured by the panel). */
+    .lens-tab-group-card > .lens-panel-group-header ~ .lens-tabstrip {
+      margin-inline-end: var(--lens-tab-actions-space, 0.75rem);
     }
 
     .lens-tab-group-card > .lens-tabstrip ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > .lens-panel-header-bare {
@@ -4208,6 +4225,11 @@
       right: 1rem;
       top: 0.75rem;
     }
+
+    /* Beside a titled switch the controls share the title's line. */
+    .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > .lens-panel-header-bare {
+      top: 0;
+    }
   }
 
   /* On a narrow card the switch needs its whole line, and an export button
@@ -4215,7 +4237,7 @@
      group's title instead. */
   @container lens-tab-group (max-width: 39.99rem) {
     .lens-tab-group-card:has(> .lens-tab-panel > .lens-grid-item > .lens-panel > .lens-panel-header-bare > .lens-panel-actions:only-child) > .lens-panel-group-header {
-      padding-inline-end: 3.5rem;
+      padding-inline-end: max(3.5rem, var(--lens-tab-actions-space, 0px));
     }
 
     .lens-tab-group-card > .lens-panel-group-header ~ .lens-tab-panel > .lens-grid-item > .lens-panel:not(.lens-panel-stat) > .lens-panel-header-bare:has(> .lens-panel-actions:only-child) {
