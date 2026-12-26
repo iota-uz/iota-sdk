@@ -31,6 +31,8 @@ export interface PanelFrameProps {
   totalUnstated?: boolean
   /** Reader controls that belong to this panel, placed before export chrome. */
   headerActions?: JSXElement
+  /** `headerActions` renders something, so the header needs a line of its own. */
+  hasHeaderActions?: boolean
   /**
    * The total the header badge prints. Overrides `panel.total`, which is the
    * root frame's total and is wrong once the panel is showing a drill level:
@@ -268,6 +270,17 @@ export function PanelFrame(props: PanelFrameProps) {
   }
   const foldedActions = () => compactHeader() && exportable() && expandable
 
+  // What is left of the header when a tab already prints the panel's name. The
+  // tab group places each kind differently (see `.lens-tab-group-card`): a
+  // control of the panel's own needs a line, a total some room, a note little
+  // and a single control a corner.
+  const bare = () => {
+    if (!chrome?.titleIsRedundant || chrome.trail) return undefined
+    if (chrome.explore || props.hasHeaderActions) return 'line'
+    if (showTotal()) return 'total'
+    return !showHeading() && exportable() && (!expandable || foldedActions()) ? 'control' : 'marks'
+  }
+
   const collapse = () => {
     restoreFocus = true
     setExpanded(false)
@@ -304,7 +317,7 @@ export function PanelFrame(props: PanelFrameProps) {
       data-testid={`lens-panel-${props.panel.id}`}
       data-stale={props.frame.isStale || undefined}
     >
-      <header class={`lens-panel-header${chrome?.titleIsRedundant && !chrome.trail ? ' lens-panel-header-bare' : ''}`} ref={watchHeader}>
+      <header class={`lens-panel-header${bare() ? ' lens-panel-header-bare' : ''}`} data-bare={bare()} ref={watchHeader}>
         {/* The panel's identity travels as one item. The note explains the
             panel's subject, so it hangs off the title rather than joining the
             controls: export and expand are things you do to the panel, this is

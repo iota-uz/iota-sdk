@@ -1035,6 +1035,7 @@ export function TablePanel(props: TablePanelProps) {
           </Show>
         </>
       )}
+      hasHeaderActions={Boolean(panel.table?.searchable || choosesColumns)}
       panel={panel}
     >
       <Show when={frame.data}>
