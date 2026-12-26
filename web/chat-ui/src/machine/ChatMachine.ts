@@ -21,6 +21,7 @@ import { loadQueue, saveQueue } from "../utils/queueStorage";
 import { loadDebugMode, saveDebugMode } from "../utils/debugModeStorage";
 import { clearReasoningEffort, loadReasoningEffort, saveReasoningEffort, } from "../utils/reasoningEffortStorage";
 import { getSessionDebugUsage } from "../utils/debugTrace";
+import { announceRun } from "../utils/runEvents";
 import { ARTIFACT_TOOL_NAMES, createPendingTurn, createCompactedSystemTurn, generateTempId, parseSlashCommand, readDebugLimits, readGlobalExtensions, readReasoningEffortOptions, type ParsedSlashCommand, } from "../context/chatHelpers";
 import type { ChatMachineConfig, ChatMachineState, SessionSnapshot, MessagingSnapshot, InputSnapshot, LastSendAttempt, } from "./types";
 import { deriveSessionSnapshot, deriveMessagingSnapshot, deriveInputSnapshot, deriveDebugMode, } from "./selectors";
@@ -744,6 +745,7 @@ export class ChatMachine {
                 throw terminalError;
             }
             clearRunMarker(sessionId);
+            announceRun("ended", sessionId, runId);
             await this._syncSessionFromServer(sessionId, true, epoch);
         }
         catch (err) {
@@ -777,6 +779,9 @@ export class ChatMachine {
     }
     private async _resumeAcceptedRunOrPoll(sessionId: string, runId: string): Promise<void> {
         setRunMarker(sessionId, runId);
+        if (!this.state.messaging.isCompacting) {
+            announceRun("started", sessionId, runId);
+        }
         const epoch = this.viewEpoch;
         const previousAnswers = new Set(this.state.messaging.turns.map((turn) => turn.assistantTurn?.id));
         const clearRecoveredTransportError = () => {
@@ -869,6 +874,7 @@ export class ChatMachine {
             const sessionId = this.sendingSessionId ?? this.state.session.currentSessionId;
             if (sessionId && sessionId !== "new") {
                 clearRunMarker(sessionId);
+                announceRun("stopped", sessionId);
                 if (this.dataSource.stopGeneration) {
                     this.dataSource.stopGeneration(sessionId).catch(() => {
                         // Non-fatal; local abort still stops the stream
@@ -1090,6 +1096,7 @@ export class ChatMachine {
                 currentRunId = chunk.runId;
                 if (activeSessionId && activeSessionId !== "new") {
                     setRunMarker(activeSessionId, chunk.runId);
+                    announceRun("started", activeSessionId, chunk.runId);
                 }
             }
             if ((chunk.type === "chunk" || chunk.type === "content") &&
@@ -1145,6 +1152,7 @@ export class ChatMachine {
                 createdSessionId = chunk.sessionId;
                 if (currentRunId && createdSessionId) {
                     setRunMarker(createdSessionId, currentRunId);
+                    announceRun("started", createdSessionId, currentRunId);
                 }
             }
         }
@@ -1153,6 +1161,10 @@ export class ChatMachine {
             clearRunMarker(finalSessionId);
         }
         const stopped = controller.signal.aborted;
+        // Leaving the chat also ends this loop, but not the answer.
+        if (!stopped && this._isCurrentEpoch(epoch)) {
+            announceRun("ended", finalSessionId, currentRunId);
+        }
         return { createdSessionId, sessionFetched, stopped };
     }
     private async _ensureSessionSyncAfterStream(activeSessionId: string | undefined, createdSessionId: string | undefined, sessionFetched: boolean, epoch: number): Promise<void> {

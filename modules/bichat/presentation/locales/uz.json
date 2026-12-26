@@ -276,6 +276,20 @@
       "SearchOlder": "Eskiroq chatlardan qidirish",
       "ShowOlder": "Eskiroqlarini ko'rsatish"
     },
+    "Signals": {
+      "Unread": "Yangi javob",
+      "Interrupted": "Javob uzilib qoldi",
+      "UnreadElsewhere": "Boshqa chatda yangi javob bor",
+      "NotifyOffer": "Javob tayyor bo'lganda bildirishnoma yuborilsinmi?",
+      "NotifyEnable": "Yuborilsin",
+      "NotifyDecline": "Kerak emas",
+      "NotifyOn": "Javob tayyor bo'lganda bildirishnoma yuboramiz.",
+      "NotifyDisable": "O'chirish",
+      "NotificationTitle": "Chatda yangi javob",
+      "NotificationBody": "Chatni ochish uchun bosing.",
+      "NotificationInterruptedTitle": "Javob uzilib qoldi",
+      "NotificationInterruptedBody": "Savolni takrorlash uchun chatni oching."
+    },
     "Welcome": {
       "QuickStart": "Tezkor boshlash",
       "Disclaimer": "Sun'iy intellekt asosida ishlaydi. Xatolar bo'lishi mumkin.",

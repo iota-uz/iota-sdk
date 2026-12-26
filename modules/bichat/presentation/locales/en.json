@@ -276,6 +276,20 @@
       "SearchOlder": "Search older chats",
       "ShowOlder": "Show older chats"
     },
+    "Signals": {
+      "Unread": "New answer",
+      "Interrupted": "The answer was interrupted",
+      "UnreadElsewhere": "There is a new answer in another chat",
+      "NotifyOffer": "Notify you when the answer is ready?",
+      "NotifyEnable": "Notify me",
+      "NotifyDecline": "No, thanks",
+      "NotifyOn": "You will get a notification when the answer is ready.",
+      "NotifyDisable": "Turn off",
+      "NotificationTitle": "New answer in your chat",
+      "NotificationBody": "Click to open the chat.",
+      "NotificationInterruptedTitle": "The answer was interrupted",
+      "NotificationInterruptedBody": "Open the chat to ask again."
+    },
     "Welcome": {
       "QuickStart": "Quick Start",
       "Disclaimer": "Powered by AI. Mistakes are possible.",

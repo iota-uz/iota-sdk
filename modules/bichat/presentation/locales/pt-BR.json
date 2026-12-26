@@ -276,6 +276,20 @@
       "SearchOlder": "Buscar em chats mais antigos",
       "ShowOlder": "Mostrar mais antigos"
     },
+    "Signals": {
+      "Unread": "Nova resposta",
+      "Interrupted": "A resposta foi interrompida",
+      "UnreadElsewhere": "Há uma nova resposta em outro chat",
+      "NotifyOffer": "Enviar uma notificação quando a resposta estiver pronta?",
+      "NotifyEnable": "Enviar",
+      "NotifyDecline": "Não, obrigado",
+      "NotifyOn": "Enviaremos uma notificação quando a resposta estiver pronta.",
+      "NotifyDisable": "Desativar",
+      "NotificationTitle": "Nova resposta no chat",
+      "NotificationBody": "Clique para abrir o chat.",
+      "NotificationInterruptedTitle": "A resposta foi interrompida",
+      "NotificationInterruptedBody": "Abra o chat para perguntar novamente."
+    },
     "Welcome": {
       "QuickStart": "Início Rápido",
       "Disclaimer": "Com tecnologia de IA. Erros são possíveis.",

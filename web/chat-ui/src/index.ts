@@ -25,7 +25,7 @@ export { InlineQuestionForm } from './components/InlineQuestionForm';
 export { MessageInput, type MessageInputRef, type MessageInputProps } from './components/MessageInput';
 export { AttachmentGrid } from './components/AttachmentGrid';
 export { ImageModal } from './components/ImageModal';
-export { WelcomeContent } from './components/WelcomeContent';
+export { WelcomeContent, type WelcomePrompt } from './components/WelcomeContent';
 export { CodeOutputsPanel } from './components/CodeOutputsPanel';
 export { StreamingCursor } from './components/StreamingCursor';
 export { ScrollToBottomButton } from './components/ScrollToBottomButton';
@@ -127,6 +127,8 @@ export * from './animations';
 // =============================================================================
 export { ChatSessionProvider, useChatSession, useChatMessaging, useOptionalChatMessaging, useChatInput, type ChatSessionProviderProps } from './context/ChatContext';
 export { IotaContextProvider, useIotaContext, hasPermission } from './context/IotaContext';
+export { AnswerSignalsProvider, useAnswerSignals, type AnswerSignals, type AnswerSignalsProviderProps, type AnswerNotificationState } from './context/AnswerSignalsContext';
+export type { AnswerOutcome } from './utils/answerMarks';
 export { ConfigProvider, useConfig, useRequiredConfig, } from './config/ConfigContext';
 // =============================================================================
 // Theme

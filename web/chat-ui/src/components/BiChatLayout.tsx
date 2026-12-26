@@ -4,6 +4,8 @@ import { Portal as HostPortal } from '@iota-uz/sdk/solid';
 import { createHorizontalSwipe } from '../hooks/createHorizontalSwipe';
 import { List } from '../icons';
 import SkipLink from './SkipLink';
+import { UnreadMark } from './UnreadMark';
+import { useAnswerSignals } from '../context/AnswerSignalsContext';
 import { useSidebarState, type UseSidebarStateReturn } from '../hooks/useSidebarState';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import { useTranslation } from '../hooks/useTranslation';
@@ -27,6 +29,7 @@ export function BiChatLayout(input: BiChatLayoutProps) {
     const props = mergeProps({ className: '' }, input);
     const { t } = useTranslation();
     const sidebar = useSidebarState();
+    const signals = useAnswerSignals();
     createEffect(() => {
         if (props.onNewChat)
             useKeyboardShortcuts([{ key: 'n', ctrl: true, callback: () => props.onNewChat?.(), description: 'New chat' }]);
@@ -48,7 +51,7 @@ export function BiChatLayout(input: BiChatLayoutProps) {
       </Show>
       <main id="main-content" tabIndex={-1} class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none">
         <Show when={sidebar.isMobile}>
-          <button type="button" onClick={sidebar.openMobile} class="bichat-icon-btn bichat-layout-menu" aria-label={t('BiChat.Layout.OpenSidebar')} title={t('BiChat.Layout.OpenSidebar')}><List size={20}/></button>
+          <button type="button" onClick={sidebar.openMobile} class="bichat-icon-btn bichat-layout-menu" aria-label={t('BiChat.Layout.OpenSidebar')} title={t('BiChat.Layout.OpenSidebar')}><List size={20}/><UnreadMark outcome={signals?.unreadCount() ? 'ready' : undefined} testId="bichat-menu-unread" corner/></button>
         </Show>
         <div class="flex min-h-0 min-w-0 flex-1">{props.children}</div>
       </main>

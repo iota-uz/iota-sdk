@@ -276,6 +276,20 @@
       "SearchOlder": "搜索更早的对话",
       "ShowOlder": "显示更早的对话"
     },
+    "Signals": {
+      "Unread": "新回答",
+      "Interrupted": "回答已中断",
+      "UnreadElsewhere": "其他聊天中有新回答",
+      "NotifyOffer": "回答完成后通知您吗？",
+      "NotifyEnable": "通知我",
+      "NotifyDecline": "不需要",
+      "NotifyOn": "回答完成后将通知您。",
+      "NotifyDisable": "关闭",
+      "NotificationTitle": "聊天中有新回答",
+      "NotificationBody": "点击打开聊天。",
+      "NotificationInterruptedTitle": "回答已中断",
+      "NotificationInterruptedBody": "打开聊天以重新提问。"
+    },
     "Welcome": {
       "QuickStart": "快速入门",
       "Disclaimer": "由AI驱动，可能存在错误。",

@@ -553,6 +553,10 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-dot--success { background-color: var(--bichat-color-success-600); }
 .bichat-dot--warning { background-color: var(--bichat-color-warning-600); }
 .bichat-dot--error { background-color: var(--bichat-color-error-600); }
+/* The ring keeps the dot apart from the icon under it. */
+.bichat-dot--corner { position: absolute; top: 0.25rem; right: 0.25rem; box-shadow: 0 0 0 2px var(--bichat-color-surface); }
+.bichat-icon-btn:has(> .bichat-dot--corner):not(.bichat-layout-menu) { position: relative; }
+.bichat-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 0.75rem; padding-inline: 0.25rem; font-size: 0.8125rem; line-height: 1.25rem; color: var(--bichat-color-text-secondary); }
 .bichat-note { display: flex; align-items: flex-start; gap: 0.625rem; min-width: 0; font-size: 0.8125rem; line-height: 1.25rem; color: var(--bichat-color-text-secondary); }
 .bichat-note > .bichat-dot { margin-top: 0.40625rem; }
 .bichat-spinner { display: inline-block; flex-shrink: 0; width: 0.875rem; height: 0.875rem; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: bichat-spin 700ms linear infinite; }

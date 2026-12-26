@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from '
 import { createStore, reconcile } from 'solid-js/store';
 import type { ChatDataSource, Session } from '../types';
 import { localizedErrorDisplay, type RPCErrorDisplay } from '../utils/errorDisplay';
+import { useAnswerSignals } from '../context/AnswerSignalsContext';
 import { useTranslation } from './useTranslation';
 import type { UseToastReturn } from './useToast';
 const PAGE_SIZE = 50;
@@ -23,6 +24,7 @@ export function announceSessionsUpdated(reason: string, sessionId: string) {
 }
 export function useSidebarSessions(options: SidebarSessionsOptions) {
     const { t } = useTranslation();
+    const signals = useAnswerSignals();
     // Rows are matched by id, so a refresh does not rebuild a row that has an open menu or rename field.
     const [state, setState] = createStore<{ sessions: Session[] }>({ sessions: [] });
     const [loading, setLoading] = createSignal(true);
@@ -40,6 +42,9 @@ export function useSidebarSessions(options: SidebarSessionsOptions) {
                 return;
             setState('sessions', reconcile(Array.isArray(result.sessions) ? result.sessions : [], { key: 'id' }));
             setHasMore(Boolean(result.hasMore));
+            // A chat archived on another device would keep its mark with no row to open.
+            if (!result.hasMore)
+                signals?.keepOnly(state.sessions.map((session) => session.id));
             setError(null);
         }
         catch (reason) {

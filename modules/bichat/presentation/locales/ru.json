@@ -276,6 +276,20 @@
       "SearchOlder": "Искать в более старых чатах",
       "ShowOlder": "Показать более старые"
     },
+    "Signals": {
+      "Unread": "Новый ответ",
+      "Interrupted": "Ответ прервался",
+      "UnreadElsewhere": "Есть новый ответ в другом чате",
+      "NotifyOffer": "Прислать уведомление, когда ответ будет готов?",
+      "NotifyEnable": "Прислать",
+      "NotifyDecline": "Не нужно",
+      "NotifyOn": "Пришлём уведомление, когда ответ будет готов.",
+      "NotifyDisable": "Отключить",
+      "NotificationTitle": "Новый ответ в чате",
+      "NotificationBody": "Нажмите, чтобы открыть чат.",
+      "NotificationInterruptedTitle": "Ответ прервался",
+      "NotificationInterruptedBody": "Откройте чат, чтобы повторить вопрос."
+    },
     "Welcome": {
       "QuickStart": "Быстрый старт",
       "Disclaimer": "Ответы готовит ИИ. Проверяйте важные цифры.",

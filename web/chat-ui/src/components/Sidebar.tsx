@@ -7,6 +7,8 @@ import SearchInput from './SearchInput';
 import DateGroupHeader from './DateGroupHeader';
 import { EmptyState } from './EmptyState';
 import AllChatsList from './AllChatsList';
+import { UnreadMark } from './UnreadMark';
+import { useAnswerSignals } from '../context/AnswerSignalsContext';
 import { ToastContainer } from './ToastContainer';
 import { sessionTitle } from '../utils/sessionTitle';
 import { groupSessionsByDate } from '../utils/sessionGrouping';
@@ -59,6 +61,7 @@ export default function Sidebar(input: SidebarProps) {
     const props = mergeProps({ className: '' }, input);
     const { t } = useTranslation();
     const toast = useToast();
+    const signals = useAnswerSignals();
     // A drawer (it has onClose) is always expanded.
     const collapsible = () => !props.onClose;
     const [collapsedPreference, setCollapsed] = createCollapse();
@@ -122,7 +125,7 @@ export default function Sidebar(input: SidebarProps) {
     };
     const newChatLabel = () => accessDenied() ? t('BiChat.Sidebar.MissingPermission') : t('BiChat.Sidebar.CreateNewChat');
     const rail = () => (<div class="flex h-full flex-col items-center gap-1 py-2.5">
-      <button type="button" class="bichat-icon-btn" onClick={() => setCollapsed(false)} aria-label={t('BiChat.Sidebar.ExpandSidebar')} title={`${t('BiChat.Sidebar.ExpandSidebar')} (Ctrl+B)`} aria-expanded="false"><CaretLineRight size={18}/></button>
+      <button type="button" class="bichat-icon-btn" onClick={() => setCollapsed(false)} aria-label={t('BiChat.Sidebar.ExpandSidebar')} title={`${t('BiChat.Sidebar.ExpandSidebar')} (Ctrl+B)`} aria-expanded="false"><CaretLineRight size={18}/><UnreadMark outcome={signals?.unreadCount() ? 'ready' : undefined} testId="sidebar-rail-unread" corner/></button>
       <button type="button" class="bichat-icon-btn" onClick={() => props.onNewChat()} disabled={props.creating || accessDenied()} aria-label={newChatLabel()} title={newChatLabel()}><Plus size={18}/></button>
       <button type="button" class="bichat-icon-btn" onClick={openSearch} aria-label={t('BiChat.Sidebar.SearchChats')} title={t('BiChat.Sidebar.SearchChats')}><MagnifyingGlass size={18}/></button>
       <div class="mt-auto flex flex-col gap-1">

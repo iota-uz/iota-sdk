@@ -2,6 +2,7 @@ import { For, createSignal, type JSX } from 'solid-js';
 import { mountSolidClientRoute, CLIENT_BOOTSTRAP_VERSION, SDK_IDENTITY } from '@iota-uz/sdk/solid';
 import * as ui from '@iota-uz/sdk/chat-ui';
 import * as data from './gallery-data';
+import { answers, makeAnsweringSource } from './answers';
 import './gallery.css';
 
 const params = new URLSearchParams(location.search);
@@ -19,17 +20,22 @@ const context = {
 } as unknown as ui.IotaContext;
 Object.assign(window, { __APPLET_CONTEXT__: context });
 const noop = () => {};
-const source = data.makeSource(mode);
+// signals=1 follows answers across tabs; signals=down does it without the live channel.
+const signals = params.get('signals');
+const source = signals ? makeAnsweringSource(signals === 'down') : data.makeSource(mode);
+Object.assign(window, { answers });
+const personal = { title: 'Добрый день, Дилноза', prompts: [{ text: 'Какая начисленная премия по ОСАГО за ноябрь 2026 года?' }, { text: 'Какие филиалы собрали больше всего премий с начала 2026 года?' }] };
 
 function Screen() {
  const [session, setSession] = createSignal<string | undefined>(screen === 'chat' ? params.get('session') ?? 's1' : undefined);
  const [tab, setTab] = createSignal<ui.ActiveTab>(screen === 'all' ? 'all-chats' : 'my-chats');
  const [page, setPage] = createSignal(screen === 'archived-list' ? 'archived' : 'chat');
- return <ui.BiChatLayout onNewChat={() => { setPage('chat'); setSession(undefined); }} renderSidebar={props => <ui.Sidebar {...props} dataSource={source} activeSessionId={session()} onSessionSelect={id => { setPage('chat'); setSession(id); props.onClose?.(); }} onNewChat={() => { setPage('chat'); setSession(undefined); props.onClose?.(); }} onArchivedView={() => setPage('archived')} showAllChatsTab activeTab={tab()} onTabChange={setTab}/>}>
+ const layout = () => <ui.BiChatLayout onNewChat={() => { setPage('chat'); setSession(undefined); }} renderSidebar={props => <ui.Sidebar {...props} dataSource={source} activeSessionId={session()} onSessionSelect={id => { setPage('chat'); setSession(id); props.onClose?.(); }} onNewChat={() => { setPage('chat'); setSession(undefined); props.onClose?.(); }} onArchivedView={() => setPage('archived')} showAllChatsTab activeTab={tab()} onTabChange={setTab}/>}>
   {page() === 'archived'
    ? <ui.ArchivedChatList dataSource={source} onBack={() => setPage('chat')} onSessionSelect={noop}/>
-   : <ui.ChatSession dataSource={source} sessionId={session()} onSessionCreated={setSession} onBack={() => setSession(undefined)} showArtifactsPanel artifactsPanelDefaultExpanded={params.get('artifacts') === '1'} inputHeaderSlot={params.get('models') === '1' ? <ui.ModelSelector/> : undefined}/>}
+   : <ui.ChatSession dataSource={source} sessionId={session()} onSessionCreated={setSession} onBack={() => setSession(undefined)} showArtifactsPanel welcome={params.get('welcome') === '1' ? personal : undefined} artifactsPanelDefaultExpanded={params.get('artifacts') === '1'} inputHeaderSlot={params.get('models') === '1' ? <ui.ModelSelector/> : undefined}/>}
  </ui.BiChatLayout>;
+ return signals ? <ui.AnswerSignalsProvider dataSource={source} onOpenSession={id => { setPage('chat'); setSession(id); }}>{layout()}</ui.AnswerSignalsProvider> : layout();
 }
 
 const parts: Record<string, () => JSX.Element> = {

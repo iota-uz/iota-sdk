@@ -4,18 +4,19 @@ import { Dynamic } from 'solid-js/web';
 import { ChartBar, FileText, Lightbulb, type IconComponent } from '../icons';
 import { ChatMark } from './ChatMark';
 import { useTranslation } from '../hooks/useTranslation';
+export interface WelcomePrompt {
+    /** A short line under the question, when the question alone is not enough. */
+    category?: string;
+    text: string;
+    icon?: IconComponent;
+}
 interface WelcomeContentProps {
     onPromptSelect?: (prompt: string) => void;
     title?: string;
     description?: string;
     disabled?: boolean;
     /** Custom prompts to replace the default i18n prompts. Icons cycle from defaults if not provided. */
-    prompts?: Array<{
-        /** A short line under the question, when the question alone is not enough. */
-        category?: string;
-        text: string;
-        icon?: IconComponent;
-    }>;
+    prompts?: WelcomePrompt[];
 }
 /** The icon wears a tone, so three examples read as three different questions. */
 const PROMPT_TONES = ['blue', 'teal', 'amber', 'violet'];

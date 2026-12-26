@@ -276,6 +276,20 @@
       "SearchOlder": "Эскироқ чатлардан қидириш",
       "ShowOlder": "Эскироқларини кўрсатиш"
     },
+    "Signals": {
+      "Unread": "Янги жавоб",
+      "Interrupted": "Жавоб узилиб қолди",
+      "UnreadElsewhere": "Бошқа чатда янги жавоб бор",
+      "NotifyOffer": "Жавоб тайёр бўлганда билдиришнома юборилсинми?",
+      "NotifyEnable": "Юборилсин",
+      "NotifyDecline": "Керак эмас",
+      "NotifyOn": "Жавоб тайёр бўлганда билдиришнома юборамиз.",
+      "NotifyDisable": "Ўчириш",
+      "NotificationTitle": "Чатда янги жавоб",
+      "NotificationBody": "Чатни очиш учун босинг.",
+      "NotificationInterruptedTitle": "Жавоб узилиб қолди",
+      "NotificationInterruptedBody": "Саволни такрорлаш учун чатни очинг."
+    },
     "Welcome": {
       "QuickStart": "Тезкор бошлаш",
       "Disclaimer": "Сунъий интеллект асосида ишлайди. Хатолар бўлиши мумкин.",

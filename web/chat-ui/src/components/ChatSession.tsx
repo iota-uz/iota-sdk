@@ -8,7 +8,9 @@ import { ChatHeader } from './ChatHeader';
 import { MessageList, MessageListSkeleton } from './MessageList';
 import { MessageInput, type MessageInputRef } from './MessageInput';
 import CompactionDoodle from './CompactionDoodle';
-import WelcomeContent from './WelcomeContent';
+import WelcomeContent, { type WelcomePrompt } from './WelcomeContent';
+import { AnswerNotificationOffer } from './AnswerNotificationOffer';
+import { useAnswerSignals } from '../context/AnswerSignalsContext';
 import ArchiveBanner from './ArchiveBanner';
 import { useTranslation } from '../hooks/useTranslation';
 import { announceSessionsUpdated } from '../hooks/useSidebarSessions';
@@ -40,6 +42,12 @@ interface ChatSessionProps {
     headerSlot?: JSX.Element;
     /** Custom welcome screen component (replaces default WelcomeContent) */
     welcomeSlot?: JSX.Element;
+    /** Texts of the default welcome screen: a personal greeting, questions for the reader's role. */
+    welcome?: {
+        title?: string;
+        description?: string;
+        prompts?: WelcomePrompt[];
+    };
     /**
      * Host-owned durable content rendered as part of the scrollable conversation
      * history after persisted turns (for example, a workflow or task artifact).
@@ -80,6 +88,12 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
     const isWelcome = () => !chat.session && messaging.turns.length === 0 && !chat.error;
     const loadFailed = () => Boolean(chat.error && !chat.session && activeSessionId());
     const activeSessionId = () => chat.session?.id ?? (chat.currentSessionId && chat.currentSessionId !== 'new' ? chat.currentSessionId : undefined);
+
+    const signals = useAnswerSignals();
+    createEffect(on(activeSessionId, (id) => {
+        if (id && signals)
+            onCleanup(signals.show(id));
+    }));
 
     // --- Archive ---
     const [restoring, setRestoring] = createSignal(false);
@@ -163,7 +177,7 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
     };
     const welcome = () => (<div class="bichat-welcome" data-testid="bichat-welcome">
         <div class="bichat-column">
-          <Show when={props.welcomeSlot} fallback={<WelcomeContent title={t('BiChat.Welcome.Title')} description={t('BiChat.Welcome.Subtitle')} onPromptSelect={(prompt) => { composer.setMessage(prompt); composerRef?.focus(); }} disabled={messaging.loading || composerDisabled()}/>}>{(slot) => slot()}</Show>
+          <Show when={props.welcomeSlot} fallback={<WelcomeContent title={props.welcome?.title ?? t('BiChat.Welcome.Title')} description={props.welcome?.description ?? t('BiChat.Welcome.Subtitle')} prompts={props.welcome?.prompts} onPromptSelect={(prompt) => { composer.setMessage(prompt); composerRef?.focus(); }} disabled={messaging.loading || composerDisabled()}/>}>{(slot) => slot()}</Show>
           <Show when={messaging.streamError}>{(error) => <div class="pt-4"><StreamError error={error()} compact showProviderLink={chat.debugMode} onRetry={messaging.streamErrorRetryable ? () => void messaging.retryLastMessage() : undefined} onDismiss={messaging.clearStreamError}/></div>}</Show>
           <div class="bichat-welcome-foot">
             {composerView('pt-6')}
@@ -175,6 +189,7 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
         <Show when={isArchived()}><ArchiveBanner show onRestore={restore} restoring={restoring()}/></Show>
         <MessageList renderUserTurn={props.renderUserTurn} renderAssistantTurn={props.renderAssistantTurn} historyArtifactSlot={props.historyArtifactSlot} thinkingVerbs={props.thinkingVerbs} readOnly={readOnly()}/>
         <Show when={messaging.isCompacting}><div class="flex justify-center px-4 pb-2"><CompactionDoodle title={t('BiChat.Slash.CompactingTitle')} subtitle={t('BiChat.Slash.CompactingSubtitle')}/></div></Show>
+        <AnswerNotificationOffer sessionId={activeSessionId()}/>
         {composerView()}
       </>);
     return (<section data-testid="bichat-session" class={`bichat-session bichat-page flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${props.className}`}>
