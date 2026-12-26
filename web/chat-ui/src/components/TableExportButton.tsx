@@ -14,6 +14,6 @@ export function TableExportButton(props: TableExportButtonProps) {
     const { t } = useTranslation();
     const label = () => props.label ?? t('BiChat.Table.ExportToExcel');
     return (<button type="button" onClick={() => props.onClick()} disabled={props.disabled} class="bichat-btn bichat-btn--toolbar bichat-btn--quiet" aria-label={label()} title={props.disabled ? props.disabledTooltip ?? t('BiChat.Common.PleaseWait') : label()}>
-      <DownloadSimple size={16}/>{props.label ?? 'Excel'}
+      <DownloadSimple size={16} class="bichat-tone-green"/>{props.label ?? 'Excel'}
     </button>);
 }

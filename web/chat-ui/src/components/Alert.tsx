@@ -16,7 +16,7 @@ function Alert(input: AlertProps) {
     const { t } = useTranslation();
     const urgent = () => props.variant === 'error' || props.variant === 'warning';
     return (<Show when={props.show}>
-      <div class="flex items-center gap-3 border-b px-4 py-2.5 bichat-line-subtle bichat-surface" role={urgent() ? 'alert' : 'status'}>
+      <div class={`flex items-center gap-3 border-b px-4 py-2.5 bichat-wash--${props.variant}`} role={urgent() ? 'alert' : 'status'}>
         <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
           <div class="bichat-note flex-1 basis-60">
             <span class={`bichat-dot bichat-dot--${props.variant}`} aria-hidden="true"/>

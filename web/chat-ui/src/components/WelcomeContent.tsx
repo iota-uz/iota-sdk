@@ -2,6 +2,7 @@
 import { For, Show, createMemo } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { ChartBar, FileText, Lightbulb, type IconComponent } from '../icons';
+import { ChatMark } from './ChatMark';
 import { useTranslation } from '../hooks/useTranslation';
 interface WelcomeContentProps {
     onPromptSelect?: (prompt: string) => void;
@@ -16,6 +17,8 @@ interface WelcomeContentProps {
         icon?: IconComponent;
     }>;
 }
+/** The icon wears a tone, so three examples read as three different questions. */
+const PROMPT_TONES = ['blue', 'teal', 'amber', 'violet'];
 const DEFAULT_PROMPTS = [
     { textKey: 'BiChat.Welcome.Prompt1Text', icon: ChartBar, text: 'Show me a summary of key metrics' },
     { textKey: 'BiChat.Welcome.Prompt2Text', icon: FileText, text: 'Generate a report for the current period' },
@@ -31,14 +34,14 @@ function WelcomeContent(props: WelcomeContentProps) {
         ? props.prompts.map((prompt, index) => ({ ...prompt, icon: prompt.icon ?? DEFAULT_PROMPTS[index % DEFAULT_PROMPTS.length].icon }))
         : DEFAULT_PROMPTS.map((prompt) => ({ category: undefined, text: textOr(prompt.textKey, prompt.text), icon: prompt.icon })));
     return (<div class="bichat-column">
-      <Show when={props.title}><h1 class="bichat-welcome-title">{props.title}</h1></Show>
+      <Show when={props.title}><div class="flex items-center gap-3"><ChatMark size={26}/><h1 class="bichat-welcome-title">{props.title}</h1></div></Show>
       <Show when={props.description}><p class="bichat-body bichat-text-2 m-0 mt-2" style={{ 'max-width': '65ch' }}>{props.description}</p></Show>
       <h2 class="bichat-section-label m-0 mb-1.5" classList={{ 'mt-7': Boolean(props.title || props.description) }}>{t('BiChat.Welcome.QuickStart')}</h2>
       <ul class="bichat-prompts">
-        <For each={prompts()}>{(prompt) => (<li>
+        <For each={prompts()}>{(prompt, index) => (<li>
             <button type="button" onClick={() => props.onPromptSelect?.(prompt.text)} disabled={props.disabled} class="bichat-prompt">
-              <span class="bichat-text-3 mt-0.5 shrink-0"><Dynamic component={prompt.icon} size={18}/></span>
-              <span class="min-w-0">
+              <span class={`bichat-tile bichat-tint bichat-tone-${PROMPT_TONES[index() % PROMPT_TONES.length]}`}><Dynamic component={prompt.icon} size={16}/></span>
+              <span class="min-w-0 self-center">
                 <span class="bichat-text block">{prompt.text}</span>
                 <Show when={prompt.category}><span class="bichat-meta block">{prompt.category}</span></Show>
               </span>

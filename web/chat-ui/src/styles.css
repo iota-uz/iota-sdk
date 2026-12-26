@@ -131,13 +131,25 @@
   --bichat-color-link: var(--bichat-color-accent);
   --bichat-color-danger-text: var(--bichat-color-error-700);
   --bichat-color-success-text: var(--bichat-color-success-700);
+  --bichat-color-warning-text: #8a5a00;
+
+  /* Tones name a kind of thing: a file type, a person, an example question.
+     Each one is dark enough for text on its own tint. */
+  --bichat-tone-blue: var(--bichat-color-link);
+  --bichat-tone-green: #13763a;
+  --bichat-tone-amber: var(--bichat-color-warning-text);
+  --bichat-tone-red: var(--bichat-color-danger-text);
+  --bichat-tone-violet: #6d3fd1;
+  --bichat-tone-teal: #0f766e;
+  --bichat-mark-teal: #14a89a;
+  --bichat-tint-strength: 10%;
 
   /* Ink tints work on every surface, also where the host collapses surfaces in dark mode. */
   --bichat-color-hover: color-mix(in oklab, var(--bichat-color-text) 5%, transparent);
   --bichat-color-active: color-mix(in oklab, var(--bichat-color-text) 9%, transparent);
 
   /* Chat-specific semantic tokens */
-  --bichat-color-user-bubble-bg: color-mix(in oklab, var(--bichat-color-text) 6%, transparent);
+  --bichat-color-user-bubble-bg: color-mix(in oklab, var(--bichat-color-accent) 11%, var(--bichat-color-surface));
   --bichat-color-user-bubble-text: var(--bichat-color-text);
   --bichat-color-user-bubble-border: transparent;
 
@@ -323,11 +335,20 @@
   --bichat-color-link: oklch(var(--clr-text-blue, from var(--bichat-color-primary-400) l c h));
   --bichat-color-danger-text: #f87171;
   --bichat-color-success-text: #4ade80;
+  --bichat-color-warning-text: #fbbf24;
+  --bichat-tone-blue: var(--bichat-color-link);
+  --bichat-tone-green: var(--bichat-color-success-text);
+  --bichat-tone-amber: var(--bichat-color-warning-text);
+  --bichat-tone-red: var(--bichat-color-danger-text);
+  --bichat-tone-violet: #b9a5f5;
+  --bichat-tone-teal: #4fd1c0;
+  --bichat-mark-teal: #35bfae;
+  --bichat-tint-strength: 16%;
 
   --bichat-color-hover: color-mix(in oklab, var(--bichat-color-text) 7%, transparent);
   --bichat-color-active: color-mix(in oklab, var(--bichat-color-text) 12%, transparent);
 
-  --bichat-color-user-bubble-bg: color-mix(in oklab, var(--bichat-color-text) 10%, transparent);
+  --bichat-color-user-bubble-bg: color-mix(in oklab, var(--bichat-color-accent) 34%, var(--bichat-color-surface));
   --bichat-color-user-bubble-text: var(--bichat-color-text);
   --bichat-color-assistant-bubble-bg: transparent;
   --bichat-color-assistant-bubble-text: var(--bichat-color-text);
@@ -447,13 +468,18 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-btn--primary:is(:hover, :active, [aria-expanded="true"]) { background-color: var(--bichat-color-accent-hover); }
 .bichat-btn--secondary { border-color: var(--bichat-color-border); background-color: var(--bichat-color-surface); }
 .bichat-btn--secondary:hover { background-color: var(--bichat-color-surface); background-image: linear-gradient(var(--bichat-color-hover), var(--bichat-color-hover)); }
+/* The main action of the sidebar, softer than --primary: that one belongs to the task at hand. */
+.bichat-btn--tint { background-color: var(--bichat-color-accent-muted); color: var(--bichat-color-link); }
+.bichat-btn--tint:is(:hover, :active) { background-color: color-mix(in oklab, var(--bichat-color-accent) 9%, var(--bichat-color-accent-muted)); }
 .bichat-btn--toolbar { min-width: 0; min-height: 2rem; padding-inline: 0.5rem; font-weight: 400; }
 .bichat-btn--quiet { color: var(--bichat-color-text-secondary); }
 .bichat-btn--quiet:hover, .bichat-btn--quiet[aria-expanded="true"], .bichat-btn--quiet[aria-pressed="true"] { color: var(--bichat-color-text); }
+/* A panel or a view that is switched on. */
+.bichat-header .bichat-btn--quiet[aria-expanded="true"], .bichat-btn--quiet[aria-pressed="true"] { background-color: var(--bichat-color-accent-muted); color: var(--bichat-color-link); }
 .bichat-btn--danger { background-color: var(--bichat-color-error-600); color: #ffffff; }
 .bichat-btn--danger:hover, .bichat-btn--danger:active { background-color: var(--bichat-color-error-700); }
 .bichat-btn:disabled, .bichat-btn[aria-disabled="true"] { cursor: not-allowed; opacity: 0.45; }
-.bichat-btn--primary:disabled { background-color: var(--bichat-color-bg-muted); color: var(--bichat-color-text-muted); opacity: 1; }
+.bichat-btn--primary:disabled { background-color: var(--bichat-color-accent-muted); color: var(--bichat-color-text-muted); opacity: 1; }
 .bichat-btn--field { min-height: 2.25rem; }
 
 .bichat-icon-btn {
@@ -532,7 +558,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-spinner { display: inline-block; flex-shrink: 0; width: 0.875rem; height: 0.875rem; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: bichat-spin 700ms linear infinite; }
 .bichat-skeleton { border-radius: var(--bichat-radius-md); background-color: var(--bichat-color-bg-muted); animation: bichat-pulse 1.6s ease-in-out infinite; }
 
-/* --- Avatars: neutral, because a colour here would carry no meaning --- */
+/* --- Avatars: grey until a tone tells one person from another --- */
 .bichat-avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 50%; background-color: color-mix(in oklab, var(--bichat-color-text) 10%, var(--bichat-color-surface)); color: var(--bichat-color-text-secondary); font-weight: 500; user-select: none; }
 
 /* --- Conversation --- */
@@ -554,7 +580,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 /* --- Sidebar rows --- */
 .bichat-row { position: relative; border-radius: var(--bichat-radius-lg); color: var(--bichat-color-text); transition: background-color 120ms ease-out; }
 .bichat-row:hover, .bichat-row:focus-within { background-color: var(--bichat-color-hover); }
-.bichat-row[data-active="true"] { background-color: var(--bichat-color-active); }
+.bichat-row[data-active="true"] { background-color: var(--bichat-color-accent-muted); color: var(--bichat-color-link); }
 .bichat-row-actions { position: absolute; top: 50%; right: 0.125rem; opacity: 0; translate: 0 -50%; }
 .bichat-row:hover .bichat-row-actions, .bichat-row:focus-within .bichat-row-actions, .bichat-row-actions:has([aria-expanded="true"]) { opacity: 1; }
 .bichat-row:has(.bichat-row-actions):is(:hover, :focus-within) > .bichat-row-main, .bichat-row:has(.bichat-row-actions [aria-expanded="true"]) > .bichat-row-main { padding-right: 2.125rem; }
@@ -587,7 +613,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-composer-send { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: var(--bichat-radius-button); background-color: var(--bichat-composer-accent); color: #ffffff; cursor: pointer; transition: background-color 120ms ease-out; }
 .bichat-composer-stop, .bichat-composer-stop:hover { background-color: var(--bichat-color-bg-muted); color: var(--bichat-color-text); }
 .bichat-composer-send:enabled:hover { background-color: color-mix(in oklab, var(--bichat-composer-accent), black 12%); }
-.bichat-composer-send:disabled { background-color: var(--bichat-color-bg-muted); color: var(--bichat-color-text-muted); cursor: not-allowed; }
+.bichat-composer-send:disabled { background-color: var(--bichat-color-accent-muted); color: color-mix(in oklab, var(--bichat-color-link) 65%, transparent); cursor: not-allowed; }
 
 /* --- Frame: layout, header, drawer --- */
 .bichat-layout[data-mobile="true"] { --bichat-header-start-padding: 3.5rem; --bichat-header-back-display: none; }
@@ -652,7 +678,7 @@ bi-chat-root [role="button"][aria-disabled="true"] {
 .bichat-segmented { display: inline-flex; gap: 0.125rem; padding: 0.125rem; border-radius: var(--bichat-radius-md); background-color: var(--bichat-color-bg-muted); }
 .bichat-segmented > button { padding: 0.25rem 0.625rem; border: 0; border-radius: calc(var(--bichat-radius-md) - 0.125rem); background: transparent; color: var(--bichat-color-text-muted); font: inherit; font-size: 0.8125rem; line-height: 1.125rem; cursor: pointer; }
 .bichat-segmented > button:hover { color: var(--bichat-color-text); }
-.bichat-segmented > button[aria-checked="true"] { background-color: var(--bichat-color-surface); color: var(--bichat-color-text); font-weight: 500; }
+.bichat-segmented > button[aria-checked="true"] { background-color: var(--bichat-color-surface); color: var(--bichat-color-link); font-weight: 500; }
 .bichat-thumb { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; overflow: hidden; border-radius: var(--bichat-radius-md); background-color: var(--bichat-color-bg-subtle); color: var(--bichat-color-text-secondary); }
 .bichat-thumb > img { width: 100%; height: 100%; object-fit: cover; }
 .bichat-drop { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--bichat-color-accent); border-radius: var(--bichat-radius-lg); background-color: color-mix(in oklab, var(--bichat-color-surface) 92%, transparent); color: var(--bichat-color-text); font-size: 0.8125rem; font-weight: 500; }
@@ -714,6 +740,33 @@ label.bichat-option:hover { background-color: var(--bichat-color-hover); }
 .bichat-tabs > .bichat-tab { flex-shrink: 0; }
 .bichat-chart .apexcharts-tooltip { border: 1px solid var(--bichat-color-border); border-radius: var(--bichat-radius-md); background: var(--bichat-color-surface); box-shadow: var(--bichat-shadow-md); color: var(--bichat-color-text); }
 .bichat-chart .apexcharts-tooltip .apexcharts-tooltip-title { border-bottom: 1px solid var(--bichat-color-border-subtle); background: none; font-weight: 500; }
+
+/* --- Colour with a meaning: a tone for a kind, a wash for a state --- */
+.bichat-tone-blue { --bichat-tone: var(--bichat-tone-blue); }
+.bichat-tone-green { --bichat-tone: var(--bichat-tone-green); }
+.bichat-tone-amber { --bichat-tone: var(--bichat-tone-amber); }
+.bichat-tone-red { --bichat-tone: var(--bichat-tone-red); }
+.bichat-tone-violet { --bichat-tone: var(--bichat-tone-violet); }
+.bichat-tone-teal { --bichat-tone: var(--bichat-tone-teal); }
+[class*="bichat-tone-"] { color: var(--bichat-tone); }
+.bichat-tint { background-color: color-mix(in oklab, var(--bichat-tone, var(--bichat-color-text)) var(--bichat-tint-strength), var(--bichat-color-surface)); }
+.bichat-tint.bichat-tone-amber { background-color: color-mix(in oklab, var(--bichat-color-warning-500) 14%, var(--bichat-color-surface)); }
+.bichat-tile { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 1.75rem; height: 1.75rem; border-radius: var(--bichat-radius-md); }
+.bichat-wash--info { --bichat-wash: var(--bichat-tone-blue); }
+.bichat-wash--success { --bichat-wash: var(--bichat-tone-green); }
+.bichat-wash--warning { --bichat-wash: var(--bichat-color-warning-500); }
+.bichat-wash--error { --bichat-wash: var(--bichat-tone-red); }
+[class*="bichat-wash--"] { border-color: color-mix(in oklab, var(--bichat-wash) 30%, var(--bichat-color-border)); background-color: color-mix(in oklab, var(--bichat-wash) 4%, var(--bichat-color-surface)); }
+
+/* --- The assistant's mark: three bars of a chart. They move while it counts. --- */
+.bichat-mark { display: inline-block; flex-shrink: 0; }
+.bichat-mark > rect { transform-box: fill-box; transform-origin: 50% 100%; }
+.bichat-mark > :nth-child(1) { fill: var(--bichat-tone-blue); }
+.bichat-mark > :nth-child(2) { fill: var(--bichat-mark-teal); }
+.bichat-mark > :nth-child(3) { fill: var(--bichat-color-warning-500); }
+.bichat-mark[data-busy="true"] > rect { animation: bichat-mark-count 1.3s ease-in-out infinite; }
+.bichat-mark[data-busy="true"] > :nth-child(2) { animation-delay: -0.85s; }
+.bichat-mark[data-busy="true"] > :nth-child(3) { animation-delay: -0.4s; }
 
 /* --- Image viewer: dark in both themes, so the picture stands out --- */
 .bichat-viewer { --bichat-color-text: #f4f4f5; --bichat-color-text-secondary: #d4d4d8; --bichat-color-text-muted: #a1a1aa; --bichat-color-hover: rgb(255 255 255 / 0.1); --bichat-color-active: rgb(255 255 255 / 0.16); --bichat-color-surface: #27272a; --bichat-color-border: rgb(255 255 255 / 0.2); background-color: rgb(9 9 11 / 0.94); color: var(--bichat-color-text); }
@@ -780,6 +833,11 @@ label.bichat-option:hover { background-color: var(--bichat-color-hover); }
     transform: translateY(-25%);
     animation-timing-function: cubic-bezier(0, 0, 0.2, 1);
   }
+}
+
+@keyframes bichat-mark-count {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.4); }
 }
 
 @keyframes bichat-spin {
@@ -891,6 +949,8 @@ label.bichat-option:hover { background-color: var(--bichat-color-hover); }
   .animate-spin {
     animation-duration: 2.4s;
   }
+
+  .bichat-mark[data-busy="true"] > rect { animation: bichat-pulse 2.4s ease-in-out infinite; }
 }
 
 @keyframes bichat-thinking-shimmer {

@@ -39,8 +39,9 @@ function ArtifactThumb(props: {
     artifact: SessionArtifact;
 }) {
     const [failed, setFailed] = createSignal(false);
-    return (<span class="bichat-thumb">
-      <Show when={isImageArtifact(props.artifact) && props.artifact.url && !failed()} fallback={<Dynamic component={visualOf(props.artifact).icon} size={18}/>}>
+    const visual = () => visualOf(props.artifact);
+    return (<span class={`bichat-thumb ${visual().bgColor} ${visual().iconColor}`}>
+      <Show when={isImageArtifact(props.artifact) && props.artifact.url && !failed()} fallback={<Dynamic component={visual().icon} size={18}/>}>
         <img src={props.artifact.url} alt="" loading="lazy" onError={() => setFailed(true)}/>
       </Show>
     </span>);

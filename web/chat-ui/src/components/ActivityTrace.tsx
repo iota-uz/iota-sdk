@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Index, Match, mergeProps, Show, Switch } from 'solid-js';
 import { CaretRight, Check, X } from '../icons';
+import { ChatMark } from './ChatMark';
 import type { ActivityStep } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 import { formatDuration } from '../utils/format';
@@ -25,9 +26,9 @@ function StepItem(props: { step: ActivityStep; toolLabelPrefix?: string }) {
     const statusKey = () => props.step.status === 'failed' ? 'BiChat.Activity.Failed' : props.step.status === 'completed' ? 'BiChat.Activity.Completed' : 'BiChat.Activity.InProgress';
     return (<li class="flex min-w-0 items-center gap-2 py-0.5">
       <span class="flex w-3.5 flex-shrink-0 justify-center" role="img" aria-label={t(statusKey())}>
-        <Switch fallback={<span class="bichat-spinner bichat-text-2"/>}>
+        <Switch fallback={<span class="bichat-spinner bichat-tone-blue"/>}>
           <Match when={props.step.status === 'failed'}><X size={13} weight="bold" class="bichat-danger"/></Match>
-          <Match when={props.step.status === 'completed'}><Check size={13} weight="bold" class="bichat-text-3"/></Match>
+          <Match when={props.step.status === 'completed'}><Check size={13} weight="bold" class="bichat-tone-green"/></Match>
         </Switch>
       </span>
       <span class={`min-w-0 truncate ${props.step.status === 'active' ? 'bichat-text' : 'bichat-text-3'}`}>{label()}</span>
@@ -59,7 +60,7 @@ export function ActivityTrace(input: ActivityTraceProps) {
       <div class={`min-w-0 bichat-label ${props.className}`} role="status" aria-live="polite" aria-relevant="additions">
         <Show when={props.thinkingContent}>
           <p class="flex min-w-0 items-start gap-2 pb-1 bichat-text-2">
-            <Show when={props.activeSteps.length === 0} fallback={<span class="w-3.5 flex-shrink-0"/>}><span class="flex h-5 w-3.5 flex-shrink-0 items-center justify-center"><span class="bichat-spinner bichat-text-3" aria-hidden="true"/></span></Show>
+            <Show when={props.activeSteps.length === 0} fallback={<span class="w-3.5 flex-shrink-0"/>}><span class="flex h-5 w-3.5 flex-shrink-0 items-center justify-center"><ChatMark busy size={14}/></span></Show>
             <span class="min-w-0 whitespace-pre-line break-words">{lastThought(props.thinkingContent)}</span>
           </p>
         </Show>

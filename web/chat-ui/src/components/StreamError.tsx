@@ -141,7 +141,7 @@ interface StreamErrorProps {
 export function StreamError(props: StreamErrorProps) {
     const { t } = useTranslation();
     const provider = createMemo(() => providerErrorPresentation(props.error.toLowerCase()));
-    return (<div class={`bichat-card flex items-start gap-2 ${props.compact ? 'px-3.5 py-3' : 'px-4 py-3.5'}`} role="alert">
+    return (<div class={`bichat-card bichat-wash--error flex items-start gap-2 ${props.compact ? 'px-3.5 py-3' : 'px-4 py-3.5'}`} role="alert">
       <div class="bichat-note flex-1">
         <span class="bichat-dot bichat-dot--error" aria-hidden="true"/>
         <div class="min-w-0 flex-1">

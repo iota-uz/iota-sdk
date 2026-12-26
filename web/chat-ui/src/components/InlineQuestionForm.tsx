@@ -43,9 +43,9 @@ export function InlineQuestionForm(props: InlineQuestionFormProps) {
         <p class="bichat-label bichat-text m-0">{t('BiChat.InlineQuestion.Unavailable')}</p>
         <button type="button" onClick={dismiss} disabled={messaging.loading} class="bichat-btn bichat-btn--secondary mt-3">{t('BiChat.InlineQuestion.Dismiss')}</button>
       </div>}>
-      <form data-testid="bichat-question-form" onSubmit={next} class="bichat-card p-4">
+      <form data-testid="bichat-question-form" onSubmit={next} class="bichat-card bichat-wash--info p-4">
         <div class="mb-2 flex items-center gap-2">
-          <span class="bichat-section-label flex-1">
+          <span class="bichat-section-label bichat-tone-blue flex-1">
             {t('BiChat.InlineQuestion.InputNeeded')}
             <Show when={questions().length > 1}><span class="tabular-nums"> · {t('BiChat.QuestionForm.Step', { current: step() + 1, total: questions().length })}</span></Show>
           </span>

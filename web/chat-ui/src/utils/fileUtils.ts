@@ -208,7 +208,7 @@ import { File, FileCode, FileCsv, FileDoc, FilePdf, FileText, FileXls, Image as 
 export interface FileVisual {
     /** Phosphor icon component */
     icon: typeof File;
-    /** Class for the icon colour. The same for every type: the icon and label name the type. */
+    /** Class for the icon colour. Office types wear the colour people know them by; the icon still names the type. */
     iconColor: string;
     /** Class for the icon container background */
     bgColor: string;
@@ -227,8 +227,8 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
     if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|bmp)$/.test(name)) {
         return {
             icon: ImageIcon,
-            iconColor: 'bichat-text-2',
-            bgColor: 'bichat-fill',
+            iconColor: 'bichat-tone-violet',
+            bgColor: 'bichat-tint',
             label: 'IMG',
         };
     }
@@ -236,8 +236,8 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
     if (mime.includes('pdf') || name.endsWith('.pdf')) {
         return {
             icon: FilePdf,
-            iconColor: 'bichat-text-2',
-            bgColor: 'bichat-fill',
+            iconColor: 'bichat-tone-red',
+            bgColor: 'bichat-tint',
             label: 'PDF',
         };
     }
@@ -248,8 +248,8 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
         /\.xlsx?$/.test(name)) {
         return {
             icon: FileXls,
-            iconColor: 'bichat-text-2',
-            bgColor: 'bichat-fill',
+            iconColor: 'bichat-tone-green',
+            bgColor: 'bichat-tint',
             label: 'XLS',
         };
     }
@@ -257,8 +257,8 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
     if (mime.includes('csv') || mime.includes('tab-separated') || /\.(csv|tsv)$/.test(name)) {
         return {
             icon: FileCsv,
-            iconColor: 'bichat-text-2',
-            bgColor: 'bichat-fill',
+            iconColor: 'bichat-tone-green',
+            bgColor: 'bichat-tint',
             label: 'CSV',
         };
     }
@@ -266,8 +266,8 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
     if (mime.includes('wordprocessingml') || mime.includes('msword') || /\.docx?$/.test(name)) {
         return {
             icon: FileDoc,
-            iconColor: 'bichat-text-2',
-            bgColor: 'bichat-fill',
+            iconColor: 'bichat-tone-blue',
+            bgColor: 'bichat-tint',
             label: 'DOC',
         };
     }
@@ -306,14 +306,14 @@ export function getFileVisual(mimeType?: string, filename?: string): FileVisual 
 /** Chart-specific visual (not mime-based, used for artifact type = 'chart') */
 export const CHART_VISUAL: FileVisual = {
     icon: ChartBar,
-    iconColor: 'bichat-text-2',
-    bgColor: 'bichat-fill',
+    iconColor: 'bichat-tone-violet',
+    bgColor: 'bichat-tint',
     label: 'CHART',
 };
 /** Visual of a table artifact */
 export const TABLE_VISUAL: FileVisual = {
     icon: TableIcon,
-    iconColor: 'bichat-text-2',
-    bgColor: 'bichat-fill',
+    iconColor: 'bichat-tone-teal',
+    bgColor: 'bichat-tint',
     label: 'TABLE',
 };

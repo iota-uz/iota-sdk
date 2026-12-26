@@ -1,4 +1,5 @@
 import { createEffect, createSignal, mergeProps, on, onCleanup } from 'solid-js';
+import { ChatMark } from './ChatMark';
 import { useTranslation } from '../hooks/useTranslation';
 export interface TypingIndicatorProps {
     /** Custom thinking verbs to rotate through */
@@ -21,7 +22,7 @@ export function TypingIndicator(input: TypingIndicatorProps) {
     const verb = () => verbs()[index() % verbs().length];
     // Only the first state is announced: a rotating verb is decoration, not news.
     return (<div role="status" class={`flex items-center gap-2 bichat-label bichat-text-2 ${props.className}`}>
-      <span class="bichat-spinner bichat-text-3" aria-hidden="true"/>
+      <ChatMark busy size={14}/>
       <span class="bichat-sr-only">{t('BiChat.Common.AITyping')}</span>
       <span aria-hidden="true">{verb()}…</span>
     </div>);

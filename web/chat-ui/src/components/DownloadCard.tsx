@@ -15,14 +15,14 @@ const MIME_BY_TYPE: Record<string, string> = {
 };
 export function DownloadCard(props: DownloadCardProps) {
     const { t, locale } = useTranslation();
-    const icon = () => getFileVisual(MIME_BY_TYPE[props.artifact.type], props.artifact.filename).icon;
+    const visual = () => getFileVisual(MIME_BY_TYPE[props.artifact.type], props.artifact.filename);
     const details = () => [
         props.artifact.sizeReadable,
         props.artifact.rowCount === undefined ? undefined : t('BiChat.Table.RowCount', { count: formatNumber(props.artifact.rowCount, locale) }),
         props.artifact.description,
     ].filter(Boolean).join(' · ');
     return (<a href={safeUrl(props.artifact.url)} download={props.artifact.filename} title={`${t('BiChat.Artifacts.Download')}: ${props.artifact.filename}`} class="bichat-card bichat-row flex w-full max-w-md min-w-0 items-center gap-3 px-3 py-2.5 no-underline">
-      <span class="flex-shrink-0 bichat-text-2"><Dynamic component={icon()} size={22}/></span>
+      <span class={`bichat-thumb ${visual().bgColor} ${visual().iconColor}`}><Dynamic component={visual().icon} size={20}/></span>
       <span class="min-w-0 flex-1">
         <span class="block truncate font-medium bichat-label bichat-text">{props.artifact.filename}</span>
         <Show when={details()}><span class="block truncate bichat-meta">{details()}</span></Show>

@@ -39,7 +39,7 @@ function AttachmentCard(props: AttachmentCardProps) {
     const visual = createMemo(() => getFileVisual(props.attachment.mimeType, props.attachment.filename));
     // A long name is cut before its extension, which says what the file is.
     const name = createMemo(() => /^(.+?)(\.[^.\s]{1,5})?$/.exec(props.attachment.filename)?.slice(1) ?? [props.attachment.filename]);
-    const thumbnail = () => (<Show when={showImage()} fallback={<span class="bichat-fill bichat-text-2 flex h-9 w-9 items-center justify-center rounded-md">{visual().icon({ size: 18 })}</span>}>
+    const thumbnail = () => (<Show when={showImage()} fallback={<span class={`${visual().bgColor} ${visual().iconColor} flex h-9 w-9 items-center justify-center rounded-md`}>{visual().icon({ size: 18 })}</span>}>
       <img src={preview()} alt="" onError={() => setFailed(true)} class="bichat-fill h-9 w-9 rounded-md object-cover"/>
     </Show>);
     return (<li class="bichat-file" style={{ 'padding-right': props.onRemove ? undefined : '0.75rem' }}>

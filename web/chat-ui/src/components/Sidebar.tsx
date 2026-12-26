@@ -171,7 +171,7 @@ export default function Sidebar(input: SidebarProps) {
           <div class="flex h-full min-h-0 flex-col">
             <Show when={props.headerSlot}>{(slot) => <div class="px-3 pt-3">{slot()}</div>}</Show>
             <div class="flex items-center gap-2 px-3 py-2.5">
-              <button type="button" class="bichat-btn bichat-btn--secondary flex-1" onClick={() => props.onNewChat()} disabled={props.creating || accessDenied()} title={accessDenied() ? newChatLabel() : undefined} aria-label={newChatLabel()}>
+              <button type="button" class="bichat-btn bichat-btn--tint flex-1" onClick={() => props.onNewChat()} disabled={props.creating || accessDenied()} title={accessDenied() ? newChatLabel() : undefined} aria-label={newChatLabel()}>
                 <Show when={props.creating} fallback={<Plus size={16}/>}><span class="bichat-spinner"/></Show>
                 {t(props.creating ? 'BiChat.Common.Creating' : 'BiChat.Chat.NewChat')}
               </button>

@@ -106,11 +106,11 @@ export function MCPApprovalCard(props: MCPApprovalCardProps) {
         )}
       </Match>
       <Match when={true}>
-        <section class={`bichat-card my-2 max-w-xl ${props.class ?? ''}`} aria-label={t('approvalTitle')} data-mcp-plan={props.plan.id}>
+        <section class={`bichat-card my-2 max-w-xl ${phase() === 'rejected' ? '' : 'bichat-wash--warning'} ${props.class ?? ''}`} aria-label={t('approvalTitle')} data-mcp-plan={props.plan.id}>
           <div class="space-y-1.5 px-4 pb-3 pt-3.5">
             <p class="bichat-meta m-0 flex flex-wrap items-center gap-2">
               <span class={`bichat-dot ${phase() === 'rejected' ? '' : 'bichat-dot--warning'}`} aria-hidden="true"/>
-              <span role={phase() === 'rejected' ? 'status' : undefined}>{phase() === 'rejected' ? t('rejected') : t('approvalTitle')}</span>
+              <span role={phase() === 'rejected' ? 'status' : undefined} class={phase() === 'rejected' ? '' : 'bichat-tone-amber font-medium'}>{phase() === 'rejected' ? t('rejected') : t('approvalTitle')}</span>
               <span class="ml-auto">{count()}</span>
             </p>
             <h4 class="bichat-card-title">{props.plan.title || props.plan.summary || count()}</h4>
