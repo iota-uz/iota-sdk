@@ -2,6 +2,7 @@ import { For, createSignal, type JSX } from 'solid-js';
 import { mountSolidClientRoute, CLIENT_BOOTSTRAP_VERSION, SDK_IDENTITY } from '@iota-uz/sdk/solid';
 import * as ui from '@iota-uz/sdk/chat-ui';
 import * as data from './gallery-data';
+import { answers, makeAnsweringSource } from './answers';
 import './gallery.css';
 
 const params = new URLSearchParams(location.search);
@@ -13,23 +14,32 @@ const only = params.get('only');
 const app = document.getElementById('app')!;
 app.dataset.mode = screen ? 'screen' : 'parts';
 const context = {
- locale: { language: 'ru', translations: data.translations }, config: { basePath: '/chat' },
+ locale: params.get('lang') === 'uz' ? { language: 'uz', translations: data.uzbek } : { language: 'ru', translations: data.translations }, config: { basePath: '/chat' },
  user: { id: 1, email: 'user@example.com', permissions: [], firstName: data.me.firstName, lastName: data.me.lastName }, tenant: { id: 't', name: 'T' },
- extensions: { llm: { reasoningEffortOptions: ['low', 'medium', 'high'], models: params.get('models') === '1' ? [{ id: 'fast', label: 'Быстрая', default: true }, { id: 'precise', label: 'Точная' }] : undefined }, debug: { limits: { policyMaxTokens: 180000, modelMaxTokens: 272000, effectiveMaxTokens: 180000, completionReserveTokens: 8000 } } },
+ extensions: { llm: { reasoningEffortOptions: ['low', 'medium', 'high'], models: params.get('models') === '1' ? [{ id: 'fast', label: 'Быстрая', default: true }, { id: 'precise', label: 'Точная' }] : undefined }, debug: { allowed: params.get('debug') === '1', limits: { policyMaxTokens: 180000, modelMaxTokens: 272000, effectiveMaxTokens: 180000, completionReserveTokens: 8000 } } },
 } as unknown as ui.IotaContext;
 Object.assign(window, { __APPLET_CONTEXT__: context });
 const noop = () => {};
-const source = data.makeSource(mode);
+/** Questions the tables sent, for the tests to read. */
+const sent: string[] = [];
+Object.assign(window, { sent, commands: data.commands });
+const send = (text: string) => { sent.push(text); };
+// signals=1 follows answers across tabs; signals=down does it without the live channel.
+const signals = params.get('signals');
+const source = signals ? makeAnsweringSource({ channelDown: signals === 'down', lost: params.get('lost') === '1', broken: params.get('broken'), more: params.get('more') === '1' }) : data.makeSource(mode);
+Object.assign(window, { answers });
+const personal = { title: 'Добрый день, Дилноза', prompts: [{ text: 'Какая начисленная премия по ОСАГО за ноябрь 2026 года?' }, { text: 'Какие филиалы собрали больше всего премий с начала 2026 года?' }] };
 
 function Screen() {
  const [session, setSession] = createSignal<string | undefined>(screen === 'chat' ? params.get('session') ?? 's1' : undefined);
  const [tab, setTab] = createSignal<ui.ActiveTab>(screen === 'all' ? 'all-chats' : 'my-chats');
  const [page, setPage] = createSignal(screen === 'archived-list' ? 'archived' : 'chat');
- return <ui.BiChatLayout onNewChat={() => { setPage('chat'); setSession(undefined); }} renderSidebar={props => <ui.Sidebar {...props} dataSource={source} activeSessionId={session()} onSessionSelect={id => { setPage('chat'); setSession(id); props.onClose?.(); }} onNewChat={() => { setPage('chat'); setSession(undefined); props.onClose?.(); }} onArchivedView={() => setPage('archived')} showAllChatsTab activeTab={tab()} onTabChange={setTab}/>}>
+ const layout = () => <ui.BiChatLayout onNewChat={() => { setPage('chat'); setSession(undefined); }} renderSidebar={props => <ui.Sidebar {...props} dataSource={source} activeSessionId={session()} onSessionSelect={id => { setPage('chat'); setSession(id); props.onClose?.(); }} onNewChat={() => { setPage('chat'); setSession(undefined); props.onClose?.(); }} onArchivedView={() => setPage('archived')} showAllChatsTab activeTab={tab()} onTabChange={setTab}/>}>
   {page() === 'archived'
    ? <ui.ArchivedChatList dataSource={source} onBack={() => setPage('chat')} onSessionSelect={noop}/>
-   : <ui.ChatSession dataSource={source} sessionId={session()} onSessionCreated={setSession} onBack={() => setSession(undefined)} showArtifactsPanel artifactsPanelDefaultExpanded={params.get('artifacts') === '1'} inputHeaderSlot={params.get('models') === '1' ? <ui.ModelSelector/> : undefined}/>}
+   : <ui.ChatSession dataSource={source} sessionId={session()} onSessionCreated={setSession} onBack={() => setSession(undefined)} showArtifactsPanel welcome={params.get('welcome') === '1' ? personal : undefined} artifactsPanelDefaultExpanded={params.get('artifacts') === '1'} inputHeaderSlot={params.get('models') === '1' ? <ui.ModelSelector/> : undefined}/>}
  </ui.BiChatLayout>;
+ return signals ? <ui.AnswerSignalsProvider dataSource={source} onOpenSession={id => { setPage('chat'); setSession(id); }}>{layout()}</ui.AnswerSignalsProvider> : layout();
 }
 
 const parts: Record<string, () => JSX.Element> = {
@@ -44,9 +54,15 @@ const parts: Record<string, () => JSX.Element> = {
  'code-block': () => <ui.CodeBlock language="sql" value={"select branch, sum(premium)\nfrom insurance.policies -- третий квартал\ngroup by branch;"}/>,
  'attachments': () => <div class="space-y-5"><ui.AttachmentGrid attachments={data.attachments as never} onRemove={noop} onView={noop}/><ui.AttachmentGrid attachments={data.attachments.slice(1) as never} readonly showCount pendingCount={1}/><div class="flex gap-3"><ui.AttachmentPreview attachment={data.attachments[0] as never} onRemove={noop} onClick={noop}/><ui.AttachmentUpload onAttachmentsSelected={noop}/></div></div>,
  'table': () => <ui.InteractiveTableCard table={data.table} onSendMessage={noop}/>,
+ 'table-names': () => <ui.InteractiveTableCard table={data.branchTable} onSendMessage={send} sendDisabled={params.get('busy') === '1'}/>,
+ 'table-months': () => <ui.InteractiveTableCard table={data.monthTable} onSendMessage={send}/>,
+ 'table-results': () => <ui.InteractiveTableCard table={data.resultTable} onSendMessage={send}/>,
+ 'table-products': () => <ui.InteractiveTableCard table={data.productTable} onSendMessage={send}/>,
  'tabbed-tables': () => <ui.TabbedTableGroup tables={[data.table, data.secondTable]} onSendMessage={noop}/>,
  'empty-table': () => <ui.InteractiveTableCard table={{ ...data.table, id: 'tbl-empty', rows: [], totalRows: 0 }}/>,
  'chart-bar': () => <ui.ChartCard chartData={data.chart}/>,
+ 'chart-gaps': () => <ui.ChartCard chartData={data.gapChart}/>,
+ ...(params.has('markup') ? { 'chart-markup': () => <ui.ChartCard chartData={data.markupChart(params.get('markup') as never)}/> } : {}),
  'chart-donut': () => <ui.ChartCard chartData={data.donut}/>,
  'chart-empty': () => <ui.ChartCard chartData={{ ...data.chart, series: [] }}/>,
  'tabbed-charts': () => <ui.TabbedChartGroup charts={[data.lineChart, data.chart]}/>,

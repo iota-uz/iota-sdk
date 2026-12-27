@@ -16,7 +16,7 @@ export function DebugStatsPanel(props: DebugStatsPanelProps) {
         ...((usage()?.turnsWithUsage ?? 0) > 0 ? [['Prompt', usage()?.promptTokens ?? 0], ['Completion', usage()?.completionTokens ?? 0], ['Total', usage()?.totalTokens ?? 0]] as Array<[string, number]> : []),
         ...(props.debugLimits ? [['Policy max', props.debugLimits.policyMaxTokens ?? 0], ['Model max', props.debugLimits.modelMaxTokens ?? 0]] as Array<[string, number]> : []),
     ]);
-    return (<section class="bichat-card mb-2 space-y-2 px-3 py-2" aria-label="Debug">
+    return (<section class="bichat-card mb-2 space-y-2 px-3 py-2" data-testid="bichat-debug-stats" aria-label="Debug">
       <dl class="bichat-meta m-0 flex flex-wrap items-center gap-x-4 gap-y-1">
         <div class="bichat-text-2 font-medium">Debug</div>
         <For each={facts()} fallback={<div>No token usage yet</div>}>

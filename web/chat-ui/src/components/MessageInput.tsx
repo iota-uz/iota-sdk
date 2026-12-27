@@ -23,6 +23,8 @@ export interface MessageInputProps {
     debugMode?: boolean;
     debugSessionUsage?: SessionDebugUsage;
     debugLimits?: DebugLimits | null;
+    /** Offers the debug command. */
+    debugAllowed?: boolean;
     messageQueue?: QueuedMessage[];
     onClearCommandError?: () => void;
     onMessageChange: (value: string) => void;
@@ -47,9 +49,9 @@ const MAX_FILES_DEFAULT = 10;
 const MAX_FILE_SIZE_DEFAULT = 20 * 1024 * 1024;
 const MAX_INPUT_HEIGHT = 208;
 const SLASH_COMMANDS = [
-    { name: '/clear', descriptionKey: 'BiChat.Slash.ClearDescription' },
-    { name: '/debug', descriptionKey: 'BiChat.Slash.DebugDescription' },
-    { name: '/compact', descriptionKey: 'BiChat.Slash.CompactDescription' },
+    { name: '/compact', titleKey: 'BiChat.Slash.CompactTitle', descriptionKey: 'BiChat.Slash.CompactDescription' },
+    { name: '/clear', titleKey: 'BiChat.Slash.ClearTitle', descriptionKey: 'BiChat.Slash.ClearDescription' },
+    { name: '/debug', titleKey: 'BiChat.Slash.DebugTitle', descriptionKey: 'BiChat.Slash.DebugDescription' },
 ];
 const isTouch = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
 const carriesFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
@@ -89,9 +91,11 @@ export function MessageInput(input: MessageInputProps & {
     };
 
     // --- Slash commands ---
-    const isSlash = () => props.message.trimStart().startsWith('/');
+    // Text after the name is not a choice from the list any more: it goes to the check of the command.
+    const isSlash = () => /^\s*\/\S*\s*$/.test(props.message);
     const query = createMemo(() => props.message.trimStart().slice(1).split(/\s+/)[0]?.toLowerCase() ?? '');
-    const commands = createMemo(() => SLASH_COMMANDS.filter((command) => command.name.slice(1).startsWith(query())));
+    const commands = createMemo(() => SLASH_COMMANDS.filter((command) => (command.name !== '/debug' || props.debugAllowed)
+        && (command.name.slice(1).startsWith(query()) || t(command.titleKey).toLowerCase().split(/\s+/).some((word) => word.startsWith(query())))));
     const commandsOpen = () => isSlash() && !commandsDismissed() && !props.loading && !props.disabled;
     createEffect(on(query, () => setActiveCommand(0)));
     createEffect(on(() => props.message, () => setCommandsDismissed(false), { defer: true }));
@@ -318,7 +322,7 @@ export function MessageInput(input: MessageInputProps & {
               </Show>
             </span>
             <Show when={showStop()}>
-              <button type="button" onClick={() => props.onCancelStreaming?.()} disabled={props.disabled || props.fetching} class="bichat-icon-btn bichat-composer-stop" aria-label={t('BiChat.Input.Stop')} title={t('BiChat.Input.Stop')}><Stop size={16} weight="fill"/></button>
+              <button type="button" onClick={() => props.onCancelStreaming?.()} disabled={props.fetching} class="bichat-icon-btn bichat-composer-stop" aria-label={t('BiChat.Input.Stop')} title={t('BiChat.Input.Stop')}><Stop size={16} weight="fill"/></button>
             </Show>
             <Show when={!showStop() || hasText()}>
               <button type="submit" disabled={!canSubmit()} class="bichat-composer-send" aria-label={t(props.loading ? 'BiChat.Input.AddToQueue' : 'BiChat.Input.SendMessage')} title={t(props.loading ? 'BiChat.Input.AddToQueue' : 'BiChat.Input.SendMessage')}><PaperPlaneRight size={16} weight="fill"/></button>
@@ -329,9 +333,11 @@ export function MessageInput(input: MessageInputProps & {
             <div class="bichat-menu absolute bottom-full left-0 mb-2 w-full max-w-sm">
               <Show when={commands().length > 0} fallback={<p class="bichat-meta m-0 px-2.5 py-2">{t('BiChat.Slash.NoMatches')}</p>}>
                 <ul id={listId} role="listbox" aria-label={t('BiChat.Slash.CommandsList')} class="m-0 list-none p-0">
-                  <For each={commands()}>{(command, index) => (<li id={`${listId}-${index()}`} role="option" aria-selected={index() === activeCommand()} data-active={index() === activeCommand() ? 'true' : undefined} class="bichat-menu-item" onMouseEnter={() => setActiveCommand(index())} onMouseDown={(event) => { event.preventDefault(); runCommand(command.name); }}>
-                      <span class="w-20 shrink-0 font-medium">{command.name}</span>
-                      <span class="bichat-text-3 truncate">{t(command.descriptionKey)}</span>
+                  <For each={commands()}>{(command, index) => (<li id={`${listId}-${index()}`} role="option" aria-selected={index() === activeCommand()} data-active={index() === activeCommand() ? 'true' : undefined} class="bichat-menu-item" data-testid={`bichat-command-${command.name.slice(1)}`} onMouseEnter={() => setActiveCommand(index())} onMouseDown={(event) => { event.preventDefault(); runCommand(command.name); }}>
+                      <span class="min-w-0 flex-1">
+                        <span class="flex items-baseline justify-between gap-3"><span class="font-medium">{t(command.titleKey)}</span><span class="bichat-meta shrink-0">{command.name}</span></span>
+                        <span class="block bichat-meta">{t(command.descriptionKey)}</span>
+                      </span>
                     </li>)}</For>
                 </ul>
               </Show>

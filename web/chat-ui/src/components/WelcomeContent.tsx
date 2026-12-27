@@ -4,18 +4,19 @@ import { Dynamic } from 'solid-js/web';
 import { ChartBar, FileText, Lightbulb, type IconComponent } from '../icons';
 import { ChatMark } from './ChatMark';
 import { useTranslation } from '../hooks/useTranslation';
+export interface WelcomePrompt {
+    /** A short line under the question, when the question alone is not enough. */
+    category?: string;
+    text: string;
+    icon?: IconComponent;
+}
 interface WelcomeContentProps {
     onPromptSelect?: (prompt: string) => void;
     title?: string;
     description?: string;
     disabled?: boolean;
     /** Custom prompts to replace the default i18n prompts. Icons cycle from defaults if not provided. */
-    prompts?: Array<{
-        /** A short line under the question, when the question alone is not enough. */
-        category?: string;
-        text: string;
-        icon?: IconComponent;
-    }>;
+    prompts?: WelcomePrompt[];
 }
 /** The icon wears a tone, so three examples read as three different questions. */
 const PROMPT_TONES = ['blue', 'teal', 'amber', 'violet'];
@@ -34,7 +35,7 @@ function WelcomeContent(props: WelcomeContentProps) {
         ? props.prompts.map((prompt, index) => ({ ...prompt, icon: prompt.icon ?? DEFAULT_PROMPTS[index % DEFAULT_PROMPTS.length].icon }))
         : DEFAULT_PROMPTS.map((prompt) => ({ category: undefined, text: textOr(prompt.textKey, prompt.text), icon: prompt.icon })));
     return (<div class="bichat-column">
-      <Show when={props.title}><div class="flex items-center gap-3"><ChatMark size={26}/><h1 class="bichat-welcome-title">{props.title}</h1></div></Show>
+      <Show when={props.title}><div class="flex items-start gap-3"><span class="flex h-8 shrink-0 items-center"><ChatMark size={26}/></span><h1 class="bichat-welcome-title">{props.title}</h1></div></Show>
       <Show when={props.description}><p class="bichat-body bichat-text-2 m-0 mt-2" style={{ 'max-width': '65ch' }}>{props.description}</p></Show>
       <h2 class="bichat-section-label m-0 mb-1.5" classList={{ 'mt-7': Boolean(props.title || props.description) }}>{t('BiChat.Welcome.QuickStart')}</h2>
       <ul class="bichat-prompts">

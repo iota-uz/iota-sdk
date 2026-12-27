@@ -7,6 +7,9 @@ import SearchInput from './SearchInput';
 import DateGroupHeader from './DateGroupHeader';
 import { EmptyState } from './EmptyState';
 import AllChatsList from './AllChatsList';
+import { UnreadMark, unreadLabelKey } from './UnreadMark';
+import { AnswerNotificationSwitch } from './AnswerNotificationOffer';
+import { useAnswerSignals } from '../context/AnswerSignalsContext';
 import { ToastContainer } from './ToastContainer';
 import { sessionTitle } from '../utils/sessionTitle';
 import { groupSessionsByDate } from '../utils/sessionGrouping';
@@ -59,6 +62,7 @@ export default function Sidebar(input: SidebarProps) {
     const props = mergeProps({ className: '' }, input);
     const { t } = useTranslation();
     const toast = useToast();
+    const signals = useAnswerSignals();
     // A drawer (it has onClose) is always expanded.
     const collapsible = () => !props.onClose;
     const [collapsedPreference, setCollapsed] = createCollapse();
@@ -121,8 +125,12 @@ export default function Sidebar(input: SidebarProps) {
         return (<li><SessionItem session={session} isActive={session.id === props.activeSessionId} onSelect={(id) => props.onSessionSelect(id)} onArchive={canWrite() ? () => void chats.archive(session.id) : undefined} onPin={canWrite() ? () => void chats.togglePin(session) : undefined} onRename={canWrite() ? (title) => void chats.rename(session.id, title) : undefined} onRegenerateTitle={canWrite() ? () => void chats.regenerateTitle(session.id) : undefined}/></li>);
     };
     const newChatLabel = () => accessDenied() ? t('BiChat.Sidebar.MissingPermission') : t('BiChat.Sidebar.CreateNewChat');
+    const expandLabel = () => {
+        const unread = signals?.unreadAnywhere();
+        return unread ? `${t('BiChat.Sidebar.ExpandSidebar')}. ${t(unreadLabelKey(unread))}` : t('BiChat.Sidebar.ExpandSidebar');
+    };
     const rail = () => (<div class="flex h-full flex-col items-center gap-1 py-2.5">
-      <button type="button" class="bichat-icon-btn" onClick={() => setCollapsed(false)} aria-label={t('BiChat.Sidebar.ExpandSidebar')} title={`${t('BiChat.Sidebar.ExpandSidebar')} (Ctrl+B)`} aria-expanded="false"><CaretLineRight size={18}/></button>
+      <button type="button" class="bichat-icon-btn" onClick={() => setCollapsed(false)} aria-label={expandLabel()} title={`${t('BiChat.Sidebar.ExpandSidebar')} (Ctrl+B)`} aria-expanded="false"><CaretLineRight size={18}/><UnreadMark outcome={signals?.unreadAnywhere()} testId="sidebar-rail-unread" corner/></button>
       <button type="button" class="bichat-icon-btn" onClick={() => props.onNewChat()} disabled={props.creating || accessDenied()} aria-label={newChatLabel()} title={newChatLabel()}><Plus size={18}/></button>
       <button type="button" class="bichat-icon-btn" onClick={openSearch} aria-label={t('BiChat.Sidebar.SearchChats')} title={t('BiChat.Sidebar.SearchChats')}><MagnifyingGlass size={18}/></button>
       <div class="mt-auto flex flex-col gap-1">
@@ -183,12 +191,13 @@ export default function Sidebar(input: SidebarProps) {
               <AllChatsList dataSource={props.dataSource} onSessionSelect={props.onSessionSelect} activeSessionId={props.activeSessionId}/>
             </Show>
             {props.footerSlot}
-            <Show when={props.showAllChatsTab || props.onArchivedView}>
+            <Show when={props.showAllChatsTab || props.onArchivedView || (signals && signals.notifications.state() !== 'unsupported')}>
               <div class="bichat-line-subtle space-y-0.5 border-t p-2">
                 <Show when={props.showAllChatsTab}>
                   <button type="button" class="bichat-menu-item" onClick={() => setTab(allChats() ? 'my-chats' : 'all-chats')}><Show when={allChats()} fallback={<Users size={16}/>}><ChatCircle size={16}/></Show>{t(allChats() ? 'BiChat.Sidebar.MyChats' : 'BiChat.Sidebar.AllChats')}</button>
                 </Show>
                 <Show when={props.onArchivedView}><button type="button" class="bichat-menu-item" aria-current={props.archivedActive ? 'page' : undefined} onClick={() => props.onArchivedView?.()}><Archive size={16}/>{t('BiChat.Sidebar.ArchivedChats')}</button></Show>
+                <AnswerNotificationSwitch/>
               </div>
             </Show>
           </div>

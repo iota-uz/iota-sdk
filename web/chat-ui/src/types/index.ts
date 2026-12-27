@@ -196,12 +196,17 @@ export interface RenderTableExport {
     rowCount?: number;
     fileSizeKB?: number;
 }
+export type DatePeriod = 'week' | 'month' | 'quarter' | 'year';
 export interface RenderTableData {
     id: string;
     title?: string;
     query: string;
     columns: string[];
     columnTypes?: string[];
+    /** Date columns whose values stand for a whole period, by column name. */
+    columnPeriods?: Record<string, DatePeriod>;
+    /** Columns with amounts of money: always written with two decimal places. */
+    moneyColumns?: string[];
     headers: string[];
     rows: unknown[][];
     totalRows: number;
@@ -210,6 +215,33 @@ export interface RenderTableData {
     truncatedReason?: string;
     export?: RenderTableExport;
     exportPrompt?: string;
+    /** Columns whose cells open a record. Their id columns are not shown. */
+    recordLinks?: RecordLink[];
+    /** One URL per row for every linked column, resolved by the server for this reader. */
+    recordUrls?: Record<string, (string | null)[]>;
+    /** The stored table; the server finds the records of a figure from it. */
+    artifactId?: string;
+    /** Columns whose figures this reader may open. */
+    recordFigures?: string[];
+}
+export interface RecordLink {
+    column: string;
+    idColumn: string;
+}
+/** The records behind one figure of a stored table. */
+export interface FigureRecords {
+    status: 'ok' | 'forbidden' | 'definition_changed' | 'unavailable';
+    table: RenderTableData;
+    /** Every record of the figure, listed or not. */
+    count: number;
+    limit: number;
+    /** Decimal text, as large sums do not fit a JavaScript number. */
+    total: string;
+    /** The value the answer shows, as decimal text. */
+    figure: string;
+    matches: boolean;
+    /** Currency code; empty for a number of records. */
+    unit: string;
 }
 export interface Artifact {
     type: "excel" | "pdf";
@@ -568,6 +600,7 @@ export interface ChatDataSource {
     }>;
     renameSessionArtifact?(artifactId: string, name: string, description?: string): Promise<SessionArtifact>;
     deleteSessionArtifact?(artifactId: string): Promise<void>;
+    fetchFigureRecords?(artifactId: string, row: number, measure: string): Promise<FigureRecords>;
     sendMessage(sessionId: string, content: string, attachments?: Attachment[], signal?: AbortSignal, options?: SendMessageOptions): AsyncGenerator<StreamChunk>;
     clearSessionHistory(sessionId: string): Promise<{
         success: boolean;
@@ -672,6 +705,7 @@ export interface ChatSessionStateValue {
     debugMode: boolean;
     sessionDebugUsage: SessionDebugUsage;
     debugLimits: DebugLimits | null;
+    debugAllowed: boolean;
     reasoningEffort: string | undefined;
     reasoningEffortOptions: string[] | undefined;
     model: string | undefined;
@@ -699,6 +733,8 @@ export interface ChatMessagingStateValue {
     activeSteps: ActivityStep[];
     showActivityTrace: boolean;
     showTypingIndicator: boolean;
+    /** An answer to this chat is being written in another tab or on another device. */
+    generationInProgress?: boolean;
     sendMessage: (content: string, attachments?: Attachment[]) => Promise<void>;
     handleRegenerate?: (turnId: string, model?: string) => Promise<void>;
     handleEdit?: (turnId: string, newContent: string) => Promise<void>;
@@ -710,6 +746,8 @@ export interface ChatMessagingStateValue {
     cancel: () => void;
     setCodeOutputs: (outputs: CodeOutput[]) => void;
 }
+/** Commands that delete messages for good. */
+export type ConfirmedCommand = '/clear' | '/compact';
 export interface ChatInputStateValue {
     message: string;
     inputError: string | null;
@@ -726,6 +764,12 @@ export interface ChatInputStateValue {
     enqueueMessage: (content: string, attachments: Attachment[]) => boolean;
     removeQueueItem: (index: number) => void;
     updateQueueItem: (index: number, content: string) => void;
+    /** A command that deletes messages was entered and waits for confirmCommand or cancelCommand. ChatSession asks the reader itself. */
+    commandToConfirm: ConfirmedCommand | null;
+    /** What the queue held when commandToConfirm was typed. `/clear` deletes these messages too; empty for a command that came from the queue. */
+    queuedBeforeCommand: QueuedMessage[];
+    confirmCommand: () => Promise<void>;
+    cancelCommand: () => void;
 }
 // ============================================================================
 // Combined Context Value (backwards compatible)

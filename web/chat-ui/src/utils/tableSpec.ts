@@ -1,4 +1,4 @@
-import type { RenderTableData, RenderTableExport } from '../types';
+import type { DatePeriod, RecordLink, RenderTableData, RenderTableExport } from '../types';
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -52,6 +52,32 @@ function parseExport(value: unknown): RenderTableExport | undefined {
         fileSizeKB: readPositiveInteger(value.file_size_kb) || readPositiveInteger(value.fileSizeKB) || undefined,
     };
 }
+const readNames = (value: unknown) => Array.isArray(value) ? value.map(readString).filter((name): name is string => name !== null) : undefined;
+export function parseRecordLinks(value: unknown): RecordLink[] | undefined {
+    const links = (Array.isArray(value) ? value : []).flatMap((item) => {
+        const column = isRecord(item) && readString(item.column);
+        const idColumn = isRecord(item) && readString(item.id_column);
+        return column && idColumn ? [{ column, idColumn }] : [];
+    });
+    return links.length > 0 ? links : undefined;
+}
+function parseRecordUrls(value: unknown): RenderTableData['recordUrls'] {
+    if (!isRecord(value))
+        return undefined;
+    return Object.fromEntries(Object.entries(value).map(([column, urls]) => [column, Array.isArray(urls) ? urls.map(readString) : []]));
+}
+/** A report grouped by month stores the first day of each month; its plan says so. */
+function parseColumnPeriods(plan: unknown): RenderTableData['columnPeriods'] {
+    if (!isRecord(plan) || !Array.isArray(plan.dimensions))
+        return undefined;
+    const known: readonly DatePeriod[] = ['week', 'month', 'quarter', 'year'];
+    const periods = plan.dimensions.filter(isRecord).flatMap((dimension) => {
+        const name = readString(dimension.name);
+        const period = known.find((bucket) => bucket === dimension.bucket);
+        return name && period ? [[name, period] as const] : [];
+    });
+    return periods.length > 0 ? Object.fromEntries(periods) : undefined;
+}
 /**
  * Parses RenderTableData from a record (e.g. artifact metadata from render_table tool).
  */
@@ -59,7 +85,8 @@ export function parseRenderTableDataFromMetadata(metadata: Record<string, unknow
     if (!isRecord(metadata)) {
         return null;
     }
-    return parseRenderTableDataFromObject(metadata, fallbackId);
+    const table = parseRenderTableDataFromObject(metadata, fallbackId);
+    return table && { ...table, artifactId: fallbackId };
 }
 function parseRenderTableDataFromObject(parsed: Record<string, unknown>, fallbackId: string): RenderTableData | null {
     const columns = Array.isArray(parsed.columns)
@@ -91,8 +118,9 @@ function parseRenderTableDataFromObject(parsed: Record<string, unknown>, fallbac
         readPositiveInteger(parsed.rowCount) ||
         rows.length;
     const pageSize = readPositiveInteger(parsed.page_size) || readPositiveInteger(parsed.pageSize) || 25;
-    const query = readString(parsed.query) || readString(parsed.sql);
-    if (!query) {
+    // A report has a plan instead of a query.
+    const query = readString(parsed.query) || readString(parsed.sql) || '';
+    if (!query && !isRecord(parsed.report_plan)) {
         return null;
     }
     return {
@@ -101,6 +129,8 @@ function parseRenderTableDataFromObject(parsed: Record<string, unknown>, fallbac
         query,
         columns,
         columnTypes,
+        columnPeriods: parseColumnPeriods(parsed.report_plan),
+        moneyColumns: readNames(parsed.money_columns),
         headers,
         rows,
         totalRows,
@@ -109,6 +139,9 @@ function parseRenderTableDataFromObject(parsed: Record<string, unknown>, fallbac
         truncatedReason: readString(parsed.truncated_reason) || readString(parsed.truncatedReason) || undefined,
         export: parseExport(parsed.export),
         exportPrompt: readString(parsed.export_prompt) || readString(parsed.exportPrompt) || undefined,
+        recordLinks: parseRecordLinks(parsed.record_links),
+        recordUrls: parseRecordUrls(parsed.record_urls),
+        recordFigures: readNames(parsed.record_figures),
     };
 }
 export function parseRenderTableDataFromJsonString(json: string, fallbackId: string): RenderTableData | null {
