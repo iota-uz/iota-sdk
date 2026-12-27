@@ -418,7 +418,6 @@ const (
 	I18nFilterAllTime           = "filter.period.allTime"
 	I18nFilterApply             = "filter.period.apply"
 	I18nFilterCancel            = "filter.period.cancel"
-	I18nFilterCompleted         = "filter.period.completed"
 	I18nFilterCustom            = "filter.period.custom"
 	I18nFilterDateFormat        = "filter.period.dateFormat"
 	I18nFilterDuration          = "filter.period.duration"
@@ -875,7 +874,7 @@ func RuntimeI18nKeys() []string {
 		I18nFilterChipsAdd, I18nFilterChipsAddDialog, I18nFilterChipsSearchFields,
 		I18nFilterCompareOff, I18nFilterComparePrevious, I18nFilterCompareYearAgo,
 		I18nFilterCompareCustom, I18nFilterCompareStart, I18nFilterCompareEnd,
-		I18nFilterCompleted, I18nFilterCustom,
+		I18nFilterCustom,
 		I18nFilterDateFormat, I18nFilterDuration,
 		I18nFilterFrom, I18nFilterOpen, I18nFilterPrevious, I18nFilterNext, I18nFilterQuickSelect, I18nFilterTo,
 		I18nFilterPresetThisMonth, I18nFilterPresetLast30Days, I18nFilterPresetLast12Months,

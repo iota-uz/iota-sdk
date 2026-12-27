@@ -351,11 +351,6 @@ export interface PeriodPresetDef {
   id: PeriodPresetId
   labelKey: string
   fallback: string
-  /**
-   * Completed past periods (closed intervals that exclude today) render after
-   * a divider, mirroring the legacy picker's to-date / past grouping.
-   */
-  past?: boolean
 }
 
 /**
@@ -373,9 +368,9 @@ export const defaultPeriodPresets: ReadonlyArray<PeriodPresetDef> = [
   { id: 'last12months', labelKey: 'filter.period.preset.last12months', fallback: '12 months' },
   { id: 'thisQuarter', labelKey: 'filter.period.preset.thisQuarter', fallback: 'Current quarter' },
   { id: 'yearToDate', labelKey: 'filter.period.preset.yearToDate', fallback: 'Current fiscal year' },
-  { id: 'lastMonth', labelKey: 'filter.period.preset.lastMonth', fallback: 'Last month', past: true },
-  { id: 'lastQuarter', labelKey: 'filter.period.preset.lastQuarter', fallback: 'Last quarter', past: true },
-  { id: 'lastYear', labelKey: 'filter.period.preset.lastYear', fallback: 'Last fiscal year', past: true },
+  { id: 'lastMonth', labelKey: 'filter.period.preset.lastMonth', fallback: 'Last month' },
+  { id: 'lastQuarter', labelKey: 'filter.period.preset.lastQuarter', fallback: 'Last quarter' },
+  { id: 'lastYear', labelKey: 'filter.period.preset.lastYear', fallback: 'Last fiscal year' },
 ]
 
 /**
@@ -487,9 +482,27 @@ export function compactRangeLabel(start: CalendarDate, end: CalendarDate): strin
 }
 
 /**
+ * The dates a ready period covers, as short as they stay unambiguous: the year
+ * is stated only when it is not today's, a shared month once, a whole past
+ * year as the year alone («01–31.12», «28.11.26–27.01.27», «2025»).
+ */
+export function periodCaption(start: CalendarDate, end: CalendarDate, today: CalendarDate): string {
+  const two = (value: number) => String(value % 100).padStart(2, '0')
+  const dayMonth = (date: CalendarDate) => `${two(date.day)}.${two(date.month)}`
+  const dayMonthYear = (date: CalendarDate) => `${dayMonth(date)}.${two(date.year)}`
+  if (start.year !== end.year) return `${dayMonthYear(start)}–${dayMonthYear(end)}`
+  const past = start.year !== today.year
+  const wholeYear = start.month === 1 && start.day === 1 && end.month === 12 && end.day === 31
+  if (past && wholeYear) return String(start.year)
+  const last = past ? dayMonthYear(end) : dayMonth(end)
+  if (sameDate(start, end)) return last
+  return `${start.month === end.month ? two(start.day) : dayMonth(start)}–${last}`
+}
+
+/**
  * The picker's one-line status: the inclusive day count once the draft is a
  * usable range, the next-step prompt while it is not. It lives here rather
- * than in the calendar because the popover footer is what states it.
+ * than in the calendar because the popover is what states it.
  */
 export function rangeHint(
   draft: RangeDraft,

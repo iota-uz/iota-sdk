@@ -16,6 +16,7 @@ import {
   monthLabel,
   monthShortLabels,
   parseISODate,
+  periodCaption,
   previewRange,
   rangeDayState,
   rangeHint,
@@ -249,12 +250,21 @@ describe('period presets', () => {
     expect(bounds('lastQuarter', date(2026, 4, 1))).toEqual({ start: date(2026, 1, 1), end: date(2026, 3, 31) })
   })
 
+  // False green: a caption always printing full dates would still name the right days.
+  it('captions a period with the shortest unambiguous dates', () => {
+    const caption = (start: CalendarDate, end: CalendarDate) => periodCaption(start, end, date(2026, 12, 27))
+    expect(caption(date(2026, 12, 1), date(2026, 12, 27))).toBe('01–27.12')
+    expect(caption(date(2026, 11, 28), date(2026, 12, 27))).toBe('28.11–27.12')
+    expect(caption(date(2026, 12, 27), date(2026, 12, 27))).toBe('27.12')
+    expect(caption(date(2025, 12, 28), date(2026, 12, 27))).toBe('28.12.25–27.12.26')
+    expect(caption(date(2025, 10, 1), date(2025, 12, 31))).toBe('01.10–31.12.25')
+    expect(caption(date(2025, 1, 1), date(2025, 12, 31))).toBe('2025')
+  })
+
   it('lists both quarters in the built-in catalogue', () => {
     const ids = defaultPeriodPresets.map(({ id }) => id)
     expect(ids).toContain('thisQuarter')
     expect(ids).toContain('lastQuarter')
-    expect(defaultPeriodPresets.find(({ id }) => id === 'thisQuarter')?.past).toBeFalsy()
-    expect(defaultPeriodPresets.find(({ id }) => id === 'lastQuarter')?.past).toBe(true)
   })
 
   it('clamps last-12-months across a month-overflow origin', () => {
