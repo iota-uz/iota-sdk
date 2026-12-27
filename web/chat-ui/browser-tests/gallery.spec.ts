@@ -13,7 +13,7 @@ for (const theme of ['light', 'dark']) {
   const errors = await open(page, `theme=${theme}`);
   await expect(page.locator('[data-gallery=markdown] table')).toBeVisible();
   // The chart in the closed tab is drawn when the tab opens.
-  await expect(page.locator('.apexcharts-svg')).toHaveCount(3);
+  await expect(page.locator('.apexcharts-svg')).toHaveCount(4);
   await expect(page.getByText(/BiChat\./)).toHaveCount(0);
   expect(errors).toEqual([]);
  });

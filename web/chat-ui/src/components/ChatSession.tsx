@@ -8,12 +8,16 @@ import { ChatHeader } from './ChatHeader';
 import { MessageList, MessageListSkeleton } from './MessageList';
 import { MessageInput, type MessageInputRef } from './MessageInput';
 import CompactionDoodle from './CompactionDoodle';
-import WelcomeContent from './WelcomeContent';
+import WelcomeContent, { type WelcomePrompt } from './WelcomeContent';
+import { AnswerNotificationOffer } from './AnswerNotificationOffer';
+import { useAnswerSignals } from '../context/AnswerSignalsContext';
 import ArchiveBanner from './ArchiveBanner';
 import { useTranslation } from '../hooks/useTranslation';
 import { announceSessionsUpdated } from '../hooks/useSidebarSessions';
 import { ArtifactsDock } from './ArtifactsDock';
 import { SessionMembersModal } from './SessionMembersModal';
+import { ConfirmModal } from './ConfirmModal';
+import { FigureRecordsProvider } from './FigureRecordsDrawer';
 import Alert from './Alert';
 import { StreamError } from './StreamError';
 import { isOpenQuestionStatus } from '../machine/hitlLifecycle';
@@ -40,6 +44,12 @@ interface ChatSessionProps {
     headerSlot?: JSX.Element;
     /** Custom welcome screen component (replaces default WelcomeContent) */
     welcomeSlot?: JSX.Element;
+    /** Texts of the default welcome screen: a personal greeting, questions for the reader's role. */
+    welcome?: {
+        title?: string;
+        description?: string;
+        prompts?: WelcomePrompt[];
+    };
     /**
      * Host-owned durable content rendered as part of the scrollable conversation
      * history after persisted turns (for example, a workflow or task artifact).
@@ -71,6 +81,11 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
     const chat = useChatSession();
     const messaging = useChatMessaging();
     const composer = useChatInput();
+    const toConfirm = () => composer.commandToConfirm === '/compact' ? 'Compact' : 'Clear';
+    const deletes = () => {
+        const text = t(`BiChat.Slash.${toConfirm()}Description`);
+        return composer.commandToConfirm === '/clear' && composer.queuedBeforeCommand.length > 0 ? `${text} ${t('BiChat.Slash.ClearQueueDescription')}` : text;
+    };
     let composerRef: MessageInputRef | undefined;
 
     const isArchived = () => chat.session?.status === 'archived';
@@ -80,6 +95,21 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
     const isWelcome = () => !chat.session && messaging.turns.length === 0 && !chat.error;
     const loadFailed = () => Boolean(chat.error && !chat.session && activeSessionId());
     const activeSessionId = () => chat.session?.id ?? (chat.currentSessionId && chat.currentSessionId !== 'new' ? chat.currentSessionId : undefined);
+
+    const signals = useAnswerSignals();
+    // While a chat loads or after it failed to, the view holds the previous one or nothing: its answer stays unread.
+    const shownSessionId = createMemo(() => {
+        const id = chat.currentSessionId;
+        if (!id || id === 'new')
+            return undefined;
+        // A chat just created here is on the screen before the server has sent it back.
+        const shown = chat.session ? chat.session.id === id : messaging.turns.length > 0 && !chat.fetching && !chat.error;
+        return shown ? id : undefined;
+    });
+    createEffect(on(shownSessionId, (id) => {
+        if (id && signals)
+            onCleanup(signals.show(id));
+    }));
 
     // --- Archive ---
     const [restoring, setRestoring] = createSignal(false);
@@ -158,12 +188,12 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
         const inputHeader = children(() => hidden() ? undefined : props.inputHeaderSlot);
         return (<Show when={!hidden()}>
         <Show when={inputHeader()}><div class={containerClass ? 'pt-6' : 'px-4 pt-2'}><div class="bichat-column">{inputHeader()}</div></div></Show>
-        <MessageInput ref={(handle) => { composerRef = handle; }} message={composer.message} loading={messaging.loading} isStreaming={messaging.isStreaming} fetching={chat.fetching} disabled={composerDisabled()} commandError={composer.inputError} onClearCommandError={() => composer.setInputError(null)} debugMode={chat.debugMode} debugSessionUsage={chat.sessionDebugUsage} debugLimits={chat.debugLimits} onMessageChange={composer.setMessage} onSubmit={composer.handleSubmit} messageQueue={composer.messageQueue} onUnqueue={composer.handleUnqueue} onRemoveQueueItem={composer.removeQueueItem} onUpdateQueueItem={composer.updateQueueItem} onCancelStreaming={messaging.cancel} reasoningEffortOptions={chat.reasoningEffortOptions} reasoningEffort={chat.reasoningEffort} onReasoningEffortChange={chat.setReasoningEffort} containerClassName={containerClass && inputHeader() ? 'pt-2' : containerClass}/>
+        <MessageInput ref={(handle) => { composerRef = handle; }} message={composer.message} loading={messaging.loading} isStreaming={messaging.isStreaming} fetching={chat.fetching} disabled={composerDisabled()} commandError={composer.inputError} onClearCommandError={() => composer.setInputError(null)} debugMode={chat.debugMode} debugSessionUsage={chat.sessionDebugUsage} debugLimits={chat.debugLimits} debugAllowed={chat.debugAllowed} onMessageChange={composer.setMessage} onSubmit={composer.handleSubmit} messageQueue={composer.messageQueue} onUnqueue={composer.handleUnqueue} onRemoveQueueItem={composer.removeQueueItem} onUpdateQueueItem={composer.updateQueueItem} onCancelStreaming={messaging.cancel} reasoningEffortOptions={chat.reasoningEffortOptions} reasoningEffort={chat.reasoningEffort} onReasoningEffortChange={chat.setReasoningEffort} containerClassName={containerClass && inputHeader() ? 'pt-2' : containerClass}/>
       </Show>);
     };
     const welcome = () => (<div class="bichat-welcome" data-testid="bichat-welcome">
         <div class="bichat-column">
-          <Show when={props.welcomeSlot} fallback={<WelcomeContent title={t('BiChat.Welcome.Title')} description={t('BiChat.Welcome.Subtitle')} onPromptSelect={(prompt) => { composer.setMessage(prompt); composerRef?.focus(); }} disabled={messaging.loading || composerDisabled()}/>}>{(slot) => slot()}</Show>
+          <Show when={props.welcomeSlot} fallback={<WelcomeContent title={props.welcome?.title ?? t('BiChat.Welcome.Title')} description={props.welcome?.description ?? t('BiChat.Welcome.Subtitle')} prompts={props.welcome?.prompts} onPromptSelect={(prompt) => { composer.setMessage(prompt); composerRef?.focus(); }} disabled={messaging.loading || composerDisabled()}/>}>{(slot) => slot()}</Show>
           <Show when={messaging.streamError}>{(error) => <div class="pt-4"><StreamError error={error()} compact showProviderLink={chat.debugMode} onRetry={messaging.streamErrorRetryable ? () => void messaging.retryLastMessage() : undefined} onDismiss={messaging.clearStreamError}/></div>}</Show>
           <div class="bichat-welcome-foot">
             {composerView('pt-6')}
@@ -175,6 +205,7 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
         <Show when={isArchived()}><ArchiveBanner show onRestore={restore} restoring={restoring()}/></Show>
         <MessageList renderUserTurn={props.renderUserTurn} renderAssistantTurn={props.renderAssistantTurn} historyArtifactSlot={props.historyArtifactSlot} thinkingVerbs={props.thinkingVerbs} readOnly={readOnly()}/>
         <Show when={messaging.isCompacting}><div class="flex justify-center px-4 pb-2"><CompactionDoodle title={t('BiChat.Slash.CompactingTitle')} subtitle={t('BiChat.Slash.CompactingSubtitle')}/></div></Show>
+        <AnswerNotificationOffer sessionId={activeSessionId()}/>
         {composerView()}
       </>);
     return (<section data-testid="bichat-session" class={`bichat-session bichat-page flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${props.className}`}>
@@ -192,12 +223,13 @@ function ChatSessionCore(input: Omit<ChatSessionProps, 'sessionId'>) {
         </Show>
       </div>
       <Show when={canShare()}><SessionMembersModal isOpen={membersOpen()} sessionId={chat.session?.id} dataSource={props.dataSource} onClose={() => { setMembersOpen(false); loadMembers(chat.session?.id); }}/></Show>
+      <ConfirmModal isOpen={composer.commandToConfirm !== null} isDanger title={t(`BiChat.Slash.${toConfirm()}ConfirmTitle`)} message={deletes()} confirmText={t(`BiChat.Slash.${toConfirm()}Title`)} onCancel={composer.cancelCommand} onConfirm={() => void composer.confirmCommand()}/>
     </section>);
 }
 export function ChatSession(props: ChatSessionProps) {
     const [local, coreProps] = splitProps(props, ['dataSource', 'sessionId', 'rateLimiter', 'onSessionCreated']);
     return (<ChatSessionProvider dataSource={local.dataSource} sessionId={local.sessionId} rateLimiter={local.rateLimiter} onSessionCreated={local.onSessionCreated}>
-      <ChatSessionCore dataSource={local.dataSource} {...coreProps}/>
+      <FigureRecordsProvider dataSource={local.dataSource}><ChatSessionCore dataSource={local.dataSource} {...coreProps}/></FigureRecordsProvider>
     </ChatSessionProvider>);
 }
 export type { ChatSessionProps };

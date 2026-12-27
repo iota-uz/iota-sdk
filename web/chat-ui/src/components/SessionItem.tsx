@@ -4,6 +4,8 @@ import { Dynamic } from 'solid-js/web';
 import { Archive, ArrowUUpLeft, ArrowsClockwise, DotsThree, PencilSimple, PushPin, PushPinSlash, ShareNetwork, Trash, UsersThree, type IconComponent } from '../icons';
 import { Menu, MenuButton, MenuItem, MenuItems } from './Menu';
 import { RenameField } from './EditableText';
+import { UnreadMark } from './UnreadMark';
+import { useAnswerSignals } from '../context/AnswerSignalsContext';
 import type { Session } from '../types';
 import { useLongPress } from '../hooks/useLongPress';
 import { sessionTitle } from '../utils/sessionTitle';
@@ -37,6 +39,7 @@ const ROLE_KEYS: Record<string, string> = { editor: 'BiChat.Share.RoleEditor', v
 export default function SessionItem(input: SessionItemProps) {
     const props = mergeProps({ mode: 'active' as const, testIdPrefix: 'sidebar', className: '' }, input);
     const { t, locale } = useTranslation();
+    const signals = useAnswerSignals();
     const [renaming, setRenaming] = createSignal(false);
     let row!: HTMLDivElement;
     let longPressed = false;
@@ -84,6 +87,7 @@ export default function SessionItem(input: SessionItemProps) {
             <span class="truncate" classList={{ 'bichat-text-3': generating() }}>{title()}</span>
             <Show when={props.subtitle}><span class="bichat-meta truncate">{props.subtitle}</span></Show>
           </span>
+          <UnreadMark outcome={signals?.unread(props.session.id)} testId={`${props.testIdPrefix}-session-unread-${props.session.id}`}/>
           <Show when={shared()}><span class="bichat-text-3 shrink-0" role="img" aria-label={sharedLabel()}><Show when={props.session.isGroup} fallback={<ShareNetwork size={14}/>}><UsersThree size={14}/></Show></span></Show>
           <Show when={props.mode === 'archived'}><span class="bichat-meta shrink-0">{formatRelativeTime(props.session.updatedAt, t, locale)}</span></Show>
         </button>

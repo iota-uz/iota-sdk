@@ -191,7 +191,25 @@
       "Next": "Próxima",
       "PageOf": "{{page}} de {{total}}",
       "TruncatedNotice": "Apenas parte das linhas é exibida. Refine a pergunta ou exporte a tabela.",
-      "RowCount": "{{count}} linhas"
+      "RowCount": "{{count}} linhas",
+      "PartOfRows": "Tabela incompleta: {{loaded}} de {{total}} linhas carregadas.",
+      "PartOfRowsUnknown": "Tabela incompleta: {{loaded}} linhas carregadas, as demais não são exibidas.",
+      "FilteredBySearch": "Apenas linhas que correspondem a “{{query}}”: {{shown}} de {{total}}."
+    },
+    "Records": {
+      "Open": "Mostrar os registros que compõem este valor",
+      "OpenFigure": "{{value}}: mostrar os registros que compõem este valor",
+      "Loading": "Carregando registros",
+      "Failed": "Não foi possível carregar os registros.",
+      "Retry": "Tentar novamente",
+      "Count": "Registros: {{count}}",
+      "Total": "Total: {{total}}",
+      "Uzs": "UZS",
+      "Mismatch": "Os dados mudaram desde esta resposta: ela mostra {{figure}}, e os registros agora somam {{total}}.",
+      "Capped": "São exibidos os primeiros {{shown}} de {{count}} registros. O total inclui todos.",
+      "Forbidden": "Você não tem acesso aos registros deste relatório. Fale com o administrador.",
+      "DefinitionChanged": "A definição deste relatório mudou desde esta resposta. Pergunte novamente para ver os registros atuais.",
+      "Unavailable": "Os registros deste valor não estão disponíveis."
     },
     "DataTable": {
       "Search": "Pesquisar...",
@@ -213,7 +231,9 @@
       "StatsMax": "Máximo",
       "Prompt": {
         "SummarizeColumn": "Resumir a coluna \"{{column}}\" dos resultados da consulta",
-        "UniqueValues": "Listar valores únicos na coluna \"{{column}}\" dos resultados da consulta"
+        "UniqueValues": "Listar valores únicos na coluna \"{{column}}\" dos resultados da consulta",
+        "WhyRow": "Tabela \"{{table}}\", linha: {{row}}. Explique de onde vêm estes números e como são compostos.",
+        "RowDetails": "Tabela \"{{table}}\", linha: {{row}}. Detalhe esta linha: mostre os registros que a compõem."
       },
       "NoMatchingRows": "Nenhuma linha corresponde à sua pesquisa",
       "ClearSearchAction": "Limpar pesquisa",
@@ -230,7 +250,17 @@
       "Yes": "Sim",
       "No": "Não",
       "Pages": "Páginas da tabela",
-      "RowNumber": "Nº"
+      "RowNumber": "Nº",
+      "Month": "{{month}} de {{year}}",
+      "MonthNames": "janeiro,fevereiro,março,abril,maio,junho,julho,agosto,setembro,outubro,novembro,dezembro",
+      "Quarter": "{{quarter}}º trimestre de {{year}}",
+      "RowActions": "Perguntar sobre esta linha",
+      "WhyRow": "De onde vêm estes números?",
+      "RowDetails": "Detalhar esta linha",
+      "ChartMeasure": "Medida",
+      "ChartUnavailable": "Não é possível criar um gráfico com estas linhas. Altere a pesquisa ou as colunas, ou volte à tabela.",
+      "ChartWithoutTotals": "Linhas de total fora do gráfico: {{count}}.",
+      "ChartDateGaps": "Faltam algumas datas: os pontos têm espaçamento igual, mas o tempo entre eles varia."
     },
     "Sidebar": {
       "ChatHistory": "Histórico de chats",
@@ -275,6 +305,24 @@
       "MissingPermission": "Permissão ausente para o BiChat",
       "SearchOlder": "Buscar em chats mais antigos",
       "ShowOlder": "Mostrar mais antigos"
+    },
+    "Signals": {
+      "Unread": "Nova resposta",
+      "Interrupted": "A resposta foi interrompida",
+      "UnreadElsewhere": "Há uma nova resposta em outro chat",
+      "NotifyOffer": "Enviar uma notificação quando a resposta estiver pronta?",
+      "NotifyEnable": "Enviar",
+      "NotifyDecline": "Não, obrigado",
+      "NotifyOn": "Enviaremos uma notificação quando a resposta estiver pronta.",
+      "NotifyDisable": "Desativar",
+      "NotifySetting": "Notificações de respostas",
+      "NotifySettingOn": "Ativadas",
+      "NotifySettingOff": "Desativadas",
+      "NotifyBlocked": "O navegador as bloqueia. Permita as notificações nas configurações do site.",
+      "NotificationTitle": "Nova resposta no chat",
+      "NotificationBody": "Clique para abrir o chat.",
+      "NotificationInterruptedTitle": "A resposta foi interrompida",
+      "NotificationInterruptedBody": "Abra o chat para perguntar novamente."
     },
     "Welcome": {
       "QuickStart": "Início Rápido",
@@ -558,18 +606,26 @@
     },
     "Slash": {
       "CommandsList": "Comandos",
-      "ClearDescription": "Limpar conversa",
-      "DebugDescription": "Alternar painel de depuração",
-      "CompactDescription": "Compactar conversa",
+      "ClearDescription": "Exclui permanentemente todas as mensagens e arquivos deste chat.",
+      "ClearQueueDescription": "As mensagens não enviadas da fila também serão excluídas.",
+      "DebugDescription": "Mostra ou oculta as etapas da consulta e o uso de tokens.",
+      "CompactDescription": "Substitui permanentemente as mensagens por um breve resumo e exclui os arquivos do chat.",
       "NoMatches": "Nenhum comando correspondente",
-      "CompactingTitle": "Compactando conversa...",
+      "CompactingTitle": "Resumindo o histórico do chat...",
       "CompactingSubtitle": "Isso pode levar um momento",
-      "ErrorNoArguments": "Comandos de barra não aceitam argumentos",
-      "ErrorSessionRequired": "Este comando requer uma sessão de chat ativa",
+      "ErrorNoArguments": "Digite o comando sozinho, sem texto depois dele",
+      "ErrorSessionRequired": "Este comando funciona apenas em um chat já iniciado",
+      "ErrorAnswerInProgress": "Aguarde o fim da resposta e repita o comando",
+      "ErrorNewAnswer": "Uma nova resposta apareceu no chat. Leia-a e repita o comando",
       "ErrorClearFailed": "Falha ao limpar conversa",
-      "ErrorCompactFailed": "Falha ao compactar conversa",
+      "ErrorCompactFailed": "Não foi possível resumir o histórico do chat",
       "ErrorUnknownCommand": "Comando desconhecido",
-      "ErrorNoAttachments": "Comandos de barra não suportam anexos"
+      "ErrorNoAttachments": "Comandos não podem ser enviados com arquivos",
+      "CompactTitle": "Resumir o histórico do chat",
+      "ClearTitle": "Limpar o chat",
+      "CompactConfirmTitle": "Resumir o histórico do chat?",
+      "ClearConfirmTitle": "Limpar o chat?",
+      "DebugTitle": "Depuração das respostas"
     },
     "DateGroup": {
       "Today": "Hoje",

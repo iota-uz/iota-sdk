@@ -17,6 +17,9 @@ import type { AssistantTurn, Citation, ChartData, Artifact, CodeOutput, PendingQ
 import { DebugPanel } from './DebugPanel';
 import { Menu, MenuButton, MenuItem, MenuItems } from './Menu';
 import { renderSlot } from './slot';
+import { AnswerTablesContext, type AnswerTable } from '../context/AnswerTablesContext';
+import { createAnswerCopy } from '../hooks/createAnswerCopy';
+import { loadedTable } from '../hooks/useDataTable';
 import { useTranslation } from '../hooks/useTranslation';
 import { shouldRenderInlineRetry } from '../utils/assistantTurnState';
 const MarkdownRenderer = lazy(() => import('./MarkdownRenderer').then((module) => ({ default: module.MarkdownRenderer })));
@@ -149,8 +152,8 @@ export interface AssistantMessageProps {
     slots?: AssistantMessageSlots;
     /** Class name overrides */
     classNames?: AssistantMessageClassNames;
-    /** Copy handler */
-    onCopy?: (content: string) => Promise<void> | void;
+    /** Copy handler: the answer without Markdown marks, and the same as HTML. By default both go to the clipboard. */
+    onCopy?: (content: string, html?: string) => Promise<void> | void;
     /** Regenerate handler. The optional `model` argument is the id chosen from the
      *  Fast/Deep picker; when omitted the current session model is used. */
     onRegenerate?: (turnId: string, model?: string) => Promise<void> | void;
@@ -220,7 +223,16 @@ export function AssistantMessage(input: AssistantMessageProps) {
     };
     const models = () => props.regenerateModels ?? [];
     const sendDisabled = () => props.sendDisabled || props.isStreaming;
-    const copy = () => props.onCopy ? props.onCopy(props.turn.content) : navigator.clipboard.writeText(props.turn.content);
+    const canCopy = () => hasContent() || !!props.turn.charts?.length || !!props.turn.renderTables?.length;
+    const answerTables = new Set<AnswerTable>();
+    const answerCopy = createAnswerCopy();
+    const copy = () => answerCopy.copyAnswer({
+        charts: props.turn.charts,
+        // A table drawn by a host's own slot has no card to ask, so it is copied as loaded.
+        tables: props.turn.renderTables?.map((table) => ([...answerTables].find((entry) => entry.table().id === table.id)?.read ?? (() => loadedTable(table, t, locale)))()),
+        content: props.turn.content,
+        citations: props.turn.citations,
+    }, props.onCopy && ((content) => props.onCopy!(content.text, content.html)));
     const contentSlotProps: AssistantMessageContentSlotProps = {
         get content() { return props.turn.content; },
         get citations() { return props.turn.citations; },
@@ -231,7 +243,7 @@ export function AssistantMessage(input: AssistantMessageProps) {
         get onRegenerate() { return canRegenerate() ? regenerate : undefined; },
         get regenerateModels() { return props.regenerateModels; },
         get timestamp() { return formatRelativeTime(props.turn.createdAt, t, locale); },
-        get canCopy() { return hasContent(); },
+        get canCopy() { return canCopy(); },
         get canRegenerate() { return canRegenerate(); },
     };
     const explanationSlotProps: AssistantMessageExplanationSlotProps = {
@@ -259,9 +271,9 @@ export function AssistantMessage(input: AssistantMessageProps) {
         </Show>
 
         <Show when={props.turn.renderTables?.length}>
-          <div class={classes().tables}>
+          <div class={classes().tables}><AnswerTablesContext.Provider value={answerTables}>
             {renderSlot(props.slots?.tables, { get tables() { return props.turn.renderTables ?? []; } }, () => (<Show when={props.turn.renderTables!.length > 1} fallback={<InteractiveTableCard table={props.turn.renderTables![0]} onSendMessage={props.onSendMessage} sendDisabled={sendDisabled()}/>}><TabbedTableGroup tables={props.turn.renderTables!} onSendMessage={props.onSendMessage} sendDisabled={sendDisabled()}/></Show>))}
-          </div>
+          </AnswerTablesContext.Provider></div>
         </Show>
 
         <Show when={hasContent()}>
@@ -311,7 +323,7 @@ export function AssistantMessage(input: AssistantMessageProps) {
         <Show when={hasResult() && !props.hideActions && !hitl() && !props.isStreaming}>
           <div class={classes().actions}>
             {renderSlot(props.slots?.actions, actionsSlotProps, () => (<>
-                <Show when={hasContent()}><CopyButton onCopy={copy}/></Show>
+                <Show when={canCopy()}><CopyButton onCopy={copy}/></Show>
                 <Show when={canRegenerate()}>
                   <Show when={models().length > 1} fallback={<button type="button" onClick={() => regenerate()} class={classes().actionButton} aria-label={t('BiChat.Message.Regenerate')} title={t('BiChat.Message.Regenerate')}><ArrowsClockwise size={15}/></button>}>
                     <Menu class="inline-flex">

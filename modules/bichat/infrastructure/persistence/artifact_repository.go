@@ -35,7 +35,7 @@ const (
 			mime_type, url, size_bytes, metadata, status, idempotency_key, created_at
 		FROM bichat.artifacts
 		WHERE tenant_id = $1 AND session_id = $2
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id
 		LIMIT $3 OFFSET $4
 	`
 	deleteArtifactQuery = `
@@ -212,7 +212,7 @@ func (r *PostgresChatRepository) GetSessionArtifacts(ctx context.Context, sessio
 				mime_type, url, size_bytes, metadata, status, idempotency_key, created_at
 			FROM bichat.artifacts
 			WHERE tenant_id = $1 AND session_id = $2 AND type = ANY($3)
-			ORDER BY created_at DESC
+			ORDER BY created_at DESC, id
 		LIMIT $4 OFFSET $5
 		`
 		args = []any{tenantID, sessionID, typeStrings, limit, offset}

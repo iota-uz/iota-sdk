@@ -19,6 +19,7 @@ export function deriveSessionSnapshot(state: ChatMachineState, methods: Pick<Ses
         debugMode: deriveDebugMode(state),
         sessionDebugUsage: getSessionDebugUsage(state.messaging.turns),
         debugLimits: state.session.debugLimits,
+        debugAllowed: state.session.debugAllowed,
         reasoningEffort: state.session.reasoningEffort,
         reasoningEffortOptions: state.session.reasoningEffortOptions,
         model: state.session.model,
@@ -70,11 +71,13 @@ export function deriveMessagingSnapshot(state: ChatMachineState, methods: Pick<M
         ...methods,
     };
 }
-export function deriveInputSnapshot(state: ChatMachineState, methods: Pick<InputSnapshot, 'setMessage' | 'setInputError' | 'handleSubmit' | 'handleUnqueue' | 'enqueueMessage' | 'removeQueueItem' | 'updateQueueItem'>): InputSnapshot {
+export function deriveInputSnapshot(state: ChatMachineState, methods: Pick<InputSnapshot, 'setMessage' | 'setInputError' | 'handleSubmit' | 'handleUnqueue' | 'enqueueMessage' | 'removeQueueItem' | 'updateQueueItem' | 'confirmCommand' | 'cancelCommand'>): InputSnapshot {
     return {
         message: state.input.message,
         inputError: state.input.inputError,
         messageQueue: state.input.messageQueue,
+        commandToConfirm: state.input.commandToConfirm,
+        queuedBeforeCommand: state.input.queuedBeforeCommand,
         ...methods,
     };
 }

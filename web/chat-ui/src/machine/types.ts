@@ -5,7 +5,7 @@
  * ChatSessionStateValue / ChatMessagingStateValue / ChatInputStateValue
  * types via the public hooks.
  */
-import type { Session, ConversationTurn, PendingQuestion, CodeOutput, QueuedMessage, Attachment, ActivityStep, ChatDataSource, SessionDebugUsage, DebugLimits, SendMessageOptions, QuestionAnswers, } from '../types';
+import type { Session, ConversationTurn, PendingQuestion, CodeOutput, QueuedMessage, Attachment, ActivityStep, ChatDataSource, SessionDebugUsage, DebugLimits, SendMessageOptions, QuestionAnswers, ConfirmedCommand, } from '../types';
 import type { RateLimiter } from '../utils/RateLimiter';
 import type { Extensions } from '../types/iota';
 // ---------------------------------------------------------------------------
@@ -31,6 +31,7 @@ export interface SessionState {
     errorRetryable: boolean;
     debugModeBySession: Record<string, boolean>;
     debugLimits: DebugLimits | null;
+    debugAllowed: boolean;
     reasoningEffort: string | undefined;
     reasoningEffortOptions?: string[];
     model: string | undefined;
@@ -57,6 +58,9 @@ export interface InputState {
     message: string;
     inputError: string | null;
     messageQueue: QueuedMessage[];
+    commandToConfirm: ConfirmedCommand | null;
+    /** What the queue held when commandToConfirm was typed. `/clear` deletes these messages too; empty for a command that came from the queue. */
+    queuedBeforeCommand: QueuedMessage[];
 }
 export interface ChatMachineState {
     session: SessionState;
@@ -79,6 +83,7 @@ export interface SessionSnapshot {
     debugMode: boolean;
     sessionDebugUsage: SessionDebugUsage;
     debugLimits: DebugLimits | null;
+    debugAllowed: boolean;
     reasoningEffort: string | undefined;
     reasoningEffortOptions: string[] | undefined;
     model: string | undefined;
@@ -133,6 +138,12 @@ export interface InputSnapshot {
     enqueueMessage: (content: string, attachments: Attachment[]) => boolean;
     removeQueueItem: (index: number) => void;
     updateQueueItem: (index: number, content: string) => void;
+    /** A command that deletes messages was entered and waits for confirmCommand or cancelCommand. ChatSession asks the reader itself. */
+    commandToConfirm: ConfirmedCommand | null;
+    /** What the queue held when commandToConfirm was typed. `/clear` deletes these messages too; empty for a command that came from the queue. */
+    queuedBeforeCommand: QueuedMessage[];
+    confirmCommand: () => Promise<void>;
+    cancelCommand: () => void;
 }
 // ---------------------------------------------------------------------------
 // Internal helpers

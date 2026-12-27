@@ -4,6 +4,7 @@ import type { RateLimiter } from '../utils/RateLimiter';
 import { ChatMachine } from './ChatMachine';
 
 const SESSION_ID = 'session-1';
+const extensions = { debug: { allowed: true } };
 
 function makeSession(id: string): Session {
   const now = new Date().toISOString();
@@ -91,6 +92,7 @@ describe('ChatMachine debug mode persistence', () => {
     const firstMachine = new ChatMachine({
       dataSource,
       rateLimiter,
+      extensions,
       onSessionCreated: () => {},
     });
 
@@ -102,7 +104,7 @@ describe('ChatMachine debug mode persistence', () => {
     expect(sendOptions).toHaveLength(1);
     expect(sendOptions[0]?.debugMode).toBe(true);
 
-    const remountedMachine = new ChatMachine({ dataSource, rateLimiter });
+    const remountedMachine = new ChatMachine({ dataSource, rateLimiter, extensions });
     remountedMachine.setSessionId(SESSION_ID);
 
     expect(remountedMachine.getSessionSnapshot().debugMode).toBe(true);
@@ -116,7 +118,7 @@ describe('ChatMachine debug mode persistence', () => {
     } as unknown as RateLimiter;
     const dataSource = createDataSource(sendOptions);
 
-    const firstMachine = new ChatMachine({ dataSource, rateLimiter });
+    const firstMachine = new ChatMachine({ dataSource, rateLimiter, extensions });
     firstMachine.setSessionId(SESSION_ID);
 
     await firstMachine.sendMessage('/debug');
@@ -124,8 +126,27 @@ describe('ChatMachine debug mode persistence', () => {
     await firstMachine.sendMessage('/debug');
     expect(firstMachine.getSessionSnapshot().debugMode).toBe(false);
 
-    const remountedMachine = new ChatMachine({ dataSource, rateLimiter });
+    const remountedMachine = new ChatMachine({ dataSource, rateLimiter, extensions });
     remountedMachine.setSessionId(SESSION_ID);
     expect(remountedMachine.getSessionSnapshot().debugMode).toBe(false);
+  });
+
+  it('does not know the command for a reader without the right', async () => {
+    // False green: the refused command must come from the right, so the same storage works for an allowed reader.
+    const rateLimiter = { canMakeRequest: () => true, getTimeUntilNextRequest: () => 0 } as unknown as RateLimiter;
+    const dataSource = createDataSource([]);
+    const allowed = new ChatMachine({ dataSource, rateLimiter, extensions });
+    allowed.setSessionId(SESSION_ID);
+    await allowed.sendMessage('/debug');
+    expect(allowed.getSessionSnapshot()).toMatchObject({ debugAllowed: true, debugMode: true });
+
+    for (const denied of [{}, { debug: {} }, { debug: { allowed: false } }]) {
+      const machine = new ChatMachine({ dataSource, rateLimiter, extensions: denied });
+      machine.setSessionId(SESSION_ID);
+      expect(machine.getSessionSnapshot()).toMatchObject({ debugAllowed: false, debugMode: false });
+      await machine.sendMessage('/debug');
+      expect(machine.getSessionSnapshot().debugMode).toBe(false);
+      expect(machine.getInputSnapshot().inputError).toBe('BiChat.Slash.ErrorUnknownCommand');
+    }
   });
 });

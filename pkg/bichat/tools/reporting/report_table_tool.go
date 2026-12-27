@@ -16,10 +16,11 @@ import (
 // preview. A preview budget must never become a download budget.
 type ReportTableTool struct{ delegate agents.StructuredTool }
 
-func NewReportTableTool(executor bichatsql.QueryExecutor, dir, baseURL string) *ReportTableTool {
+func NewReportTableTool(executor bichatsql.QueryExecutor, dir, baseURL string, opts ...export.RenderTableToolOption) *ReportTableTool {
 	options := excel.DefaultOptions()
 	options.DateTimeFormat = ""
-	return &ReportTableTool{delegate: export.NewRenderTableTool(NewReportExecutor(executor), export.WithRenderTableOutputDir(dir), export.WithRenderTableBaseURL(baseURL), export.WithRenderTableExportOptions(options)).(agents.StructuredTool)}
+	opts = append([]export.RenderTableToolOption{export.WithRenderTableOutputDir(dir), export.WithRenderTableBaseURL(baseURL), export.WithRenderTableExportOptions(options)}, opts...)
+	return &ReportTableTool{delegate: export.NewRenderTableTool(NewReportExecutor(executor), opts...).(agents.StructuredTool)}
 }
 func (t *ReportTableTool) Name() string { return t.delegate.Name() }
 func (t *ReportTableTool) Description() string {

@@ -191,7 +191,25 @@
       "Next": "下一页",
       "PageOf": "{{page}} / {{total}}",
       "TruncatedNotice": "仅显示部分行。请细化问题或导出表格。",
-      "RowCount": "{{count}} 行"
+      "RowCount": "{{count}} 行",
+      "PartOfRows": "表格不完整：已加载 {{total}} 行中的 {{loaded}} 行。",
+      "PartOfRowsUnknown": "表格不完整：已加载 {{loaded}} 行，其余未显示。",
+      "FilteredBySearch": "仅包含匹配“{{query}}”的行：{{total}} 行中的 {{shown}} 行。"
+    },
+    "Records": {
+      "Open": "显示构成此数字的记录",
+      "OpenFigure": "{{value}}：显示构成此数字的记录",
+      "Loading": "正在加载记录",
+      "Failed": "无法加载记录。",
+      "Retry": "重试",
+      "Count": "记录数：{{count}}",
+      "Total": "合计：{{total}}",
+      "Uzs": "UZS",
+      "Mismatch": "此回答之后数据已更改：回答中为 {{figure}}，目前记录合计为 {{total}}。",
+      "Capped": "显示 {{count}} 条记录中的前 {{shown}} 条。合计包含全部记录。",
+      "Forbidden": "您无权查看此报表的记录。请联系管理员。",
+      "DefinitionChanged": "此回答之后报表定义已更改。请重新提问以查看当前记录。",
+      "Unavailable": "此数字的记录不可用。"
     },
     "DataTable": {
       "Search": "搜索...",
@@ -213,7 +231,9 @@
       "StatsMax": "最大",
       "Prompt": {
         "SummarizeColumn": "汇总查询结果中的「{{column}}」列",
-        "UniqueValues": "列出查询结果中「{{column}}」列的唯一值"
+        "UniqueValues": "列出查询结果中「{{column}}」列的唯一值",
+        "WhyRow": "表格「{{table}}」，行：{{row}}。请说明这些数字的来源和构成。",
+        "RowDetails": "表格「{{table}}」，行：{{row}}。请展开此行明细：列出其背后的记录。"
       },
       "NoMatchingRows": "没有匹配的行。",
       "ClearSearchAction": "清除搜索",
@@ -230,7 +250,17 @@
       "Yes": "是",
       "No": "否",
       "Pages": "表格分页",
-      "RowNumber": "#"
+      "RowNumber": "#",
+      "Month": "{{year}}年{{month}}",
+      "MonthNames": "1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月",
+      "Quarter": "{{year}}年第{{quarter}}季度",
+      "RowActions": "询问此行",
+      "WhyRow": "这些数字从何而来？",
+      "RowDetails": "展开此行明细",
+      "ChartMeasure": "指标",
+      "ChartUnavailable": "这些行无法绘制图表。请更改搜索或列，或返回表格。",
+      "ChartWithoutTotals": "图表中未包含合计行：{{count}}。",
+      "ChartDateGaps": "部分日期缺失：各点间距相等，但实际时间间隔不同。"
     },
     "Sidebar": {
       "ChatHistory": "聊天记录",
@@ -275,6 +305,24 @@
       "MissingPermission": "缺少BiChat权限",
       "SearchOlder": "搜索更早的对话",
       "ShowOlder": "显示更早的对话"
+    },
+    "Signals": {
+      "Unread": "新回答",
+      "Interrupted": "回答已中断",
+      "UnreadElsewhere": "其他聊天中有新回答",
+      "NotifyOffer": "回答完成后通知您吗？",
+      "NotifyEnable": "通知我",
+      "NotifyDecline": "不需要",
+      "NotifyOn": "回答完成后将通知您。",
+      "NotifyDisable": "关闭",
+      "NotifySetting": "回答通知",
+      "NotifySettingOn": "开",
+      "NotifySettingOff": "关",
+      "NotifyBlocked": "浏览器已阻止通知。请在网站设置中允许通知。",
+      "NotificationTitle": "聊天中有新回答",
+      "NotificationBody": "点击打开聊天。",
+      "NotificationInterruptedTitle": "回答已中断",
+      "NotificationInterruptedBody": "打开聊天以重新提问。"
     },
     "Welcome": {
       "QuickStart": "快速入门",
@@ -558,18 +606,26 @@
     },
     "Slash": {
       "CommandsList": "命令",
-      "ClearDescription": "清除对话",
-      "DebugDescription": "切换调试面板",
-      "CompactDescription": "压缩对话",
+      "ClearDescription": "永久删除此聊天中的所有消息和文件。",
+      "ClearQueueDescription": "队列中未发送的消息也会被删除。",
+      "DebugDescription": "显示或隐藏请求步骤和令牌用量。",
+      "CompactDescription": "用简短摘要永久替换消息，并删除聊天中的文件。",
       "NoMatches": "无匹配命令",
-      "CompactingTitle": "正在压缩对话...",
+      "CompactingTitle": "正在精简聊天记录...",
       "CompactingSubtitle": "这可能需要一些时间",
-      "ErrorNoArguments": "命令不接受参数",
-      "ErrorSessionRequired": "此命令需要活跃的聊天会话",
+      "ErrorNoArguments": "请单独输入命令，后面不要加文字",
+      "ErrorSessionRequired": "此命令只能在已开始的聊天中使用",
+      "ErrorAnswerInProgress": "请等待回答完成后再输入命令",
+      "ErrorNewAnswer": "聊天中出现了新的回答。请阅读后再输入命令",
       "ErrorClearFailed": "清除对话失败",
-      "ErrorCompactFailed": "压缩对话失败",
+      "ErrorCompactFailed": "无法精简聊天记录",
       "ErrorUnknownCommand": "未知命令",
-      "ErrorNoAttachments": "命令不支持附件"
+      "ErrorNoAttachments": "命令不能与文件一起发送",
+      "CompactTitle": "精简聊天记录",
+      "ClearTitle": "清空聊天",
+      "CompactConfirmTitle": "精简聊天记录？",
+      "ClearConfirmTitle": "清空聊天？",
+      "DebugTitle": "回答调试"
     },
     "DateGroup": {
       "Today": "今天",
