@@ -343,6 +343,15 @@ func TestHistoryService_SearchAndActorsRespectVisibility(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, actors, "the people behind hidden events stay hidden")
 
+	d.restrict(history.VisibleIDs("d1", "d4"))
+	found, err = search("d4")
+	require.NoError(t, err)
+	require.Equal(t, []string{"d4", "d1"}, subjectIDs(found), "an exact ID is found next to the provider's matches")
+	d.restrict(history.VisibleIDs("d1"))
+	found, err = search("d4")
+	require.NoError(t, err)
+	require.Equal(t, []string{"d1"}, subjectIDs(found), "an ID does not reveal a hidden object")
+
 	_, err = search("broken")
 	require.ErrorContains(t, err, "search is down", "a partial answer would read as nothing found")
 }

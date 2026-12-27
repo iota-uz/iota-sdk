@@ -11,7 +11,6 @@ import (
 	"github.com/iota-uz/iota-sdk/components/base/input"
 	"github.com/iota-uz/iota-sdk/components/base/tab"
 	"github.com/iota-uz/iota-sdk/components/scaffold/filterbuilder"
-	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/components"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/modules/logging/domain/aggregates/businessevent"
 	loghistory "github.com/iota-uz/iota-sdk/modules/logging/history"
@@ -246,18 +245,14 @@ templ state(icon templ.Component, name, title, text string) {
 
 // eventTime is the time of day under its day's heading; the full date stays in the tooltip.
 templ eventTime(props *EventsProps, e Event) {
-	if props.Location != nil {
-		{{ full, _ := composables.FormatDateTime(ctx, e.OccurredAt) }}
-		<time datetime={ TimeValue(e.OccurredAt) } title={ full }>{ e.OccurredAt.In(props.Location).Format("15:04") }</time>
-	} else {
-		@components.LocalDateTime(TimeValue(e.OccurredAt))
-	}
+	{{ full, _ := composables.FormatDateTime(ctx, e.OccurredAt) }}
+	<time datetime={ TimeValue(e.OccurredAt) } title={ full }>{ e.OccurredAt.In(props.Location).Format("15:04") }</time>
 }
 
 templ event(props *EventsProps, e Event) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	<details class="group">
-		<summary class={ "grid cursor-pointer list-none grid-cols-1 gap-1 px-4 py-2 hover:bg-surface-400 md:items-center md:gap-4", templ.KV("md:grid-cols-[3rem_1fr_14rem]", props.Location != nil), templ.KV("md:grid-cols-[10rem_1fr_14rem]", props.Location == nil) }>
+		<summary class="grid cursor-pointer list-none grid-cols-1 gap-1 px-4 py-2 hover:bg-surface-400 md:grid-cols-[3rem_1fr_14rem] md:items-center md:gap-4">
 			<span class="text-sm tabular-nums text-300">
 				@eventTime(props, e)
 			</span>

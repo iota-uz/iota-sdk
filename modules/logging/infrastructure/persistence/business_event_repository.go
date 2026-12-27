@@ -198,7 +198,7 @@ func (r *PgBusinessEventRepository) Actors(ctx context.Context, params businesse
 	where = append(where, "actor_kind = "+arg(string(businessevent.ActorUser)))
 	query := `SELECT actor_snapshot FROM (
 		SELECT DISTINCT ON (actor_id) actor_snapshot FROM action_logs WHERE ` + strings.Join(where, " AND ") + `
-		ORDER BY actor_id, occurred_at DESC
+		ORDER BY actor_id, occurred_at DESC, event_id DESC
 	) actors ORDER BY actor_snapshot->>'last_name', actor_snapshot->>'first_name' LIMIT ` + arg(params.Limit)
 	rows, err := tx.Query(ctx, query, *args...)
 	if err != nil {

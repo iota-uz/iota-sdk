@@ -97,7 +97,7 @@ func (f Filters) ActiveTab() Tab {
 	if slices.Contains(Tabs, f.Tab) {
 		return f.Tab
 	}
-	if f.ID != "" || f.Actor != "" || f.Search != "" {
+	if f.ID != "" || f.Actor != "" || f.Search != "" || f.Conditions.Has(FieldActor) {
 		return TabAll
 	}
 	return TabPeople
@@ -234,7 +234,7 @@ type EventsProps struct {
 	State    State
 	Days     []Day
 	NextURL  string
-	// Location is the application time zone; nil shows times in the viewer's browser zone.
+	// Location is the time zone of the days and times on the page.
 	Location *time.Location
 }
 

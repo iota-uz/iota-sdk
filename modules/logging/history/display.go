@@ -145,12 +145,15 @@ func formatTyped(ctx context.Context, t ValueType, v fielddiff.FieldValue) (stri
 }
 
 // formatDecimal groups the digits of an exact decimal without going through a float: "1 234,50" in
-// Russian and Uzbek, "1,234.50" elsewhere.
+// Russian and Uzbek, "1.234,50" in Portuguese, "1,234.50" elsewhere.
 func formatDecimal(ctx context.Context, s string) string {
 	separator, point := ",", "."
 	if locale, ok := intl.UseLocale(ctx); ok {
-		if base, _ := locale.Base(); base.String() == "ru" || base.String() == "uz" {
+		switch base, _ := locale.Base(); base.String() {
+		case "ru", "uz":
 			separator, point = "\u00a0", ","
+		case "pt":
+			separator, point = ".", ","
 		}
 	}
 	sign := ""

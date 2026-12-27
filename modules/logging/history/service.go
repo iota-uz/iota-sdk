@@ -195,7 +195,8 @@ func (s *Service) History(ctx context.Context, q Query) (Result, error) {
 	return result, nil
 }
 
-// search lists the objects of readable resources that query names, or nil when it is blank. A provider
+// search lists the objects of readable resources that query names, or nil when it is blank: the object
+// with exactly that ID, and what the resource's provider finds. A provider
 // error fails the read: an incomplete answer would look like there is nothing to find.
 func (s *Service) search(ctx context.Context, query string, can func(permission.Permission) bool) ([]string, error) {
 	query = strings.TrimSpace(query)
@@ -203,14 +204,15 @@ func (s *Service) search(ctx context.Context, query string, can func(permission.
 		return nil, nil
 	}
 	refs := []string{}
-	_, notUUID := uuid.Parse(query)
+	id := query
+	if _, err := uuid.Parse(query); err == nil {
+		id = strings.ToLower(query)
+	}
 	for _, r := range s.registry.Resources() {
 		if !s.registry.Readable(r.Name, can) {
 			continue
 		}
-		if notUUID == nil {
-			refs = append(refs, subjectRef(r.Name, strings.ToLower(query)))
-		}
+		refs = append(refs, subjectRef(r.Name, id))
 		if r.Search == nil {
 			continue
 		}

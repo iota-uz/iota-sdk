@@ -41,3 +41,9 @@ func TestDisplayValue_FollowsTheReadersLocale(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatDecimal_BrazilianPortuguese(t *testing.T) {
+	t.Parallel()
+	ctx := intl.WithLocale(context.Background(), language.BrazilianPortuguese)
+	require.Equal(t, "1.234.567,50", formatDecimal(ctx, "1234567.50"))
+}

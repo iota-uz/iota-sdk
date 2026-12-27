@@ -100,14 +100,15 @@ stored value).
   recorded captions. Finance captions counterparties and money accounts by name and records the name
   with their events. `history.WithResource(defs, name, configure)` attaches a provider (or a
   visibility) that needs dependencies to static definitions.
+- **Time zone.** The whole page uses the application time zone, or UTC when the application has none.
 - **Dates and amounts.** A `date`, `datetime`, `decimal` or `money` field reads in the reader's locale
   and the application time zone (`05.12.2026`, `24 376 070,50 сум`), without going through a float. A
   currency reads as `BusinessHistory.Currencies.<code>`, or as its code without a translation.
 - **Links and search.** `Resource.URLs` (`func(ctx, ids) (map[id]address, error)`, one call per
   page like `Labels`) links objects to their pages.
   `Resource.Search` (`func(ctx, query) ([]id, error)`) finds objects by what they are called, such as a
-  part of a number; at most `MaxSearchMatches` of them are used, and an error fails the read. A UUID
-  finds the object with that ID without a provider. Permissions and `Visible` apply to what is found.
+  part of a number; at most `MaxSearchMatches` of them are used, and an error fails the read. An exact
+  ID finds its object without a provider. Permissions and `Visible` apply to what is found.
 - **People.** `Service.Actors` lists the users behind the events the reader may see, for a filter.
 - **Redaction.** `Field.Redact` also hides values stored before the field was redacted. A user's phone is
   redacted: the history says that it changed, never the number.

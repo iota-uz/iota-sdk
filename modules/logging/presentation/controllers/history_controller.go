@@ -77,6 +77,7 @@ func (c *HistoryController) Index(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	r = withHistoryZone(r)
 	registry := c.filterRegistry(r, c.actorOptions(r))
 	filters := historypage.ParseFilters(r.URL.Query(), registry.Schema())
 	props := &historypage.PageProps{
@@ -84,19 +85,17 @@ func (c *HistoryController) Index(w http.ResponseWriter, r *http.Request) {
 		EventsURL: c.basePath + "/events?" + r.URL.RawQuery,
 		Filters:   filters,
 		Scope:     c.scopeTitle(r, filters),
-		Builder:   filterbuilder.Props{Registry: registry, Filters: filters.Conditions, ID: "history-filters", Class: nil, ShowResetAlways: false, Now: historyNow(r)},
+		Builder:   filterbuilder.Props{Registry: registry, Filters: filters.Conditions, ID: "history-filters", Class: nil, ShowResetAlways: false, Now: composables.Now(r.Context())},
 	}
 	templ.Handler(historypage.Index(props), templ.WithStreaming()).ServeHTTP(w, r)
 }
 
 // Events renders the timeline. It only reads, so the error state may retry it freely.
 func (c *HistoryController) Events(w http.ResponseWriter, r *http.Request) {
+	r = withHistoryZone(r)
 	filters := historypage.ParseFilters(r.URL.Query(), c.filterRegistry(r, nil).Schema())
-	now := historyNow(r)
-	props := &historypage.EventsProps{BasePath: c.basePath, RetryURL: r.URL.RequestURI(), Filters: filters}
-	if loc, ok := composables.UseLocation(r.Context()); ok {
-		props.Location = loc
-	}
+	now := composables.Now(r.Context())
+	props := &historypage.EventsProps{BasePath: c.basePath, RetryURL: r.URL.RequestURI(), Filters: filters, Location: now.Location()}
 	result, err := c.service.History(r.Context(), filters.Query(now.Location(), now))
 	props.Days = historypage.Days(result.Items, now.Location())
 	if result.NextCursor != nil {
@@ -121,13 +120,13 @@ func (c *HistoryController) Events(w http.ResponseWriter, r *http.Request) {
 	templ.Handler(historypage.Events(props)).ServeHTTP(w, r)
 }
 
-// historyNow is the clock of both the chips and the timeline: periods are days in the application
-// time zone, or in UTC when the application has none.
-func historyNow(r *http.Request) time.Time {
-	if loc, ok := composables.UseLocation(r.Context()); ok {
-		return time.Now().In(loc)
+// withHistoryZone gives the whole page one time zone: the chips, the periods, the days, the times and
+// the field values are in the application's zone, or in UTC when the application has none.
+func withHistoryZone(r *http.Request) *http.Request {
+	if _, ok := composables.UseLocation(r.Context()); ok {
+		return r
 	}
-	return time.Now().UTC()
+	return r.WithContext(composables.WithLocation(r.Context(), time.UTC))
 }
 
 // filterRegistry lists the chip builder's fields. A page pinned to one object has no resource field.

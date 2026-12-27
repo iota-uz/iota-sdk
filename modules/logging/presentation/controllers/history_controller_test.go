@@ -196,6 +196,17 @@ func TestHistoryController_ChipShowsTheQueriedDays(t *testing.T) {
 	}
 }
 
+func TestHistoryController_DaysAndTimesShareUTCWithoutAnApplicationZone(t *testing.T) {
+	t.Parallel()
+	suite := newHistorySuite(t, permissions.ViewLogs)
+	recordPurposeChange(t, suite, "205", "op_205", time.Date(2026, 10, 1, 20, 0, 0, 0, time.UTC))
+
+	page := suite.GET("/admin/history/events?resource=payment&id=205").Expect(t).Status(http.StatusOK).HTML()
+	require.Equal(t, "2026-10-01", page.Element(`//h2[@data-day]`).Attr("data-day"))
+	require.Equal(t, "20:00", strings.TrimSpace(page.Element(`//time`).Text()))
+	require.Equal(t, "2026-10-01 20:00", page.Element(`//time`).Attr("title"))
+}
+
 func TestHistoryController_DeniesWithoutPermission(t *testing.T) {
 	t.Parallel()
 	suite := newHistorySuite(t)
@@ -292,6 +303,8 @@ func TestHistoryController_TabsSplitPeopleFromMachines(t *testing.T) {
 	// One object and one actor are shown whole, wherever the events came from.
 	shows("?resource=payment&id=302", []string{"302"}, []string{"301"})
 	shows("?actor=303&actor_name=Dmitry", []string{"303"}, []string{"301"})
+	shows("?fb=1&f=actor:is:302", []string{"302"}, []string{"301", "104"})
+	shows("?tab=people&fb=1&f=actor:is:301,302", []string{"301"}, []string{"302"})
 	shows("?tab=all&fb=1&f=actor:is:301,302", []string{"301", "302"}, []string{"303", "104"})
 
 	html := suite.GET("/admin/history?fb=1&f=channel:is:job&f=period:after:2026-01-01").Expect(t).Status(http.StatusOK).HTML()
