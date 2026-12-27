@@ -874,6 +874,7 @@ func RuntimeI18nKeys() []string {
 		I18nFilterChipsAdd, I18nFilterChipsAddDialog, I18nFilterChipsSearchFields,
 		I18nFilterCompareOff, I18nFilterComparePrevious, I18nFilterCompareYearAgo,
 		I18nFilterCompareCustom, I18nFilterCompareStart, I18nFilterCompareEnd,
+		I18nFilterCustom,
 		I18nFilterDateFormat, I18nFilterDuration,
 		I18nFilterFrom, I18nFilterOpen, I18nFilterPrevious, I18nFilterNext, I18nFilterQuickSelect, I18nFilterTo,
 		I18nFilterPresetThisMonth, I18nFilterPresetLast30Days, I18nFilterPresetLast12Months,
