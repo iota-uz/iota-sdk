@@ -21,7 +21,7 @@ export function DataTableCell(props: DataTableCellProps) {
     const href = () => props.formatted.type === 'url' ? safeUrl(props.formatted.display) : undefined;
     const long = () => props.formatted.display.length > 28 || Boolean(props.width);
     const width = () => props.width ? { 'max-width': `${props.width - 24}px` } : undefined;
-    return (<td class={props.alignment === 'right' ? 'bichat-num' : props.formatted.type === 'date' ? 'whitespace-nowrap tabular-nums' : ''} data-sticky={props.isSticky ? true : undefined} style={props.isSticky ? { left: props.stickyOffset ?? '0' } : undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    return (<td class={props.alignment === 'right' ? 'bichat-num' : props.formatted.type === 'date' ? 'whitespace-nowrap tabular-nums' : ''} data-value={props.formatted.type === 'number' && !props.formatted.isNull ? String(props.formatted.raw) : undefined} data-sticky={props.isSticky ? true : undefined} style={props.isSticky ? { left: props.stickyOffset ?? '0' } : undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       <Switch fallback={<span class="bichat-cell" style={width()} title={long() ? props.formatted.display : undefined}>{props.formatted.display}</span>}>
         <Match when={props.formatted.isNull}><span class="bichat-text-3">—</span></Match>
         <Match when={props.recordHref}><a href={props.recordHref} target="_blank" rel="noopener" class="bichat-record bichat-cell" style={width()} title={long() ? props.formatted.display : undefined} data-testid="bichat-record-link">{props.formatted.display}</a></Match>

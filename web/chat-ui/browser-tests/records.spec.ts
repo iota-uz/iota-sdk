@@ -13,6 +13,8 @@ test('a cell that names a record is a link and its id is not shown', async ({ pa
  await expect(card.locator('tbody tr').nth(3).locator('td').first()).toHaveText('—');
  await expect(card.getByText('p-1')).toHaveCount(0);
  await expect(card.locator('thead')).not.toContainText('policy_id');
+ // The exact amount next to the localized text; the page formats with a no-break space.
+ await expect(card.locator('td[data-value="9700500.5"]')).toHaveText(/^9\s700\s500,50$/);
  await card.locator('thead').getByRole('button', { name: /^Премия, сум/ }).first().click();
  await expect(card.getByRole('link', { name: 'EAI 0004498' })).toHaveAttribute('href', '/portfolio/policies/p-2');
 });
