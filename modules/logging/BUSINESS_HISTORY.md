@@ -108,7 +108,8 @@ stored value).
   page like `Labels`) links objects to their pages.
   `Resource.Search` (`func(ctx, query) ([]id, error)`) finds objects by what they are called, such as a
   part of a number; at most `MaxSearchMatches` of them are used, and an error fails the read. An exact
-  ID finds its object without a provider. Permissions and `Visible` apply to what is found.
+  ID finds its object without a provider. A resource with `Visible` should search only among the
+  objects the reader may see, so that hidden matches do not use up the limit. Permissions and `Visible` apply to what is found.
 - **People.** `Service.Actors` lists the users behind the events the reader may see, for a filter.
 - **Redaction.** `Field.Redact` also hides values stored before the field was redacted. A user's phone is
   redacted: the history says that it changed, never the number.

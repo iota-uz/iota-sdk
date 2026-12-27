@@ -242,7 +242,7 @@ type EventsProps struct {
 type Day struct {
 	// Key is the day as 2006-01-02.
 	Key string
-	// Date is midnight of the day.
+	// Date is a time on the day. It is not midnight, which a clock change can skip.
 	Date   time.Time
 	Groups [][]Event
 }
@@ -259,7 +259,7 @@ func Days(items []history.Item, loc *time.Location) []Day {
 		at := item.OccurredAt.In(loc)
 		key := at.Format(time.DateOnly)
 		if len(days) == 0 || days[len(days)-1].Key != key {
-			days = append(days, Day{Key: key, Date: time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, loc)})
+			days = append(days, Day{Key: key, Date: at})
 		}
 		day := &days[len(days)-1]
 		event := Event{Item: item}

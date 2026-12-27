@@ -63,7 +63,8 @@ type SubjectURLsFunc func(ctx context.Context, ids []string) (map[string]string,
 
 // SubjectSearchFunc returns the IDs of the objects of one resource matching what a reader typed, such
 // as a part of a document number. It should return its best matches only: the search uses at most
-// MaxSearchMatches of them.
+// MaxSearchMatches of them. Resource.Visible applies to what it returns, so a resource with Visible
+// should count only the objects the reader may see, or hidden matches crowd out the visible ones.
 type SubjectSearchFunc func(ctx context.Context, query string) ([]string, error)
 
 // VisibilityFunc tells which objects of a resource the reader in ctx may see. It is called once per

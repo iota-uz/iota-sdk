@@ -204,15 +204,17 @@ func (s *Service) search(ctx context.Context, query string, can func(permission.
 		return nil, nil
 	}
 	refs := []string{}
-	id := query
-	if _, err := uuid.Parse(query); err == nil {
-		id = strings.ToLower(query)
+	exact := []string{query}
+	if _, err := uuid.Parse(query); err == nil && strings.ToLower(query) != query {
+		exact = append(exact, strings.ToLower(query))
 	}
 	for _, r := range s.registry.Resources() {
 		if !s.registry.Readable(r.Name, can) {
 			continue
 		}
-		refs = append(refs, subjectRef(r.Name, id))
+		for _, id := range exact {
+			refs = append(refs, subjectRef(r.Name, id))
+		}
 		if r.Search == nil {
 			continue
 		}

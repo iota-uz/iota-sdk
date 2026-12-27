@@ -156,6 +156,17 @@ func TestDays_SplitsByTheZoneAndKeepsOperationsTogether(t *testing.T) {
 	require.Len(t, days[1].Groups[0], 2, "an operation reads as one entry within its day")
 }
 
+func TestDays_HeadingKeepsADayWithoutMidnight(t *testing.T) {
+	t.Parallel()
+	santiago, err := time.LoadLocation("America/Santiago")
+	require.NoError(t, err)
+	// The clock jumps from 23:59 on September 5 to 01:00 on September 6.
+	days := historypage.Days([]loghistory.Item{{EventID: "a", OccurredAt: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)}}, santiago)
+	require.Len(t, days, 1)
+	require.Equal(t, "2026-09-06", days[0].Key)
+	require.Equal(t, days[0].Key, days[0].Date.Format(time.DateOnly))
+}
+
 func TestEvent_ShowsOnlyWhatChanged(t *testing.T) {
 	t.Parallel()
 	text := func(s string) loghistory.ValueDisplay {
