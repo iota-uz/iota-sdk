@@ -197,7 +197,6 @@ const ru: MessageCatalogue = {
   'filter.period.allTime': 'За всё время',
   'filter.period.apply': 'Применить',
   'filter.period.cancel': 'Отмена',
-  'filter.period.completed': 'Завершённые',
   'filter.period.custom': 'Свой период',
   'filter.period.dateFormat': 'дд.мм.гггг',
   'filter.period.duration': 'Длительность: {count} д.',

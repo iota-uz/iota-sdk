@@ -1,17 +1,12 @@
 
 import { createEffect, createMemo, createSignal, on, onCleanup, Show, For } from 'solid-js'
 import { Portal } from 'solid-js/web'
-import type { JSX } from 'solid-js'
 import type { Filter, PeriodValue } from '../contract'
 import {
   CalendarBlank,
   CaretDown,
   CaretLeft,
   CaretRight,
-  ChartLine,
-  Clock,
-  InfinityLoop,
-  type IconProps,
 } from '../icons'
 import { currentPeriodValue, useDashboard, useFilters, useTranslate } from '../runtime'
 import { useOverlayContainer } from '../panels/overlayContainer'
@@ -27,6 +22,7 @@ import {
   defaultPeriodPresets,
   formatISODate,
   parseISODate,
+  periodCaption,
   rangeHint,
   resolvePreset,
   shiftPeriodRange,
@@ -94,41 +90,6 @@ interface RenderablePreset {
   id: string
   label: string
   value: PeriodValue
-  /** Completed past period — rendered after the rail's divider. */
-  past?: boolean
-  /** Leading glyph in the rail. Absent for the producer's own periods. */
-  icon?: (props: IconProps) => JSX.Element
-}
-
-/**
- * What shape of period each built-in entry is, said in a glyph: a calendar for
- * the ones bounded by a named month, a clock for a rolling window of days, a
- * plot for a span long enough to have a trend. Three marks for six entries is
- * the point — the rail is scanned for a kind of period first and the exact one
- * second, and six distinct glyphs would be six things to learn.
- *
- * The producer's declared periods (the year chips) carry none: a year names
- * itself, and a glyph beside «2025» would only say "this is a date".
- */
-const presetGlyphs: Readonly<Record<string, (props: IconProps) => JSX.Element>> = {
-  thisMonth: CalendarBlank,
-  lastMonth: CalendarBlank,
-  last30days: Clock,
-  last12months: ChartLine,
-  thisQuarter: CalendarBlank,
-  lastQuarter: CalendarBlank,
-  yearToDate: ChartLine,
-  lastYear: ChartLine,
-}
-
-/** The rail's leading glyph slot. Always rendered, so labels share one column. */
-function PresetIcon(props: { glyph?: (props: IconProps) => JSX.Element }) {
-  const Glyph = props.glyph
-  return (
-    <span aria-hidden="true" class="lens-filter-preset-icon">
-      {Glyph ? <Glyph size={15} /> : null}
-    </span>
-  )
 }
 
 /**
@@ -153,8 +114,6 @@ function catalogPresets(
       id: def.id,
       label: translate(def.labelKey, def.fallback),
       value,
-      past: def.past,
-      icon: presetGlyphs[def.id],
     })
   }
   return presets
@@ -177,7 +136,7 @@ function declaredPresets(period: NonNullable<Filter['period']>): Array<Renderabl
   if (!period.presets || period.presets.length === 0) return []
   return period.presets
     // An open-ended declared preset is this control's own "All time", which it
-    // already renders as the last entry of the rail's completed group.
+    // already renders as the last entry of the rail.
     // Declared and built-in used to live in different surfaces — a header chip
     // and a rail entry — so the duplicate was invisible; in one list it is the
     // same word twice, and neither copy says which one a press would apply.
@@ -623,8 +582,6 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
   const resolvedToday = () => props.today ?? localToday()
   const presets = period ? declaredPresets(period) : []
   const relativePresets = () => period ? popoverPresets(period, resolvedToday(), translate, presets) : []
-  const toDatePresets = () => relativePresets().filter((preset) => !preset.past)
-  const pastPresets = () => relativePresets().filter((preset) => preset.past)
   const draftComplete = createMemo(() => {
     const current = draft()
     return Boolean(current.start && current.end && compareDates(current.start, current.end) <= 0)
@@ -666,6 +623,14 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
   }
   const applyKeys = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? '⌘↵' : 'Ctrl+Enter'
 
+  // A year chip already is its own dates: «2025 · 2025» would say it twice.
+  const presetCaption = (preset: RenderablePreset) => {
+    const from = parseISODate(preset.value.start)
+    const to = parseISODate(preset.value.end)
+    const caption = from && to ? periodCaption(from, to, resolvedToday()) : ''
+    return caption === preset.label ? '' : caption
+  }
+
   const presetButton = (preset: RenderablePreset) => (
     <button
       aria-pressed={sameValue(preset.value, value())}
@@ -674,8 +639,10 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
       onClick={() => applyValue(preset.value, preset.id)}
       type="button"
     >
-      <PresetIcon glyph={preset.icon} />
-      <span class="lens-filter-preset-label">{preset.label}</span>
+      <span>{preset.label}</span>
+      <Show when={presetCaption(preset)}>
+        {(caption) => <span class="lens-filter-preset-dates">{caption()}</span>}
+      </Show>
     </button>
   )
 
@@ -756,39 +723,64 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
             tabIndex={-1}
           >
             {(presets.length > 0 || relativePresets().length > 0 || period?.allowEmpty) && (
-              // The rail leads with the producer's own periods, unheaded because
-              // a list of years names itself, then two headed groups of relative
-              // ones — still running, then completed. All time closes the
-              // completed group as its last entry: it is the widest finished
-              // period this dashboard can be read over, not a group of one.
-              <div class="lens-filter-popover-side">
+              <div
+                aria-label={translate('filter.period.quickSelect', 'Quick select')}
+                class="lens-filter-popover-side"
+                role="group"
+              >
                 <For each={presets}>{presetButton}</For>
-                <Show when={toDatePresets().length > 0}>
-                  <span class="lens-filter-preset-heading">
-                    {translate('filter.period.quickSelect', 'Quick select')}
-                  </span>
-                </Show>
-                <For each={toDatePresets()}>{presetButton}</For>
-                <Show when={pastPresets().length > 0}>
-                  <span class="lens-filter-preset-heading">
-                    {translate('filter.period.completed', 'Completed')}
-                  </span>
-                </Show>
-                <For each={pastPresets()}>{presetButton}</For>
+                <For each={relativePresets()}>{presetButton}</For>
                 <Show when={period?.allowEmpty}>
-                  <button
-                    aria-pressed={value().start === '' && value().end === ''}
-                    class="lens-filter-preset lens-filter-preset-clear"
-                    onClick={() => applyValue({ start: '', end: '' })}
-                    type="button"
-                  >
-                    <PresetIcon glyph={InfinityLoop} />
-                    <span class="lens-filter-preset-label">{allTime}</span>
-                  </button>
+                  <div class="lens-filter-preset-clear">
+                    <button
+                      aria-pressed={value().start === '' && value().end === ''}
+                      class="lens-filter-preset"
+                      onClick={() => applyValue({ start: '', end: '' })}
+                      type="button"
+                    >
+                      <span>{allTime}</span>
+                    </button>
+                  </div>
                 </Show>
               </div>
             )}
             <div class="lens-filter-popover-main">
+              <div class="lens-filter-range">
+                <input
+                  aria-invalid={fields().start.invalid || undefined}
+                  aria-label={translate('filter.period.from', 'From')}
+                  autocomplete="off"
+                  class="lens-filter-input"
+                  inputmode="numeric"
+                  maxLength={10}
+                  onBlur={() => commitField('start')}
+                  onFocus={selectOnFocus}
+                  onInput={(event) => onFieldInput('start', event.currentTarget)}
+                  onKeyDown={onFieldKeyDown('start')}
+                  onPaste={onFieldPaste('start')}
+                  placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
+                  type="text"
+                  value={fields().start.text}
+                />
+                <span aria-hidden="true" class="lens-filter-range-sep">—</span>
+                <input
+                  aria-invalid={fields().end.invalid || undefined}
+                  aria-label={translate('filter.period.to', 'To')}
+                  autocomplete="off"
+                  class="lens-filter-input"
+                  inputmode="numeric"
+                  maxLength={10}
+                  onBlur={() => commitField('end')}
+                  onFocus={selectOnFocus}
+                  onInput={(event) => onFieldInput('end', event.currentTarget)}
+                  onKeyDown={onFieldKeyDown('end')}
+                  onPaste={onFieldPaste('end')}
+                  placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
+                  ref={(el) => { endInputRef = el }}
+                  type="text"
+                  value={fields().end.text}
+                />
+              </div>
               <Calendar
                 describeUnavailable={describeUnavailable}
                 draft={draft()}
@@ -801,66 +793,10 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
                 today={props.today}
                 translate={translate}
               />
-              <div class="lens-filter-range">
-                <label class="lens-filter-range-field">
-                  <span class="lens-filter-range-caption">{translate('filter.period.from', 'From')}</span>
-                  <span class="lens-filter-range-input" data-invalid={fields().start.invalid || undefined}>
-                    <CalendarBlank className="lens-filter-range-icon" size={14} />
-                    <input
-                      aria-invalid={fields().start.invalid || undefined}
-                      autocomplete="off"
-                      class="lens-filter-input"
-                      inputmode="numeric"
-                      maxLength={10}
-                      onBlur={() => commitField('start')}
-                      onFocus={selectOnFocus}
-                      onInput={(event) => onFieldInput('start', event.currentTarget)}
-                      onKeyDown={onFieldKeyDown('start')}
-                      onPaste={onFieldPaste('start')}
-                      placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
-                      type="text"
-                      value={fields().start.text}
-                    />
-                  </span>
-                </label>
-                <span aria-hidden="true" class="lens-filter-range-sep">—</span>
-                <label class="lens-filter-range-field">
-                  <span class="lens-filter-range-caption">{translate('filter.period.to', 'To')}</span>
-                  <span class="lens-filter-range-input" data-invalid={fields().end.invalid || undefined}>
-                    <CalendarBlank className="lens-filter-range-icon" size={14} />
-                    <input
-                      aria-invalid={fields().end.invalid || undefined}
-                      autocomplete="off"
-                      class="lens-filter-input"
-                      inputmode="numeric"
-                      maxLength={10}
-                      onBlur={() => commitField('end')}
-                      onFocus={selectOnFocus}
-                      onInput={(event) => onFieldInput('end', event.currentTarget)}
-                      onKeyDown={onFieldKeyDown('end')}
-                      onPaste={onFieldPaste('end')}
-                      placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
-                      ref={(el) => { endInputRef = el }}
-                      type="text"
-                      value={fields().end.text}
-                    />
-                  </span>
-                </label>
-              </div>
-              {/* The footer states what the draft currently is — the day count
-                  once it is a range, the next step while it is not — so the
-                  summary has a home instead of dangling under the grid. */}
+              <p class="lens-filter-summary" data-unavailable={unavailable() ? true : undefined}>
+                {unavailable() ?? rangeHint(draft(), translate)}
+              </p>
               <div class="lens-filter-popover-footer">
-                <span aria-hidden="true" class="lens-filter-summary-badge">
-                  <Clock size={14} />
-                </span>
-                <span
-                  class="lens-filter-summary"
-                  data-complete={(draftComplete() && !unavailable()) || undefined}
-                  data-unavailable={unavailable() ? true : undefined}
-                >
-                  {unavailable() ?? rangeHint(draft(), translate)}
-                </span>
                 <button
                   class="lens-filter-chip lens-filter-cancel"
                   onClick={cancel}

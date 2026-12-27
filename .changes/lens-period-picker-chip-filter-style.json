@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Draw the Lens period picker like the date editor of the chip filters: ready periods with their dates, typed dates on top and a single compact month."
+}

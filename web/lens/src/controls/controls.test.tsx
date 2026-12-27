@@ -4,7 +4,6 @@ import fixture from '../../fixtures/small.json'
 import { parseDocument, type DashboardDocument } from '../contract'
 import { DashboardPanels } from '../DashboardPanels'
 import { DashboardRuntimeProvider, DocumentProvider } from '../runtime'
-import { stackedCalendarMediaQuery } from '../breakpoints'
 import { Calendar } from './Calendar'
 import { FilterBar, FilterControls } from './FilterBar'
 import { chipRange } from './PeriodChips'
@@ -37,21 +36,24 @@ describe('Calendar', () => {
   const focused = (root: HTMLElement) =>
     root.closest('.lens-calendar')!.querySelector<HTMLElement>('[data-focused="true"]')!
 
-  it('renders two consecutive month panes without duplicate day cells', () => {
+  it('renders one month with its own days only', () => {
     render(() =><Calendar {...baseProps} onPick={() => undefined} />)
     const labels = grids().map((grid) => grid.getAttribute('aria-label'))
-    expect(labels).toHaveLength(2)
+    expect(labels).toHaveLength(1)
     expect(labels[0]).toContain('July 2026')
-    expect(labels[1]).toContain('August 2026')
-    // Out-of-month padding days are decorative spans, so a date visible in
-    // both panes surfaces exactly one accessible gridcell.
-    expect(screen.getAllByRole('gridcell', { name: 'Jul 26, 2026' })).toHaveLength(1)
-    expect(screen.getAllByRole('gridcell', { name: 'Aug 1, 2026' })).toHaveLength(1)
+    expect(screen.getAllByRole('gridcell')).toHaveLength(31)
+    expect(screen.queryByRole('gridcell', { name: 'Aug 1, 2026' })).toBeNull()
   })
 
-  // Six rows per pane whatever the month: a month can otherwise end in a row
+  it('opens on the month the range ends in', () => {
+    const draft = { start: { year: 2026, month: 1, day: 1 }, end: { year: 2026, month: 5, day: 31 } }
+    render(() =><Calendar {...baseProps} draft={draft} onPick={() => undefined} />)
+    expect(firstGrid().getAttribute('aria-label')).toContain('May 2026')
+  })
+
+  // Six rows whatever the month: a month can otherwise end in a row
   // holding a single date, and the card changes height as the window steps.
-  // The surplus rows are padding, so they add no gridcell to either pane.
+  // The surplus rows are padding, so they add no gridcell.
   it('draws every month on the same six-row grid', () => {
     // February 2026 starts on Sunday and fills exactly four Sunday-first weeks.
     render(() =><Calendar {...baseProps} onPick={() => undefined} today={{ year: 2026, month: 2, day: 10 }} />)
@@ -64,22 +66,6 @@ describe('Calendar', () => {
     expect(within(february).getAllByRole('gridcell')).toHaveLength(28)
     const lastWeek = february.querySelectorAll('.lens-calendar-week')[5]!
     expect(within(lastWeek as HTMLElement).queryAllByRole('gridcell')).toHaveLength(0)
-  })
-
-  it('uses one pane whenever the full popover would exceed the viewport', () => {
-    const addEventListener = vi.fn()
-    const removeEventListener = vi.fn()
-    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
-      matches: query === stackedCalendarMediaQuery,
-      addEventListener,
-      removeEventListener,
-    })))
-
-    render(() =><Calendar {...baseProps} onPick={() => undefined} />)
-
-    expect(grids()).toHaveLength(1)
-    expect(document.querySelector('.lens-calendar')).toHaveAttribute('data-panes', '1')
-    expect(addEventListener).toHaveBeenCalledWith('change', expect.any(Function))
   })
 
   it('navigates the grid by keyboard and completes a range with Enter', () => {
@@ -103,17 +89,12 @@ describe('Calendar', () => {
     expect(picks[0]!.complete).toBeUndefined()
   })
 
-  it('shifts the pane window when focus moves past it and announces the month', () => {
+  it('follows focus into another month and announces it', () => {
     render(() =><Calendar {...baseProps} onPick={() => undefined} />)
-    // August is already visible in the second pane: no window shift.
     fireEvent.keyDown(firstGrid(), { key: 'PageDown' })
-    expect(grids()[0]!.getAttribute('aria-label')).toContain('July 2026')
+    expect(firstGrid().getAttribute('aria-label')).toContain('August 2026')
     expect(focused(firstGrid()).getAttribute('aria-label')).toContain('Aug 22')
-    // September is not: the window slides so September lands in the last pane.
-    fireEvent.keyDown(firstGrid(), { key: 'PageDown' })
-    expect(grids()[0]!.getAttribute('aria-label')).toContain('August 2026')
-    expect(grids()[1]!.getAttribute('aria-label')).toContain('September 2026')
-    expect(screen.getByRole('status').textContent).toContain('September 2026')
+    expect(screen.getByRole('status').textContent).toContain('August 2026')
   })
 
   it('steps the window by month through the header buttons', () => {
@@ -145,7 +126,6 @@ describe('Calendar', () => {
     fireEvent.click(screen.getByRole('button', { name: '2019' }))
     fireEvent.click(screen.getByRole('button', { name: 'Mar' }))
     expect(grids()[0]!.getAttribute('aria-label')).toContain('March 2019')
-    expect(grids()[1]!.getAttribute('aria-label')).toContain('April 2019')
   })
 
   it('refuses months and years the min/max bounds exclude', () => {
@@ -180,14 +160,9 @@ describe('Calendar', () => {
     expect(day('Jul 5, 2026').dataset.state).toBe('preview')
     expect(day('Jul 6, 2026').dataset.state).toBe('previewEdge')
     expect(day('Jul 7, 2026').dataset.state).toBeUndefined()
-    // The preview band rounds off at its outer edges: the anchor washes toward
-    // the pointer, the hovered edge back toward the anchor.
-    expect(day('Jul 3, 2026').dataset.band).toBe('right-preview')
-    expect(day('Jul 6, 2026').dataset.band).toBe('left-preview')
-    expect(day('Jul 4, 2026').dataset.band).toBeUndefined()
   })
 
-  it('marks committed range endpoints with the band side toward the interior', () => {
+  it('marks the endpoints and the days of a committed range', () => {
     render(() =>
       <Calendar
         {...baseProps}
@@ -197,21 +172,12 @@ describe('Calendar', () => {
     )
     const day = (label: string) => screen.getByRole('gridcell', { name: label })
     expect(day('Jul 3, 2026').dataset.state).toBe('start')
-    expect(day('Jul 3, 2026').dataset.band).toBe('right')
     expect(day('Jul 18, 2026').dataset.state).toBe('end')
-    expect(day('Jul 18, 2026').dataset.band).toBe('left')
     expect(day('Jul 10, 2026').dataset.state).toBe('inRange')
-    expect(day('Jul 10, 2026').dataset.band).toBeUndefined()
-    // The wash rounds off at week-row edges: Sunday-first (en), so Saturdays
-    // cap right, Sundays cap left, and mid-row in-range days carry no cap.
-    expect(day('Jul 4, 2026').dataset.cap).toBe('right')
-    expect(day('Jul 5, 2026').dataset.cap).toBe('left')
-    expect(day('Jul 10, 2026').dataset.cap).toBeUndefined()
-    // Endpoints are pills, never capped washes.
-    expect(day('Jul 3, 2026').dataset.cap).toBeUndefined()
+    expect(day('Jul 19, 2026').dataset.state).toBeUndefined()
   })
 
-  it('draws no band for a single-day range', () => {
+  it('marks a single-day range as one endpoint', () => {
     render(() =>
       <Calendar
         {...baseProps}
@@ -221,7 +187,6 @@ describe('Calendar', () => {
     )
     const day = screen.getByRole('gridcell', { name: 'Jul 3, 2026' })
     expect(day.dataset.state).toBe('start')
-    expect(day.dataset.band).toBeUndefined()
   })
 
   it('disables days outside min/max and refuses to pick them', () => {
@@ -713,7 +678,7 @@ describe('FilterBar runtime integration', () => {
     const dialog = await openPeriod()
     expect(within(dialog).getByRole('button', { name: '2025' }).getAttribute('aria-pressed')).toBe('false')
     // Document default is 2026-01-01..2026-07-22, matching no preset.
-    expect(within(dialog).getByRole('button', { name: '2026' }).getAttribute('aria-pressed')).toBe('false')
+    expect(within(dialog).getByRole('button', { name: /^2026/ }).getAttribute('aria-pressed')).toBe('false')
   })
 
   it('drives the URL and refetches on preset click; Back restores without timers', async () => {
@@ -777,15 +742,15 @@ describe('FilterBar runtime integration', () => {
 
     // Calendar picks are a draft: nothing is applied until Apply, so the
     // popover has exactly one commit path however the range was entered.
-    fireEvent.click(screen.getByRole('gridcell', { name: 'Jan 3, 2026' }))
-    fireEvent.click(screen.getByRole('gridcell', { name: 'Jan 9, 2026' }))
+    fireEvent.click(screen.getByRole('gridcell', { name: 'Jul 3, 2026' }))
+    fireEvent.click(screen.getByRole('gridcell', { name: 'Jul 9, 2026' }))
     expect(window.location.search).toBe('')
     expect(within(dialog).getByText('Duration: 7 d.')).toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
-    expect(window.location.search).toBe('?ActualRangeStart=2026-01-03&ActualRangeEnd=2026-01-09')
+    expect(window.location.search).toBe('?ActualRangeStart=2026-07-03&ActualRangeEnd=2026-07-09')
     await waitFor(() => {
-      expect(calls.at(-1)).toBe('/lens/document?ActualRangeStart=2026-01-03&ActualRangeEnd=2026-01-09')
+      expect(calls.at(-1)).toBe('/lens/document?ActualRangeStart=2026-07-03&ActualRangeEnd=2026-07-09')
     })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
@@ -797,7 +762,7 @@ describe('FilterBar runtime integration', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Change period/ }))
     const dialog = await screen.findByRole('dialog')
 
-    fireEvent.click(within(dialog).getByRole('gridcell', { name: 'Jan 3, 2026' }))
+    fireEvent.click(within(dialog).getByRole('gridcell', { name: 'Jul 3, 2026' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(window.location.search).toBe('')
@@ -848,22 +813,22 @@ describe('FilterBar runtime integration', () => {
 
     fireEvent.click(trigger)
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('button', { name: '30 days' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '12 months' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Current fiscal year' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Last month' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Last fiscal year' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Current quarter' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Last quarter' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^30 days/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^12 months/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^Current fiscal year/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^Last month/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^Last fiscal year/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^Current quarter/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^Last quarter/ })).toBeInTheDocument()
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Last quarter' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Last quarter/ }))
     // today = 2026-07-22 → the previous full quarter is 2026-04-01..2026-06-30.
     expect(window.location.search).toBe('?ActualRangeStart=2026-04-01&ActualRangeEnd=2026-06-30')
     await waitFor(() => {
       expect(calls.at(-1)).toBe('/lens/document?ActualRangeStart=2026-04-01&ActualRangeEnd=2026-06-30')
     })
     fireEvent.click(await screen.findByRole('button', { name: /Change period/ }))
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Current month' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Current month/ }))
     // today = 2026-07-22 → this month resolves to 2026-07-01..2026-07-22.
     expect(window.location.search).toBe('?ActualRangeStart=2026-07-01&ActualRangeEnd=2026-07-22')
     await waitFor(() => {
@@ -881,20 +846,20 @@ describe('FilterBar runtime integration', () => {
     // The producer's own years lead the rail and the quick-range catalog fills
     // in what they do not cover.
     expect(within(dialog).getByRole('button', { name: '2025' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '2026' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Current month' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '30 days' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^2026/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^Current month/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^30 days/ })).toBeInTheDocument()
     // "Last fiscal year" resolves to exactly the 2025 entry above it, so it is
     // dropped: two highlighted rows for one applied period give a reader no way
     // to tell what distinguishes them. Same range, one row — the producer's.
-    expect(within(dialog).queryByRole('button', { name: 'Last fiscal year' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: /^Last fiscal year/ })).toBeNull()
     // "Current fiscal year" survives here because this document's 2026 entry
     // runs to 31 December while the catalog's stops at today. The match is on
     // the resolved range, not on what a preset is called.
-    expect(within(dialog).getByRole('button', { name: 'Current fiscal year' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^Current fiscal year/ })).toBeInTheDocument()
 
     // Selecting a popover preset applies its resolved bounds and closes the popover.
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Current month' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Current month/ }))
     expect(window.location.search).toBe('?ActualRangeStart=2026-07-01&ActualRangeEnd=2026-07-22')
     await waitFor(() => {
       expect(calls.at(-1)).toBe('/lens/document?ActualRangeStart=2026-07-01&ActualRangeEnd=2026-07-22')
@@ -967,11 +932,9 @@ describe('FilterBar runtime integration', () => {
     // An impossible date is flagged as soon as its last digit lands, without
     // touching the draft; an Apply attempt then reverts to the last valid value.
     fireEvent.input(from, { target: { value: '99.99.2026' } })
-    const wrapper = from.closest('.lens-filter-range-input') as HTMLElement
-    expect(wrapper.dataset.invalid).toBe('true')
     expect(from).toHaveAttribute('aria-invalid', 'true')
     fireEvent.blur(from)
-    expect(wrapper.dataset.invalid).toBe('true')
+    expect(from).toHaveAttribute('aria-invalid', 'true')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.getByLabelText('From')).toHaveValue('05.03.2026')
@@ -1053,7 +1016,7 @@ describe('FilterBar runtime integration', () => {
       render(() =><FiltersFixture fetcher={presetlessFetcher([])} />)
       fireEvent.click(await screen.findByRole('button', { name: /Change period/ }))
       const dialog = await screen.findByRole('dialog')
-      const lastMonth = within(dialog).getByRole('button', { name: 'Last month' })
+      const lastMonth = within(dialog).getByRole('button', { name: /^Last month/ })
       expect(lastMonth).not.toHaveAttribute('data-match')
 
       fireEvent.input(screen.getByLabelText('From'), { target: { value: '01.06.2026' } })
@@ -1080,7 +1043,9 @@ describe('FilterBar runtime integration', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Change period/ }))
     const dialog = await screen.findByRole('dialog')
 
-    expect(within(dialog).getByText('Quick select')).toBeInTheDocument()
+    const rail = within(dialog).getByRole('group', { name: 'Quick select' })
+    const lastYear = within(rail).getByRole('button', { name: /^Last fiscal year/ })
+    expect(lastYear).toHaveTextContent(String(new Date().getFullYear() - 1))
     // 2026-01-01 .. 2026-07-22 inclusive.
     expect(within(dialog).getByText('Duration: 203 d.')).toBeInTheDocument()
   })
