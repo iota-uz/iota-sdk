@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Draw the Lens period picker like the date editor of the chip filters: ready periods in one list with their dates and a calmer calendar."
+    }
+  ],
+  "source": "a380fd7db5c21ef02e9258f038da456677670220",
+  "version": "0.79.0"
+}
