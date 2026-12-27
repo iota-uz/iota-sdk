@@ -639,7 +639,7 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
       onClick={() => applyValue(preset.value, preset.id)}
       type="button"
     >
-      <span>{preset.label}</span>
+      <span title={preset.label}>{preset.label}</span>
       <Show when={presetCaption(preset)}>
         {(caption) => <span class="lens-filter-preset-dates">{caption()}</span>}
       </Show>

@@ -213,7 +213,7 @@ export function Calendar(props: CalendarProps) {
     }))
     props.onPick({ draft: { start, end }, complete: { start, end } })
     if (extend) return
-    setVisibleMonth({ year, month: first, day: 1 })
+    setVisibleMonth(startOfMonth(start))
     setFocused(start)
     setView('days')
   }

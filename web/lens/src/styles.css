@@ -2076,12 +2076,13 @@
   .lens-filter-popover {
     @apply lens:fixed lens:flex lens:flex-row lens:items-stretch lens:overflow-hidden lens:border lens:border-solid lens:border-border lens:bg-card lens:p-0 lens:outline-none;
     width: max-content;
+    max-width: calc(100vw - 24px);
     border-radius: var(--lens-radius-card);
     box-shadow: var(--lens-shadow-popover);
   }
 
   .lens-filter-popover-side {
-    @apply lens:flex lens:flex-none lens:flex-col lens:overflow-y-auto lens:border-0 lens:border-r lens:border-solid lens:border-border;
+    @apply lens:flex lens:flex-col lens:overflow-y-auto lens:border-0 lens:border-r lens:border-solid lens:border-border;
     box-sizing: border-box;
     min-width: 244px;
     padding: 6px;
@@ -2096,8 +2097,12 @@
     font-size: 13px;
   }
 
+  .lens-filter-preset > :first-child {
+    @apply lens:min-w-0 lens:truncate;
+  }
+
   .lens-filter-preset-dates {
-    @apply lens:text-base lens:text-muted;
+    @apply lens:flex-none lens:text-base lens:text-muted;
     font-variant-numeric: tabular-nums lining-nums;
   }
 
@@ -2359,6 +2364,10 @@
     height: 32px;
     border-radius: var(--lens-radius-control);
     font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .lens-calendar-day[data-outside] {
+    pointer-events: none;
   }
 
   .lens-calendar-day:hover:not([aria-disabled]) {

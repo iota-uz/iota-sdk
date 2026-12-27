@@ -128,6 +128,13 @@ describe('Calendar', () => {
     expect(grids()[0]!.getAttribute('aria-label')).toContain('March 2019')
   })
 
+  it('shows the month a quarter starts in after min cuts it', () => {
+    render(() =><Calendar {...baseProps} min={{ year: 2026, month: 5, day: 15 }} onPick={() => undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: /Choose month/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Q2' }))
+    expect(firstGrid().getAttribute('aria-label')).toContain('May 2026')
+  })
+
   it('refuses months and years the min/max bounds exclude', () => {
     render(() =>
       <Calendar
@@ -1045,7 +1052,7 @@ describe('FilterBar runtime integration', () => {
 
     const rail = within(dialog).getByRole('group', { name: 'Quick select' })
     const lastYear = within(rail).getByRole('button', { name: /^Last fiscal year/ })
-    expect(lastYear).toHaveTextContent(String(new Date().getFullYear() - 1))
+    expect(lastYear).toHaveTextContent('2025')
     // 2026-01-01 .. 2026-07-22 inclusive.
     expect(within(dialog).getByText('Duration: 203 d.')).toBeInTheDocument()
   })
