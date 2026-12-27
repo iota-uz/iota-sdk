@@ -111,7 +111,8 @@ stored value).
   ID finds its object without a provider. A resource with `Visible` should search only among the
   objects the reader may see, so that hidden matches do not use up the limit. Permissions and `Visible` apply to what is found.
 - **People.** `Service.Actors` lists the users behind the events the reader may see, for a filter.
-- **Redaction.** `Field.Redact` also hides values stored before the field was redacted. A user's phone is
+- **Redaction.** `Field.Redact` also hides values stored before the field was redacted, and the event ID
+  does not depend on them. A user's phone is
   redacted: the history says that it changed, never the number.
 - **Visibility by object.** `Resource.Visible` (`func(ctx) (history.Visibility, error)`) is evaluated
   once per read and returns `VisibleAll()`, `VisibleIDs(ids...)`, `VisibleWhere(sqlCondition, args...)`
