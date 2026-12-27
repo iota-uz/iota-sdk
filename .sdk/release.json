@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Action log: a timeline by day with tabs, search by object, a people filter, object links, localized dates and amounts, and loading on scroll. User phones are no longer stored or shown in it. businessevent.Repository gains Actors."
+    }
+  ],
+  "source": "13a1124c1e3183152fbd3c3f740d4b3a6f6d1a64",
+  "version": "0.78.0"
+}
