@@ -708,8 +708,8 @@
     "version": "0.77.0",
     "source": "19699c7a6a749c4bf855101d1440ad2f64cd5c1e",
     "sha": "a659649ed6d2e929fdafc46049b70a69738a6b4e",
-    "phase": "failed",
-    "run_id": "52038402806"
+    "phase": "testing",
+    "run_id": "52039810249"
   },
   "ready": {
     "version": "0.76.0",
