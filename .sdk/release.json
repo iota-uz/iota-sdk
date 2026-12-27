@@ -1,0 +1,22 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "The chat tells the reader about an answer that arrived while they were elsewhere. New AnswerSignalsProvider (mount it above BiChatLayout with dataSource and onOpenSession) marks the chat in the list, the folded list and the phone menu button, puts a mark in the tab title, and, only after the reader agrees in the chat, sends one browser notification for all open tabs; its text never carries the chat title or the answer. A switch at the foot of the chat list turns notifications on and off at any time and says when the browser blocks them. It follows the chats asked in from this browser over subscribeActiveRuns with getStreamStatus as a fallback and keeps the marks over a reload. New useAnswerSignals hook for hosts. ChatSession takes a welcome prop with a title, a description and prompts for the default welcome screen. An answer that goes on after a clarifying question can now be stopped, the question opens again after that, and progress texts say in plain words what is being done. Hosts that do not mount the provider see no change."
+    },
+    {
+      "bump": "minor",
+      "summary": "BiChat (@iota-uz/sdk/chat-ui): copying an answer gives formatted text with its tables and chart data, and clean text for a plain field; a result table turns into a chart without asking the assistant; a row menu asks about that row; commands are named in plain words. `/clear` and `/compact` delete nothing by themselves: they set `commandToConfirm` in the chat input state and `ChatSession` asks the reader; a host that draws its own screen must ask and call `confirmCommand()` or `cancelCommand()`. The question is taken back when an answer starts or arrives, and before the deletion the server is asked for a running or unseen answer; `inputError` then says why. `queuedBeforeCommand` holds the unsent messages that `/clear` deletes too, so that the question can name them. The `/debug` command is offered and accepted only when the client context carries `extensions.debug.allowed`, which `BiChatApplet` fills from the debug mode authorizer: a host that builds its own context must add it. `AssistantMessage.onCopy` and `SystemMessage.onCopy` receive the text without Markdown marks and the HTML."
+    },
+    {
+      "bump": "minor",
+      "summary": "BiChat reports show an interactive table whose figures open the records behind them: reporting.Dataset.Records declares the record view, Catalog.CompileRecords narrows the stored plan to the group, and bichat.artifact.records returns the rows, count and total with a notice when the data has changed (bichatrpc.WithReportRecords). A report grouped by week, month, quarter or year names the period instead of its first day. A queued answer is prepared in the language of its reader."
+    },
+    {
+      "bump": "minor",
+      "summary": "BiChat result tables link record numbers to the host pages: render_table takes record_links, the host resolves identifiers in one batch per read through records.Resolver (bichatrpc.NewRouter with WithRecordLinks), and the identifier column stays out of the table and of Excel."
+    }
+  ],
+  "source": "19699c7a6a749c4bf855101d1440ad2f64cd5c1e",
+  "version": "0.77.0"
+}
