@@ -342,12 +342,18 @@ export const PopoverOpenDark = () => (
 )
 PopoverOpenDark.storyName = 'Popover open dark'
 
-/** The calendar in the popover's own pane, without the ready periods beside it. */
+/**
+ * The calendar at the width it actually gets: the popover is 860px with a 232px
+ * preset rail beside it, so the grid is drawn in the 628px that leaves. A story
+ * card narrower than that would pin a density the product never renders.
+ */
+const calendarPaneWidth = 628
+
 function CalendarCard(props: { children: JSX.Element; theme?: LensThemeMode }) {
   const theme = props.theme ?? 'light'
   return (
     <div class="lens-root" data-theme={theme}>
-      <div class="lens-filter-popover" style={{ position: 'static' }}>
+      <div class="lens-filter-popover" style={{ position: 'static', width: `${calendarPaneWidth}px` }}>
         <div class="lens-filter-popover-main">
           {props.children}
         </div>
@@ -434,7 +440,7 @@ CalendarMonthPanel.storyName = 'Calendar month panel'
 export const CalendarLocales = () => (
   <div class="lens-root" style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '16px' }}>
     {(['en-US', 'ru', 'uz', 'uz-Cyrl'] as const).map((locale) => (
-      <div class="lens-filter-popover" style={{ position: 'static' }}>
+      <div class="lens-filter-popover" style={{ position: 'static', width: `${calendarPaneWidth}px` }}>
         <div class="lens-filter-popover-main">
           <Calendar
             draft={committedRange}

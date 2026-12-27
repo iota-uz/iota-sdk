@@ -4,6 +4,7 @@ import fixture from '../../fixtures/small.json'
 import { parseDocument, type DashboardDocument } from '../contract'
 import { DashboardPanels } from '../DashboardPanels'
 import { DashboardRuntimeProvider, DocumentProvider } from '../runtime'
+import { stackedCalendarMediaQuery } from '../breakpoints'
 import { Calendar } from './Calendar'
 import { FilterBar, FilterControls } from './FilterBar'
 import { chipRange } from './PeriodChips'
@@ -36,24 +37,21 @@ describe('Calendar', () => {
   const focused = (root: HTMLElement) =>
     root.closest('.lens-calendar')!.querySelector<HTMLElement>('[data-focused="true"]')!
 
-  it('renders one month with its own days only', () => {
+  it('renders two consecutive month panes without duplicate day cells', () => {
     render(() =><Calendar {...baseProps} onPick={() => undefined} />)
     const labels = grids().map((grid) => grid.getAttribute('aria-label'))
-    expect(labels).toHaveLength(1)
+    expect(labels).toHaveLength(2)
     expect(labels[0]).toContain('July 2026')
-    expect(screen.getAllByRole('gridcell')).toHaveLength(31)
-    expect(screen.queryByRole('gridcell', { name: 'Aug 1, 2026' })).toBeNull()
+    expect(labels[1]).toContain('August 2026')
+    // Out-of-month padding days are decorative spans, so a date visible in
+    // both panes surfaces exactly one accessible gridcell.
+    expect(screen.getAllByRole('gridcell', { name: 'Jul 26, 2026' })).toHaveLength(1)
+    expect(screen.getAllByRole('gridcell', { name: 'Aug 1, 2026' })).toHaveLength(1)
   })
 
-  it('opens on the month the range ends in', () => {
-    const draft = { start: { year: 2026, month: 1, day: 1 }, end: { year: 2026, month: 5, day: 31 } }
-    render(() =><Calendar {...baseProps} draft={draft} onPick={() => undefined} />)
-    expect(firstGrid().getAttribute('aria-label')).toContain('May 2026')
-  })
-
-  // Six rows whatever the month: a month can otherwise end in a row
+  // Six rows per pane whatever the month: a month can otherwise end in a row
   // holding a single date, and the card changes height as the window steps.
-  // The surplus rows are padding, so they add no gridcell.
+  // The surplus rows are padding, so they add no gridcell to either pane.
   it('draws every month on the same six-row grid', () => {
     // February 2026 starts on Sunday and fills exactly four Sunday-first weeks.
     render(() =><Calendar {...baseProps} onPick={() => undefined} today={{ year: 2026, month: 2, day: 10 }} />)
@@ -66,6 +64,22 @@ describe('Calendar', () => {
     expect(within(february).getAllByRole('gridcell')).toHaveLength(28)
     const lastWeek = february.querySelectorAll('.lens-calendar-week')[5]!
     expect(within(lastWeek as HTMLElement).queryAllByRole('gridcell')).toHaveLength(0)
+  })
+
+  it('uses one pane whenever the full popover would exceed the viewport', () => {
+    const addEventListener = vi.fn()
+    const removeEventListener = vi.fn()
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === stackedCalendarMediaQuery,
+      addEventListener,
+      removeEventListener,
+    })))
+
+    render(() =><Calendar {...baseProps} onPick={() => undefined} />)
+
+    expect(grids()).toHaveLength(1)
+    expect(document.querySelector('.lens-calendar')).toHaveAttribute('data-panes', '1')
+    expect(addEventListener).toHaveBeenCalledWith('change', expect.any(Function))
   })
 
   it('navigates the grid by keyboard and completes a range with Enter', () => {
@@ -89,12 +103,17 @@ describe('Calendar', () => {
     expect(picks[0]!.complete).toBeUndefined()
   })
 
-  it('follows focus into another month and announces it', () => {
+  it('shifts the pane window when focus moves past it and announces the month', () => {
     render(() =><Calendar {...baseProps} onPick={() => undefined} />)
+    // August is already visible in the second pane: no window shift.
     fireEvent.keyDown(firstGrid(), { key: 'PageDown' })
-    expect(firstGrid().getAttribute('aria-label')).toContain('August 2026')
+    expect(grids()[0]!.getAttribute('aria-label')).toContain('July 2026')
     expect(focused(firstGrid()).getAttribute('aria-label')).toContain('Aug 22')
-    expect(screen.getByRole('status').textContent).toContain('August 2026')
+    // September is not: the window slides so September lands in the last pane.
+    fireEvent.keyDown(firstGrid(), { key: 'PageDown' })
+    expect(grids()[0]!.getAttribute('aria-label')).toContain('August 2026')
+    expect(grids()[1]!.getAttribute('aria-label')).toContain('September 2026')
+    expect(screen.getByRole('status').textContent).toContain('September 2026')
   })
 
   it('steps the window by month through the header buttons', () => {
@@ -126,11 +145,12 @@ describe('Calendar', () => {
     fireEvent.click(screen.getByRole('button', { name: '2019' }))
     fireEvent.click(screen.getByRole('button', { name: 'Mar' }))
     expect(grids()[0]!.getAttribute('aria-label')).toContain('March 2019')
+    expect(grids()[1]!.getAttribute('aria-label')).toContain('April 2019')
   })
 
   it('shows the month a quarter starts in after min cuts it', () => {
     render(() =><Calendar {...baseProps} min={{ year: 2026, month: 5, day: 15 }} onPick={() => undefined} />)
-    fireEvent.click(screen.getByRole('button', { name: /Choose month/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Choose month: July 2026/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Q2' }))
     expect(firstGrid().getAttribute('aria-label')).toContain('May 2026')
   })
@@ -749,15 +769,15 @@ describe('FilterBar runtime integration', () => {
 
     // Calendar picks are a draft: nothing is applied until Apply, so the
     // popover has exactly one commit path however the range was entered.
-    fireEvent.click(screen.getByRole('gridcell', { name: 'Jul 3, 2026' }))
-    fireEvent.click(screen.getByRole('gridcell', { name: 'Jul 9, 2026' }))
+    fireEvent.click(screen.getByRole('gridcell', { name: 'Jan 3, 2026' }))
+    fireEvent.click(screen.getByRole('gridcell', { name: 'Jan 9, 2026' }))
     expect(window.location.search).toBe('')
     expect(within(dialog).getByText('Duration: 7 d.')).toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
-    expect(window.location.search).toBe('?ActualRangeStart=2026-07-03&ActualRangeEnd=2026-07-09')
+    expect(window.location.search).toBe('?ActualRangeStart=2026-01-03&ActualRangeEnd=2026-01-09')
     await waitFor(() => {
-      expect(calls.at(-1)).toBe('/lens/document?ActualRangeStart=2026-07-03&ActualRangeEnd=2026-07-09')
+      expect(calls.at(-1)).toBe('/lens/document?ActualRangeStart=2026-01-03&ActualRangeEnd=2026-01-09')
     })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
@@ -769,7 +789,7 @@ describe('FilterBar runtime integration', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Change period/ }))
     const dialog = await screen.findByRole('dialog')
 
-    fireEvent.click(within(dialog).getByRole('gridcell', { name: 'Jul 3, 2026' }))
+    fireEvent.click(within(dialog).getByRole('gridcell', { name: 'Jan 3, 2026' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(window.location.search).toBe('')
@@ -1051,8 +1071,7 @@ describe('FilterBar runtime integration', () => {
     const dialog = await screen.findByRole('dialog')
 
     const rail = within(dialog).getByRole('group', { name: 'Quick select' })
-    const lastYear = within(rail).getByRole('button', { name: /^Last fiscal year/ })
-    expect(lastYear).toHaveTextContent('2025')
+    expect(within(rail).getByRole('button', { name: /^Last fiscal year/ })).toHaveTextContent('2025')
     // 2026-01-01 .. 2026-07-22 inclusive.
     expect(within(dialog).getByText('Duration: 203 d.')).toBeInTheDocument()
   })

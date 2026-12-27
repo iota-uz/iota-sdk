@@ -7,6 +7,7 @@ import {
   CaretDown,
   CaretLeft,
   CaretRight,
+  InfinityLoop,
 } from '../icons'
 import { currentPeriodValue, useDashboard, useFilters, useTranslate } from '../runtime'
 import { useOverlayContainer } from '../panels/overlayContainer'
@@ -739,48 +740,13 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
                       type="button"
                     >
                       <span>{allTime}</span>
+                      <span aria-hidden="true" class="lens-filter-preset-dates"><InfinityLoop size={16} /></span>
                     </button>
                   </div>
                 </Show>
               </div>
             )}
             <div class="lens-filter-popover-main">
-              <div class="lens-filter-range">
-                <input
-                  aria-invalid={fields().start.invalid || undefined}
-                  aria-label={translate('filter.period.from', 'From')}
-                  autocomplete="off"
-                  class="lens-filter-input"
-                  inputmode="numeric"
-                  maxLength={10}
-                  onBlur={() => commitField('start')}
-                  onFocus={selectOnFocus}
-                  onInput={(event) => onFieldInput('start', event.currentTarget)}
-                  onKeyDown={onFieldKeyDown('start')}
-                  onPaste={onFieldPaste('start')}
-                  placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
-                  type="text"
-                  value={fields().start.text}
-                />
-                <span aria-hidden="true" class="lens-filter-range-sep">—</span>
-                <input
-                  aria-invalid={fields().end.invalid || undefined}
-                  aria-label={translate('filter.period.to', 'To')}
-                  autocomplete="off"
-                  class="lens-filter-input"
-                  inputmode="numeric"
-                  maxLength={10}
-                  onBlur={() => commitField('end')}
-                  onFocus={selectOnFocus}
-                  onInput={(event) => onFieldInput('end', event.currentTarget)}
-                  onKeyDown={onFieldKeyDown('end')}
-                  onPaste={onFieldPaste('end')}
-                  placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
-                  ref={(el) => { endInputRef = el }}
-                  type="text"
-                  value={fields().end.text}
-                />
-              </div>
               <Calendar
                 describeUnavailable={describeUnavailable}
                 draft={draft()}
@@ -793,10 +759,50 @@ export function PeriodFilterControl(props: PeriodFilterControlProps) {
                 today={props.today}
                 translate={translate}
               />
-              <p class="lens-filter-summary" data-unavailable={unavailable() ? true : undefined}>
-                {unavailable() ?? rangeHint(draft(), translate)}
-              </p>
+              <div class="lens-filter-range">
+                <label class="lens-filter-range-field">
+                  <span class="lens-filter-range-caption">{translate('filter.period.from', 'From')}</span>
+                  <input
+                    aria-invalid={fields().start.invalid || undefined}
+                    autocomplete="off"
+                    class="lens-filter-input"
+                    inputmode="numeric"
+                    maxLength={10}
+                    onBlur={() => commitField('start')}
+                    onFocus={selectOnFocus}
+                    onInput={(event) => onFieldInput('start', event.currentTarget)}
+                    onKeyDown={onFieldKeyDown('start')}
+                    onPaste={onFieldPaste('start')}
+                    placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
+                    type="text"
+                    value={fields().start.text}
+                  />
+                </label>
+                <span aria-hidden="true" class="lens-filter-range-sep">—</span>
+                <label class="lens-filter-range-field">
+                  <span class="lens-filter-range-caption">{translate('filter.period.to', 'To')}</span>
+                  <input
+                    aria-invalid={fields().end.invalid || undefined}
+                    autocomplete="off"
+                    class="lens-filter-input"
+                    inputmode="numeric"
+                    maxLength={10}
+                    onBlur={() => commitField('end')}
+                    onFocus={selectOnFocus}
+                    onInput={(event) => onFieldInput('end', event.currentTarget)}
+                    onKeyDown={onFieldKeyDown('end')}
+                    onPaste={onFieldPaste('end')}
+                    placeholder={translate('filter.period.dateFormat', 'dd.mm.yyyy')}
+                    ref={(el) => { endInputRef = el }}
+                    type="text"
+                    value={fields().end.text}
+                  />
+                </label>
+              </div>
               <div class="lens-filter-popover-footer">
+                <span class="lens-filter-summary" data-unavailable={unavailable() ? true : undefined}>
+                  {unavailable() ?? rangeHint(draft(), translate)}
+                </span>
                 <button
                   class="lens-filter-chip lens-filter-cancel"
                   onClick={cancel}

@@ -2069,14 +2069,14 @@
     @apply lens:fixed lens:inset-0;
   }
 
-  /* The picker popover, drawn like the date editor of the SDK chip filters
-     (components/scaffold/filterbuilder/date.templ) so a period is picked the
-     same way in a register and on a dashboard: ready periods with their dates
-     on the left, typed dates over a single month on the right. */
+  /* The picker popover: ready periods with their dates on the left, two months
+     over the typed range on the right. Its rows, days and fields are drawn like
+     the date editor of the SDK chip filters
+     (components/scaffold/filterbuilder/date.templ), so a period reads the same
+     way in a register and on a dashboard. */
   .lens-filter-popover {
     @apply lens:fixed lens:flex lens:flex-row lens:items-stretch lens:overflow-hidden lens:border lens:border-solid lens:border-border lens:bg-card lens:p-0 lens:outline-none;
-    width: max-content;
-    max-width: calc(100vw - 24px);
+    width: 860px;
     border-radius: var(--lens-radius-card);
     box-shadow: var(--lens-shadow-popover);
   }
@@ -2084,7 +2084,9 @@
   .lens-filter-popover-side {
     @apply lens:flex lens:flex-col lens:overflow-y-auto lens:border-0 lens:border-r lens:border-solid lens:border-border;
     box-sizing: border-box;
+    flex: none;
     min-width: 244px;
+    max-width: 320px;
     padding: 6px;
   }
 
@@ -2102,7 +2104,7 @@
   }
 
   .lens-filter-preset-dates {
-    @apply lens:flex-none lens:text-base lens:text-muted;
+    @apply lens:inline-flex lens:flex-none lens:text-base lens:text-muted;
     font-variant-numeric: tabular-nums lining-nums;
   }
 
@@ -2133,26 +2135,35 @@
   }
 
   .lens-filter-popover-main {
-    @apply lens:flex lens:flex-none lens:flex-col;
-    box-sizing: border-box;
-    width: 300px;
-    gap: 10px;
-    padding: var(--lens-space-3) 14px;
+    @apply lens:flex lens:min-w-0 lens:flex-1 lens:flex-col;
+    gap: var(--lens-space-4);
+    padding: var(--lens-space-5) 22px;
   }
 
   .lens-filter-range {
-    @apply lens:flex lens:items-center;
-    gap: 6px;
+    @apply lens:flex lens:items-end lens:border-0 lens:border-t lens:border-solid lens:border-border;
+    gap: var(--lens-space-3);
+    padding-top: var(--lens-space-4);
+  }
+
+  .lens-filter-range-field {
+    @apply lens:flex lens:min-w-0 lens:flex-1 lens:flex-col;
+    gap: var(--lens-space-1);
+  }
+
+  .lens-filter-range-caption {
+    @apply lens:text-base lens:text-muted;
   }
 
   .lens-filter-range-sep {
     @apply lens:text-faint;
+    line-height: var(--lens-control-h-lg);
   }
 
   .lens-filter-input {
-    @apply lens:w-full lens:min-w-0 lens:flex-1 lens:border lens:border-solid lens:border-border lens:bg-transparent lens:font-sans lens:text-strong;
+    @apply lens:w-full lens:min-w-0 lens:border lens:border-solid lens:border-border lens:bg-transparent lens:font-sans lens:text-strong;
     box-sizing: border-box;
-    height: var(--lens-control-h-md);
+    height: var(--lens-control-h-lg);
     padding: 0 10px;
     border-radius: var(--lens-radius-card);
     font-size: 13px;
@@ -2223,9 +2234,10 @@
     }
   }
 
-  /* The two panes no longer fit side by side: the ready periods become a
-     scrolling list above the calendar. */
-  @media (max-width: 640px) {
+  /* Paired with `stackedCalendarMaxWidth` in breakpoints.ts: the card and the
+     calendar's pane count narrow on the same edge, and the ready periods become
+     a scrolling list above the calendar. */
+  @media (max-width: 884px) {
     .lens-filter-popover {
       @apply lens:flex-col;
       width: min(380px, calc(100vw - 24px));
@@ -2233,11 +2245,17 @@
 
     .lens-filter-popover-side {
       @apply lens:border-r-0 lens:border-b;
+      max-width: none;
       max-height: 176px;
     }
 
     .lens-filter-popover-main {
-      @apply lens:w-full;
+      gap: 10px;
+      padding: var(--lens-space-3) 14px;
+    }
+
+    .lens-filter-range {
+      padding-top: 10px;
     }
   }
 
@@ -2259,13 +2277,13 @@
   }
 
   .lens-filter-popover-footer {
-    @apply lens:flex lens:items-center;
+    @apply lens:flex lens:items-center lens:border-0 lens:border-t lens:border-solid lens:border-border;
     gap: var(--lens-space-2);
+    padding-top: var(--lens-space-4);
   }
 
   .lens-filter-summary {
-    @apply lens:m-0 lens:text-base lens:text-muted;
-    line-height: 16px;
+    @apply lens:mr-auto lens:min-w-0 lens:text-base lens:text-muted;
     font-variant-numeric: tabular-nums lining-nums;
   }
 
@@ -2275,8 +2293,9 @@
 
   .lens-filter-cancel,
   .lens-filter-apply {
-    @apply lens:flex-1 lens:justify-center;
-    min-height: var(--lens-control-h-md);
+    @apply lens:flex-none lens:justify-center;
+    min-height: var(--lens-control-h-lg);
+    padding-inline: var(--lens-space-4);
     border-radius: var(--lens-radius-control);
     font-size: 13px;
   }
@@ -2313,35 +2332,45 @@
     @apply lens:flex lens:flex-col;
   }
 
+  .lens-calendar-panes {
+    @apply lens:flex lens:items-start;
+    gap: 28px;
+  }
+
+  .lens-calendar-pane {
+    @apply lens:flex lens:min-w-0 lens:flex-col;
+    gap: var(--lens-space-2);
+    flex: 1 1 0;
+  }
+
+  /* Fixed side tracks keep the month centred whether the pane carries a caret
+     on the left, the right, or neither. */
   .lens-calendar-header {
-    @apply lens:flex lens:items-center lens:justify-between;
-    margin-bottom: 6px;
+    @apply lens:items-center;
+    display: grid;
+    grid-template-columns: var(--lens-control-h-md) 1fr var(--lens-control-h-md);
   }
 
   /* The heading is the way into the month/year panel, so it answers the
      pointer like a button. */
   .lens-calendar-month {
-    @apply lens:whitespace-nowrap lens:border-0 lens:bg-transparent lens:text-center lens:font-sans lens:font-semibold lens:text-strong lens:transition-colors;
-    height: 24px;
+    @apply lens:mx-auto lens:whitespace-nowrap lens:border-0 lens:bg-transparent lens:text-center lens:font-sans lens:font-semibold lens:text-strong lens:transition-colors;
+    height: var(--lens-control-h-md);
     padding: 0 var(--lens-space-2);
-    border-radius: var(--lens-radius-badge);
-    font-size: 13px;
+    border-radius: var(--lens-radius-control);
+    font-size: var(--lens-type-md);
   }
 
   .lens-calendar-nav {
     @apply lens:flex lens:items-center lens:justify-center lens:border-0 lens:bg-transparent lens:p-0 lens:text-muted lens:transition-colors;
-    width: 24px;
-    height: 24px;
-    border-radius: var(--lens-radius-badge);
+    width: var(--lens-control-h-md);
+    height: var(--lens-control-h-md);
+    border-radius: var(--lens-radius-control);
   }
 
   .lens-calendar-month:hover,
   .lens-calendar-nav:hover {
     @apply lens:bg-inset lens:text-strong;
-  }
-
-  .lens-calendar-grid {
-    outline: none;
   }
 
   .lens-calendar-weekdays,
@@ -2351,17 +2380,18 @@
   }
 
   .lens-calendar-week + .lens-calendar-week {
-    margin-top: 2px;
+    margin-top: var(--lens-space-0-5);
   }
 
   .lens-calendar-weekday {
-    @apply lens:text-center lens:text-sm lens:text-muted;
-    line-height: 24px;
+    @apply lens:text-center lens:text-base lens:text-muted;
+    line-height: 32px;
   }
 
   .lens-calendar-day {
-    @apply lens:flex lens:items-center lens:justify-center lens:border-0 lens:bg-transparent lens:p-0 lens:font-sans lens:text-base lens:text-text;
-    height: 32px;
+    @apply lens:flex lens:items-center lens:justify-center lens:border-0 lens:bg-transparent lens:p-0 lens:font-sans lens:text-text;
+    height: 40px;
+    font-size: 13px;
     border-radius: var(--lens-radius-control);
     font-variant-numeric: tabular-nums lining-nums;
   }
@@ -2412,7 +2442,7 @@
      footprint, so the popover does not resize when the user travels. */
   .lens-calendar-jump {
     @apply lens:flex lens:flex-col;
-    min-height: 256px;
+    min-height: 328px;
   }
 
   /* The twelve targets sit as a centred block inside the footprint the day grid
@@ -2425,13 +2455,15 @@
   .lens-calendar-jump-grid {
     @apply lens:mx-auto lens:grid lens:w-full lens:flex-1 lens:content-center;
     grid-template-columns: repeat(3, 1fr);
-    grid-auto-rows: 48px;
-    gap: var(--lens-space-1);
+    grid-auto-rows: 56px;
+    gap: var(--lens-space-2);
+    max-width: 380px;
   }
 
   .lens-calendar-jump-cell {
-    @apply lens:flex lens:items-center lens:justify-center lens:border-0 lens:bg-transparent lens:font-sans lens:text-base lens:text-text lens:transition-colors;
+    @apply lens:flex lens:items-center lens:justify-center lens:border-0 lens:bg-transparent lens:font-sans lens:text-text lens:transition-colors;
     border-radius: var(--lens-radius-control);
+    font-size: 13px;
     font-variant-numeric: tabular-nums lining-nums;
   }
 
