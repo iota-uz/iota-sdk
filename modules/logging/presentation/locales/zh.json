@@ -37,8 +37,7 @@
     "UnknownActor": "未记录",
     "AllEvents": "全部操作",
     "OnlyAccessible": "仅显示您有权访问的操作",
-    "Next": "后续事件",
-    "First": "返回最新",
+    "Next": "显示更多",
     "Meta": {
       "Title": "操作日志",
       "Subtitle": "您可访问资源上的业务操作"
@@ -71,7 +70,8 @@
       "Loading": "正在加载操作…",
       "Empty": {
         "Title": "未找到操作",
-        "Text": "所选范围和筛选条件下没有记录。"
+        "Text": "所选范围和筛选条件下没有记录。",
+        "ShowAll": "显示所有事件"
       },
       "Denied": {
         "Title": "无权访问",
@@ -102,7 +102,20 @@
       "Operation": "操作批次",
       "Request": "请求",
       "Run": "运行",
-      "Event": "事件"
+      "Event": "事件",
+      "Technical": "技术详情"
+    },
+    "Search": "对象编号或 ID",
+    "Today": "今天",
+    "Yesterday": "昨天",
+    "Tabs": {
+      "people": "员工",
+      "api": "网站和 API",
+      "auto": "自动化",
+      "all": "全部"
+    },
+    "Currencies": {
+      "UZS": "UZS"
     }
   },
   "NavigationLinks": {

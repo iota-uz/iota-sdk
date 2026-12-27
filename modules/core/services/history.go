@@ -69,7 +69,7 @@ func HistoryDefinitions() []history.Definition {
 		{Name: "last_name", LabelKey: "Users.Single.LastName", Type: history.ValueString},
 		{Name: "middle_name", LabelKey: "Users.Single.MiddleName", Type: history.ValueString},
 		{Name: "email", LabelKey: "Users.Single.Email", Type: history.ValueString, ReadPermission: &userRead},
-		{Name: "phone", LabelKey: "Users.Single.Phone", Type: history.ValueString, ReadPermission: &userRead},
+		{Name: "phone", LabelKey: "Users.Single.Phone", Type: history.ValueString, Redact: true},
 		{Name: "ui_language", LabelKey: "Users.Single.Language", Type: history.ValueString},
 		{Name: "status", LabelKey: "Users.List.FilterStatus", Type: history.ValueString},
 		{Name: "blocked", LabelKey: "Users.Blocked", Type: history.ValueBoolean},
