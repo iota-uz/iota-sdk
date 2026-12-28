@@ -1408,9 +1408,10 @@
       "SearchComplete": "Qidiruv yakunlandi"
     },
     "AI": {
-      "Button": "AI bilan qidirish",
-      "Placeholder": "AI dan so'rang...",
-      "EmptyHint": "Savol yozing va AI bilan qidirish uchun Enter bosing",
+      "ModeLabel": "AI",
+      "Button": "Yordamchi bilan qidirish",
+      "Placeholder": "Savol bering...",
+      "EmptyHint": "Savol yozing va Yordamchi bilan qidirish uchun Enter bosing",
       "Searching": "Qidirilmoqda",
       "Candidates": "Ehtimoliy mosliklar",
       "FollowUpPlaceholder": "Qo’shimcha izoh yoki yana bir belgi kiriting",
@@ -1420,15 +1421,15 @@
         "Checking": "Ma’lumotlar bazasi tekshirilmoqda...",
         "Building": "Natijalar shakllantirilmoqda..."
       },
-      "TabHint": "Tab — AI qidiruv",
+      "TabHint": "Tab — yordamchiga o‘tish",
       "FollowUpHint": "Qo’shimcha savol bering...",
-      "EscHint": "Esc — AI dan chiqish",
+      "EscHint": "Esc — yordamchi rejimidan chiqish",
       "Status": {
-        "Complete": "AI qidiruvi yakunlandi"
+        "Complete": "Qidiruv yakunlandi"
       },
       "Error": {
-        "StartFailed": "AI qidiruvni ishga tushirib bo’lmadi",
-        "MessageFailed": "AI ga xabar yuborib bo’lmadi"
+        "StartFailed": "Qidiruvni boshlash imkoni bo‘lmadi",
+        "MessageFailed": "Xabarni yuborib bo‘lmadi"
       }
     },
     "MoreResults": {

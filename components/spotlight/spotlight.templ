@@ -130,7 +130,7 @@ templ Spotlight() {
 								@keydown.tab.prevent="switchMode(!aiMode)"
 								class="w-full bg-transparent text-base font-medium text-100 placeholder:text-300/80 focus:outline-none"
 								enterkeyhint="search"
-								:placeholder="aiMode ? localizedText('aiPlaceholder', 'Ask AI anything...') : localizedText('searchPlaceholder', 'Search...')"
+								:placeholder="aiMode ? localizedText('aiPlaceholder', 'Ask a question...') : localizedText('searchPlaceholder', 'Search...')"
 								autocomplete="off"
 								x-ref="input"
 							/>
@@ -152,7 +152,7 @@ templ Spotlight() {
 									@click="switchMode(true)"
 								>
 									@icons.Sparkle(icons.Props{Size: "10"})
-									AI
+									{ intl.MustT(ctx, "Spotlight.AI.ModeLabel") }
 								</button>
 							</div>
 							<button

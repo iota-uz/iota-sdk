@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Localize the Spotlight AI mode label and use assistant-neutral prompts and status messages."
+}

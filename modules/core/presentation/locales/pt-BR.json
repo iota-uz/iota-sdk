@@ -1411,9 +1411,10 @@
       "SearchComplete": "Pesquisa concluída"
     },
     "AI": {
-      "Button": "Pesquisar com IA",
-      "Placeholder": "Pergunte qualquer coisa à IA...",
-      "EmptyHint": "Digite uma pergunta e pressione Enter para pesquisar com IA",
+      "ModeLabel": "IA",
+      "Button": "Pesquisar com o assistente",
+      "Placeholder": "Faça uma pergunta...",
+      "EmptyHint": "Digite uma pergunta e pressione Enter para pesquisar",
       "Searching": "Pesquisando",
       "Candidates": "Correspondências prováveis",
       "FollowUpPlaceholder": "Faça uma pergunta complementar ou dê outra pista",
@@ -1423,15 +1424,15 @@
         "Checking": "Verificando banco de dados...",
         "Building": "Gerando resultados..."
       },
-      "TabHint": "Tab para IA",
+      "TabHint": "Tab para usar o assistente",
       "FollowUpHint": "Faça uma pergunta complementar...",
-      "EscHint": "Esc para sair da IA",
+      "EscHint": "Esc para sair do modo assistente",
       "Status": {
-        "Complete": "Pesquisa de IA concluída"
+        "Complete": "Pesquisa concluída"
       },
       "Error": {
-        "StartFailed": "Não foi possível iniciar a pesquisa com IA",
-        "MessageFailed": "Não foi possível enviar a mensagem para a IA"
+        "StartFailed": "Não foi possível iniciar a pesquisa",
+        "MessageFailed": "Não foi possível enviar a mensagem"
       }
     },
     "MoreResults": {
