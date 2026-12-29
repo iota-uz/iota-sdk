@@ -3700,7 +3700,7 @@ document.addEventListener("htmx:configRequest", (event) => {
 // after a save). Another search, filter or sort starts from the first row.
 const registerScroll = new WeakMap();
 const registerScroller = (form) => form.querySelector("[data-register-body] .table-scroll-wrap > [x-ref='sc']");
-const registerQueryEvents = new Set(["input", "change", "filter-changed", "date-range-selected", "submit"]);
+const registerQueryEvents = new Set(["input", "change", "filter-changed", "dateRangeChange", "date-range-selected", "submit"]);
 
 document.addEventListener("htmx:beforeSwap", (event) => {
   const { target, xhr, requestConfig } = event.detail;

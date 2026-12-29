@@ -3,6 +3,7 @@ package table
 import (
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -209,6 +210,9 @@ func hasActiveQuery(cfg *TableConfig, query url.Values) bool {
 		return true
 	}
 	for key, values := range query {
+		if slices.Contains(cfg.Empty.IgnoreParams, key) {
+			continue
+		}
 		switch key {
 		case QueryParamPage, QueryParamLimit, QueryParamSort, QueryParamOrder,
 			filterq.PresenceParam: // the filter form was sent, maybe with nothing chosen

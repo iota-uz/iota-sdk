@@ -162,5 +162,8 @@ func TestEmptyFilterFormIsNotAFilter(t *testing.T) {
 	t.Parallel()
 	cfg := NewTableConfig("Policies", "/policies")
 	assert.False(t, hasActiveQuery(cfg, url.Values{"fb": {"1"}, "Search": {""}}))
+	assert.True(t, hasActiveQuery(cfg, url.Values{"tab": {"mine"}}))
+	WithEmptyState(EmptyState{IgnoreParams: []string{"tab"}})(cfg)
+	assert.False(t, hasActiveQuery(cfg, url.Values{"tab": {"mine"}}))
 	assert.True(t, hasActiveQuery(cfg, url.Values{"fb": {"1"}, "f": {"status:is:active"}}))
 }

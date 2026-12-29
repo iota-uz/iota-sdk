@@ -8,6 +8,7 @@
 //	bare=1      no search and no filters
 //	empty=1     an empty list with its own view
 //	deferred=1  a placeholder that loads the table
+//	locked=1    the "Add" action needs access, which can be requested
 //	/empty      an empty list with its own text
 package main
 
@@ -31,10 +32,15 @@ import (
 	icons "github.com/iota-uz/icons/phosphor"
 	"golang.org/x/text/language"
 
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/components/base/metrics"
 	"github.com/iota-uz/iota-sdk/components/export"
 	"github.com/iota-uz/iota-sdk/components/scaffold/filterbuilder"
 	sfui "github.com/iota-uz/iota-sdk/components/scaffold/table"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
+	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest/accessrequesttest"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/filterq"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
@@ -83,6 +89,11 @@ func policies(query url.Values) []policy {
 	}
 	return out
 }
+
+var (
+	policyCreate = pkgaccess.Target{Action: "Policy.Create"}
+	requests     = accessrequesttest.New().Allow(policyCreate)
+)
 
 type fixture struct {
 	mu sync.Mutex
@@ -149,7 +160,7 @@ func (f *fixture) props(r *http.Request) sfui.RegisterProps {
 	switch {
 	case r.URL.Path == "/empty":
 		cfg.DeferredPanels = nil
-		sfui.WithEmptyState(sfui.EmptyState{Title: "Полисов пока нет", Description: "Оформите первый полис кнопкой «Добавить»"})(cfg)
+		sfui.WithEmptyState(sfui.EmptyState{Title: "Полисов пока нет", Description: "Оформите первый полис кнопкой «Добавить»", IgnoreParams: []string{"lang"}})(cfg)
 	case query.Has("empty"):
 		sfui.WithEmptyState(sfui.EmptyState{Component: templ.Raw(`<p data-own-empty class="p-6 text-center">Все полисы сверены</p>`)})(cfg)
 	}
@@ -172,7 +183,7 @@ func (f *fixture) props(r *http.Request) sfui.RegisterProps {
 	register := sfui.RegisterProps{
 		Attrs: templ.Attributes{
 			"hx-sync":    "this:replace",
-			"hx-trigger": cfg.ResolvedHxTrigger() + ", policies-changed from:body",
+			"hx-trigger": cfg.ResolvedHxTrigger() + ", dateRangeChange, policies-changed from:body",
 		},
 		Hidden: templ.ComponentFunc(func(_ context.Context, w io.Writer) error {
 			for _, name := range []string{"wide", "bare", "empty"} {
@@ -191,6 +202,9 @@ func (f *fixture) props(r *http.Request) sfui.RegisterProps {
 			{Label: "Полис каско", Href: "#kasko", Icon: icons.Files(icons.Props{Size: "16"})},
 		}}),
 		More: []sfui.MenuItem{{Label: "Импорт из файла", Icon: icons.UploadSimple(icons.Props{Size: "16"}), Attrs: templ.Attributes{"onclick": "document.title = 'import'"}}},
+	}
+	if query.Has("locked") {
+		register.Add = accessrequest.Locked(accessrequest.ActionProps{Label: "Новый полис"}, policyCreate)
 	}
 	if query.Has("deferred") {
 		register.Body = templ.Raw(`<div class="p-6 text-center" data-deferred hx-get="/" hx-trigger="load delay:300ms" hx-push-url="false">Считаем отчёт…</div>`)
@@ -292,6 +306,8 @@ func withPage(r *http.Request) *http.Request {
 	ctx := composables.WithPageCtx(r.Context(), types.NewPageContext(tag, r.URL, localizer))
 	ctx = intl.WithLocale(intl.WithLocalizer(ctx, localizer), tag)
 	ctx = composables.WithParams(ctx, &composables.Params{Request: r})
+	viewer := user.New("Test", "Viewer", internet.MustParseEmail("viewer@example.com"), user.UILanguageRU)
+	ctx = pkgaccess.WithHandler(composables.WithUser(ctx, viewer), requests)
 	return r.WithContext(ctx)
 }
 
@@ -364,6 +380,14 @@ func main() {
 		if err := export.WriteRowCount(w, int64(len(policies(r.URL.Query())))); err != nil {
 			log.Print(err)
 		}
+	})
+	mux.HandleFunc(pkgaccess.BasePath, func(w http.ResponseWriter, r *http.Request) {
+		state, err := requests.Request(r.Context(), policyCreate)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		render(w, r, accessrequest.Control(accessrequest.ControlProps{Target: policyCreate, State: state, Variant: accessrequest.VariantInline}))
 	})
 	mux.HandleFunc("/exports", f.jobs)
 	mux.HandleFunc("/exports/", f.jobs)

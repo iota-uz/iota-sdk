@@ -1308,6 +1308,9 @@ type EmptyState struct {
 	Title, Description string
 	// Component replaces the whole empty state, also under a search or a filter.
 	Component templ.Component
+	// IgnoreParams are query parameters that do not narrow the list, such as
+	// "tab" or "lang". Any other parameter counts as a filter.
+	IgnoreParams []string
 }
 
 // WithEmptyState sets what the table shows when it has no rows.

@@ -1,0 +1,37 @@
+package accessrequest
+
+import (
+	icons "github.com/iota-uz/icons/phosphor"
+	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
+)
+
+// inlineSubmit sends the request of a locked action. It has no form: a locked
+// action often stands inside one (a register, a record), and the browser drops
+// a nested form.
+templ inlineSubmit(props ControlProps) {
+	<button
+		type="button"
+		class="btn btn-primary-outline btn-xs shrink-0 cursor-pointer gap-2"
+		hx-post={ pkgaccess.BasePath }
+		hx-vals={ templ.JSONString(inlineFields(ctx, props)) }
+		hx-params={ inlineFieldNames }
+		hx-target="closest .access-request"
+		hx-swap="outerHTML"
+		hx-sync="this:drop"
+		hx-disabled-elt="this"
+		data-access-request-submit
+	>
+		if props.Failed {
+			@icons.ArrowClockwise(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			{ Text(ctx, "AccessRequest.Retry") }
+		} else {
+			@icons.PaperPlaneTilt(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			if props.State.Status == pkgaccess.StatusRejected {
+				{ Text(ctx, "AccessRequest.RequestAgain") }
+			} else {
+				{ Text(ctx, "AccessRequest.Request") }
+			}
+		}
+		<div class="btn-loading-indicator"></div>
+	</button>
+}

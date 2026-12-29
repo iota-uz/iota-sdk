@@ -93,9 +93,10 @@ func TestActionLockedShowsRequestWithoutProtectedContent(t *testing.T) {
 	assert.Contains(t, html, "Create document")
 	assert.Contains(t, html, "Request access")
 	assert.Contains(t, html, `hx-post="/access-requests"`)
-	assert.Contains(t, html, `name="action" value="Doc.Create"`)
+	assert.Contains(t, html, `&#34;action&#34;:&#34;Doc.Create&#34;`)
 	assert.Contains(t, html, `hx-sync="this:drop"`)
-	assert.Contains(t, html, `name="subject" value="0"`, "the form names the user it was rendered for")
+	assert.Contains(t, html, `&#34;subject&#34;:&#34;0&#34;`, "the request names the user it was rendered for")
+	assert.NotContains(t, html, "<form", "a locked action may stand inside a form")
 }
 
 func TestActionLockedLocalized(t *testing.T) {
@@ -277,7 +278,7 @@ func TestActionAnyOffersTheRequestableAlternative(t *testing.T) {
 	html := render(t, ctx, accessrequest.Action(props), protected)
 	assertNoLeak(t, html)
 	assert.Contains(t, html, `data-access-locked="Doc.Sign"`)
-	assert.Contains(t, html, `name="action" value="Doc.Sign"`)
+	assert.Contains(t, html, `&#34;action&#34;:&#34;Doc.Sign&#34;`)
 	assert.True(t, accessrequest.Shown(ctx, props))
 	assert.Equal(t, 1, handler.StateCalls(), "one batch for both alternatives, reused by the control")
 

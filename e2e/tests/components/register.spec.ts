@@ -220,6 +220,7 @@ test('a register without search and filters has one settings button', async ({ p
 
 test('an empty list shows the text of the host, and a search its own', async ({ page, fixtureURL }) => {
 	await page.goto(`${fixtureURL}/empty?lang=en`);
+	await expect(page.getByText('Полисов пока нет')).toBeVisible();
 	await search(page).fill('no');
 	await expect(page.getByText('Nothing found').filter({ visible: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Clear search' }).click();
@@ -252,6 +253,33 @@ test('a new search aborts the one still running', async ({ page, fixtureURL }) =
 	await aborted;
 	await expect(rows(page)).toHaveCount(10);
 	release.forEach((resolve) => resolve());
+});
+
+test('a locked action inside the register sends its own request', async ({ page, fixtureURL }) => {
+	await page.goto(`${fixtureURL}/?lang=en&locked=1&Search=EEIU`);
+	const sent = page.waitForRequest((request) => request.method() === 'POST', { timeout: 5_000 });
+	await page.getByRole('button', { name: 'Request access' }).click();
+	const request = await sent;
+	expect(new URL(request.url()).pathname).toBe('/access-requests');
+	const fields = new URLSearchParams(request.postData() ?? '');
+	expect(fields.get('action')).toBe('Policy.Create');
+	expect(fields.has('Search')).toBe(false);
+	await expect(page.locator('[data-access-request-status="pending"]')).toBeVisible();
+
+	await search(page).fill('Клиент 1');
+	await expect(rows(page)).toHaveCount(10);
+});
+
+test('a date range starts from the first row', async ({ page, fixtureURL }) => {
+	await page.goto(`${fixtureURL}/?lang=en&wide=1`);
+	await scroller(page).evaluate((element) => element.scrollTo(300, 200));
+	await rows(page).first().evaluate((row) => { row.id = 'old-row'; });
+	await page.evaluate(() => {
+		const { htmx } = window as unknown as { htmx: { trigger(element: Element, name: string): void } };
+		htmx.trigger(document.querySelector('form[data-register]')!, 'dateRangeChange');
+	});
+	await expect(page.locator('#old-row')).toHaveCount(0);
+	await expect.poll(() => scroller(page).evaluate((element) => [element.scrollLeft, element.scrollTop])).toEqual([300, 0]);
 });
 
 // A host compiles its own theme from the SDK templates, without iota.css.

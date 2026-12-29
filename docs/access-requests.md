@@ -137,9 +137,9 @@ Guard an action; the children render only when the user holds the permission:
   three show the same request. `Target` overrides the derived Target (to add
   a Scope); `Compact: true` renders one button that opens the
   request page (returning to the page the user sees once approved; for a
-  drawer or region fragment that is the browser's page, `HX-Current-URL`), for footers,
-  rows and toolbars inside another `<form>`: the inline variant renders its
-  own form, which must not be nested.
+  drawer or region fragment that is the browser's page, `HX-Current-URL`), for footers
+  and rows with little room. Both variants may stand inside a `<form>`: the
+  inline one sends its request with htmx and has no form of its own.
 - In Go code that used to skip the action (`if CanUser(...) == nil { add }`),
   add it also when `accessrequest.Enabled(ctx)` and let `Action` decide.
 - `accessrequest.Shown(ctx, props)` reports whether `Action(props)` renders
