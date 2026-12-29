@@ -3,7 +3,6 @@ package error_pages
 import (
 	icons "github.com/iota-uz/icons/phosphor"
 	"github.com/iota-uz/iota-sdk/components/accessrequest"
-	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 )
 
@@ -11,52 +10,31 @@ import (
 // response names the denied operation (accessrequest.WithDenied) and the host
 // offers a request for it, the screen carries the shared request control.
 templ ForbiddenBody() {
-	{{ model := newForbiddenModel(ctx) }}
-	<section
-		class="flex w-full justify-center px-4 py-8 sm:items-center sm:py-12 min-h-[calc(100vh-4rem)]"
-		data-access-denied="page"
-		aria-labelledby="access-denied-title"
-	>
-		<div class="w-full max-w-xl">
-			<div class="rounded-2xl border border-subtle bg-surface-300 p-5 shadow-sm sm:p-8">
-				@forbiddenHeader(model, "h1")
-				@forbiddenRequest(model, accessrequest.VariantPage)
-				<div class="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-					@button.Secondary(button.Props{
-						Size:  button.SizeNormal,
-						Class: "w-full justify-center sm:w-auto",
-						Icon:  icons.ArrowLeft(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}}),
-						Attrs: templ.Attributes{
-							"type":                    "button",
-							"data-iota-history-back":  true,
-							"data-access-denied-back": true,
-						},
-					}) {
-						{ accessrequest.Text(ctx, "ErrorPages.Forbidden.GoBack") }
-					}
-					if model.Visible() {
-						@button.Secondary(button.Props{
-							Size:  button.SizeNormal,
-							Href:  "/",
-							Class: "w-full justify-center sm:w-auto",
-							Icon:  icons.House(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}}),
-						}) {
-							{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Home") }
-						}
-					} else {
-						@button.Primary(button.Props{
-							Size:  button.SizeNormal,
-							Href:  "/",
-							Class: "w-full justify-center sm:w-auto",
-							Icon:  icons.House(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}}),
-						}) {
-							{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Home") }
-						}
-					}
-				</div>
-			</div>
+	{{
+		model := newForbiddenModel(ctx)
+		_, sidebarErr := layouts.UseSidebarProps(ctx)
+	}}
+	@screen(screenProps{
+		Illustration: lockedList(),
+		TitleID:      "access-denied-title",
+		Eyebrow:      accessrequest.Text(ctx, "ErrorPages.Forbidden.Eyebrow"),
+		Title:        accessrequest.Text(ctx, "ErrorPages.Forbidden.Heading"),
+		Reason:       accessrequest.Text(ctx, "ErrorPages.Forbidden.Reason"),
+		Attrs:        templ.Attributes{"data-access-denied": "page"},
+	}) {
+		<div class="flex w-full flex-col items-center gap-4">
+			@actions() {
+				@backButton(accessrequest.Text(ctx, "ErrorPages.Forbidden.GoBack"))
+				@forbiddenRequest(model)
+				// The sidebar already leads home, so next to the request button
+				// Home is only for a page without one.
+				if !model.HasMainAction() || sidebarErr != nil {
+					@homeButton(accessrequest.Text(ctx, "ErrorPages.Forbidden.Home"), !model.Visible())
+				}
+			}
+			@forbiddenNextStep(model)
 		</div>
-	</section>
+	}
 }
 
 // ForbiddenFragment renders the 403 screen for a region of a page (an HTMX
@@ -64,54 +42,41 @@ templ ForbiddenBody() {
 templ ForbiddenFragment() {
 	{{ model := newForbiddenModel(ctx) }}
 	<div
-		class="w-full rounded-xl border border-subtle bg-surface-300 p-4 sm:p-5"
+		class="flex w-full flex-col items-center gap-4 rounded-xl border border-subtle bg-surface-300 px-4 py-6 text-center"
 		data-access-denied="fragment"
 		role="region"
 		aria-labelledby="access-denied-title"
 	>
-		@forbiddenHeader(model, "h2")
-		@forbiddenRequest(model, accessrequest.VariantPage)
-	</div>
-}
-
-templ forbiddenHeader(model forbiddenModel, level string) {
-	<div class="flex items-start gap-4">
-		<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-400 text-200">
-			@icons.LockKey(icons.Props{Size: "22", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		<span class="text-brand-500">
+			@icons.LockKey(icons.Props{Size: "24", Attributes: templ.Attributes{"aria-hidden": "true"}})
 		</span>
-		<div class="min-w-0">
-			<p class="text-xs font-semibold uppercase tracking-wide text-300">
-				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Eyebrow") }
+		<div class="flex max-w-md flex-col gap-1">
+			<h2 id="access-denied-title" class="text-balance text-lg font-semibold text-100">
+				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.FragmentHeading") }
+			</h2>
+			<p class="text-balance text-sm leading-6 text-200">
+				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Reason") }
 			</p>
-			if level == "h1" {
-				<h1 id="access-denied-title" class="mt-1 text-xl font-semibold text-100 sm:text-2xl">
-					{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Heading") }
-				</h1>
-			} else {
-				<h2 id="access-denied-title" class="mt-1 text-lg font-semibold text-100">
-					{ accessrequest.Text(ctx, "ErrorPages.Forbidden.FragmentHeading") }
-				</h2>
-			}
 		</div>
+		if model.Visible() {
+			@actions() {
+				@forbiddenRequest(model)
+			}
+		}
+		@forbiddenNextStep(model)
 	</div>
-	<p class="mt-4 text-sm leading-6 text-200">
-		{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Reason") }
-	</p>
 }
 
-templ forbiddenRequest(model forbiddenModel, variant accessrequest.Variant) {
+templ forbiddenRequest(model forbiddenModel) {
 	if model.Visible() {
-		<div class="mt-6 border-t border-subtle pt-6" data-access-denied-request>
-			<h3 class="text-sm font-semibold text-100">
-				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.RequestTitle") }
-			</h3>
-			<p class="mt-1 mb-4 text-sm leading-6 text-200">
-				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.RequestHint") }
-			</p>
-			@accessrequest.Control(accessrequest.ControlProps{Target: model.Target, State: model.State, Variant: variant, Failed: model.Failed, Next: model.Next})
-		</div>
-	} else {
-		<p class="mt-6 rounded-lg bg-surface-100 p-3 text-sm leading-6 text-200" data-access-denied-next-step>
+		@accessrequest.Control(accessrequest.ControlProps{Target: model.Target, State: model.State, Variant: accessrequest.VariantPage, Failed: model.Failed, Next: model.Next})
+	}
+}
+
+// forbiddenNextStep says what to do when there is no request to send.
+templ forbiddenNextStep(model forbiddenModel) {
+	if !model.Visible() {
+		<p class="max-w-md text-balance text-sm leading-6 text-200" data-access-denied-next-step>
 			if model.State.Note != "" {
 				{ model.State.Note }
 			} else {

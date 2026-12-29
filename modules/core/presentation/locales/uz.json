@@ -532,7 +532,10 @@
     "NotFound": {
       "Title": "404",
       "Message": "Sahifa topilmadi",
-      "Home": "Bosh sahifa"
+      "Home": "Bosh sahifa",
+      "GoBack": "Orqaga",
+      "Eyebrow": "404-xato",
+      "Reason": "U o'chirilgan yoki havola eskirgan bo'lishi mumkin."
     },
     "Forbidden": {
       "Title": "403",
@@ -543,9 +546,8 @@
       "Eyebrow": "403-xato",
       "Heading": "Bu sahifaga ruxsatingiz yo'q",
       "FragmentHeading": "Bu bo'limga ruxsatingiz yo'q",
-      "Reason": "Hisobingizda bu amal uchun zarur huquq yo'q, shuning uchun mazmuni yashirilgan.",
-      "RequestTitle": "Ruxsat so'rashingiz mumkin",
-      "RequestHint": "So'rov bu huquqni bera oladigan xodimlarga yuboriladi. Uning holati shu yerda ko'rinadi.",
+      "Reason": "Hisobingizda buning uchun zarur huquq yo'q.",
+      "RequestHint": "So'rov bu huquqni bera oladigan xodimlarga yuboriladi.",
       "NoRequestHint": "Agar ruxsat ishingiz uchun kerak bo'lsa, administratorga murojaat qiling."
     }
   },

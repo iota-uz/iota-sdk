@@ -532,7 +532,10 @@
     "NotFound": {
       "Title": "404",
       "Message": "Page not found",
-      "Home": "Home"
+      "Home": "Home",
+      "GoBack": "Go back",
+      "Eyebrow": "Error 404",
+      "Reason": "It may have been deleted, or the link is out of date."
     },
     "Forbidden": {
       "Title": "403",
@@ -543,9 +546,8 @@
       "Eyebrow": "Error 403",
       "Heading": "You don't have access to this page",
       "FragmentHeading": "You don't have access to this section",
-      "Reason": "Your account lacks the permission this action needs, so its content is hidden.",
-      "RequestTitle": "You can request access",
-      "RequestHint": "Your request goes to the people who can grant this permission. Its status appears here.",
+      "Reason": "Your account lacks the permission needed to open it.",
+      "RequestHint": "Your request goes to the people who can grant this permission.",
       "NoRequestHint": "If you need this access for your work, contact your administrator."
     }
   },

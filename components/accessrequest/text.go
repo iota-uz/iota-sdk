@@ -32,9 +32,8 @@ var fallbackText = map[string]string{
 	"ErrorPages.Forbidden.Eyebrow":         "Error 403",
 	"ErrorPages.Forbidden.Heading":         "You don't have access to this page",
 	"ErrorPages.Forbidden.FragmentHeading": "You don't have access to this section",
-	"ErrorPages.Forbidden.Reason":          "Your account lacks the permission this action needs, so its content is hidden.",
-	"ErrorPages.Forbidden.RequestTitle":    "You can request access",
-	"ErrorPages.Forbidden.RequestHint":     "Your request goes to the people who can grant this permission. Its status appears here.",
+	"ErrorPages.Forbidden.Reason":          "Your account lacks the permission needed to open it.",
+	"ErrorPages.Forbidden.RequestHint":     "Your request goes to the people who can grant this permission.",
 	"ErrorPages.Forbidden.NoRequestHint":   "If you need this access for your work, contact your administrator.",
 }
 

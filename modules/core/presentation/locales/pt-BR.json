@@ -532,7 +532,10 @@
     "NotFound": {
       "Title": "404",
       "Message": "Página não encontrada",
-      "Home": "Início"
+      "Home": "Início",
+      "GoBack": "Voltar",
+      "Eyebrow": "Erro 404",
+      "Reason": "Ela pode ter sido excluída ou o link está desatualizado."
     },
     "Forbidden": {
       "Title": "403",
@@ -543,9 +546,8 @@
       "Eyebrow": "Erro 403",
       "Heading": "Você não tem acesso a esta página",
       "FragmentHeading": "Você não tem acesso a esta seção",
-      "Reason": "Sua conta não tem a permissão necessária para esta ação, por isso o conteúdo está oculto.",
-      "RequestTitle": "Você pode solicitar acesso",
-      "RequestHint": "A solicitação vai para as pessoas que podem conceder esta permissão. O status aparece aqui.",
+      "Reason": "Sua conta não tem a permissão necessária para abri-la.",
+      "RequestHint": "A solicitação vai para as pessoas que podem conceder esta permissão.",
       "NoRequestHint": "Se você precisa deste acesso para trabalhar, fale com o administrador."
     }
   },

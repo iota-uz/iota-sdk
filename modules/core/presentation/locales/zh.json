@@ -532,7 +532,10 @@
     "NotFound": {
       "Title": "404",
       "Message": "页面未找到",
-      "Home": "首页"
+      "Home": "首页",
+      "GoBack": "返回",
+      "Eyebrow": "错误 404",
+      "Reason": "它可能已被删除，或链接已过期。"
     },
     "Forbidden": {
       "Title": "403",
@@ -543,9 +546,8 @@
       "Eyebrow": "错误 403",
       "Heading": "您无权访问此页面",
       "FragmentHeading": "您无权访问此部分",
-      "Reason": "您的账户缺少执行此操作所需的权限，因此内容已隐藏。",
-      "RequestTitle": "您可以申请访问权限",
-      "RequestHint": "申请将发送给可以授予此权限的人员，其状态会显示在这里。",
+      "Reason": "您的账户缺少所需的权限。",
+      "RequestHint": "申请将发送给可以授予此权限的人员。",
       "NoRequestHint": "如果工作需要此权限，请联系管理员。"
     }
   },

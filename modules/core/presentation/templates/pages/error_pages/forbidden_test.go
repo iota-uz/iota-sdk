@@ -16,6 +16,7 @@ import (
 	"golang.org/x/text/language"
 
 	"github.com/iota-uz/iota-sdk/components/accessrequest"
+	"github.com/iota-uz/iota-sdk/components/sidebar"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
@@ -54,7 +55,7 @@ func TestForbiddenBodyOffersRequestForDeniedTarget(t *testing.T) {
 	html := renderBody(t, pkgaccess.WithDenied(ctx, roleTarget), error_pages.ForbiddenBody())
 	assert.Contains(t, html, `data-access-denied="page"`)
 	assert.Contains(t, html, "You don&#39;t have access to this page")
-	assert.Contains(t, html, "You can request access")
+	assert.Contains(t, html, "Your request goes to the people who can grant this permission.")
 	assert.Contains(t, html, `name="action" value="Role.Update"`)
 	assert.Contains(t, html, "data-iota-history-back", "a way back")
 	assert.NotContains(t, html, "data-access-denied-next-step")
@@ -83,6 +84,47 @@ func TestForbiddenLocalizedRussian(t *testing.T) {
 	assert.Contains(t, html, "Нет доступа к этой странице")
 	assert.Contains(t, html, "Запросить доступ")
 	assert.Contains(t, html, "Назад")
+}
+
+// With a sidebar the request button stands beside Go back alone; a page without
+// one, and a page with nothing to send, also leads home.
+func TestForbiddenBodyLeadsHome(t *testing.T) {
+	t.Parallel()
+	pending := accessrequesttest.New().Allow(roleTarget)
+	_, err := pending.Request(context.Background(), roleTarget)
+	require.NoError(t, err)
+	inLayout := func(handler pkgaccess.Handler) context.Context {
+		ctx := context.WithValue(baseContext(t, "en"), constants.SidebarPropsKey, sidebar.Props{})
+		return pkgaccess.WithDenied(pkgaccess.WithHandler(ctx, handler), roleTarget)
+	}
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		home bool
+	}{
+		"request in the layout":    {inLayout(accessrequesttest.New().Allow(roleTarget)), false},
+		"pending in the layout":    {inLayout(pending), true},
+		"no request in the layout": {inLayout(accessrequesttest.New()), true},
+		"request without a layout": {pkgaccess.WithDenied(pkgaccess.WithHandler(baseContext(t, "en"), accessrequesttest.New().Allow(roleTarget)), roleTarget), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			html := renderBody(t, tc.ctx, error_pages.ForbiddenBody())
+			assert.Contains(t, html, "data-iota-history-back")
+			assert.Equal(t, tc.home, strings.Contains(html, `href="/"`))
+		})
+	}
+}
+
+func TestNotFoundBodyExplainsAndLeadsOut(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "ru", "uz", "uz-Cyrl", "pt-BR", "zh"} {
+		html := renderBody(t, baseContext(t, lang), error_pages.NotFoundBody())
+		assert.Contains(t, html, "data-iota-history-back", lang)
+		assert.Contains(t, html, `href="/"`, lang)
+		assert.Contains(t, html, `id="not-found-title"`, lang)
+	}
+	html := renderBody(t, baseContext(t, "ru"), error_pages.NotFoundBody())
+	assert.Contains(t, html, "Страница не найдена")
+	assert.Contains(t, html, "Возможно, её удалили или ссылка устарела.")
 }
 
 // The locked action and the 403 screen read the same request.

@@ -43,6 +43,12 @@ func (m forbiddenModel) Visible() bool {
 	return m.HasTarget && (m.Failed || m.State.Visible())
 }
 
+// HasMainAction reports whether the request control carries the main button of
+// the screen: send the request, or reload once it is approved.
+func (m forbiddenModel) HasMainAction() bool {
+	return m.Visible() && (m.State.CanSubmit() || m.State.Status == pkgaccess.StatusApproved)
+}
+
 // IsFragmentRequest reports whether a 403 for r replaces a region of the page
 // (an HTMX request that is neither boosted navigation nor history restore)
 // rather than the whole page.
