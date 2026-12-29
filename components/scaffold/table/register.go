@@ -27,7 +27,9 @@ type RegisterProps struct {
 	Add templ.Component
 	// More are the remaining actions, folded into the "More actions" menu.
 	More []MenuItem
-	// Hidden renders hidden inputs sent with every request of the register.
+	// Hidden renders hidden inputs of the filter form, sent with the search and
+	// the filters. The next rows repeat the query of the page before them, so
+	// render the first page with the same values.
 	Hidden templ.Component
 	// Alert is shown above the table, for example a load error.
 	Alert templ.Component

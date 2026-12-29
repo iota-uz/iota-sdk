@@ -3522,7 +3522,7 @@ let exportDialog = (cfg) => ({
       const fields = new URLSearchParams(new FormData(form));
       // The form decides about its own filters, the cleared ones too: with
       // WithoutPushURL the address may still carry them.
-      const names = Array.from(form.elements, (element) => element.name).filter(Boolean);
+      const names = [...fields.keys(), ...Array.from(form.elements, (element) => element.name).filter(Boolean)];
       if (names.includes('fb')) names.push('f'); // the chips of filterbuilder.Builder
       names.forEach((key) => params.delete(key));
       fields.forEach((value, key) => params.append(key, value));
