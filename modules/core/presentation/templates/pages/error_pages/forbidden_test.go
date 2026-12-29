@@ -86,30 +86,24 @@ func TestForbiddenLocalizedRussian(t *testing.T) {
 	assert.Contains(t, html, "Назад")
 }
 
-// With a sidebar the request button stands beside Go back alone; a page without
-// one, and a page with nothing to send, also leads home.
+// Every page leads home. With a sidebar, Home gives way to the main button of
+// the request (e2e/tests/components/nonce-csp.spec.ts checks it in a browser).
 func TestForbiddenBodyLeadsHome(t *testing.T) {
 	t.Parallel()
-	pending := accessrequesttest.New().Allow(roleTarget)
-	_, err := pending.Request(context.Background(), roleTarget)
-	require.NoError(t, err)
-	inLayout := func(handler pkgaccess.Handler) context.Context {
-		ctx := context.WithValue(baseContext(t, "en"), constants.SidebarPropsKey, sidebar.Props{})
-		return pkgaccess.WithDenied(pkgaccess.WithHandler(ctx, handler), roleTarget)
-	}
+	ctx := pkgaccess.WithDenied(pkgaccess.WithHandler(baseContext(t, "en"), accessrequesttest.New().Allow(roleTarget)), roleTarget)
+	inLayout := context.WithValue(ctx, constants.SidebarPropsKey, sidebar.Props{})
 	for name, tc := range map[string]struct {
-		ctx  context.Context
-		home bool
+		ctx   context.Context
+		yield bool
 	}{
-		"request in the layout":    {inLayout(accessrequesttest.New().Allow(roleTarget)), false},
-		"pending in the layout":    {inLayout(pending), true},
-		"no request in the layout": {inLayout(accessrequesttest.New()), true},
-		"request without a layout": {pkgaccess.WithDenied(pkgaccess.WithHandler(baseContext(t, "en"), accessrequesttest.New().Allow(roleTarget)), roleTarget), true},
+		"in the layout":    {inLayout, true},
+		"without a layout": {ctx, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			html := renderBody(t, tc.ctx, error_pages.ForbiddenBody())
 			assert.Contains(t, html, "data-iota-history-back")
-			assert.Equal(t, tc.home, strings.Contains(html, `href="/"`))
+			assert.Contains(t, html, `href="/"`)
+			assert.Equal(t, tc.yield, strings.Contains(html, "[.access-request:has("))
 		})
 	}
 }

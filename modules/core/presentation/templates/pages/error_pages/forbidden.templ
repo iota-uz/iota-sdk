@@ -26,11 +26,18 @@ templ ForbiddenBody() {
 			@actions() {
 				@backButton(accessrequest.Text(ctx, "ErrorPages.Forbidden.GoBack"))
 				@forbiddenRequest(model)
-				// The sidebar already leads home, so next to the request button
-				// Home is only for a page without one.
-				if !model.HasMainAction() || sidebarErr != nil {
+				// The sidebar already leads home, so next to the main button of the
+				// request (send, reload) Home is only for a page without one. CSS
+				// decides, because sending the request replaces only its control.
+				<div
+					class={
+						"contents",
+						templ.KV("[.access-request:has([data-access-request-submit],[data-access-request-reload])+&]:hidden", sidebarErr == nil),
+					}
+					data-access-denied-home
+				>
 					@homeButton(accessrequest.Text(ctx, "ErrorPages.Forbidden.Home"), !model.Visible())
-				}
+				</div>
 			}
 			@forbiddenNextStep(model)
 		</div>

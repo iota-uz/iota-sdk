@@ -312,3 +312,13 @@ for (const name of ['forbidden', 'not-found']) {
 		await expect(page.locator('main, body').first().locator('section a:visible, section button:visible').last()).toBeInViewport({ ratio: 1 });
 	});
 }
+
+test('Home returns to a 403 page once the access request is sent', async ({ page, fixtureURL }) => {
+	await page.goto(`${fixtureURL}/forbidden-request`);
+	const home = page.locator('[data-access-denied-home] a');
+	await expect(page.locator('[data-access-request-submit]')).toBeVisible();
+	await expect(home).toBeHidden();
+	await page.locator('[data-access-request-submit]').click();
+	await expect(page.locator('[data-access-request-status="pending"]')).toHaveCount(1);
+	await expect(home).toBeVisible();
+});
