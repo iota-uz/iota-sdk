@@ -136,7 +136,7 @@ export function Table(props: TableProps) {
       <BaseTable wrapperClass={local.stickyHeader ? 'h-full' : undefined} class={local.stickyHeader ? 'h-full' : undefined}>
         <Header class={classes(local.stickyHeader && 'sticky top-0 z-10 shadow-lg')}>
           <Row>
-            <For each={columns()}>{(column) => <Head priority={column.priority} sortable={column.sortable} sortDirection={local.query?.sort === column.key ? local.query.order : undefined} onSort={(direction) => { if (direction !== 'none') local.onSort?.(column.key, direction) }} class={classes(column.sticky && 'sticky bg-surface-500', column.sticky === 'right' && 'right-0', column.sticky === 'left' && 'left-0', column.class, column.headerClass)} data-col={column.key}>{column.label}</Head>}</For>
+            <For each={columns()}>{(column) => <Head priority={column.priority} sortable={Boolean(column.sortable)} sortDirection={local.query?.sort === column.key ? local.query.order : undefined} onSort={(direction) => { if (direction !== 'none') local.onSort?.(column.key, direction) }} class={classes(column.sticky && 'sticky bg-surface-500', column.sticky === 'right' && 'right-0', column.sticky === 'left' && 'left-0', column.class, column.headerClass)} data-col={column.key}>{column.label}</Head>}</For>
           </Row>
         </Header>
         <Rows columns={columns()} rows={local.result.rows} emptyTitle={local.emptyTitle} emptyDescription={local.emptyDescription} pending={local.pending}>
@@ -170,7 +170,7 @@ export function TableSettingsDrawer(props: TableSettingsDrawerProps) {
   const setGrid = (patch: Partial<{ vertical: boolean; horizontal: boolean }>) => props.onGridChange?.({ vertical: props.gridVertical ?? true, horizontal: props.gridHorizontal ?? true, ...patch })
   const setting = (id: string, label: JSX.Element, checked: () => boolean, onChange: (checked: boolean) => void) => <li class="flex items-center justify-between gap-2"><label for={`${instance}-${id}`} class="text-sm font-medium">{label}</label><Switch id={`${instance}-${id}`} size="sm" checked={checked()} onChange={(event) => onChange(event.currentTarget.checked)} /></li>
   return (
-    <Drawer open={props.open} onOpenChange={props.onOpenChange} direction="rtl" class="max-w-96 ml-auto flex items-stretch">
+    <Drawer open={props.open} onOpenChange={props.onOpenChange} direction="rtl" class="!max-w-96 !ml-auto flex items-stretch">
       <div ref={panel} class="p-4 w-full">
         <div class="flex flex-col h-full bg-surface-300 rounded-lg">
           <div class="flex justify-between px-4 py-3 border-b border-subtle">

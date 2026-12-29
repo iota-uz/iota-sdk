@@ -2,7 +2,7 @@ import { createEffect, createSignal, on, onCleanup, Show, splitProps, type JSX }
 import { Button } from '../forms/Button'
 import { Input } from '../forms/Input'
 import { classes } from '../internal/classes'
-import { CaretDownIcon, MagnifyingGlassIcon, PlusIcon } from '../internal/icons'
+import { ArrowsDownUpIcon, CaretDownIcon, MagnifyingGlassIcon, PlusIcon } from '../internal/icons'
 import { createMessages } from '../internal/messages'
 import { ActionMenu, type MenuAction } from './Actions'
 import { createColumnSettings } from './columnSettings'
@@ -82,7 +82,8 @@ export function RegisterPanel(props: RegisterPanelProps) {
   const [local, native] = splitProps(props, ['search', 'actions', 'onOpenSettings', 'export', 'add', 'more', 'filters', 'totals', 'alert', 'lang', 'children', 'class'])
   return (
     <section {...native} lang={local.lang} class={classes('flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-subtle bg-surface-600', local.class)} data-register-panel>
-      <div class="flex shrink-0 flex-col gap-2 px-3 py-2.5" data-table-toolbar>
+      {/* Above the sticky table header, which the menus of the toolbar overlap. */}
+      <div class="relative z-20 flex shrink-0 flex-col gap-2 px-3 py-2.5" data-table-toolbar>
         <div class="flex flex-col gap-2 md:flex-row md:items-center">
           <Show when={local.search}>{(search) => <RegisterSearchField search={search()} lang={local.lang} />}</Show>
           <div class="flex shrink-0 flex-wrap items-center gap-2 md:ml-auto" data-register-actions>
@@ -197,6 +198,7 @@ export function Register(props: RegisterProps) {
     const label = sortable().find((column) => column.key === query().sort)?.label
     return typeof label === 'string' ? label : undefined
   }
+  const sortLabel = () => sorted() ? `${messages.t().sortBy}: ${sorted()}` : messages.t().sortBy
   const narrowed = () => {
     const { search, page: _page, limit: _limit, sort: _sort, order: _order, ...filters } = query()
     return search !== '' || Object.values(filters).some((value) => Array.isArray(value) ? value.length > 0 : value !== undefined && value !== '')
@@ -218,13 +220,21 @@ export function Register(props: RegisterProps) {
         )}
       >
         <Show when={sortable().length > 0}>
-          <div class="shrink-0 border-b border-subtle px-4 py-2.5 sm:hidden" data-mobile-sort>
+          <div class="relative z-10 shrink-0 border-b border-subtle px-4 py-2.5 sm:hidden" data-mobile-sort>
             <ActionMenu
-              label={sorted() ? `${messages.t().sortBy}: ${sorted()}` : messages.t().sortBy}
+              class="[&_summary[aria-haspopup]]:w-fit [&_summary]:list-none"
+              label={sortLabel()}
               lang={panel.lang}
+              trigger={
+                <span class="inline-flex h-9 max-w-full cursor-pointer items-center gap-1.5 rounded-lg border border-default bg-surface-500 px-3 text-sm font-medium text-100 transition-colors hover:bg-surface-400">
+                  <ArrowsDownUpIcon size={15} class="shrink-0 text-200" />
+                  <span class="truncate">{sortLabel()}</span>
+                  <CaretDownIcon size={14} class={classes('shrink-0', sorted() ? query().order === 'desc' && 'rotate-180' : 'text-200')} />
+                </span>
+              }
               actions={sortable().map((column) => ({
-                label: column.label,
-                icon: query().sort === column.key ? <CaretDownIcon size={14} class={classes(query().order === 'desc' && 'rotate-180')} /> : undefined,
+                class: 'flex min-h-9 w-full items-center justify-between gap-2 text-left',
+                label: <><span class="truncate">{column.label}</span><Show when={query().sort === column.key}><CaretDownIcon size={14} class={classes('shrink-0', query().order === 'desc' && 'rotate-180')} /></Show></>,
                 onSelect: () => sort(column.key, query().sort === column.key && query().order === 'asc' ? 'desc' : 'asc'),
               }))}
             />

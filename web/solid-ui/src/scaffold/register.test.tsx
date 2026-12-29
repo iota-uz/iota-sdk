@@ -21,6 +21,8 @@ describe('Register', () => {
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
     await fireEvent.click(screen.getByRole('columnheader', { name: 'Number' }))
     await waitFor(() => expect(load).toHaveBeenCalledTimes(3))
+    expect(screen.getByRole('columnheader', { name: 'Number' })).toHaveAttribute('aria-sort', 'ascending')
+    expect(screen.getByRole('columnheader', { name: 'Client' })).not.toHaveAttribute('aria-sort')
     await waitFor(() => expect(document.querySelector('[data-infinite-scroll]')).not.toBeNull())
     scrollToEnd()
     await screen.findByText('N-5')
