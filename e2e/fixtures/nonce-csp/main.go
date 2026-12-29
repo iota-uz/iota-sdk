@@ -98,6 +98,9 @@ func main() {
 	mux.HandleFunc("GET /forbidden", func(w http.ResponseWriter, r *http.Request) {
 		render(w, r, error_pages.ForbiddenContent())
 	})
+	mux.HandleFunc("GET /not-found", func(w http.ResponseWriter, r *http.Request) {
+		render(w, r, error_pages.NotFoundContent())
+	})
 	mux.HandleFunc("POST /upload", func(w http.ResponseWriter, r *http.Request) {
 		file, header, err := r.FormFile("file")
 		if err != nil {

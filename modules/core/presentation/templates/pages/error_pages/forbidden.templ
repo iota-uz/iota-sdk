@@ -107,7 +107,7 @@ templ Forbidden() {
 // Kept for backward compatibility.
 templ ForbiddenContent() {
 	@layouts.Base(&layouts.BaseProps{Title: accessrequest.Text(ctx, "ErrorPages.Forbidden.Message"), WebsocketURL: "/ws"}) {
-		<div class="flex min-h-screen w-full flex-col bg-surface-100">
+		<div class="flex h-screen w-full flex-col overflow-y-auto bg-surface-100">
 			@ForbiddenBody()
 		</div>
 	}

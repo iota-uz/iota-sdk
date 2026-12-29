@@ -302,3 +302,13 @@ test('a chart refresh preserves formatters, legend state and drilldown under enf
 	await expect(page.locator('html')).toHaveAttribute('data-chart-inline-blocked', 'yes');
 	await expect(page.locator('body')).not.toHaveAttribute('data-chart-fragment-inline');
 });
+
+for (const name of ['forbidden', 'not-found']) {
+	test(`the last action of the standalone ${name} page is reachable on a short screen`, async ({ page, fixtureURL }) => {
+		await page.setViewportSize({ width: 700, height: 300 });
+		await page.goto(`${fixtureURL}/${name}`);
+		await page.mouse.move(350, 150);
+		await page.mouse.wheel(0, 3000);
+		await expect(page.locator('main, body').first().locator('section a:visible, section button:visible').last()).toBeInViewport({ ratio: 1 });
+	});
+}

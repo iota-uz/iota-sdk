@@ -42,7 +42,7 @@ templ NotFound() {
 // NotFoundContent renders the standalone 404 page (no sidebar/navbar).
 templ NotFoundContent() {
 	@layouts.Base(&layouts.BaseProps{Title: intl.MustT(ctx, "ErrorPages.NotFound.Title"), WebsocketURL: "/ws"}) {
-		<div class="flex min-h-screen w-full flex-col bg-surface-100">
+		<div class="flex h-screen w-full flex-col overflow-y-auto bg-surface-100">
 			@NotFoundBody()
 		</div>
 	}
