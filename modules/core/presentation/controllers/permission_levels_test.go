@@ -140,6 +140,25 @@ func TestBuildModulePermissionGroups_RepeatedLevelStaysAToggle(t *testing.T) {
 	assert.Equal(t, "client_manage_again", items[1].Key)
 }
 
+func TestBuildModulePermissionGroups_RepeatedPermissionIsShownOnce(t *testing.T) {
+	t.Parallel()
+
+	sets := clientLevels()
+	sets[0].Permissions = []permission.Permission{clientRead, clientRead}
+	sets[1].Permissions = []permission.Permission{clientCreate, clientRead, clientCreate}
+	toggle := rbac.PermissionSet{
+		Key: "client_delete", Label: "Delete clients", Module: "CRM",
+		Permissions: []permission.Permission{clientDelete, clientDelete},
+	}
+	items := onlySets(t, &rbac.PermissionSchema{Sets: append(sets, toggle)}, clientRead)
+	require.Len(t, items, 2)
+	assert.Equal(t, viewmodels.AccessView, items[0].Levels.State)
+	assert.Equal(t, 1, items[0].Levels.Granted)
+	assert.Equal(t, 2, items[0].Levels.Total)
+	assert.Len(t, items[0].Permissions, 2)
+	assert.Len(t, items[1].Permissions, 1)
+}
+
 // roleSchema offers users as access levels where manage does not repeat the
 // read permission, and roles as a plain toggle.
 func roleSchema() *rbac.PermissionSchema {

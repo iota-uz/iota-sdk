@@ -37,6 +37,17 @@ func filterPermissions(permissions []permission.Permission, keep permissionPredi
 	return result
 }
 
+// uniquePermissions drops repeats, so a permission declared twice in a set
+// gets one control.
+func uniquePermissions(permissions []permission.Permission) []permission.Permission {
+	seen := make(map[uuid.UUID]struct{}, len(permissions))
+	return filterPermissions(permissions, func(p permission.Permission) bool {
+		_, repeated := seen[p.ID()]
+		seen[p.ID()] = struct{}{}
+		return !repeated
+	})
+}
+
 // mergePermissions returns base followed by the permissions of extra it lacks.
 func mergePermissions(base, extra []permission.Permission) []permission.Permission {
 	inBase := permissionSelector(base)
@@ -118,7 +129,7 @@ func buildModuleItem(schema *rbac.PermissionSchema, index int, isSelected, grant
 		return buildLevelsItem(schema.Sets[view], schema.Sets[manage], isSelected, grantable)
 	}
 	set := schema.Sets[index]
-	all := set.Permissions
+	all := uniquePermissions(set.Permissions)
 	set.Permissions = filterPermissions(all, grantable)
 	if len(all) > 0 && len(set.Permissions) == 0 {
 		return nil, ""
@@ -185,7 +196,8 @@ func levelPair(schema *rbac.PermissionSchema, index int) (int, int, bool) {
 }
 
 func buildLevelsItem(view, manage rbac.PermissionSet, isSelected, grantable permissionPredicate) (*viewmodels.PermissionSetItem, string) {
-	all := mergePermissions(view.Permissions, manage.Permissions)
+	view.Permissions = uniquePermissions(view.Permissions)
+	all := mergePermissions(view.Permissions, uniquePermissions(manage.Permissions))
 	added := all[len(view.Permissions):]
 	resource := permissionResource(all)
 
