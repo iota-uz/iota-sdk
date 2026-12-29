@@ -14,7 +14,12 @@ import (
 //
 // The solid-ui RegisterPanel draws the same frame.
 templ Register(props RegisterProps) {
-	{{ cfg := props.Table }}
+	{{
+	if err := props.validate(); err != nil {
+		return err
+	}
+	cfg := props.Table
+	}}
 	<div class={ "flex h-full flex-col overflow-hidden px-4 pt-3 pb-4", props.Class } data-register-page>
 		<form
 			id={ props.formID() }

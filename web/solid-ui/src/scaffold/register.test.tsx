@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library'
+import { createSignal } from 'solid-js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { scrollToEnd, stubIntersectionObserver } from '../test/intersection'
 import { AddButton, Register } from './Register'
-import type { ScaffoldTableLoadRequest, ScaffoldTableResult } from './TableWorkflow'
+import type { ScaffoldTableLoadRequest, ScaffoldTableQuery, ScaffoldTableResult } from './TableWorkflow'
 
 const columns = [{ key: 'number', label: 'Number', sortable: true }, { key: 'client', label: 'Client' }]
 const page = (from: number, to: number, hasMore: boolean): ScaffoldTableResult => ({
@@ -30,6 +31,55 @@ describe('Register', () => {
     expect(screen.getAllByText('N-3')).toHaveLength(1)
     scrollToEnd()
     expect(load).toHaveBeenCalledTimes(4)
+  })
+
+  it('pages by the rows received, not by the rows shown', async () => {
+    const load = vi.fn(async ({ query }: ScaffoldTableLoadRequest) => query.page < 3 ? page(1, 2, true) : page(3, 4, false))
+    render(() => <Register id="policies" columns={columns} adapter={{ load }} />)
+    await screen.findByText('N-2')
+    scrollToEnd()
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+    await Promise.resolve()
+    scrollToEnd()
+    await screen.findByText('N-4')
+    expect(load.mock.calls.map(([request]) => request.offset)).toEqual([0, 2, 4])
+  })
+
+  it('loads the query the host set on mount, and keeps rows of two queries apart', async () => {
+    const [query, setQuery] = createSignal<ScaffoldTableQuery>({ search: 'a', page: 1, limit: 25 })
+    const load = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(page(8, 9, false))
+    render(() => <Register id="policies" columns={columns} adapter={{ load }} initialResult={page(1, 2, true)} query={query()} onReady={() => setQuery((current) => ({ ...current, search: 'b' }))} />)
+    await screen.findByRole('alert')
+    expect(load.mock.calls[0]![0].query.search).toBe('b')
+    expect(screen.getByRole('textbox', { name: 'Search' })).toHaveValue('b')
+    scrollToEnd()
+    expect(load).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the first page the host already has', async () => {
+    const load = vi.fn()
+    render(() => <Register id="policies" columns={columns} adapter={{ load }} initialResult={page(1, 2, false)} />)
+    await Promise.resolve()
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('keeps the column settings of two registers apart', async () => {
+    localStorage.setItem('iota-table-config-a', JSON.stringify({ columns: [{ key: 'client', visible: false, userSet: true }] }))
+    const [id, setId] = createSignal('a')
+    render(() => <Register id={id()} columns={[...columns, { key: 'constructor', label: 'Hidden', visible: false }]} adapter={{ load: async () => page(1, 1, false) }} />)
+    await screen.findByText('N-1')
+    expect(screen.queryByRole('columnheader', { name: 'Client' })).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'Hidden' })).toBeNull()
+    setId('b')
+    expect(screen.getByRole('columnheader', { name: 'Client' })).toBeInTheDocument()
+  })
+
+  it('disables every kind of the add button', () => {
+    render(() => <><AddButton disabled href="/new" /><AddButton disabled items={[{ label: 'OSAGO' }]} /></>)
+    const buttons = screen.getAllByRole('button', { name: 'Add' })
+    expect(buttons).toHaveLength(2)
+    buttons.forEach((button) => expect(button).toBeDisabled())
+    expect(screen.queryByText('OSAGO')).toBeNull()
   })
 
   it('keeps the rows when the next page fails and retries it', async () => {

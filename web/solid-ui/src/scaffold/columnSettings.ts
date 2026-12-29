@@ -1,4 +1,4 @@
-import { createMemo, createSignal, onMount } from 'solid-js'
+import { createEffect, createMemo, createSignal, on } from 'solid-js'
 import type { ScaffoldTableColumn } from './TableWorkflow'
 
 export interface GridSettings { vertical: boolean; horizontal: boolean }
@@ -25,19 +25,20 @@ export function createColumnSettings(id: () => string, columns: () => readonly S
   const [saved, setSaved] = createSignal(defaults())
   const key = () => `iota-table-config-${id()}`
 
-  onMount(() => {
+  createEffect(on(key, (current) => {
+    setSaved(defaults())
     try {
-      const stored = JSON.parse(window.localStorage.getItem(key()) ?? 'null') as { columns?: { key: string; visible?: boolean; userSet?: boolean }[]; grid?: { verticalLines?: boolean; horizontalLines?: boolean } } | null
+      const stored = JSON.parse(window.localStorage.getItem(current) ?? 'null') as { columns?: { key: string; visible?: boolean; userSet?: boolean }[]; grid?: { verticalLines?: boolean; horizontalLines?: boolean } } | null
       if (!stored) return
       const visible = Object.fromEntries((stored.columns ?? []).filter((column) => column.userSet).map((column) => [column.key, column.visible !== false]))
       setSaved({ visible, grid: { vertical: stored.grid?.verticalLines !== false, horizontal: stored.grid?.horizontalLines !== false } })
     } catch (error) {
       console.warn('Failed to read the saved table settings:', error)
     }
-  })
+  }))
 
   const resolved = createMemo(() => columns().map((column) => {
-    const visible = saved().visible[column.key]
+    const visible = Object.hasOwn(saved().visible, column.key) ? saved().visible[column.key] : undefined
     if (visible === undefined || column.sticky) return column
     // A column the user switched on stays visible at every width.
     return visible ? { ...column, visible, priority: undefined } : { ...column, visible }
@@ -47,7 +48,7 @@ export function createColumnSettings(id: () => string, columns: () => readonly S
     setSaved(next)
     const stored = {
       key: key(),
-      columns: resolved().map((column) => ({ key: column.key, visible: column.visible !== false, userSet: column.key in next.visible })),
+      columns: resolved().map((column) => ({ key: column.key, visible: column.visible !== false, userSet: Object.hasOwn(next.visible, column.key) })),
       grid: { verticalLines: next.grid.vertical, horizontalLines: next.grid.horizontal },
     }
     try { window.localStorage.setItem(key(), JSON.stringify(stored)) } catch (error) { console.warn('Failed to save the table settings:', error) }

@@ -2,6 +2,7 @@ package table
 
 import (
 	"context"
+	"errors"
 	"maps"
 
 	"github.com/a-h/templ"
@@ -17,6 +18,7 @@ type RegisterProps struct {
 	// filter chips (WithFilterBar), totals (WithDeferredPanels with
 	// PanelInTable) and Actions, the extra buttons before the settings gear.
 	// Set WithID: it scopes the saved column settings and the element ids.
+	// A register has no side panel: SideFilter fails with ErrRegisterSideFilter.
 	Table *TableConfig
 	// Export is the export control, usually export.Dialog. Wrap it in
 	// accessrequest.Action when it needs a permission.
@@ -32,6 +34,17 @@ type RegisterProps struct {
 	// FormID is the id of the filter form; by default "<table id>-form".
 	FormID string
 	Class  string
+}
+
+// ErrRegisterSideFilter reports a TableConfig.SideFilter passed to a register;
+// use WithFilterBar or WithFilters.
+var ErrRegisterSideFilter = errors.New("scaffold table: a register does not support SideFilter")
+
+func (p RegisterProps) validate() error {
+	if p.Table.SideFilter != nil {
+		return ErrRegisterSideFilter
+	}
+	return nil
 }
 
 func (p RegisterProps) idPrefix() string {

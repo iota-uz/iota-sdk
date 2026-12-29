@@ -115,6 +115,19 @@ test('export shows the reason of a refusal and keeps the window open', async ({ 
 	await expect(page.locator('[data-export-dialog] dialog')).toBeVisible();
 });
 
+test('a filter cleared from the form does not come back from the address', async ({ page, fixtureURL }) => {
+	await page.goto(`${fixtureURL}/?lang=en&Search=EEIU&f=status:is:active`);
+	await expect(page.locator('form[data-register] [name="f"]')).toHaveCount(1);
+	await page.evaluate(() => {
+		document.querySelectorAll('form[data-register] [name="f"]').forEach((field) => field.remove());
+	});
+	const count = page.waitForRequest((request) => request.url().includes('/export/count'));
+	await openExport(page);
+	const query = new URL((await count).url()).searchParams;
+	expect(query.has('f')).toBe(false);
+	expect(query.get('Search')).toBe('EEIU');
+});
+
 test('a background export is queued, followed and listed', async ({ page, fixtureURL }) => {
 	await page.goto(`${fixtureURL}/?lang=en&mode=background`);
 	await openExport(page);

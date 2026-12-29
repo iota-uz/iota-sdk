@@ -32,6 +32,8 @@ export function createInfiniteRows(options: InfiniteRowsOptions): InfiniteRows {
   const [error, setError] = createSignal<unknown>()
   const [loadMoreError, setLoadMoreError] = createSignal<unknown>()
   let page = 1
+  // Rows the adapter returned, repeated ones included: the offset of the next page.
+  let received = options.initialResult?.rows.length ?? 0
   let request: AbortController | undefined
 
   const load = async (next: number) => {
@@ -46,10 +48,11 @@ export function createInfiniteRows(options: InfiniteRowsOptions): InfiniteRows {
       setLoadMoreError(undefined)
     })
     try {
-      const offset = append ? untrack(result).rows.length : 0
+      const offset = append ? received : 0
       const loaded = await options.adapter.load({ query: current, append, offset, signal: controller.signal })
       if (controller.signal.aborted) return
       page = next
+      received = offset + loaded.rows.length
       batch(() => {
         setResult((previous) => {
           if (!append) return loaded
@@ -71,7 +74,13 @@ export function createInfiniteRows(options: InfiniteRowsOptions): InfiniteRows {
   }
 
   const queryKey = () => JSON.stringify({ ...options.query(), page: undefined })
-  createEffect(on(queryKey, () => void load(1), { defer: options.initialResult !== undefined }))
+  // The first page the host has belongs to the query it was created with.
+  let initialKey = options.initialResult === undefined ? undefined : untrack(queryKey)
+  createEffect(on(queryKey, (key) => {
+    const loaded = key === initialKey
+    initialKey = undefined
+    if (!loaded) void load(1)
+  }))
   onCleanup(() => request?.abort())
 
   return {
@@ -80,7 +89,7 @@ export function createInfiniteRows(options: InfiniteRowsOptions): InfiniteRows {
     loadingMore: () => phase() === 'more',
     error,
     loadMoreError,
-    loadMore: () => { if (untrack(phase) === 'idle' && untrack(result).hasMore) void load(page + 1) },
+    loadMore: () => { if (untrack(phase) === 'idle' && untrack(error) === undefined && untrack(result).hasMore) void load(page + 1) },
     reload: () => void load(1),
   }
 }

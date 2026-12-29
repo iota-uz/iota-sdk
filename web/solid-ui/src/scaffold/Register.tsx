@@ -30,8 +30,8 @@ export function AddButton(props: AddButtonProps) {
   const label = () => props.label ?? messages.t().add
   return (
     <div ref={root} class="contents">
-      <Show when={props.items?.length} fallback={
-        props.href
+      <Show when={props.items?.length && !props.disabled} fallback={
+        props.href && !props.disabled
           ? <Button size="sm" href={props.href} icon={<PlusIcon size={16} />} data-testid={props.testID}>{label()}</Button>
           : <Button size="sm" type="button" disabled={props.disabled} icon={<PlusIcon size={16} />} data-testid={props.testID} onClick={() => props.onClick?.()}>{label()}</Button>
       }>
@@ -114,7 +114,7 @@ function RegisterSearchField(props: { search: RegisterSearch; lang?: string }) {
     if (text() !== props.search.value) props.search.onChange(text())
   }
   // The host changed the search (Back, "clear all"): show it, unless the user is typing.
-  createEffect(on(() => props.search.value, (value) => { if (timer === undefined) setText(value) }, { defer: true }))
+  createEffect(on(() => props.search.value, (value) => { if (timer === undefined) setText(value) }))
   onCleanup(() => clearTimeout(timer))
   const type = (value: string) => {
     setText(value)

@@ -3478,6 +3478,7 @@ let exportDialog = (cfg) => ({
   jobsLoading: false,
   jobsFailed: false,
   countRequest: null,
+  jobsRequest: null,
   init() {
     Object.assign(this, this.choice());
   },
@@ -3519,7 +3520,11 @@ let exportDialog = (cfg) => ({
     const params = new URLSearchParams(window.location.search);
     if (form) {
       const fields = new URLSearchParams(new FormData(form));
-      new Set(fields.keys()).forEach((key) => params.delete(key));
+      // The form decides about its own filters, the cleared ones too: with
+      // WithoutPushURL the address may still carry them.
+      const names = Array.from(form.elements, (element) => element.name).filter(Boolean);
+      if (names.includes('fb')) names.push('f'); // the chips of filterbuilder.Builder
+      names.forEach((key) => params.delete(key));
       fields.forEach((value, key) => params.append(key, value));
       const table = form.querySelector('[data-table-sort]');
       if (table && form.matches('[data-register]')) applyTableSort(table, params);
@@ -3528,7 +3533,10 @@ let exportDialog = (cfg) => ({
     return params;
   },
   withQuery(url, params) {
-    return url + (url.includes('?') ? '&' : '?') + params.toString();
+    const target = new URL(url, window.location.href);
+    new Set(params.keys()).forEach((key) => target.searchParams.delete(key));
+    params.forEach((value, key) => target.searchParams.append(key, value));
+    return target.href;
   },
   async loadCount() {
     if (!cfg.countUrl) return;
@@ -3559,9 +3567,11 @@ let exportDialog = (cfg) => ({
     exportChoice.save(cfg, { format: this.format, columns });
     this.error = null;
     this.busy = true;
+    // The user may pick another format while the file is being prepared.
+    const format = this.format;
     try {
       const params = this.filters();
-      params.set('format', this.format);
+      params.set('format', format);
       if (cfg.columns.length > 0) {
         params.set('ExportColumnsMode', 'selected');
         params.delete('ExportColumns');
@@ -3569,7 +3579,7 @@ let exportDialog = (cfg) => ({
       }
       const url = this.withQuery(cfg.url, params);
       if (cfg.background) await this.queue(url);
-      else await this.download(url);
+      else await this.download(url, format);
       this.hide();
     } catch (e) {
       console.error('export dialog:', e);
@@ -3601,7 +3611,7 @@ let exportDialog = (cfg) => ({
     if (response.redirected) throw new Error('export request was redirected');
     this.insert(this.$refs.stack, await response.text(), 'afterbegin');
   },
-  async download(url) {
+  async download(url, format) {
     const response = await this.request(url);
     if ((response.headers.get('content-type') || '').startsWith('text/html')) {
       throw new Error('export answered with a page instead of a file');
@@ -3610,7 +3620,7 @@ let exportDialog = (cfg) => ({
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = exportFileName(response.headers.get('content-disposition'))
-      || `export.${this.format === 'excel' ? 'xlsx' : this.format}`;
+      || `export.${format === 'excel' ? 'xlsx' : format}`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -3621,18 +3631,26 @@ let exportDialog = (cfg) => ({
     this.loadJobs();
   },
   async loadJobs() {
+    this.jobsRequest?.abort();
+    const request = new AbortController();
+    this.jobsRequest = request;
     this.jobsLoading = true;
     this.jobsFailed = false;
     try {
-      const response = await this.request(cfg.jobsUrl, { headers: { Accept: 'text/html', 'HX-Request': 'true' } });
+      const response = await this.request(cfg.jobsUrl, {
+        headers: { Accept: 'text/html', 'HX-Request': 'true' },
+        signal: request.signal,
+      });
       if (response.redirected) throw new Error('export list was redirected');
+      const html = await response.text();
       this.$refs.jobs.replaceChildren();
-      this.insert(this.$refs.jobs, await response.text(), 'beforeend');
+      this.insert(this.$refs.jobs, html, 'beforeend');
     } catch (e) {
+      if (request.signal.aborted) return;
       console.error('export dialog:', e);
       this.jobsFailed = true;
     } finally {
-      this.jobsLoading = false;
+      if (this.jobsRequest === request) this.jobsLoading = false;
     }
   },
   insert(container, html, position) {
@@ -3641,6 +3659,7 @@ let exportDialog = (cfg) => ({
   },
   destroy() {
     this.countRequest?.abort();
+    this.jobsRequest?.abort();
   },
 });
 
@@ -3649,11 +3668,12 @@ function exportFileName(disposition) {
   if (!disposition) return '';
   const encoded = disposition.match(/filename\*=(?:UTF-8|utf-8)''([^;]+)/);
   const plain = disposition.match(/filename="([^"]*)"/) || disposition.match(/filename=([^;]+)/);
-  const name = (encoded || plain || [])[1] || '';
+  const name = ((encoded || plain || [])[1] || '').trim();
+  if (!encoded) return name;
   try {
-    return decodeURIComponent(name.trim());
+    return decodeURIComponent(name);
   } catch {
-    return name.trim();
+    return name;
   }
 }
 

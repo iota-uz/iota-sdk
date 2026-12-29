@@ -50,6 +50,15 @@ describe('ExportDialog', () => {
     expect(screen.getByLabelText('Number')).toBeChecked()
   })
 
+  it('replaces the parameters the address of the export already has', async () => {
+    const onExport = vi.fn(async (_request: ExportDialogRequest) => {})
+    mount({ url: '/export?format=json&kind=osago', columns: [], onExport })
+    await openDialog()
+    await submit()
+    await waitFor(() => expect(onExport).toHaveBeenCalledOnce())
+    expect(onExport.mock.lastCall![0].url).toBe('/export?kind=osago&Search=ada&format=excel')
+  })
+
   it('selects and clears all columns and refuses an export without columns', async () => {
     mount()
     await openDialog()
@@ -119,6 +128,7 @@ describe('ExportDialog', () => {
   it('reads encoded and plain file names', () => {
     expect(exportFileName("attachment; filename*=UTF-8''%D0%9F%D0%BE%D0%BB%D0%B8%D1%81%D1%8B.csv; filename=\"x.csv\"")).toBe('Полисы.csv')
     expect(exportFileName('attachment; filename="policies.xlsx"')).toBe('policies.xlsx')
+    expect(exportFileName('attachment; filename="100%20paid.csv"')).toBe('100%20paid.csv')
     expect(exportFileName(null)).toBeUndefined()
   })
 })

@@ -96,9 +96,9 @@ function saveChoice(props: ExportDialogProps, choice: Choice): void {
 
 /** The file name of a Content-Disposition header, RFC 5987 form first. */
 export function exportFileName(disposition: string | null): string | undefined {
-  const name = (disposition?.match(/filename\*=utf-8''([^;]+)/i) ?? disposition?.match(/filename="([^"]*)"/i) ?? disposition?.match(/filename=([^;]+)/i))?.[1]?.trim()
-  if (!name) return undefined
-  try { return decodeURIComponent(name) } catch { return name }
+  const encoded = disposition?.match(/filename\*=utf-8''([^;]+)/i)?.[1]?.trim()
+  if (!encoded) return (disposition?.match(/filename="([^"]*)"/i) ?? disposition?.match(/filename=([^;]+)/i))?.[1]?.trim() || undefined
+  try { return decodeURIComponent(encoded) } catch { return encoded }
 }
 
 /** A failure whose text the server wrote for the user. */
@@ -113,7 +113,12 @@ async function send(url: string, init: RequestInit): Promise<Response> {
   throw new ExportRequestError(`export request failed: ${response.status}`, text.length <= 300 ? text : undefined)
 }
 
-const withQuery = (url: string, params: URLSearchParams) => `${url}${url.includes('?') ? '&' : '?'}${params.toString()}`
+function withQuery(url: string, params: URLSearchParams): string {
+  const target = new URL(url, window.location.href)
+  for (const key of new Set(params.keys())) target.searchParams.delete(key)
+  params.forEach((value, key) => target.searchParams.append(key, value))
+  return target.origin === window.location.origin ? target.pathname + target.search + target.hash : target.href
+}
 
 const formatNames: Record<ExportFormat, string> = { excel: 'Excel', csv: 'CSV', json: 'JSON', txt: 'TXT' }
 
@@ -142,6 +147,7 @@ export function ExportDialog(props: ExportDialogProps) {
   const [jobsFailed, setJobsFailed] = createSignal(false)
   let root!: HTMLDivElement
   let countRequest: AbortController | undefined
+  let jobsRequest: AbortController | undefined
   let alive = true
   const messages = createMessages(() => props.lang, () => root)
   const t = messages.t
@@ -150,7 +156,7 @@ export function ExportDialog(props: ExportDialogProps) {
   const showsCount = () => props.rowCount !== undefined || props.countURL !== undefined
   const count = () => props.rowCount ?? counted()
   const canSubmit = () => !busy() && count() !== 0 && (columns().length === 0 || selected().length > 0)
-  onCleanup(() => { alive = false; countRequest?.abort() })
+  onCleanup(() => { alive = false; countRequest?.abort(); jobsRequest?.abort() })
 
   const filters = () => {
     if (!props.params) return collectExportParams(props.paramsFormID)
@@ -196,12 +202,12 @@ export function ExportDialog(props: ExportDialogProps) {
     setQueued((current) => [job, ...current])
   }
 
-  const download = async (url: string) => {
+  const download = async (url: string, requested: ExportFormat) => {
     const response = await send(url, {})
     // An expired session answers with the sign-in page.
     if (response.headers.get('content-type')?.startsWith('text/html')) throw new Error('export answered with a page instead of a file')
     const blob = await response.blob()
-    saveExportFile({ blob, filename: exportFileName(response.headers.get('content-disposition')) ?? `export.${format() === 'excel' ? 'xlsx' : format()}` })
+    saveExportFile({ blob, filename: exportFileName(response.headers.get('content-disposition')) ?? `export.${requested === 'excel' ? 'xlsx' : requested}` })
   }
 
   const submit = async () => {
@@ -210,9 +216,11 @@ export function ExportDialog(props: ExportDialogProps) {
     saveChoice(props, { format: format(), columns: chosen })
     setError(undefined)
     setBusy(true)
+    // The user may pick another format while the file is being prepared.
+    const requested = format()
     try {
       const params = filters()
-      params.set('format', format())
+      params.set('format', requested)
       if (columns().length > 0) {
         params.set(EXPORT_COLUMNS_MODE_PARAM, 'selected')
         params.delete(EXPORT_COLUMNS_PARAM)
@@ -220,10 +228,10 @@ export function ExportDialog(props: ExportDialogProps) {
       }
       const url = withQuery(props.url, params)
       if (props.onExport) {
-        const file = await props.onExport({ format: format(), columns: columns().length > 0 ? chosen : undefined, url, params })
+        const file = await props.onExport({ format: requested, columns: columns().length > 0 ? chosen : undefined, url, params })
         if (file) saveExportFile(file)
       } else if (props.background) await queue(url)
-      else await download(url)
+      else await download(url, requested)
       if (alive) setOpen(false)
     } catch (cause) {
       if (!alive) return
@@ -238,15 +246,19 @@ export function ExportDialog(props: ExportDialogProps) {
   }
 
   const showJobs = async () => {
+    jobsRequest?.abort()
+    const request = new AbortController()
+    jobsRequest = request
     setView('jobs')
     setJobs(undefined)
     setJobsFailed(false)
     try {
-      const response = await send(props.jobsURL!, { headers: { Accept: 'application/json' } })
+      const response = await send(props.jobsURL!, { headers: { Accept: 'application/json' }, signal: request.signal })
       const list = await response.json() as ExportJob[]
-      if (alive) setJobs(list)
+      if (!request.signal.aborted) setJobs(list)
     } catch (cause) {
-      if (alive) setJobsFailed(true)
+      if (request.signal.aborted) return
+      setJobsFailed(true)
       props.onError?.(cause)
     }
   }

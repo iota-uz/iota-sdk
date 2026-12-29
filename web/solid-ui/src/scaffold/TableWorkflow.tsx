@@ -17,8 +17,8 @@ export type ScaffoldMobileRole = 'primary' | 'amount' | 'secondary' | 'hidden-mo
 export interface ScaffoldTableColumn { key: string; label: JSX.Element; sortable?: boolean; priority?: number; sticky?: 'left' | 'right'; visible?: boolean; class?: string; headerClass?: string; mobileRole?: ScaffoldMobileRole }
 export interface ScaffoldTableRow { key: string; cells: Readonly<Record<string, JSX.Element>>; onSelect?: (row: ScaffoldTableRow, event: MouseEvent | KeyboardEvent) => void; class?: string }
 export interface ScaffoldTableResult { rows: readonly ScaffoldTableRow[]; hasMore?: boolean; total?: number; footer?: Readonly<Record<string, JSX.Element>> }
-/** `offset` is the number of rows already shown, for adapters that page by offset. */
-export interface ScaffoldTableLoadRequest { query: Readonly<ScaffoldTableQuery>; append: boolean; offset: number; signal: AbortSignal }
+/** `offset` is the number of rows the adapter has returned for this query, for adapters that page by offset; the kit always sets it. */
+export interface ScaffoldTableLoadRequest { query: Readonly<ScaffoldTableQuery>; append: boolean; offset?: number; signal: AbortSignal }
 export interface ScaffoldTableAdapter { load(request: ScaffoldTableLoadRequest): Promise<ScaffoldTableResult> }
 
 export function DateTime(props: { value: Date | string; locale?: string; options?: Intl.DateTimeFormatOptions; class?: string }) {

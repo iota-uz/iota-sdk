@@ -72,6 +72,13 @@ func TestRegisterHTMX(t *testing.T) {
 	}
 }
 
+func TestRegisterRefusesSideFilter(t *testing.T) {
+	t.Parallel()
+	props := registerProps(1, false)
+	props.Table.SideFilter = templ.Raw("side")
+	require.ErrorIs(t, Register(props).Render(testPageCtx(t, "/policies"), &bytes.Buffer{}), ErrRegisterSideFilter)
+}
+
 func TestAddButtonRendersMenu(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
