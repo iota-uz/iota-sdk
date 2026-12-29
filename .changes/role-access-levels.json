@@ -1,1 +1,1 @@
-{"bump":"minor","summary":"Role editor: permission sets can link to the pages they open, a view and a manage set can be shown as one None / View / Manage choice, and saving a role keeps permissions the form does not show."}
+{"bump":"minor","summary":"Role editor: permission sets can link to the pages they open, a view and a manage set can be shown as one None / View / Manage choice, and saving a role keeps permissions the form does not show. A user who cannot be edited shows the reason instead of a missing Edit button."}

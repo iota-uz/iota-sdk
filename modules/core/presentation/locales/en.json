@@ -1085,6 +1085,12 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "Create departments",
+      "Read": "View departments",
+      "Update": "Update departments",
+      "Delete": "Delete departments"
+    },
     "Extensions": {
       "Read": "View extensions",
       "Author": "Edit extension drafts",
@@ -1108,12 +1114,14 @@
       "UpdateBlockStatus": "Block/unblock users"
     },
     "Role": {
+      "AssignSystem": "Assign system roles",
       "Create": "Create roles",
       "Read": "View roles",
       "Update": "Update roles",
       "Delete": "Delete roles"
     },
     "Group": {
+      "AssignSystem": "Assign system groups",
       "Create": "Create groups",
       "Read": "View groups",
       "Update": "Update groups",
@@ -1452,6 +1460,14 @@
   "System": "System",
   "UpdatedAt": "Updated at",
   "Users": {
+		"EditDenial": {
+		"Title": "Editing is not available",
+		"Self": "This is your own account. Change it in your account settings.",
+		"System": "This is a system account. It cannot be changed.",
+		"Unavailable": "You cannot manage this user.",
+		"Missing": "This user holds permissions you do not have:",
+		"More": "{{.Count}} more"
+		},
 		"PendingOnboarding": {
 			"Notice": "The user has not finished onboarding yet: access opens after they set their own password."
 		},

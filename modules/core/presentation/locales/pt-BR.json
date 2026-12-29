@@ -1088,6 +1088,12 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "Criar departamentos",
+      "Read": "Visualizar departamentos",
+      "Update": "Atualizar departamentos",
+      "Delete": "Excluir departamentos"
+    },
     "Extensions": {
       "Read": "Ver extensões",
       "Author": "Editar rascunhos de extensões",
@@ -1111,12 +1117,14 @@
       "UpdateBlockStatus": "Bloquear/desbloquear usuários"
     },
     "Role": {
+      "AssignSystem": "Atribuir funções do sistema",
       "Create": "Criar funções",
       "Read": "Visualizar funções",
       "Update": "Atualizar funções",
       "Delete": "Excluir funções"
     },
     "Group": {
+      "AssignSystem": "Atribuir grupos do sistema",
       "Create": "Criar grupos",
       "Read": "Visualizar grupos",
       "Update": "Atualizar grupos",
@@ -1456,6 +1464,14 @@
   "System": "Sistema",
   "UpdatedAt": "Atualizado em",
   "Users": {
+		"EditDenial": {
+		"Title": "Edição indisponível",
+		"Self": "Esta é a sua própria conta. Altere-a nas configurações da sua conta.",
+		"System": "Esta é uma conta do sistema e não pode ser alterada.",
+		"Unavailable": "Você não pode gerenciar este usuário.",
+		"Missing": "Este usuário tem permissões que você não possui:",
+		"More": "mais {{.Count}}"
+		},
 		"PendingOnboarding": {
 			"Notice": "O usuário ainda não concluiu a configuração: o acesso é liberado depois que ele definir a própria senha."
 		},

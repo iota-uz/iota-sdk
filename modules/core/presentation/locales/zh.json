@@ -1089,6 +1089,12 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "创建部门",
+      "Read": "查看部门",
+      "Update": "更新部门",
+      "Delete": "删除部门"
+    },
     "Extensions": {
       "Read": "查看扩展",
       "Author": "编辑扩展草稿",
@@ -1112,12 +1118,14 @@
       "UpdateBlockStatus": "封禁/解封用户"
     },
     "Role": {
+      "AssignSystem": "分配系统角色",
       "Create": "创建角色",
       "Read": "查看角色",
       "Update": "更新角色",
       "Delete": "删除角色"
     },
     "Group": {
+      "AssignSystem": "分配系统组",
       "Create": "创建组",
       "Read": "查看组",
       "Update": "更新组",
@@ -1455,6 +1463,14 @@
   "System": "系统",
   "UpdatedAt": "更新于",
   "Users": {
+		"EditDenial": {
+		"Title": "无法编辑",
+		"Self": "这是您自己的账户，请在个人账户设置中修改。",
+		"System": "这是系统账户，无法修改。",
+		"Unavailable": "您无法管理此用户。",
+		"Missing": "该用户拥有您没有的权限：",
+		"More": "另外 {{.Count}} 项"
+		},
 		"PendingOnboarding": {
 			"Notice": "该用户尚未完成账户设置：设置自己的密码后才能访问。"
 		},

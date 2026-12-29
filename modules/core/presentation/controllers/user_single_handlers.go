@@ -53,7 +53,9 @@ func (c *UsersController) GetSingle(
 
 	userViewModel := mappers.UserToViewModel(us)
 	if actor, actorErr := composables.UseUser(ctx); actorErr == nil {
-		userViewModel.CanUpdate = userViewModel.CanUpdate && policy.CanManageUser(actor, us)
+		denial := policy.ExplainUserDenial(actor, us)
+		userViewModel.CanUpdate = userViewModel.CanUpdate && denial == nil
+		userViewModel.EditDenial = userEditDenial(denial)
 	} else {
 		userViewModel.CanUpdate = false
 	}

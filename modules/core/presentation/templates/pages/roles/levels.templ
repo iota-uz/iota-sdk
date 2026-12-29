@@ -17,14 +17,10 @@ func isExternal(address string) bool {
 	return err == nil && u.Host != ""
 }
 
-func permissionLabel(pageCtx types.PageContext, name string) string {
-	return tOrKey(pageCtx, "Permissions."+name)
-}
-
 func permissionLabels(pageCtx types.PageContext, names []string) string {
 	labels := make([]string, 0, len(names))
 	for _, name := range names {
-		labels = append(labels, permissionLabel(pageCtx, name))
+		labels = append(labels, PermissionLabel(pageCtx, name))
 	}
 	return strings.Join(labels, ", ")
 }
@@ -197,7 +193,7 @@ templ levelPermissions(props PermissionSetProps, id string, value string, level 
 				<div class="pl-4">
 					@input.Switch(&input.SwitchProps{
 						ID:           fmt.Sprintf("%s-perm-%s", id, perm.ID),
-						Label:        permissionLabel(props.PageContext, perm.Name),
+						Label:        PermissionLabel(props.PageContext, perm.Name),
 						LabelClasses: templ.Classes("flex-row-reverse justify-between w-full text-sm"),
 						Checked:      perm.Checked,
 						Attrs: permissionAttrs(templ.Attributes{

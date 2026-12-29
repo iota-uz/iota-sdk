@@ -1085,6 +1085,12 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "Bo'lim yaratish",
+      "Read": "Bo'limlarni ko'rish",
+      "Update": "Bo'limni tahrirlash",
+      "Delete": "Bo'limni o'chirish"
+    },
     "Extensions": {
       "Read": "Kengaytmalarni ko'rish",
       "Author": "Kengaytma qoralamalarini tahrirlash",
@@ -1108,12 +1114,14 @@
       "UpdateBlockStatus": "Foydalanuvchilarni bloklash/blokdan chiqarish"
     },
     "Role": {
+      "AssignSystem": "Tizim rollarini tayinlash",
       "Create": "Rol yaratish",
       "Read": "Rollarni ko'rish",
       "Update": "Rolni tahrirlash",
       "Delete": "Rolni o'chirish"
     },
     "Group": {
+      "AssignSystem": "Tizim guruhlarini tayinlash",
       "Create": "Guruh yaratish",
       "Read": "Guruhlarni ko'rish",
       "Update": "Guruhni tahrirlash",
@@ -1451,6 +1459,14 @@
   "System": "Tizim",
   "UpdatedAt": "Yangilangan sana",
   "Users": {
+		"EditDenial": {
+		"Title": "Tahrirlab bo‘lmaydi",
+		"Self": "Bu sizning hisobingiz. Uni o‘z profilingiz sozlamalarida o‘zgartiring.",
+		"System": "Bu tizim hisobi, uni o‘zgartirib bo‘lmaydi.",
+		"Unavailable": "Siz bu foydalanuvchini boshqara olmaysiz.",
+		"Missing": "Foydalanuvchida sizda yo‘q huquqlar bor:",
+		"More": "yana {{.Count}} ta"
+		},
 		"PendingOnboarding": {
 			"Notice": "Foydalanuvchi hali sozlashni yakunlamagan: o'z parolini o'rnatgandan keyin kirish ochiladi."
 		},
