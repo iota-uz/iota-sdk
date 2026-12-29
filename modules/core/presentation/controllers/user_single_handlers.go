@@ -29,7 +29,6 @@ import (
 func (c *UsersController) GetSingle(
 	r *http.Request,
 	w http.ResponseWriter,
-	logger *logrus.Entry,
 	userService *services.UserService,
 	groupQueryService *services.GroupQueryService,
 	sessionService *services.SessionService,
@@ -46,8 +45,7 @@ func (c *UsersController) GetSingle(
 
 	us, err := userService.GetByID(ctx, id)
 	if err != nil {
-		logger.WithError(err).Error("error retrieving user")
-		http.Error(w, "Error retrieving user", http.StatusInternalServerError)
+		respondUserError(w, r, err, permissions.UserRead)
 		return
 	}
 
@@ -147,12 +145,16 @@ func (c *UsersController) GetSingle(
 func (c *UsersController) GetEdit(
 	r *http.Request,
 	w http.ResponseWriter,
-	logger *logrus.Entry,
 	userQueryService *services.UserQueryService,
 	roleQueryService *services.RoleQueryService,
 	groupQueryService *services.GroupQueryService,
 	policy *services.PrivilegeGrantPolicy,
 ) {
+	if err := composables.CanUser(r.Context(), permissions.UserRead); err != nil {
+		respondUserError(w, r, err, permissions.UserRead)
+		return
+	}
+
 	id, err := shared.ParseID(r)
 	if err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusBadRequest, nil)
@@ -161,8 +163,7 @@ func (c *UsersController) GetEdit(
 
 	props, err := c.buildEditFormProps(r.Context(), userQueryService, roleQueryService, groupQueryService, policy, id, nil)
 	if err != nil {
-		logger.WithError(err).Error("error building edit form props")
-		http.Error(w, "Error retrieving user information", http.StatusInternalServerError)
+		respondUserError(w, r, err, permissions.UserRead)
 		return
 	}
 
@@ -172,7 +173,6 @@ func (c *UsersController) GetEdit(
 func (c *UsersController) GetBlockDrawer(
 	r *http.Request,
 	w http.ResponseWriter,
-	logger *logrus.Entry,
 	userService *services.UserService,
 ) {
 	if !htmx.IsHxRequest(r) {
@@ -181,8 +181,7 @@ func (c *UsersController) GetBlockDrawer(
 	}
 
 	if err := composables.CanUser(r.Context(), permissions.UserUpdateBlockStatus); err != nil {
-		logger.WithError(err).Error("error lacks permission")
-		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		respondUserError(w, r, err, permissions.UserUpdateBlockStatus)
 		return
 	}
 
@@ -194,7 +193,7 @@ func (c *UsersController) GetBlockDrawer(
 
 	targetUser, err := userService.GetByID(r.Context(), id)
 	if err != nil {
-		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusNotFound, nil)
+		respondUserError(w, r, err, permissions.UserRead)
 		return
 	}
 
@@ -219,8 +218,7 @@ func (c *UsersController) BlockUser(
 	}
 
 	if err := composables.CanUser(r.Context(), permissions.UserUpdateBlockStatus); err != nil {
-		logger.WithError(err).Error("error lacks permission")
-		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		respondUserError(w, r, err, permissions.UserUpdateBlockStatus)
 		return
 	}
 
@@ -252,7 +250,7 @@ func (c *UsersController) BlockUser(
 	if len(errors) > 0 {
 		targetUser, err := userService.GetByID(r.Context(), id)
 		if err != nil {
-			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+			respondUserError(w, r, err, permissions.UserRead)
 			return
 		}
 
@@ -263,7 +261,8 @@ func (c *UsersController) BlockUser(
 	}
 
 	if _, err := userService.BlockUser(r.Context(), id, blockReason); err != nil {
-		if respondPrivilegeDenied(w, r, err) {
+		if services.IsPrivilegeDenied(err) || serrors.HasCode(err, serrors.PermissionDenied) || serrors.HasCode(err, serrors.NotFound) {
+			respondUserError(w, r, err, permissions.UserUpdateBlockStatus)
 			return
 		}
 		logger.WithError(err).Error("error blocking user")
@@ -271,7 +270,7 @@ func (c *UsersController) BlockUser(
 
 		targetUser, fetchErr := userService.GetByID(r.Context(), id)
 		if fetchErr != nil {
-			serrorhttp.WriteTextContext(r.Context(), w, fetchErr, http.StatusInternalServerError, nil)
+			respondUserError(w, r, fetchErr, permissions.UserRead)
 			return
 		}
 
@@ -289,8 +288,7 @@ func (c *UsersController) BlockUser(
 
 	props, err := c.buildEditFormProps(r.Context(), userQueryService, roleQueryService, groupQueryService, policy, id, nil)
 	if err != nil {
-		logger.WithError(err).Error("error building edit form props")
-		http.Error(w, "Error retrieving user information", http.StatusInternalServerError)
+		respondUserError(w, r, err, permissions.UserRead)
 		return
 	}
 
@@ -328,8 +326,7 @@ func (c *UsersController) UnblockUser(
 	}
 
 	if err := composables.CanUser(r.Context(), permissions.UserUpdateBlockStatus); err != nil {
-		logger.WithError(err).Error("error lacks permission")
-		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		respondUserError(w, r, err, permissions.UserUpdateBlockStatus)
 		return
 	}
 
@@ -340,11 +337,7 @@ func (c *UsersController) UnblockUser(
 	}
 
 	if _, err := userService.UnblockUser(r.Context(), id); err != nil {
-		if respondPrivilegeDenied(w, r, err) {
-			return
-		}
-
-		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+		respondUserError(w, r, err, permissions.UserUpdateBlockStatus)
 		return
 	}
 
@@ -356,8 +349,7 @@ func (c *UsersController) UnblockUser(
 
 	props, err := c.buildEditFormProps(r.Context(), userQueryService, roleQueryService, groupQueryService, policy, id, nil)
 	if err != nil {
-		logger.WithError(err).Error("error building edit form props")
-		http.Error(w, "Error retrieving user information", http.StatusInternalServerError)
+		respondUserError(w, r, err, permissions.UserRead)
 		return
 	}
 

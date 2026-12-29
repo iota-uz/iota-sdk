@@ -3,6 +3,7 @@ package controllers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
+	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/users"
@@ -89,8 +91,7 @@ func (c *UsersController) GetUserSessions(
 	}
 
 	if !u.Can(permissions.SessionRead) {
-		logger.Error("user does not have SessionRead permission")
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		RenderForbiddenFor(w, r, permissions.SessionRead)
 		return
 	}
 
@@ -103,8 +104,7 @@ func (c *UsersController) GetUserSessions(
 
 	targetUser, err := userService.GetByID(r.Context(), userID)
 	if err != nil {
-		logger.WithError(err).Error("failed to fetch user")
-		http.Error(w, "User not found", http.StatusNotFound)
+		respondUserError(w, r, err, permissions.UserRead)
 		return
 	}
 
@@ -133,8 +133,7 @@ func (c *UsersController) RevokeUserSession(
 	}
 
 	if !u.Can(permissions.SessionDelete) {
-		logger.Error("user does not have SessionDelete permission")
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		RenderForbiddenFor(w, r, permissions.SessionDelete)
 		return
 	}
 
@@ -175,11 +174,11 @@ func (c *UsersController) RevokeUserSession(
 	}
 
 	if err := sessionService.TerminateUserSessionByReference(r.Context(), userID, sessionToRevoke); err != nil {
-		if respondPrivilegeDenied(w, r, err) {
+		if errors.Is(err, persistence.ErrSessionNotFound) {
+			http.Error(w, "Session not found", http.StatusNotFound)
 			return
 		}
-		logger.WithError(err).Error("failed to terminate session")
-		http.Error(w, "Failed to revoke session", http.StatusInternalServerError)
+		respondUserError(w, r, err, permissions.SessionDelete)
 		return
 	}
 

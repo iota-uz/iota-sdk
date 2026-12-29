@@ -10,6 +10,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
+	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/stretchr/testify/require"
 )
 
@@ -142,7 +143,7 @@ func TestPgUserQueryRepository_FindUsers(t *testing.T) {
 
 		// Since we don't have a user yet, this should return an error
 		user, err := userQueryRepo.FindUserByID(fixtures.Ctx, 999999)
-		require.Error(t, err)
+		require.True(t, serrors.HasCode(err, serrors.NotFound), "got %v", err)
 		require.Nil(t, user)
 	})
 
