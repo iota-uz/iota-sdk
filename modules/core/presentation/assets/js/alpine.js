@@ -3349,6 +3349,356 @@ let fbDatePanel = (cfg = {}) => ({
   },
 });
 
+// searchField backs the clearable search input of a table toolbar.
+let searchField = (value = '') => ({ searchVal: value });
+
+// actionMenu is a button with a list of actions (scaffold/table ActionMenu).
+// The list is fixed to the viewport, so a panel with overflow-hidden does not
+// clip it.
+let actionMenu = () => ({
+  open: false,
+  left: 0,
+  top: 0,
+  maxHeight: 320,
+  items() {
+    return Array.from(this.$refs.menu.querySelectorAll('a[href], button:not([disabled])'));
+  },
+  toggle() {
+    if (this.open) this.close();
+    else this.show();
+  },
+  show(focus) {
+    this.open = true;
+    this.$nextTick(() => {
+      this.place();
+      if (focus) this.items().at(focus === 'last' ? -1 : 0)?.focus();
+    });
+  },
+  close(restoreFocus = false) {
+    if (!this.open) return;
+    this.open = false;
+    if (restoreFocus) this.$refs.trigger.focus();
+  },
+  place() {
+    const gutter = 8;
+    const gap = 4;
+    const viewport = document.documentElement;
+    const anchor = this.$refs.trigger.getBoundingClientRect();
+    const menu = this.$refs.menu;
+    // Right edges meet; on a phone, where that leaves the screen, left edges do.
+    const left = anchor.right - menu.offsetWidth;
+    const rightmost = viewport.clientWidth - gutter - menu.offsetWidth;
+    this.left = Math.max(gutter, Math.min(left < gutter ? anchor.left : left, rightmost));
+    const below = viewport.clientHeight - anchor.bottom - gap - gutter;
+    const above = anchor.top - gap - gutter;
+    const openAbove = below < 160 && above > below;
+    this.maxHeight = Math.max(96, openAbove ? above : below);
+    this.top = openAbove
+      ? Math.max(gutter, anchor.top - gap - Math.min(menu.scrollHeight, this.maxHeight))
+      : anchor.bottom + gap;
+  },
+  onKey(event) {
+    if (!this.open) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        this.show(event.key === 'ArrowUp' ? 'last' : 'first');
+      }
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.close(true);
+      return;
+    }
+    if (event.key === 'Tab') {
+      this.close();
+      return;
+    }
+    const items = this.items();
+    if (items.length === 0) return;
+    const current = items.indexOf(document.activeElement);
+    const next = {
+      ArrowDown: current < 0 ? 0 : (current + 1) % items.length,
+      ArrowUp: current <= 0 ? items.length - 1 : current - 1,
+      Home: 0,
+      End: items.length - 1,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    items[next].focus();
+  },
+});
+
+// The remembered choice of an export window. The solid-ui ExportDialog reads
+// and writes the same keys and shape.
+const exportChoice = {
+  key: (cfg) => `iota-export-${cfg.user || 'anonymous'}-${cfg.id}`,
+  load(cfg) {
+    const defaults = cfg.columns.filter((column) => column.selected).map((column) => column.key);
+    const choice = { format: cfg.formats[0] || '', columns: defaults };
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(this.key(cfg)));
+      if (!saved) return choice;
+      if (cfg.formats.includes(saved.format)) choice.format = saved.format;
+      if (Array.isArray(saved.columns) && Array.isArray(saved.known)) {
+        // A column added to the register after the choice was saved keeps its default.
+        choice.columns = cfg.columns
+          .filter(({ key, selected }) => (saved.known.includes(key) ? saved.columns.includes(key) : selected))
+          .map((column) => column.key);
+      }
+    } catch (e) {
+      console.warn('Failed to read the saved export choice:', e);
+    }
+    return choice;
+  },
+  save(cfg, choice) {
+    try {
+      window.localStorage.setItem(this.key(cfg), JSON.stringify({
+        format: choice.format,
+        columns: choice.columns,
+        known: cfg.columns.map((column) => column.key),
+      }));
+    } catch (e) {
+      console.warn('Failed to save the export choice:', e);
+    }
+  },
+};
+
+// exportDialog drives components/export Dialog on top of the shared dialog.
+let exportDialog = (cfg) => ({
+  ...dialog(false),
+  view: 'export',
+  format: '',
+  selected: [],
+  busy: false,
+  error: null,
+  count: null,
+  countFailed: false,
+  jobsLoading: false,
+  jobsFailed: false,
+  countRequest: null,
+  init() {
+    Object.assign(this, this.choice());
+  },
+  choice() {
+    const { format, columns } = exportChoice.load(cfg);
+    return { format, selected: columns };
+  },
+  show() {
+    if (!this.busy) Object.assign(this, this.choice(), { error: null });
+    this.view = 'export';
+    this.open = true;
+    this.loadCount();
+  },
+  hide() {
+    this.open = false;
+  },
+  selectAll() {
+    this.selected = cfg.columns.map((column) => column.key);
+  },
+  canSubmit() {
+    return !this.busy && this.format !== '' && this.count !== 0 && (cfg.columns.length === 0 || this.selected.length > 0);
+  },
+  submitOnEnter(event) {
+    if (!event.target.matches('input')) return;
+    event.preventDefault();
+    this.submit();
+  },
+  countText() {
+    return this.count === null ? '' : new Intl.NumberFormat(document.documentElement.lang || undefined).format(this.count);
+  },
+  // The filters the register shows now: the query of the page overlaid with
+  // the filter form, the sort of the table, and no paging.
+  filters() {
+    const form = cfg.formId ? document.getElementById(cfg.formId) : this.$root.closest('form');
+    if (cfg.formId && !(form instanceof HTMLFormElement)) {
+      // Exporting by the URL alone could give more rows than the user sees.
+      throw new Error(`export dialog: "${cfg.formId}" is not a form`);
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (form) {
+      const fields = new URLSearchParams(new FormData(form));
+      new Set(fields.keys()).forEach((key) => params.delete(key));
+      fields.forEach((value, key) => params.append(key, value));
+      const table = form.querySelector('[data-table-sort]');
+      if (table && form.matches('[data-register]')) applyTableSort(table, params);
+    }
+    ['page', 'limit', 'per_page'].forEach((key) => params.delete(key));
+    return params;
+  },
+  withQuery(url, params) {
+    return url + (url.includes('?') ? '&' : '?') + params.toString();
+  },
+  async loadCount() {
+    if (!cfg.countUrl) return;
+    this.countRequest?.abort();
+    const request = new AbortController();
+    this.countRequest = request;
+    this.count = null;
+    this.countFailed = false;
+    try {
+      const response = await fetch(this.withQuery(cfg.countUrl, this.filters()), {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+        signal: request.signal,
+      });
+      if (!response.ok) throw new Error(`row count failed: ${response.status}`);
+      const { count } = await response.json();
+      if (typeof count !== 'number') throw new Error('row count is not a number');
+      if (this.countRequest === request) this.count = count;
+    } catch (e) {
+      if (request.signal.aborted) return;
+      console.error('export dialog:', e);
+      this.countFailed = true;
+    }
+  },
+  async submit() {
+    if (!this.canSubmit()) return;
+    const columns = cfg.columns.map((column) => column.key).filter((key) => this.selected.includes(key));
+    exportChoice.save(cfg, { format: this.format, columns });
+    this.error = null;
+    this.busy = true;
+    try {
+      const params = this.filters();
+      params.set('format', this.format);
+      if (cfg.columns.length > 0) {
+        params.set('ExportColumnsMode', 'selected');
+        params.delete('ExportColumns');
+        columns.forEach((key) => params.append('ExportColumns', key));
+      }
+      const url = this.withQuery(cfg.url, params);
+      if (cfg.background) await this.queue(url);
+      else await this.download(url);
+      this.hide();
+    } catch (e) {
+      console.error('export dialog:', e);
+      this.error = e.userMessage || '';
+      // Closed while the file was being prepared: the error needs the window.
+      this.view = 'export';
+      this.open = true;
+    } finally {
+      this.busy = false;
+    }
+  },
+  async request(url, options) {
+    const response = await fetch(url, { credentials: 'same-origin', ...options });
+    if (!response.ok) {
+      const error = new Error(`export request failed: ${response.status}`);
+      const type = response.headers.get('content-type') || '';
+      const text = type.startsWith('text/plain') ? (await response.text()).trim() : '';
+      if (text.length <= 300) error.userMessage = text;
+      throw error;
+    }
+    return response;
+  },
+  async queue(url) {
+    const response = await this.request(url, {
+      method: 'POST',
+      headers: { Accept: 'text/html', 'HX-Request': 'true' },
+    });
+    // An expired session answers with the sign-in page after a redirect.
+    if (response.redirected) throw new Error('export request was redirected');
+    this.insert(this.$refs.stack, await response.text(), 'afterbegin');
+  },
+  async download(url) {
+    const response = await this.request(url);
+    if ((response.headers.get('content-type') || '').startsWith('text/html')) {
+      throw new Error('export answered with a page instead of a file');
+    }
+    const blob = await response.blob();
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = exportFileName(response.headers.get('content-disposition'))
+      || `export.${this.format === 'excel' ? 'xlsx' : this.format}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  },
+  showJobs() {
+    this.view = 'jobs';
+    this.loadJobs();
+  },
+  async loadJobs() {
+    this.jobsLoading = true;
+    this.jobsFailed = false;
+    try {
+      const response = await this.request(cfg.jobsUrl, { headers: { Accept: 'text/html', 'HX-Request': 'true' } });
+      if (response.redirected) throw new Error('export list was redirected');
+      this.$refs.jobs.replaceChildren();
+      this.insert(this.$refs.jobs, await response.text(), 'beforeend');
+    } catch (e) {
+      console.error('export dialog:', e);
+      this.jobsFailed = true;
+    } finally {
+      this.jobsLoading = false;
+    }
+  },
+  insert(container, html, position) {
+    container.insertAdjacentHTML(position, html);
+    window.htmx.process(container);
+  },
+  destroy() {
+    this.countRequest?.abort();
+  },
+});
+
+// exportFileName reads the name from Content-Disposition, RFC 5987 form first.
+function exportFileName(disposition) {
+  if (!disposition) return '';
+  const encoded = disposition.match(/filename\*=(?:UTF-8|utf-8)''([^;]+)/);
+  const plain = disposition.match(/filename="([^"]*)"/) || disposition.match(/filename=([^;]+)/);
+  const name = (encoded || plain || [])[1] || '';
+  try {
+    return decodeURIComponent(name.trim());
+  } catch {
+    return name.trim();
+  }
+}
+
+function applyTableSort(table, params) {
+  const { tableSort, tableOrder } = table.dataset;
+  params.delete('sort');
+  params.delete('order');
+  if (!tableSort) return;
+  params.set('sort', tableSort);
+  params.set('order', tableOrder);
+}
+
+// A register keeps the sort of its table when the search or the filters
+// change: the form has no field for it.
+document.addEventListener("htmx:configRequest", (event) => {
+  const form = event.detail.elt;
+  if (!form.matches?.("form[data-register]")) return;
+  const table = form.querySelector("[data-table-sort]");
+  if (table) applyTableSort(table, event.detail.parameters);
+});
+
+// Infinite scroll: a failed request for the next rows shows the error row with
+// a retry (scaffold/table InfiniteScrollSpinner) and keeps the loaded rows.
+const infiniteScrollError = (row) =>
+  row && row.matches && row.matches("tr[data-infinite-next]")
+    ? row.parentElement?.querySelector("[data-infinite-error]") || null
+    : null;
+
+document.addEventListener("htmx:beforeRequest", (event) => {
+  infiniteScrollError(event.detail.elt)?.removeAttribute("data-visible");
+});
+
+document.addEventListener("htmx:afterRequest", (event) => {
+  if (event.detail.successful) return;
+  infiniteScrollError(event.detail.elt)?.setAttribute("data-visible", "");
+});
+
+document.addEventListener("click", (event) => {
+  const retry = event.target.closest?.("[data-infinite-retry]");
+  if (!retry) return;
+  const rows = retry.closest("tbody").querySelectorAll("tr[data-infinite-next]");
+  const last = rows[rows.length - 1];
+  if (last) window.htmx.trigger(last, "infinite-retry");
+});
+
 // Global HTMX failure feedback. htmx drops 4xx/5xx and network failures
 // silently, so a failed save looked like a dead button. Opt a request out with
 // `data-htmx-error-toast="off"` on the element or any ancestor, or call
@@ -3393,6 +3743,8 @@ const htmxErrorToast = (() => {
   const optedOut = (event, bannerHandles) => {
     const elt = event.detail && (event.detail.elt || event.target);
     if (!elt || !elt.closest) return false;
+    // The error row of the infinite scroll reports it in place.
+    if (infiniteScrollError(elt)) return true;
     if (bannerHandles && elt.closest('[data-htmx-error-toast="banner"]')) return true;
     return isRead(event) && !!elt.closest('[data-htmx-error-toast="off"]');
   };
@@ -3514,6 +3866,9 @@ Alpine.data("tableKeyboardNav", tableKeyboardNav);
 Alpine.data("filterBuilder", filterBuilder);
 Alpine.data("fbPanel", fbPanel);
 Alpine.data("fbDatePanel", fbDatePanel);
+Alpine.data("searchField", searchField);
+Alpine.data("actionMenu", actionMenu);
+Alpine.data("exportDialog", exportDialog);
 Sortable(Alpine);
 
 Alpine.data("crmChatList", () => ({

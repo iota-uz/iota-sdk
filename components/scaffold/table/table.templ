@@ -21,6 +21,7 @@ import (
 	"github.com/iota-uz/iota-sdk/components/loaders"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
 	"github.com/iota-uz/iota-sdk/pkg/js"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 	"maps"
@@ -37,8 +38,11 @@ templ DateTime(ts time.Time) {
 
 // SearchClearButton renders a clear button for search inputs
 templ SearchClearButton() {
+	{{ label := intl.TWithDefault(ctx, "Scaffold.Table.ClearSearch", "Clear search") }}
 	<button
 		type="button"
+		aria-label={ label }
+		title={ label }
 		x-show="searchVal.length > 0"
 		x-transition.opacity
 		@click="searchVal = ''; $nextTick(() => { $el.closest('form')?.dispatchEvent(new CustomEvent('filter-changed', {bubbles: true})); })"
@@ -186,7 +190,8 @@ templ Rows(cfg *TableConfig) {
 					if isLastRow && cfg.Infinite.HasMore {
 						rowAttrs["hx-get"] = nextChunkURL(cfg.DataURL, cfg.Infinite.Page, cfg.Infinite.PerPage, currentParams)
 						rowAttrs["hx-indicator"] = "#infinite-scroll-spinner"
-						rowAttrs["hx-trigger"] = "intersect once"
+						rowAttrs["hx-trigger"] = "intersect once, infinite-retry"
+						rowAttrs["data-infinite-next"] = "true"
 						rowAttrs["hx-swap"] = "afterend"
 						rowAttrs["hx-target"] = "this"
 					}
@@ -233,10 +238,17 @@ templ Rows(cfg *TableConfig) {
 					}
 				}
 			}
+			// Later pages are inserted above the closing rows of the first one.
+			if cfg.Infinite.HasMore && cfg.Infinite.Page == 1 {
+				@InfiniteScrollSpinner(cfg)
+			}
 		}
 	}
 }
 
+// InfiniteScrollSpinner renders the two hidden rows that close an unfinished
+// table: the loading indicator, and the error with a retry that alpine.js
+// shows when the next rows fail to load.
 templ InfiniteScrollSpinner(cfg *TableConfig) {
 	<tr id="infinite-scroll-spinner" class="hidden">
 		<td colspan={ fmt.Sprintf("%d", len(cfg.Columns)) } class="!p-0">
@@ -247,6 +259,21 @@ templ InfiniteScrollSpinner(cfg *TableConfig) {
 				@loaders.Spinner(loaders.SpinnerProps{
 					ContainerClass: templ.Classes("flex justify-center items-center py-4"),
 				})
+			</div>
+		</td>
+	</tr>
+	<tr id="infinite-scroll-error" class="hidden" data-infinite-error>
+		<td colspan={ fmt.Sprintf("%d", len(cfg.Columns)) } class="!p-0">
+			<div class="sticky left-0" x-data="emptyStateCentering">
+				<div class="flex flex-wrap items-center justify-center gap-3 px-4 py-4 text-sm" role="alert">
+					<span class="text-red-500">{ intl.TWithDefault(ctx, "Scaffold.Table.LoadMoreFailed", "Could not load more rows.") }</span>
+					@button.Secondary(button.Props{
+						Size:  button.SizeSM,
+						Attrs: templ.Attributes{"type": "button", "data-infinite-retry": "true"},
+					}) {
+						{ intl.TWithDefault(ctx, "Common.Retry", "Retry") }
+					}
+				</div>
 			</div>
 		</td>
 	</tr>
@@ -360,10 +387,13 @@ templ Table(config *TableConfig) {
 
 // tableInner renders the core table content
 templ tableInner(config *TableConfig, pageCtx types.PageContext) {
+	{{ sortKey, sortOrder := config.activeSort() }}
 	<div
 		id="sortable-table-container"
 		class={ "relative", templ.KV("table-cards", config.UsesCards()) }
 		hx-disinherit="*"
+		data-table-sort={ sortKey }
+		data-table-order={ sortOrder }
 		if config.Editable.Enabled {
 			{ setupAlpineData(ctx, config)... }
 		}
@@ -436,7 +466,7 @@ templ tableInner(config *TableConfig, pageCtx types.PageContext) {
 				</tr>
 			} else {
 				@Rows(config)
-				if config.Infinite.HasMore {
+				if config.Infinite.HasMore && config.Infinite.Page != 1 {
 					@InfiniteScrollSpinner(config)
 				}
 			}
@@ -593,6 +623,10 @@ templ tableInner(config *TableConfig, pageCtx types.PageContext) {
 // wrapper grows to fill a horizontal toolbar and stretches full-width in a
 // vertical (stacked) one.
 templ toolbarSearch(config *TableConfig) {
+	@toolbarSearchInput(config, config.SearchClearable)
+}
+
+templ toolbarSearchInput(config *TableConfig, clearable bool) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	{{
 	placeholder := pageCtx.T("Search")
@@ -600,8 +634,8 @@ templ toolbarSearch(config *TableConfig) {
 		placeholder = config.SearchPlaceholder
 	}
 	}}
-	if config.SearchClearable {
-		<div class="w-full min-w-0 md:flex-1" x-data={ fmt.Sprintf("{ searchVal: '%s' }", config.SearchValue) }>
+	if clearable {
+		<div class="w-full min-w-0 md:flex-1" x-data={ templ.SafeScriptInline("searchField", config.SearchValue) }>
 			@input.Text(&input.Props{
 				AddonLeft: &input.Addon{
 					Component: icons.MagnifyingGlass(icons.Props{Size: "20"}),

@@ -571,7 +571,31 @@
     "ToCSV": "CSV ga eksport",
     "ToJSON": "JSON ga eksport",
     "ToTXT": "TXT ga eksport",
-    "Preparing": "Fayl tayyorlanmoqda…"
+    "Preparing": "Fayl tayyorlanmoqda…",
+    "Dialog": {
+      "Format": "Fayl formati",
+      "Columns": "Ustunlar",
+      "SelectAll": "Hammasini tanlash",
+      "ClearAll": "Tanlovni bekor qilish",
+      "NoColumns": "Kamida bitta ustunni tanlang.",
+      "Counting": "Qatorlar sanalmoqda…",
+      "RowCount": "Fayldagi qatorlar:",
+      "CountFailed": "Qatorlarni sanab boʻlmadi.",
+      "NoRows": "Joriy filtrlarga mos qator yoʻq.",
+      "Failed": "Faylni eksport qilib boʻlmadi. Qayta urinib koʻring.",
+      "Jobs": "Mening eksportlarim",
+      "JobsFailed": "Eksportlar roʻyxatini yuklab boʻlmadi.",
+      "Back": "Orqaga"
+    },
+    "Jobs": {
+      "Empty": "Hozircha eksportlar yoʻq.",
+      "Pending": "Navbatda",
+      "Running": "Tayyorlanmoqda",
+      "Failed": "Xatolik",
+      "Rows": "Qatorlar:",
+      "Hint": "Sahifani yopish mumkin: fayl «Mening eksportlarim» boʻlimida paydo boʻladi.",
+      "Download": "Yuklab olish"
+    }
   },
   "Filters": {
     "CreatedAt": {
@@ -1253,6 +1277,9 @@
   "Save": "Saqlash",
   "Scaffold": {
     "Table": {
+      "ClearSearch": "Qidiruvni tozalash",
+      "Add": "Qoʻshish",
+      "LoadMoreFailed": "Keyingi qatorlarni yuklab boʻlmadi.",
       "NoDataTitle": "Ma'lumotlar yo'q",
       "NoDataDescription": "Bu jadvaldagi ma'lumotlar mavjud emas.",
       "NothingFound": "Hech narsa topilmadi",
