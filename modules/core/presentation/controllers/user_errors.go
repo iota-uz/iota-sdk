@@ -5,6 +5,7 @@ import (
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/error_pages"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/iota-uz/iota-sdk/pkg/serrors/serrorhttp"
 )
@@ -19,6 +20,11 @@ func respondUserError(w http.ResponseWriter, r *http.Request, err error, perm pe
 		RenderForbiddenFor(w, r, perm)
 	case serrors.HasCode(err, serrors.NotFound) && !error_pages.IsFragmentRequest(r):
 		handler404(w, r)
+	case serrors.HasCode(err, serrors.Internal):
+		// serrorhttp logs only the classification, and an unclassified failure
+		// has none, so the cause goes to the server log here.
+		composables.UseLogger(r.Context()).WithError(err).Error("user operation failed")
+		serrorhttp.WriteText(w, err, http.StatusInternalServerError, nil)
 	default:
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 	}
