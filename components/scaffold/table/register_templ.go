@@ -19,11 +19,11 @@ import (
 // keep their height; only the empty state fills the panel. These are utilities,
 // not rules of iota.css, so a host with its own theme gets them from the scan of
 // the SDK templates. solid-ui RegisterPanel has the same list.
-const registerBodyClass = "flex min-h-0 flex-1 flex-col " +
+const registerBodyClass = ("flex min-h-0 flex-1 flex-col " +
 	"[&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:min-h-0 [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex-1 [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex-col " +
 	"[&_.table-scroll-wrap]:min-h-0 [&_.table-scroll-wrap]:flex-1 [&_.table-scroll-wrap>.overflow-x-auto]:h-full " +
 	"[&_tbody_td]:border-b [&_tbody_td]:border-b-subtle [&_.table-grid-no-horizontal_tbody_td]:border-b-transparent [&_.table-grid-no-vertical_:is(td,th)]:border-r-transparent " +
-	"[&>:not(.table-filler-rows)_table:not(:has([data-empty-state]))]:h-auto"
+	"[&>:not(.table-filler-rows)_table:not(:has([data-empty-state]))]:h-auto")
 
 // Register renders a register screen: one frame with the search over all free
 // width, the column settings, the export and add buttons, the filter chips, the
