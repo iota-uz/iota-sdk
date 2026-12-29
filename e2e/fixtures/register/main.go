@@ -148,6 +148,7 @@ func (f *fixture) props(r *http.Request) sfui.RegisterProps {
 	}
 	switch {
 	case r.URL.Path == "/empty":
+		cfg.DeferredPanels = nil
 		sfui.WithEmptyState(sfui.EmptyState{Title: "Полисов пока нет", Description: "Оформите первый полис кнопкой «Добавить»"})(cfg)
 	case query.Has("empty"):
 		sfui.WithEmptyState(sfui.EmptyState{Component: templ.Raw(`<p data-own-empty class="p-6 text-center">Все полисы сверены</p>`)})(cfg)
