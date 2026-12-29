@@ -10,19 +10,21 @@ const permission = (id: string, checked: string[], level = '') =>
 	`<input type="checkbox" name="Permissions[${id}]" data-permission-id="${id}" ${level && `data-permission-level="${level}"`} ${checked.includes(id) ? 'checked' : ''}>`;
 
 // The markup contract of roles/levels.templ: a section with two levels.
-function section(name: string, level: string, view: string[], manage: string[], checked: string[]) {
-	const data = JSON.stringify({ level, granted: checked.length, canView: true, canManage: true }).replace(/"/g, '&quot;');
+// hidden counts granted permissions without a checkbox, missing lists levels
+// that lack one.
+function section(name: string, level: string, view: string[], manage: string[], checked: string[], { hidden = { view: 0, manage: 0 }, missing = '' } = {}) {
+	const data = JSON.stringify({ level, granted: checked.length + hidden.view + hidden.manage, hidden }).replace(/"/g, '&quot;');
 	const radios = ['none', 'view', 'manage'].map((value) => `<label><input type="radio" form="${name}-none" name="${name}-level"
 		value="${value}" data-access-level @change="choose($el.value)" ${value === level ? 'checked' : ''}>${value}</label>`).join('');
-	return `<div data-test-id="${name}" data-permission-set-label="${name}" x-data="createPermissionLevelData(${data})" @change.window="onChange($event)">
+	return `<div data-test-id="${name}" data-permission-set-label="${name}" data-permission-missing="${missing}" x-data="createPermissionLevelData(${data})" @change.window="onChange($event)">
 		<div role="radiogroup" aria-label="${name}">${radios}</div>
-		<b x-show="level === 'partial'">partial</b><i x-text="otherSets"></i>
+		<b x-show="level === 'partial'">partial</b><i x-text="otherSets"></i><u x-text="granted"></u>
 		${view.map((id) => permission(id, checked, 'view')).join('')}${manage.map((id) => permission(id, checked, 'manage')).join('')}
 	</div>`;
 }
 
-const toggle = (name: string, id: string, checked: string[]) =>
-	`<div data-test-id="${name}" data-permission-set-label="${name}">${permission(id, checked)}</div>`;
+const toggle = (name: string, id: string, checked: string[], missing = '') =>
+	`<div data-test-id="${name}" data-permission-set-label="${name}" data-permission-missing="${missing}">${permission(id, checked)}</div>`;
 
 async function open(page: Page, form: string) {
 	await page.route('http://sdk-fixture.test/**', async (route) => {
@@ -121,4 +123,41 @@ test('a plain toggle with the same permission takes part in the level', async ({
 	await box.uncheck();
 	await expect(radio(page, 'users', 'none')).toBeChecked();
 	expect(await submitted(page)).toEqual([]);
+});
+
+test('sets that lack a hidden permission do not keep a shared one', async ({ page }) => {
+	await open(page,
+		section('a', 'manage', ['p'], ['a'], ['p', 'a'])
+		+ section('b', 'partial', [], ['p', 'q'], ['p', 'q'], { missing: 'view' })
+		+ toggle('plain', 'a', ['a'], 'set'));
+
+	await radio(page, 'a', 'none').check();
+	expect(await submitted(page)).toEqual(['q']);
+	await expect(radio(page, 'a', 'none')).toBeChecked();
+});
+
+test('hidden granted permissions count in the level after any change', async ({ page }) => {
+	await open(page, section('users', 'manage', ['read'], [], ['read'], { hidden: { view: 0, manage: 2 } })
+		+ '<input type="checkbox" aria-label="theme">');
+	await page.getByRole('checkbox', { name: 'theme' }).check();
+	await page.evaluate(() => new Promise(requestAnimationFrame));
+	await expect(radio(page, 'users', 'manage')).toBeChecked();
+	await expect(page.getByTestId('users').locator('u')).toHaveText('3');
+
+	await page.locator('input[data-permission-id="read"]').uncheck();
+	await expect(page.getByText('partial')).toBeVisible();
+	await expect(page.getByTestId('users').locator('u')).toHaveText('2');
+});
+
+test('clearing a plain toggle refreshes every section with a copy', async ({ page }) => {
+	await open(page,
+		section('first', 'partial', ['read', 'x'], ['x-edit'], ['read'])
+		+ section('second', 'partial', ['read', 'y'], ['y-edit'], ['read'])
+		+ toggle('auditor', 'read', ['read']));
+	await page.getByTestId('auditor').locator('input').uncheck();
+	expect(await submitted(page)).toEqual([]);
+	for (const name of ['first', 'second']) {
+		await expect(radio(page, name, 'none')).toBeChecked();
+		await expect(page.getByTestId(name).locator('i')).toHaveText('');
+	}
 });

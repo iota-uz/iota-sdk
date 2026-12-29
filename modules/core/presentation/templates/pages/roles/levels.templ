@@ -80,11 +80,26 @@ func levelOptions(pageCtx types.PageContext, levels *viewmodels.PermissionLevels
 
 func levelsData(levels *viewmodels.PermissionLevels) string {
 	return fmt.Sprintf("createPermissionLevelData(%s)", toJSON(map[string]any{
-		"level":     levels.State,
-		"granted":   levels.Granted,
-		"canView":   levels.CanView,
-		"canManage": levels.CanManage,
+		"level":   levels.State,
+		"granted": levels.Granted,
+		"hidden": map[string]int{
+			viewmodels.AccessView:   levels.View.HiddenGranted,
+			viewmodels.AccessManage: levels.Manage.HiddenGranted,
+		},
 	}))
+}
+
+// missingLevels lists the levels that lack a permission the form does not
+// show, so the script never takes them for granted in full.
+func missingLevels(levels *viewmodels.PermissionLevels) string {
+	missing := make([]string, 0, 2)
+	if levels.View.HiddenMissing > 0 {
+		missing = append(missing, viewmodels.AccessView)
+	}
+	if levels.Manage.HiddenMissing > 0 {
+		missing = append(missing, viewmodels.AccessManage)
+	}
+	return strings.Join(missing, " ")
 }
 
 // permissionLevels is the None / View / Manage choice of a section. Only the
@@ -105,6 +120,7 @@ templ permissionLevels(props PermissionSetProps) {
 		x-data={ levelsData(levels) }
 		@change.window="onChange($event)"
 		data-permission-set-label={ label }
+		data-permission-missing={ missingLevels(levels) }
 		data-test-id={ fmt.Sprintf("access-level-%s", props.Set.Key) }
 	>
 		<div class="flex flex-col gap-2 md:flex-row md:items-start md:justify-between md:gap-4">

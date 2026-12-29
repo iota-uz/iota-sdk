@@ -206,7 +206,7 @@ func createRole(t *testing.T, suite *itf.Suite, held ...permission.Permission) r
 	t.Helper()
 	created, err := persistence.NewRoleRepository().Create(
 		suite.Env().Ctx,
-		role.New(t.Name(), role.WithDescription("Access levels"), role.WithPermissions(held)),
+		role.New(t.Name()+uuid.NewString(), role.WithDescription("Access levels"), role.WithPermissions(held)),
 	)
 	require.NoError(t, err)
 	return created
@@ -337,4 +337,13 @@ func TestRolesController_ReadOnlyRoleShowsItsRealLevel(t *testing.T) {
 	assert.Equal(t, 1, doc.Find(`[data-test-id="role-read-only"]`).Length())
 	chosen := doc.Find(`[data-test-id="access-level-users"] input[data-access-level][checked]`)
 	assert.Equal(t, viewmodels.AccessManage, chosen.AttrOr("value", ""))
+	section := doc.Find(`[data-test-id="access-level-users"]`)
+	assert.Contains(t, section.AttrOr("x-data", ""), `"hidden":{"manage":2,"view":0}`, "the script keeps counting them")
+	assert.Empty(t, section.AttrOr("data-permission-missing", ""))
+
+	// Here the unlisted permissions are not granted, so Manage is incomplete.
+	viewer := createRole(t, suite, permissions.UserRead)
+	section = openEditor(t, suite, fmt.Sprintf("/roles/%d", viewer.ID())).Find(`[data-test-id="access-level-users"]`)
+	assert.Contains(t, section.AttrOr("x-data", ""), `"hidden":{"manage":0,"view":0}`)
+	assert.Equal(t, viewmodels.AccessManage, section.AttrOr("data-permission-missing", ""))
 }

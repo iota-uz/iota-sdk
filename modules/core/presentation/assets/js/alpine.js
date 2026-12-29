@@ -2069,18 +2069,26 @@ function createPermissionSetData(allChecked, someChecked, permissionIds, setId) 
  * in the form. Lowering a level also clears the copies in other sets, except in
  * a set or level that is granted in full: that one keeps the permission, and
  * the section names it.
+ *
+ * Permissions the user may not grant have no checkbox, and saving keeps them.
+ * hidden counts those the role holds per level; data-permission-missing on a
+ * set lists the levels that lack one, so such a level is never complete.
  */
-function createPermissionLevelData({ level, granted, canView, canManage }) {
+function createPermissionLevelData({ level, granted, hidden }) {
   const MAX_NAMES = 3;
   const setOf = (input) => input.closest('[data-permission-set-label]');
   const inputsIn = (el) => Array.from(el.querySelectorAll('input[data-permission-id]'));
   const allChecked = (inputs) => inputs.length > 0 && inputs.every((input) => input.checked);
+  const missingIn = (set) => (set.dataset.permissionMissing || '').split(' ').filter(Boolean);
 
   // Whether the set that contains input is granted in full and so needs it.
   const isHeld = (input) => {
-    const inputs = inputsIn(setOf(input));
-    if (allChecked(inputs)) return true;
+    const set = setOf(input);
+    const inputs = inputsIn(set);
+    const missing = missingIn(set);
+    if (missing.length === 0 && allChecked(inputs)) return true;
     return input.dataset.permissionLevel === 'view'
+      && !missing.includes('view')
       && allChecked(inputs.filter((other) => other.dataset.permissionLevel === 'view'));
   };
 
@@ -2128,7 +2136,8 @@ function createPermissionLevelData({ level, granted, canView, canManage }) {
             .forEach((copy) => { copy.checked = false; });
         }
       }
-      this.refresh();
+      // Other sections may still clear their copies for this event.
+      this.$nextTick(() => this.refresh());
     },
 
     refresh() {
@@ -2145,12 +2154,14 @@ function createPermissionLevelData({ level, granted, canView, canManage }) {
       const isGranted = (input) => grantedBy.has(input.dataset.permissionId);
       const view = own.filter((input) => input.dataset.permissionLevel === 'view');
       const extra = own.filter((input) => input.dataset.permissionLevel === 'manage');
-      const viewGranted = canView && view.every(isGranted);
+      const missing = missingIn(this.$root);
+      const viewGranted = !missing.includes('view') && view.every(isGranted);
+      const extraGranted = !missing.includes('manage') && extra.every(isGranted);
 
-      this.granted = own.filter(isGranted).length;
+      this.granted = own.filter(isGranted).length + hidden.view + hidden.manage;
       if (this.granted === 0) this.level = 'none';
-      else if (viewGranted && canManage && extra.every(isGranted)) this.level = 'manage';
-      else if (viewGranted && !extra.some(isGranted)) this.level = 'view';
+      else if (viewGranted && extraGranted) this.level = 'manage';
+      else if (viewGranted && hidden.manage === 0 && !extra.some(isGranted)) this.level = 'view';
       else this.level = 'partial';
 
       this.$root.querySelectorAll('input[data-access-level]').forEach((radio) => {

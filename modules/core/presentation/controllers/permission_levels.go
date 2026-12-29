@@ -118,12 +118,42 @@ func buildModuleItem(schema *rbac.PermissionSchema, index int, isSelected, grant
 		return buildLevelsItem(schema.Sets[view], schema.Sets[manage], isSelected, grantable)
 	}
 	set := schema.Sets[index]
-	total := len(set.Permissions)
-	set.Permissions = filterPermissions(set.Permissions, grantable)
-	if total > 0 && len(set.Permissions) == 0 {
+	all := set.Permissions
+	set.Permissions = filterPermissions(all, grantable)
+	if len(all) > 0 && len(set.Permissions) == 0 {
 		return nil, ""
 	}
-	return buildPermissionSetItem(set, isSelected)
+	item, resource := buildPermissionSetItem(set, isSelected)
+	_, missing := countHidden(all, isSelected, grantable)
+	item.Missing = missing > 0
+	return item, resource
+}
+
+// countHidden counts the permissions grantable rejects, which get no control:
+// first those isSelected accepts, then the rest.
+func countHidden(permissions []permission.Permission, isSelected, grantable permissionPredicate) (int, int) {
+	granted, missing := 0, 0
+	for _, p := range permissions {
+		switch {
+		case grantable(p):
+		case isSelected(p):
+			granted++
+		default:
+			missing++
+		}
+	}
+	return granted, missing
+}
+
+func buildLevel(set rbac.PermissionSet, permissions []permission.Permission, isSelected, grantable permissionPredicate) viewmodels.PermissionLevel {
+	hiddenGranted, hiddenMissing := countHidden(permissions, isSelected, grantable)
+	return viewmodels.PermissionLevel{
+		Label:         set.Label,
+		Description:   set.Description,
+		Permissions:   permissionItems(filterPermissions(permissions, grantable), isSelected),
+		HiddenGranted: hiddenGranted,
+		HiddenMissing: hiddenMissing,
+	}
 }
 
 // levelPair finds the view and manage sets of the section the set at index
@@ -159,9 +189,10 @@ func buildLevelsItem(view, manage rbac.PermissionSet, isSelected, grantable perm
 	added := all[len(view.Permissions):]
 	resource := permissionResource(all)
 
-	viewShown := filterPermissions(view.Permissions, grantable)
-	addedShown := filterPermissions(added, grantable)
-	if len(viewShown)+len(addedShown) == 0 {
+	viewLevel := buildLevel(view, view.Permissions, isSelected, grantable)
+	manageLevel := buildLevel(manage, added, isSelected, grantable)
+	shown := len(viewLevel.Permissions) + len(manageLevel.Permissions)
+	if shown == 0 {
 		return nil, ""
 	}
 
@@ -179,16 +210,12 @@ func buildLevelsItem(view, manage rbac.PermissionSet, isSelected, grantable perm
 
 	levels := &viewmodels.PermissionLevels{
 		State:     state,
-		CanView:   len(viewShown) == len(view.Permissions),
-		CanManage: len(viewShown)+len(addedShown) == len(all),
-		View: viewmodels.PermissionLevel{
-			Label: view.Label, Description: view.Description, Permissions: permissionItems(viewShown, isSelected),
-		},
-		Manage: viewmodels.PermissionLevel{
-			Label: manage.Label, Description: manage.Description, Permissions: permissionItems(addedShown, isSelected),
-		},
-		Granted: granted,
-		Total:   len(all),
+		CanView:   len(viewLevel.Permissions) == len(view.Permissions),
+		CanManage: shown == len(all),
+		View:      viewLevel,
+		Manage:    manageLevel,
+		Granted:   granted,
+		Total:     len(all),
 	}
 	links := append([]viewmodels.PermissionLink{}, permissionLinks(view.Links)...)
 	for _, link := range permissionLinks(manage.Links) {
@@ -206,6 +233,7 @@ func buildLevelsItem(view, manage rbac.PermissionSet, isSelected, grantable perm
 		Permissions: append(append([]*viewmodels.PermissionItem{}, levels.View.Permissions...), levels.Manage.Permissions...),
 		Links:       links,
 		Levels:      levels,
+		Missing:     viewLevel.HiddenMissing+manageLevel.HiddenMissing > 0,
 	}, resource
 }
 

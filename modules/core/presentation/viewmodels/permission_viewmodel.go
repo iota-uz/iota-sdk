@@ -43,6 +43,7 @@ type PermissionSetItem struct {
 	Permissions []*PermissionItem // Child permissions in this set
 	Links       []PermissionLink  // Places in the app this set opens
 	Levels      *PermissionLevels // Set when the item is a None / View / Manage choice
+	Missing     bool              // Lacks a permission that is not in Permissions, because the current user may not grant it
 }
 
 // PermissionLink is a place in the application a permission set opens. Label
@@ -82,9 +83,11 @@ func (l *PermissionLevels) Hidden() int {
 
 // PermissionLevel is one level of PermissionLevels.
 type PermissionLevel struct {
-	Label       string
-	Description string
-	Permissions []*PermissionItem
+	Label         string
+	Description   string
+	Permissions   []*PermissionItem
+	HiddenGranted int // Granted permissions of the level that are not in Permissions
+	HiddenMissing int // Permissions of the level that are neither granted nor in Permissions
 }
 
 // ResourcePermissionGroup represents permissions grouped by resource

@@ -107,10 +107,18 @@ templ PermissionSet(props PermissionSetProps) {
 	}
 }
 
+// missingInSet is missingLevels for a set without levels.
+func missingInSet(set *viewmodels.PermissionSetItem) string {
+	if set.Missing {
+		return "set"
+	}
+	return ""
+}
+
 templ permissionToggle(props PermissionSetProps, setId string, toggleId string, label string) {
 	// For single permission sets, render a simple toggle
 	if len(props.Set.Permissions) == 1 {
-		<div class="border border-default bg-surface-100 rounded-md py-2 px-3" data-permission-set-label={ label }>
+		<div class="border border-default bg-surface-100 rounded-md py-2 px-3" data-permission-set-label={ label } data-permission-missing={ missingInSet(props.Set) }>
 			@input.Switch(&input.SwitchProps{
 				ID:           toggleId,
 				Label:        label,
@@ -134,6 +142,7 @@ templ permissionToggle(props PermissionSetProps, setId string, toggleId string, 
 			@change="updateState()"
 			data-set-id={ setId }
 			data-permission-set-label={ label }
+			data-permission-missing={ missingInSet(props.Set) }
 		>
 			<div class="p-3">
 				<div class="flex items-center justify-between">
