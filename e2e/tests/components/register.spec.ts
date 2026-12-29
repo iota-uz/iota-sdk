@@ -1,7 +1,8 @@
 import { expect, test as base, type Page, type Request } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -171,5 +172,103 @@ test('the toolbar takes two rows on a phone and nothing overflows', async ({ pag
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 	for (const button of await page.locator('[data-register-actions] button:visible').all()) {
 		await expect(button).toHaveAccessibleName(/\S/);
+	}
+});
+
+const scroller = (page: Page) => page.locator('[data-register-body] .table-scroll-wrap > [x-ref="sc"]');
+const box = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
+
+test('the bar of a wide table keeps its height and leaves the rows visible', async ({ page, fixtureURL }) => {
+	await page.goto(`${fixtureURL}/?lang=en&wide=1`);
+	const bar = page.locator('[data-register-body] .proxy-scrollbar');
+	await expect(bar).toBeVisible();
+	await expect.poll(async () => (await bar.boundingBox())!.height).toBeLessThan(20);
+	const cell = (await rows(page).nth(3).locator('td').first().boundingBox())!;
+	const covered = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.proxy-scrollbar'), [cell.x + 20, cell.y + cell.height / 2]);
+	expect(covered).toBe(false);
+});
+
+test('a refresh keeps the place in the table, a new search starts from the top', async ({ page, fixtureURL }) => {
+	await page.goto(`${fixtureURL}/?lang=en&wide=1`);
+	await expect(rows(page)).toHaveCount(25);
+	const place = () => scroller(page).evaluate((element) => [element.scrollLeft, element.scrollTop]);
+	await scroller(page).evaluate((element) => element.scrollTo(300, 200));
+	await expect.poll(place).toEqual([300, 200]);
+
+	await rows(page).first().evaluate((row) => { row.id = 'old-row'; });
+	await page.evaluate(() => document.body.dispatchEvent(new CustomEvent('policies-changed')));
+	await expect(page.locator('#old-row')).toHaveCount(0);
+	await expect.poll(place).toEqual([300, 200]);
+
+	await search(page).fill('EEIU');
+	await expect.poll(place).toEqual([300, 0]);
+});
+
+test('a register without search and filters has one settings button', async ({ page, fixtureURL }) => {
+	const gear = page.getByRole('button', { name: 'Table settings' }).and(page.locator(':visible'));
+	for (const width of [1366, 390]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(`${fixtureURL}/?lang=en&bare=1`);
+		await expect(rows(page).first()).toBeVisible();
+		await expect(gear).toHaveCount(1);
+	}
+	await page.setViewportSize({ width: 1366, height: 800 });
+	await page.getByRole('columnheader', { name: 'Номер полиса' }).click();
+	await expect(page.locator('[data-table-sort="number"]')).toHaveCount(1);
+	await expect(gear).toHaveCount(1);
+});
+
+test('an empty list shows the text of the host, and a search its own', async ({ page, fixtureURL }) => {
+	await page.goto(`${fixtureURL}/empty?lang=en`);
+	await search(page).fill('no');
+	await expect(page.getByText('Nothing found').filter({ visible: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Clear search' }).click();
+	await expect(page.getByText('Полисов пока нет')).toBeVisible();
+	await page.goto(`${fixtureURL}/?lang=en&empty=1`);
+	await expect(page.locator('[data-own-empty]')).toHaveText('Все полисы сверены');
+	await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a placeholder loads the table and is not an alert', async ({ page, fixtureURL }) => {
+	await page.goto(`${fixtureURL}/?lang=en&deferred=1`);
+	await expect(page.locator('[data-deferred]')).toBeVisible();
+	await expect(page.locator('[data-register-body] table')).toHaveCount(0);
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect(rows(page)).toHaveCount(25);
+	await expect(page.locator('[data-deferred]')).toHaveCount(0);
+});
+
+test('a new search aborts the one still running', async ({ page, fixtureURL }) => {
+	await page.goto(`${fixtureURL}/?lang=en`);
+	const release: (() => void)[] = [];
+	await page.route(/Search=slow/, async (route) => {
+		await new Promise<void>((resolve) => release.push(resolve));
+		await route.continue().catch(() => undefined);
+	});
+	const aborted = page.waitForEvent('requestfailed', (request) => request.url().includes('Search=slow'));
+	await search(page).fill('slow');
+	await expect.poll(() => release.length).toBe(1);
+	await search(page).fill('Клиент 1');
+	await aborted;
+	await expect(rows(page)).toHaveCount(10);
+	release.forEach((resolve) => resolve());
+});
+
+// A host compiles its own theme from the SDK templates, without iota.css.
+test('the rows scroll inside the panel under the theme of a host', async ({ page, fixtureURL }) => {
+	const root = path.resolve(__dirname, '../../..');
+	const dir = await mkdtemp(path.join(tmpdir(), 'register-theme-'));
+	try {
+		await writeFile(path.join(dir, 'in.css'), `@config "${root}/tailwind.config.js";\n@import "${root}/node_modules/tailwindcss/index.css" source(none);\n@source "${root}/components/**/*.templ";\n`);
+		execFileSync('pnpm', ['exec', 'tailwindcss', '--input', path.join(dir, 'in.css'), '--output', path.join(dir, 'out.css')], { cwd: root, stdio: 'pipe' });
+		await page.route('**/main.min.css', (route) => route.fulfill({ path: path.join(dir, 'out.css') }));
+		await page.goto(`${fixtureURL}/?lang=en`);
+		await expect(rows(page)).toHaveCount(25);
+		const panel = await box(page, '[data-register-panel]');
+		const table = (await scroller(page).boundingBox())!;
+		expect(table.y + table.height).toBeLessThanOrEqual(panel.y + panel.height);
+		expect(await scroller(page).evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+	} finally {
+		await rm(dir, { recursive: true });
 	}
 });

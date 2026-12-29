@@ -11,6 +11,15 @@ import { SearchClearButton, Table, TableSettingsDrawer, TableSettingsTrigger, ty
 
 const SEARCH_DELAY_MS = 300
 
+/** The same list as registerBodyClass of the templ register: the rows scroll inside the panel, under the sticky header. */
+const REGISTER_BODY_CLASS = [
+  'flex min-h-0 flex-1 flex-col',
+  '[&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:min-h-0 [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex-1 [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex-col',
+  '[&_.table-scroll-wrap]:min-h-0 [&_.table-scroll-wrap]:flex-1 [&_.table-scroll-wrap>.overflow-x-auto]:h-full',
+  '[&_tbody_td]:border-b [&_tbody_td]:border-b-subtle [&_.table-grid-no-horizontal_tbody_td]:border-b-transparent [&_.table-grid-no-vertical_:is(td,th)]:border-r-transparent',
+  '[&>:not(.table-filler-rows)_table:not(:has([data-empty-state]))]:h-auto',
+].join(' ')
+
 export interface AddButtonProps {
   /** "Add" in the user's language by default. */
   label?: string
@@ -98,7 +107,7 @@ export function RegisterPanel(props: RegisterPanelProps) {
       </div>
       <Show when={local.totals}><div class="shrink-0" data-table-panels>{local.totals}</div></Show>
       <Show when={local.alert}><div class="shrink-0 px-3 pb-2" role="alert">{local.alert}</div></Show>
-      <div data-register-body>{local.children}</div>
+      <div class={REGISTER_BODY_CLASS} data-register-body>{local.children}</div>
     </section>
   )
 }

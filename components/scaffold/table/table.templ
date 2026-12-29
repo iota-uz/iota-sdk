@@ -5,6 +5,7 @@
 package table
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -262,7 +263,7 @@ templ InfiniteScrollSpinner(cfg *TableConfig) {
 			</div>
 		</td>
 	</tr>
-	<tr id="infinite-scroll-error" class="hidden" data-infinite-error>
+	<tr id="infinite-scroll-error" class="hidden data-[visible]:table-row" data-infinite-error>
 		<td colspan={ fmt.Sprintf("%d", len(cfg.Columns)) } class="!p-0">
 			<div class="sticky left-0" x-data="emptyStateCentering">
 				<div class="flex flex-wrap items-center justify-center gap-3 px-4 py-4 text-sm" role="alert">
@@ -1206,7 +1207,9 @@ templ cellLink(href string, content templ.Component) {
 // search or filters", because the way out differs: add a record, or relax the
 // query.
 templ tableEmptyState(config *TableConfig, pageCtx types.PageContext, query url.Values) {
-	if hasActiveQuery(config, query) {
+	if config.Empty.Component != nil {
+		@config.Empty.Component
+	} else if hasActiveQuery(config, query) {
 		@base.TableEmptyState(base.TableEmptyStateProps{
 			Title:       pageCtx.T("Scaffold.Table.NothingFound"),
 			Description: pageCtx.T("Scaffold.Table.NothingFoundDescription"),
@@ -1214,8 +1217,8 @@ templ tableEmptyState(config *TableConfig, pageCtx types.PageContext, query url.
 		})
 	} else {
 		@base.TableEmptyState(base.TableEmptyStateProps{
-			Title:       pageCtx.T("Scaffold.Table.NoDataTitle"),
-			Description: pageCtx.T("Scaffold.Table.NoDataDescription"),
+			Title:       cmp.Or(config.Empty.Title, pageCtx.T("Scaffold.Table.NoDataTitle")),
+			Description: emptyDescription(config, pageCtx),
 			Class:       "h-full",
 		})
 	}

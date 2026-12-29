@@ -1,9 +1,9 @@
 {
-  "sdkCommit": "9bcc9af44d97e1fa7719a67ea8fd22616265b842",
+  "sdkCommit": "3e23f7ffdda4e82bff40fee7f88019a8e3eb7fb6",
   "releasePlaceholder": "0.0.0-iota-runtime-settings-release",
   "protocolVersion": "1.0.0",
-  "entry": "assets/runtimeSettings-BHzXghrg.js",
+  "entry": "assets/runtimeSettings-BRw84Txv.js",
   "styles": [
-    "assets/runtimeSettings-4MefWQHI.css"
+    "assets/runtimeSettings-z2Ao3qzV.css"
   ]
 }

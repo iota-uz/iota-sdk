@@ -6,6 +6,17 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/intl"
 )
 
+// registerBodyClass gives the register its fixed height: the rows scroll inside
+// it, under the sticky header, whatever the other table options are. A few rows
+// keep their height; only the empty state fills the panel. These are utilities,
+// not rules of iota.css, so a host with its own theme gets them from the scan of
+// the SDK templates. solid-ui RegisterPanel has the same list.
+const registerBodyClass = "flex min-h-0 flex-1 flex-col " +
+	"[&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:min-h-0 [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex-1 [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex-col " +
+	"[&_.table-scroll-wrap]:min-h-0 [&_.table-scroll-wrap]:flex-1 [&_.table-scroll-wrap>.overflow-x-auto]:h-full " +
+	"[&_tbody_td]:border-b [&_tbody_td]:border-b-subtle [&_.table-grid-no-horizontal_tbody_td]:border-b-transparent [&_.table-grid-no-vertical_:is(td,th)]:border-r-transparent " +
+	"[&>:not(.table-filler-rows)_table:not(:has([data-empty-state]))]:h-auto"
+
 // Register renders a register screen: one frame with the search over all free
 // width, the column settings, the export and add buttons, the filter chips, the
 // totals band and the table. The toolbar and the totals stay outside the swap
@@ -24,14 +35,8 @@ templ Register(props RegisterProps) {
 		<form
 			id={ props.formID() }
 			class="flex min-h-0 flex-1 flex-col"
-			hx-get={ cfg.DataURL }
-			hx-push-url={ cfg.ResolvedPushURL() }
-			hx-trigger={ cfg.ResolvedHxTrigger() }
-			hx-target={ "#" + props.contentID() }
-			hx-swap="innerHTML"
-			hx-indicator={ "#" + props.contentID() }
 			data-register
-			{ cfg.FormHxAttrs()... }
+			{ props.formAttrs()... }
 		>
 			if props.Hidden != nil {
 				@props.Hidden
@@ -69,6 +74,7 @@ templ registerToolbar(props RegisterProps) {
 				class="flex shrink-0 flex-wrap items-center gap-2 md:ml-auto"
 				hx-push-url="false"
 				hx-indicator="this"
+				hx-disinherit="hx-sync"
 				data-register-actions
 			>
 				for _, action := range cfg.Actions {
@@ -105,8 +111,14 @@ templ registerBody(props RegisterProps) {
 			@props.Alert
 		</div>
 	}
-	<div data-register-body>
-		@Table(props.Table)
+	<div class={ registerBodyClass } data-register-body>
+		if props.Body != nil {
+			<div class="min-h-0 flex-1 overflow-y-auto">
+				@props.Body
+			</div>
+		} else {
+			@Table(props.table())
+		}
 	</div>
 }
 
@@ -121,7 +133,7 @@ templ RegisterHTMX(props RegisterProps) {
 				@filter
 			}
 		case "sortable-table-container":
-			@Table(props.Table)
+			@Table(props.table())
 		default:
 			@Rows(props.Table)
 	}

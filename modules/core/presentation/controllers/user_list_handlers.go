@@ -12,6 +12,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/users"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/htmx"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
 )
 
@@ -119,6 +120,10 @@ func (c *UsersController) Users(
 		Now:      now,
 	}
 
-	cfg := users.BuildTableConfig(ctx, props, r)
-	templ.Handler(table.ContentHTMX(cfg), templ.WithStreaming()).ServeHTTP(w, r)
+	register := users.BuildRegister(ctx, props, r)
+	content := users.Index(register)
+	if htmx.IsHxRequest(r) {
+		content = table.RegisterHTMX(register)
+	}
+	templ.Handler(content, templ.WithStreaming()).ServeHTTP(w, r)
 }

@@ -3695,6 +3695,32 @@ document.addEventListener("htmx:configRequest", (event) => {
   if (table) applyTableSort(table, event.detail.parameters);
 });
 
+// New content of a register has a new scroll container. The columns stay where
+// they were; so do the rows when the content is only refreshed (a host event
+// after a save). Another search, filter or sort starts from the first row.
+const registerScroll = new WeakMap();
+const registerScroller = (form) => form.querySelector("[data-register-body] .table-scroll-wrap > [x-ref='sc']");
+const registerQueryEvents = new Set(["input", "change", "filter-changed", "date-range-selected", "submit"]);
+
+document.addEventListener("htmx:beforeSwap", (event) => {
+  const { target, xhr, requestConfig } = event.detail;
+  const form = target?.closest?.("form[data-register]");
+  const scroller = form && registerScroller(form);
+  if (!scroller || !target.contains(scroller)) return;
+  const newQuery = target.id === "sortable-table-container"
+    || registerQueryEvents.has(requestConfig?.triggeringEvent?.type);
+  registerScroll.set(xhr, { form, left: scroller.scrollLeft, top: newQuery ? 0 : scroller.scrollTop });
+});
+
+document.addEventListener("htmx:afterSettle", (event) => {
+  const { xhr } = event.detail;
+  const kept = xhr && registerScroll.get(xhr);
+  if (!kept) return;
+  registerScroll.delete(xhr);
+  const scroller = registerScroller(kept.form);
+  if (scroller) scroller.scrollTo({ left: kept.left, top: kept.top, behavior: "instant" });
+});
+
 // Infinite scroll: a failed request for the next rows shows the error row with
 // a retry (scaffold/table InfiniteScrollSpinner) and keeps the loaded rows.
 const infiniteScrollError = (row) =>

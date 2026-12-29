@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"strings"
 
 	"github.com/a-h/templ"
 
@@ -31,8 +32,19 @@ type RegisterProps struct {
 	// the filters. The next rows repeat the query of the page before them, so
 	// render the first page with the same values.
 	Hidden templ.Component
-	// Alert is shown above the table, for example a load error.
+	// Alert is shown above the table, for example a load error. It is announced
+	// to screen readers; use Body for a placeholder and WithEmptyState for the
+	// text of an empty list.
 	Alert templ.Component
+	// Body replaces the table, for example with a placeholder that loads a slow
+	// report: a hx-trigger="load" request for the content of the register,
+	// answered by RegisterHTMX without a Body.
+	Body templ.Component
+	// Attrs are added to the filter form and replace its attributes of the same
+	// name; hx-on handlers run after those of the register. For example,
+	// "hx-sync": "this:replace" lets a new search abort the one still running.
+	// The buttons and the totals of the register do not inherit hx-sync.
+	Attrs templ.Attributes
 	// FormID is the id of the filter form; by default "<table id>-form".
 	FormID string
 	Class  string
@@ -61,6 +73,35 @@ func (p RegisterProps) formID() string {
 		return p.FormID
 	}
 	return p.idPrefix() + "-form"
+}
+
+// table is the table without a settings gear of its own: the toolbar has one.
+func (p RegisterProps) table() *TableConfig {
+	cfg := *p.Table
+	cfg.settingsInToolbar = true
+	return &cfg
+}
+
+func (p RegisterProps) formAttrs() templ.Attributes {
+	content := "#" + p.contentID()
+	attrs := templ.Attributes{
+		"hx-get":       p.Table.DataURL,
+		"hx-push-url":  p.Table.ResolvedPushURL(),
+		"hx-trigger":   p.Table.ResolvedHxTrigger(),
+		"hx-target":    content,
+		"hx-swap":      "innerHTML",
+		"hx-indicator": content,
+	}
+	maps.Copy(attrs, p.Table.FormHxAttrs())
+	for name, value := range p.Attrs {
+		own, ownOK := attrs[name].(string)
+		added, addedOK := value.(string)
+		if ownOK && addedOK && strings.HasPrefix(name, "hx-on") {
+			value = own + ";" + added
+		}
+		attrs[name] = value
+	}
+	return attrs
 }
 
 func (p RegisterProps) contentID() string {

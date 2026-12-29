@@ -4,6 +4,11 @@
 // its standard input closes.
 //
 //	/?lang=ru&mode=background
+//	wide=1      a table wider than the panel, scrolled by the bar under its header
+//	bare=1      no search and no filters
+//	empty=1     an empty list with its own view
+//	deferred=1  a placeholder that loads the table
+//	/empty      an empty list with its own text
 package main
 
 import (
@@ -55,6 +60,9 @@ type policy struct {
 }
 
 func policies(query url.Values) []policy {
+	if query.Has("empty") {
+		return nil
+	}
 	search := strings.ToLower(query.Get("Search"))
 	active := strings.Contains(strings.Join(query[filterq.ParamName], " "), "active")
 	out := make([]policy, 0, total)
@@ -95,14 +103,17 @@ func (f *fixture) props(r *http.Request) sfui.RegisterProps {
 	filters := filterbuilder.Props{Registry: registry, Filters: registry.Decode(query), ShowResetAlways: true}
 	page := sfui.UsePageQuery(r)
 	found := policies(query)
+	if r.URL.Path == "/empty" {
+		found = nil
+	}
 	from := min((page-1)*perPage, len(found))
 	to := min(from+perPage, len(found))
 
-	cfg := sfui.NewTableConfig("Полисы", "/",
+	cfg := sfui.NewTableConfig("Полисы", r.URL.Path,
 		sfui.WithID("fixture-policies"),
 		sfui.WithSearchPlaceholder("Поиск по номеру, страхователю"),
 		sfui.WithSearchValue(sfui.UseSearchQuery(r)),
-		sfui.WithHead(sfui.TableHeadConfig{Sticky: true}),
+		sfui.WithHead(sfui.TableHeadConfig{Sticky: true, ScrollbarUnderHeader: query.Has("wide")}),
 		sfui.WithInfiniteScroll(to < len(found), page, perPage),
 		sfui.WithFilterBar(filterbuilder.Builder(filters), filterbuilder.BuilderOOB(filters)),
 		sfui.WithDeferredPanels(sfui.DeferredPanel{
@@ -116,13 +127,33 @@ func (f *fixture) props(r *http.Request) sfui.RegisterProps {
 		sfui.Column("status", "Статус", sfui.WithPriority(2)),
 		sfui.Column("premium", "Премия", sfui.WithMobileRole(sfui.MobileRoleAmount)),
 	)
+	extra := 0
+	if query.Has("wide") {
+		extra = 8
+	}
+	for i := range extra {
+		cfg.AddCols(sfui.Column(fmt.Sprintf("risk%d", i), fmt.Sprintf("Страховая сумма по риску %d", i+1), sfui.WithClass("min-w-60")))
+	}
 	for _, p := range found[from:to] {
-		cfg.AddRows(sfui.Row(
+		cells := []sfui.TableCell{
 			sfui.Cell(templ.Raw(p.number), p.number),
 			sfui.Cell(templ.Raw(p.client), p.client),
 			sfui.Cell(templ.Raw(p.status), p.status),
 			sfui.Cell(templ.Raw(strconv.Itoa(p.premium)+" UZS"), p.premium),
-		))
+		}
+		for i := range extra {
+			cells = append(cells, sfui.Cell(templ.Raw(strconv.Itoa(p.premium*(i+2))+" UZS"), nil))
+		}
+		cfg.AddRows(sfui.Row(cells...))
+	}
+	switch {
+	case r.URL.Path == "/empty":
+		sfui.WithEmptyState(sfui.EmptyState{Title: "Полисов пока нет", Description: "Оформите первый полис кнопкой «Добавить»"})(cfg)
+	case query.Has("empty"):
+		sfui.WithEmptyState(sfui.EmptyState{Component: templ.Raw(`<p data-own-empty class="p-6 text-center">Все полисы сверены</p>`)})(cfg)
+	}
+	if query.Has("bare") {
+		cfg.WithoutSearch, cfg.FilterBar, cfg.FiltersOOB = true, nil, nil
 	}
 	cfg.UpdateColumnsWithSorting(r)
 
@@ -137,7 +168,21 @@ func (f *fixture) props(r *http.Request) sfui.RegisterProps {
 	if background {
 		dialog.Background, dialog.URL, dialog.JobsURL = true, "/exports", "/exports"
 	}
-	return sfui.RegisterProps{
+	register := sfui.RegisterProps{
+		Attrs: templ.Attributes{
+			"hx-sync":    "this:replace",
+			"hx-trigger": cfg.ResolvedHxTrigger() + ", policies-changed from:body",
+		},
+		Hidden: templ.ComponentFunc(func(_ context.Context, w io.Writer) error {
+			for _, name := range []string{"wide", "bare", "empty"} {
+				if query.Has(name) {
+					if _, err := fmt.Fprintf(w, `<input type="hidden" name="%s" value="%s">`, name, templ.EscapeString(query.Get(name))); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}),
 		Table:  cfg,
 		Export: export.Dialog(dialog),
 		Add: sfui.AddButton(sfui.AddButtonProps{Items: []sfui.MenuItem{
@@ -146,10 +191,14 @@ func (f *fixture) props(r *http.Request) sfui.RegisterProps {
 		}}),
 		More: []sfui.MenuItem{{Label: "Импорт из файла", Icon: icons.UploadSimple(icons.Props{Size: "16"}), Attrs: templ.Attributes{"onclick": "document.title = 'import'"}}},
 	}
+	if query.Has("deferred") {
+		register.Body = templ.Raw(`<div class="p-6 text-center" data-deferred hx-get="/" hx-trigger="load delay:300ms" hx-push-url="false">Считаем отчёт…</div>`)
+	}
+	return register
 }
 
 func (f *fixture) index(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
+	if r.URL.Path != "/" && r.URL.Path != "/empty" {
 		http.NotFound(w, r)
 		return
 	}

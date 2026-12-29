@@ -1527,54 +1527,8 @@
  * in @layer utilities and wins over any layered rule regardless of specificity,
  * so the reveal must be unlayered to override it.
  */
-#infinite-scroll-spinner.htmx-request,
-[data-infinite-error][data-visible] {
+#infinite-scroll-spinner.htmx-request {
   display: table-row;
-}
-
-/*
- * A register panel (scaffold/table Register, solid-ui RegisterPanel) has a
- * fixed height: the rows scroll inside it, under the sticky header, whatever
- * the other table options are.
- */
-[data-register-body] {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 0%;
-  min-height: 0;
-}
-
-[data-register-body] :is(.table-filler-rows, #sortable-table-container, [data-scaffold-table]) {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 0%;
-  min-height: 0;
-}
-
-[data-register-body] .table-scroll-wrap {
-  flex: 1 1 0%;
-  min-height: 0;
-}
-
-[data-register-body] .table-scroll-wrap > div {
-  height: 100%;
-}
-
-[data-register-body] tbody td {
-  border-bottom: 1px solid oklch(var(--clr-border-subtle));
-}
-
-[data-register-body] .table-grid-no-horizontal tbody td {
-  border-bottom-color: transparent;
-}
-
-[data-register-body] .table-grid-no-vertical :is(td, th) {
-  border-right-color: transparent;
-}
-
-/* A few rows keep their height; only the empty state fills the panel. */
-[data-register-body] > :not(.table-filler-rows) table:not(:has([data-empty-state])) {
-  height: auto;
 }
 
 /*
