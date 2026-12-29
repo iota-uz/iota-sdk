@@ -100,20 +100,30 @@ type PermissionSetProps struct {
 templ PermissionSet(props PermissionSetProps) {
 	{{ setId := fmt.Sprintf("%s-set-%d", props.ResourceName, props.SetIndex) }}
 	{{ toggleId := fmt.Sprintf("toggle-%s", setId) }}
-	{{ label := tOrKey(props.PageContext, props.Set.Label) }}
+	if props.Set.Levels != nil {
+		@permissionLevels(props)
+	} else {
+		@permissionToggle(props, setId, toggleId, tOrKey(props.PageContext, props.Set.Label))
+	}
+}
+
+templ permissionToggle(props PermissionSetProps, setId string, toggleId string, label string) {
 	// For single permission sets, render a simple toggle
 	if len(props.Set.Permissions) == 1 {
-		<div class="border border-default bg-surface-100 rounded-md py-2 px-3">
+		<div class="border border-default bg-surface-100 rounded-md py-2 px-3" data-permission-set-label={ label }>
 			@input.Switch(&input.SwitchProps{
 				ID:           toggleId,
 				Label:        label,
 				LabelClasses: templ.Classes("flex-row-reverse justify-between w-full text-sm"),
 				Checked:      props.Set.Checked,
-				Attrs:        permissionAttrs(templ.Attributes{}, props.Form, props.InputName, props.Set.Permissions[0].ID),
+				Attrs:        permissionAttrs(templ.Attributes{
+					"data-permission-id": props.Set.Permissions[0].ID,
+				}, props.Form, props.InputName, props.Set.Permissions[0].ID),
 			})
 			if props.Set.Description != "" {
-				<p class="text-sm text-gray-600 mt-1">{ tOrKey(props.PageContext,props.Set.Description) }</p>
+				<p class="text-sm text-200 mt-1">{ tOrKey(props.PageContext,props.Set.Description) }</p>
 			}
+			@permissionLinks(props.PageContext, props.Set.Links)
 		</div>
 	} else {
 		// For multiple permissions, render with accordion
@@ -123,6 +133,7 @@ templ PermissionSet(props PermissionSetProps) {
 			x-init="init()"
 			@change="updateState()"
 			data-set-id={ setId }
+			data-permission-set-label={ label }
 		>
 			<div class="p-3">
 				<div class="flex items-center justify-between">
@@ -151,8 +162,9 @@ templ PermissionSet(props PermissionSetProps) {
 					</button>
 				</div>
 				if props.Set.Description != "" {
-					<p class="text-sm text-gray-600 mt-1">{ tOrKey(props.PageContext,props.Set.Description) }</p>
+					<p class="text-sm text-200 mt-1">{ tOrKey(props.PageContext,props.Set.Description) }</p>
 				}
+				@permissionLinks(props.PageContext, props.Set.Links)
 			</div>
 			<div
 				x-show="expanded"

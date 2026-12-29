@@ -1,0 +1,212 @@
+package roles
+
+import (
+	"fmt"
+	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/base/input"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
+	"github.com/iota-uz/iota-sdk/pkg/types"
+	"github.com/iota-uz/utils/random"
+	"net/url"
+	"strings"
+)
+
+// isExternal reports whether address leads outside the application.
+func isExternal(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && u.Host != ""
+}
+
+func permissionLabel(pageCtx types.PageContext, name string) string {
+	return tOrKey(pageCtx, "Permissions."+name)
+}
+
+func permissionLabels(pageCtx types.PageContext, names []string) string {
+	labels := make([]string, 0, len(names))
+	for _, name := range names {
+		labels = append(labels, permissionLabel(pageCtx, name))
+	}
+	return strings.Join(labels, ", ")
+}
+
+// permissionLinks lists the places a set opens. They stay outside the label
+// and button of the control, so following one never changes a permission, and
+// open in a new tab, so the unsaved form survives.
+templ permissionLinks(pageCtx types.PageContext, links []viewmodels.PermissionLink) {
+	if len(links) > 0 {
+		<ul class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm" data-test-id="permission-links">
+			for _, link := range links {
+				<li class="flex min-w-0 flex-wrap items-center gap-x-1.5">
+					<a
+						href={ templ.URL(link.URL) }
+						target="_blank"
+						rel="noopener noreferrer"
+						class="relative inline-flex min-w-0 items-center gap-1 rounded-sm py-1 text-blue underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+					>
+						<span class="min-w-0 break-words">{ tOrKey(pageCtx, link.Label) }</span>
+						if isExternal(link.URL) {
+							@icons.ArrowSquareOut(icons.Props{Size: "16", Class: "shrink-0", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							<span class="sr-only">{ pageCtx.T("Roles.Access.OpensExternal") }</span>
+						} else {
+							<span class="sr-only">{ pageCtx.T("Roles.Access.OpensInNewTab") }</span>
+						}
+					</a>
+					if link.Hint != "" {
+						<span class="text-300">{ tOrKey(pageCtx, link.Hint) }</span>
+					}
+				</li>
+			}
+		</ul>
+	}
+}
+
+// keptPermissions names the permissions of the role this form cannot change.
+templ keptPermissions(pageCtx types.PageContext, names []string) {
+	<div role="note" class="rounded-lg border border-default bg-surface-300 p-4 text-sm text-200" data-test-id="role-kept-permissions">
+		<p class="text-100">{ pageCtx.T("Roles.Access.Kept") }</p>
+		<p class="mt-1 break-words">{ permissionLabels(pageCtx, names) }</p>
+	</div>
+}
+
+type levelOption struct {
+	value     string
+	label     string
+	available bool
+}
+
+func levelOptions(pageCtx types.PageContext, levels *viewmodels.PermissionLevels) []levelOption {
+	return []levelOption{
+		{viewmodels.AccessNone, pageCtx.T("Roles.Access.None"), true},
+		{viewmodels.AccessView, pageCtx.T("Roles.Access.View"), levels.CanView},
+		{viewmodels.AccessManage, pageCtx.T("Roles.Access.Manage"), levels.CanManage},
+	}
+}
+
+func levelsData(levels *viewmodels.PermissionLevels) string {
+	return fmt.Sprintf("createPermissionLevelData(%s)", toJSON(map[string]any{
+		"level":     levels.State,
+		"granted":   levels.Granted,
+		"canView":   levels.CanView,
+		"canManage": levels.CanManage,
+	}))
+}
+
+// permissionLevels is the None / View / Manage choice of a section. Only the
+// permission switches are submitted: the radios belong to no form and just set
+// the switches, so saving an untouched role sends exactly what it holds.
+templ permissionLevels(props PermissionSetProps) {
+	{{
+		pageCtx := props.PageContext
+		levels := props.Set.Levels
+		id := "access-" + random.String(12, random.LowerCharSet)
+		label := ResourceLabel(pageCtx, props.ResourceName)
+		if props.Set.Label != "" {
+			label = tOrKey(pageCtx, props.Set.Label)
+		}
+	}}
+	<div
+		class="relative rounded-md border border-default bg-surface-100 p-3"
+		x-data={ levelsData(levels) }
+		@change.window="onChange($event)"
+		data-permission-set-label={ label }
+		data-test-id={ fmt.Sprintf("access-level-%s", props.Set.Key) }
+	>
+		<div class="flex flex-col gap-2 md:flex-row md:items-start md:justify-between md:gap-4">
+			<div class="min-w-0">
+				<div class="flex flex-wrap items-center gap-2">
+					<span id={ id } class="text-sm font-medium text-100">{ label }</span>
+					<span
+						id={ id + "-partial" }
+						class="rounded-full border border-warning px-2 py-0.5 text-xs text-yellow"
+						x-show={ fmt.Sprintf("level === '%s'", viewmodels.AccessPartial) }
+						if levels.State != viewmodels.AccessPartial {
+							style="display: none"
+						}
+						data-test-id="access-partial"
+					>
+						{ pageCtx.T("Roles.Access.Partial") }
+					</span>
+				</div>
+				if props.Set.Description != "" {
+					<p class="mt-1 text-sm text-200">{ tOrKey(pageCtx, props.Set.Description) }</p>
+				}
+				@permissionLinks(pageCtx, props.Set.Links)
+			</div>
+			<div
+				role="radiogroup"
+				aria-labelledby={ id }
+				aria-describedby={ fmt.Sprintf("%s-partial %s-others", id, id) }
+				class="grid w-full shrink-0 grid-cols-3 gap-0.5 rounded-lg border border-default bg-surface-300 p-0.5 md:w-80"
+			>
+				for _, option := range levelOptions(pageCtx, levels) {
+					<label class="relative block">
+						<input
+							type="radio"
+							form={ id + "-none" }
+							name={ id + "-level" }
+							value={ option.value }
+							class="peer absolute inset-0 m-0 h-full w-full cursor-pointer appearance-none disabled:cursor-not-allowed"
+							checked?={ levels.State == option.value }
+							disabled?={ !option.available }
+							data-access-level
+							@change="choose($el.value)"
+						/>
+						<span class="pointer-events-none relative flex min-h-10 items-center justify-center rounded-md px-2 text-center text-sm text-200 peer-checked:bg-brand-600 peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-brand-500 peer-disabled:opacity-50 md:min-h-8">
+							{ option.label }
+						</span>
+					</label>
+				}
+			</div>
+		</div>
+		<p id={ id + "-others" } role="status" class="text-sm text-200" data-test-id="access-other-sets">
+			<span x-show="otherSets" style="display: none" class="mt-2 block">
+				{ pageCtx.T("Roles.Access.OtherSets") }
+				<span x-text="otherSets"></span>
+			</span>
+		</p>
+		<details class="group mt-2">
+			<summary class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm py-1 text-sm text-200 hover:text-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 [&::-webkit-details-marker]:hidden">
+				@icons.CaretDown(icons.Props{Size: "16", Class: "transition-transform group-open:rotate-180", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				<span>{ pageCtx.T("Roles.Access.Composition") }</span>
+				<span class="tabular-nums"><span x-text="granted">{ fmt.Sprint(levels.Granted) }</span>/{ fmt.Sprint(levels.Total) }</span>
+				<span class="sr-only">{ label }</span>
+			</summary>
+			<div class="mt-2 space-y-4 border-t border-default pt-3">
+				@levelPermissions(props, id, viewmodels.AccessView, levels.View)
+				@levelPermissions(props, id, viewmodels.AccessManage, levels.Manage)
+				if levels.Hidden() > 0 {
+					<p class="text-sm text-200" data-test-id="access-hidden">
+						{ pageCtx.T("Roles.Access.Hidden", map[string]interface{}{"Count": levels.Hidden()}) }
+					</p>
+				}
+			</div>
+		</details>
+	</div>
+}
+
+templ levelPermissions(props PermissionSetProps, id string, value string, level viewmodels.PermissionLevel) {
+	if len(level.Permissions) > 0 {
+		<div class="space-y-2">
+			<div>
+				<p class="text-sm font-medium text-100">{ tOrKey(props.PageContext, level.Label) }</p>
+				if level.Description != "" {
+					<p class="text-sm text-200">{ tOrKey(props.PageContext, level.Description) }</p>
+				}
+			</div>
+			for _, perm := range level.Permissions {
+				<div class="pl-4">
+					@input.Switch(&input.SwitchProps{
+						ID:           fmt.Sprintf("%s-perm-%s", id, perm.ID),
+						Label:        permissionLabel(props.PageContext, perm.Name),
+						LabelClasses: templ.Classes("flex-row-reverse justify-between w-full text-sm"),
+						Checked:      perm.Checked,
+						Attrs: permissionAttrs(templ.Attributes{
+							"data-permission-id":    perm.ID,
+							"data-permission-level": value,
+						}, props.Form, props.InputName, perm.ID),
+					})
+				</div>
+			}
+		</div>
+	}
+}

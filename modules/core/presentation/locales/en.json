@@ -1198,6 +1198,18 @@
     "session": "Sessions"
   },
   "Roles": {
+    "Access": {
+      "None": "None",
+      "View": "View",
+      "Manage": "Manage",
+      "Partial": "Partial access",
+      "Composition": "Permissions",
+      "OpensInNewTab": "(opens in a new tab)",
+      "OpensExternal": "(external site, opens in a new tab)",
+      "Kept": "This role also holds permissions that are not on this page. Saving keeps them:",
+      "OtherSets": "Some of these permissions are also granted by:",
+      "Hidden": "Permissions of this section you cannot grant: {{.Count}}. You do not have them yourself."
+    },
     "Meta": {
       "List": {
         "Title": "Roles"

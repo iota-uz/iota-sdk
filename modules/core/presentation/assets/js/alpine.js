@@ -2062,6 +2062,113 @@ function createPermissionSetData(allChecked, someChecked, permissionIds, setId) 
 }
 
 /**
+ * None / View / Manage choice of one section in the role editor.
+ *
+ * One permission may belong to several sets, and the server grants it when any
+ * of its checkboxes is checked. So the shown state is computed over all copies
+ * in the form. Lowering a level also clears the copies in other sets, except in
+ * a set or level that is granted in full: that one keeps the permission, and
+ * the section names it.
+ */
+function createPermissionLevelData({ level, granted, canView, canManage }) {
+  const MAX_NAMES = 3;
+  const setOf = (input) => input.closest('[data-permission-set-label]');
+  const inputsIn = (el) => Array.from(el.querySelectorAll('input[data-permission-id]'));
+  const allChecked = (inputs) => inputs.length > 0 && inputs.every((input) => input.checked);
+
+  // Whether the set that contains input is granted in full and so needs it.
+  const isHeld = (input) => {
+    const inputs = inputsIn(setOf(input));
+    if (allChecked(inputs)) return true;
+    return input.dataset.permissionLevel === 'view'
+      && allChecked(inputs.filter((other) => other.dataset.permissionLevel === 'view'));
+  };
+
+  return {
+    level,
+    granted,
+    otherSets: '',
+
+    form() {
+      return this.$root.closest('form') || document;
+    },
+
+    choose(next) {
+      const own = inputsIn(this.$root);
+      const wanted = (input) => next === 'manage'
+        || (next === 'view' && input.dataset.permissionLevel === 'view');
+      own.forEach((input) => { input.checked = wanted(input); });
+      this.release(own.filter((input) => !input.checked));
+    },
+
+    // Clears the other copies of the given unchecked permissions.
+    release(inputs) {
+      const ids = new Set(inputs.map((input) => input.dataset.permissionId));
+      if (ids.size === 0) return;
+      const own = setOf(this.$root);
+      const changedSets = new Set();
+      inputsIn(this.form())
+        .filter((copy) => copy.checked && ids.has(copy.dataset.permissionId) && setOf(copy) !== own && !isHeld(copy))
+        .forEach((copy) => {
+          copy.checked = false;
+          changedSets.add(setOf(copy));
+        });
+      changedSets.forEach((set) => set.dispatchEvent(new Event('change', { bubbles: true })));
+    },
+
+    // Runs for every change in the form.
+    onChange(event) {
+      const input = event.target;
+      if (input.matches?.('input[data-permission-id]') && !input.checked) {
+        if (this.$root.contains(input)) {
+          this.release([input]);
+        } else if (!input.dataset.permissionLevel) {
+          inputsIn(this.$root)
+            .filter((copy) => copy.dataset.permissionId === input.dataset.permissionId && copy.checked && !isHeld(copy))
+            .forEach((copy) => { copy.checked = false; });
+        }
+      }
+      this.refresh();
+    },
+
+    refresh() {
+      const own = inputsIn(this.$root);
+      const ids = new Set(own.map((input) => input.dataset.permissionId));
+      const grantedBy = new Map();
+      inputsIn(this.form()).forEach((input) => {
+        const id = input.dataset.permissionId;
+        if (!input.checked || !ids.has(id)) return;
+        if (!grantedBy.has(id)) grantedBy.set(id, new Set());
+        grantedBy.get(id).add(setOf(input));
+      });
+
+      const isGranted = (input) => grantedBy.has(input.dataset.permissionId);
+      const view = own.filter((input) => input.dataset.permissionLevel === 'view');
+      const extra = own.filter((input) => input.dataset.permissionLevel === 'manage');
+      const viewGranted = canView && view.every(isGranted);
+
+      this.granted = own.filter(isGranted).length;
+      if (this.granted === 0) this.level = 'none';
+      else if (viewGranted && canManage && extra.every(isGranted)) this.level = 'manage';
+      else if (viewGranted && !extra.some(isGranted)) this.level = 'view';
+      else this.level = 'partial';
+
+      this.$root.querySelectorAll('input[data-access-level]').forEach((radio) => {
+        radio.checked = radio.value === this.level;
+      });
+
+      const names = new Set();
+      own.filter((input) => !input.checked && isGranted(input)).forEach((input) => {
+        grantedBy.get(input.dataset.permissionId).forEach((set) => names.add(set.dataset.permissionSetLabel));
+      });
+      const list = Array.from(names, (name) => `«${name}»`);
+      this.otherSets = list.slice(0, MAX_NAMES).join(', ')
+        + (list.length > MAX_NAMES ? ` +${list.length - MAX_NAMES}` : '');
+    }
+  };
+}
+
+/**
  * Creates Alpine.js data for managing an entire resource group (contains multiple permission sets)
  * Handles the resource-level "select all" functionality
  */
@@ -3506,6 +3613,7 @@ Alpine.data("moneyInput", moneyInput);
 Alpine.data("dateRangeButtons", dateRangeButtons);
 Alpine.data("createPermissionFormData", createPermissionFormData);
 Alpine.data("createPermissionSetData", createPermissionSetData);
+Alpine.data("createPermissionLevelData", createPermissionLevelData);
 Alpine.data("fillerRows", fillerRows);
 Alpine.data("tableConfig", tableConfig);
 Alpine.data("cellTruncate", cellTruncate);

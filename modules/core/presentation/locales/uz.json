@@ -1198,6 +1198,18 @@
     "session": "Seanslar"
   },
   "Roles": {
+    "Access": {
+      "None": "Yo‘q",
+      "View": "Ko‘rish",
+      "Manage": "Boshqarish",
+      "Partial": "Qisman ruxsat",
+      "Composition": "Huquqlar tarkibi",
+      "OpensInNewTab": "(yangi oynada ochiladi)",
+      "OpensExternal": "(tashqi sayt, yangi oynada ochiladi)",
+      "Kept": "Bu rolda ushbu sahifada ko‘rsatilmagan huquqlar ham bor. Saqlashda ular o‘zgarmaydi:",
+      "OtherSets": "Bu huquqlarning bir qismini boshqa to‘plamlar ham beradi:",
+      "Hidden": "Bu bo‘limda siz bera olmaydigan huquqlar soni: {{.Count}}. Ular sizning o‘zingizda ham yo‘q."
+    },
     "Meta": {
       "List": {
         "Title": "Rollar"

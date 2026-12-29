@@ -1202,6 +1202,18 @@
     "session": "会话"
   },
   "Roles": {
+    "Access": {
+      "None": "无",
+      "View": "查看",
+      "Manage": "管理",
+      "Partial": "部分权限",
+      "Composition": "权限明细",
+      "OpensInNewTab": "（在新标签页中打开）",
+      "OpensExternal": "（外部网站，在新标签页中打开）",
+      "Kept": "该角色还拥有本页未列出的权限，保存时将保留：",
+      "OtherSets": "其中部分权限也由以下权限集授予：",
+      "Hidden": "本部分中您无法授予的权限数：{{.Count}}。您自己没有这些权限。"
+    },
     "Meta": {
       "List": {
         "Title": "角色"

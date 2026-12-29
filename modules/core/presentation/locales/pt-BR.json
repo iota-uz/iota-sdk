@@ -1201,6 +1201,18 @@
     "session": "Sessões"
   },
   "Roles": {
+    "Access": {
+      "None": "Nenhum",
+      "View": "Visualizar",
+      "Manage": "Gerenciar",
+      "Partial": "Acesso parcial",
+      "Composition": "Permissões",
+      "OpensInNewTab": "(abre em uma nova guia)",
+      "OpensExternal": "(site externo, abre em uma nova guia)",
+      "Kept": "Esta função também tem permissões que não estão nesta página. Elas serão mantidas ao salvar:",
+      "OtherSets": "Algumas dessas permissões também são concedidas por:",
+      "Hidden": "Permissões desta seção que você não pode conceder: {{.Count}}. Você também não as possui."
+    },
     "Meta": {
       "List": {
         "Title": "Papéis"
