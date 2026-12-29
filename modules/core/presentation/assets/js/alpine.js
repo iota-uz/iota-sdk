@@ -1781,6 +1781,47 @@ let kanban = () => ({
   },
   changeCard(card) {
     this.card = card;
+  },
+  // Where the dragged item came from, so a refused move can be undone.
+  grab(event) {
+    event.item.__kanbanOrigin = { container: event.from, next: event.item.nextElementSibling };
+  },
+  drop(event) {
+    const item = event.item;
+    const origin = item.__kanbanOrigin;
+    delete item.__kanbanOrigin;
+    return () => {
+      if (!origin || !origin.container.isConnected) return;
+      const ref = origin.next && origin.next.parentNode === origin.container ? origin.next : null;
+      origin.container.insertBefore(item, ref);
+    };
+  },
+  // commit posts a move; the trigger element undoes it when the server refuses.
+  commit(trigger, name, undo) {
+    this.$nextTick(() => {
+      const el = document.querySelector(trigger);
+      if (!el) return;
+      el.__kanbanUndo = undo;
+      htmx.trigger(el, name);
+    });
+  },
+  // A request keeps its own undo: a later move must not be undone in its place.
+  sent(event) {
+    event.detail.xhr.__kanbanUndo = event.currentTarget.__kanbanUndo;
+  },
+  // The reason is shown by the global HTMX error toast.
+  refused(event) {
+    const xhr = event.detail.xhr;
+    const undo = xhr && xhr.__kanbanUndo;
+    if (!undo) return;
+    delete xhr.__kanbanUndo;
+    undo();
+  },
+  // A check before the move failed. A string is a reason written for the user.
+  checkFailed(undo, reason) {
+    undo();
+    if (typeof reason !== 'string') console.error(reason);
+    htmxErrorToast.saveFailed(typeof reason === 'string' ? reason : '');
   }
 })
 
@@ -3527,13 +3568,16 @@ const htmxErrorToast = (() => {
   };
 
   return {
+    saveFailed: (message) => notify(text("errorSaveFailed", "Could not save changes"), message),
     responseError(event) {
       const status = event.detail && event.detail.xhr ? event.detail.xhr.status : 0;
       if (event.defaultPrevented || optedOut(event, status >= 500)) return;
       const title = isRead(event)
         ? text("errorLoadFailed", "Could not load data")
         : text("errorSaveFailed", "Could not save changes");
-      notify(title, plainMessage(event.detail.xhr));
+      // The SDK 403 answer is a page; its reason is worth repeating.
+      const reason = plainMessage(event.detail.xhr) || (status === 403 ? text("errorForbidden", "") : "");
+      notify(title, reason);
     },
     sendError(event) {
       if (event.defaultPrevented || optedOut(event, true)) return;
@@ -3548,6 +3592,67 @@ const htmxErrorToast = (() => {
 document.addEventListener("htmx:responseError", htmxErrorToast.responseError);
 document.addEventListener("htmx:sendError", htmxErrorToast.sendError);
 document.addEventListener("htmx:timeout", htmxErrorToast.sendError);
+
+// A modal <dialog> is in the top layer and makes the rest of the page inert, so
+// a toast outside it is covered and cannot be clicked. While a modal is open the
+// toast region lives inside it, as a popover above its content, and it returns
+// to its own place when the modal closes or is removed.
+const toastRegionPlacement = (() => {
+  let home = null;
+  // The browser's own popover styles the region classes do not set.
+  const popoverReset = { left: "auto", background: "none", color: "inherit", overflow: "visible" };
+
+  const region = () => document.querySelector("[data-toast-container]");
+
+  const topModal = () => {
+    const modals = [...document.querySelectorAll("dialog:modal")];
+    const focused = document.activeElement && document.activeElement.closest("dialog:modal");
+    return focused || modals[modals.length - 1] || null;
+  };
+
+  const place = (host) => {
+    const el = region();
+    if (!el || !el.showPopover) return;
+    if (!host) {
+      if (!home) return;
+      if (el.matches(":popover-open")) el.hidePopover();
+      el.removeAttribute("popover");
+      Object.keys(popoverReset).forEach((name) => { el.style[name] = ""; });
+      home.append(el);
+      home = null;
+      return;
+    }
+    home ||= el.parentElement;
+    if (el.parentElement !== host) {
+      if (el.matches(":popover-open")) el.hidePopover();
+      host.append(el);
+    }
+    el.setAttribute("popover", "manual");
+    Object.assign(el.style, popoverReset);
+    if (!el.matches(":popover-open")) el.showPopover();
+  };
+
+  return {
+    update: () => place(topModal()),
+    // The element is about to be removed with the region inside it.
+    leaving: (removed) => {
+      const el = region();
+      if (home && el && removed !== el && removed.contains(el)) place(null);
+    },
+  };
+})();
+
+window.addEventListener("notify", toastRegionPlacement.update);
+// A modal opened over a visible toast, and one closed under it.
+document.addEventListener("toggle", (event) => {
+  if (event.target.nodeName === "DIALOG") toastRegionPlacement.update();
+}, true);
+document.addEventListener("close", (event) => {
+  if (event.target.nodeName === "DIALOG") toastRegionPlacement.update();
+}, true);
+document.addEventListener("htmx:beforeCleanupElement", (event) => {
+  toastRegionPlacement.leaving(event.target);
+});
 
 // The SDK 403 screen (X-Iota-Access-Denied: page | fragment) replaces what a
 // GET (boosted navigation or a region) targeted, so the user sees the reason

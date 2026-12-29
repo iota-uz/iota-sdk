@@ -847,11 +847,11 @@ func (s *Service) Attention(ctx context.Context, a engine.Actor) ([]AttentionIte
 }
 
 // ownerCanManage reports whether the owner is an active user who manages notification rules or authors
-// automations, with the owner's name.
+// automations, with the owner's name. An employee (staff) and a service account (system) may own a graph.
 func (s *Service) ownerCanManage(ctx context.Context, tenant uuid.UUID, owner int64) (string, bool, error) {
 	var name string
 	var active bool
-	err := s.cfg.DB.QueryRow(ctx, `SELECT trim(first_name || ' ' || last_name), type = 'user' AND NOT is_blocked AND status = 'active'
+	err := s.cfg.DB.QueryRow(ctx, `SELECT trim(first_name || ' ' || last_name), type IN ('user', 'staff', 'system') AND NOT is_blocked AND status = 'active'
 		FROM users WHERE tenant_id = $1 AND id = $2`, tenant, owner).Scan(&name, &active)
 	if err != nil {
 		if errors.Is(err, errNoRows) {

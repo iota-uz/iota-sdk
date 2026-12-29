@@ -121,7 +121,7 @@ func Content[C Card](cfg *Config[C]) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "\" hx-trigger=\"columnChanged\" hx-swap=\"none\" hx-push-url=\"false\" hx-include=\"this\"><input type=\"hidden\" name=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "\" hx-trigger=\"columnChanged\" hx-swap=\"none\" @htmx:before-request=\"sent($event)\" @htmx:response-error=\"refused($event)\" @htmx:send-error=\"refused($event)\" @htmx:timeout=\"refused($event)\" hx-push-url=\"false\" hx-include=\"this\"><input type=\"hidden\" name=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -225,7 +225,7 @@ func Content[C Card](cfg *Config[C]) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\" hx-trigger=\"cardChanged\" hx-swap=\"none\" hx-push-url=\"false\" hx-include=\"this\"><input type=\"hidden\" name=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\" hx-trigger=\"cardChanged\" hx-swap=\"none\" @htmx:before-request=\"sent($event)\" @htmx:response-error=\"refused($event)\" @htmx:send-error=\"refused($event)\" @htmx:timeout=\"refused($event)\" hx-push-url=\"false\" hx-include=\"this\"><input type=\"hidden\" name=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
