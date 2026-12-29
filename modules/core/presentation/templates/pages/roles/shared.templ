@@ -116,7 +116,7 @@ templ permissionToggle(props PermissionSetProps, setId string, toggleId string, 
 				Label:        label,
 				LabelClasses: templ.Classes("flex-row-reverse justify-between w-full text-sm"),
 				Checked:      props.Set.Checked,
-				Attrs:        permissionAttrs(templ.Attributes{
+				Attrs: permissionAttrs(templ.Attributes{
 					"data-permission-id": props.Set.Permissions[0].ID,
 				}, props.Form, props.InputName, props.Set.Permissions[0].ID),
 			})
