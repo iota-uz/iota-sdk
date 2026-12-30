@@ -519,7 +519,7 @@ func (s *UserService) UnblockUser(ctx context.Context, userID uint) (user.User, 
 
 		// Validate is blocked
 		if !u.IsBlocked() {
-			return errors.New("user is not blocked")
+			return serrors.NewFailedPrecondition("user is not blocked")
 		}
 
 		before := u

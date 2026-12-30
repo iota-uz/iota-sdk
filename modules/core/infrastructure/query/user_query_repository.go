@@ -294,7 +294,7 @@ func (r *pgUserQueryRepository) FindUserByID(ctx context.Context, userID int) (*
 	row := tx.QueryRow(ctx, selectUserByIDSQL, userID, tenantID)
 	dbUser, err := r.scanUser(row)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to find user by id")
+		return nil, serrors.FromDB(serrors.Op("UserQueryRepository.FindUserByID"), err)
 	}
 
 	return r.loadUserWithRelations(ctx, dbUser)

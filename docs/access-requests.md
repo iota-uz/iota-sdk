@@ -198,6 +198,9 @@ Guard an action; the children render only when the user holds the permission:
   `hx-delete`, boosted forms, ...) keeps the page and the toast. A request
   without a layout head in its context (a bare handler, as in a unit test)
   gets the screen without the layout instead of a panic.
+- The page shares its layout with the 404 page: an illustration, the reason, and
+  **Go back** beside the main button. The main button is **Request access** when
+  the host offers a request, otherwise **Home**.
 - `controllers.RenderForbidden(w, r)` and `error_pages.Forbidden()` keep working;
   `accessrequest.WithDenied(ctx, target)` names the denied operation for them.
 - Route-level permission checks (`AuthPolicy`) name the missing route

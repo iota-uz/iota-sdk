@@ -625,10 +625,7 @@ func (p *PrivilegeGrantPolicy) CanManageUser(actor user.User, target user.User) 
 }
 
 func (p *PrivilegeGrantPolicy) CanManageUserProjection(actor user.User, targetID uint, targetTenantID uuid.UUID, targetType user.Type, targetPermissions []permission.Permission) bool {
-	if actor == nil || actor.ID() == targetID || targetType == user.TypeSystem {
-		return false
-	}
-	return actor.TenantID() == targetTenantID && Dominates(user.EffectivePermissions(actor), targetPermissions)
+	return p.ExplainUserProjectionDenial(actor, targetID, targetTenantID, targetType, targetPermissions) == nil
 }
 
 func (p *PrivilegeGrantPolicy) CanManageRole(actor user.User, target role.Role) bool {

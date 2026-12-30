@@ -102,7 +102,9 @@ func (c *UsersController) Users(
 			userViewModel.CanDelete = false
 			continue
 		}
-		canManage := policy.CanManageUser(actor, target)
+		denial := policy.ExplainUserDenial(actor, target)
+		canManage := denial == nil
+		userViewModel.EditDenial = userEditDenial(denial)
 		userViewModel.CanUpdate = userViewModel.CanUpdate && canManage
 		userViewModel.CanDelete = userViewModel.CanDelete && canManage
 	}

@@ -683,7 +683,7 @@ const ownersPageSize = 50
 func (s *Service) ownersPage(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, after int64) ([]candidate, int64, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT u.id, u.ui_language FROM users u
-		WHERE u.tenant_id = $1 AND u.type = 'user' AND NOT u.is_blocked AND u.status = 'active'
+		WHERE u.tenant_id = $1 AND u.type IN ('user', 'staff') AND NOT u.is_blocked AND u.status = 'active'
 		  AND EXISTS (SELECT 1 FROM permissions p WHERE p.name = $2 AND (
 		    EXISTS (SELECT 1 FROM user_permissions up WHERE up.user_id = u.id AND up.permission_id = p.id)
 		    OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id WHERE ur.user_id = u.id AND rp.permission_id = p.id)

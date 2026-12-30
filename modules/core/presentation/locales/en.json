@@ -532,7 +532,10 @@
     "NotFound": {
       "Title": "404",
       "Message": "Page not found",
-      "Home": "Home"
+      "Home": "Home",
+      "GoBack": "Go back",
+      "Eyebrow": "Error 404",
+      "Reason": "It may have been deleted, or the link is out of date."
     },
     "Forbidden": {
       "Title": "403",
@@ -543,9 +546,8 @@
       "Eyebrow": "Error 403",
       "Heading": "You don't have access to this page",
       "FragmentHeading": "You don't have access to this section",
-      "Reason": "Your account lacks the permission this action needs, so its content is hidden.",
-      "RequestTitle": "You can request access",
-      "RequestHint": "Your request goes to the people who can grant this permission. Its status appears here.",
+      "Reason": "Your account lacks the permission needed to open it.",
+      "RequestHint": "Your request goes to the people who can grant this permission.",
       "NoRequestHint": "If you need this access for your work, contact your administrator."
     }
   },
@@ -1109,6 +1111,12 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "Create departments",
+      "Read": "View departments",
+      "Update": "Update departments",
+      "Delete": "Delete departments"
+    },
     "Extensions": {
       "Read": "View extensions",
       "Author": "Edit extension drafts",
@@ -1132,12 +1140,14 @@
       "UpdateBlockStatus": "Block/unblock users"
     },
     "Role": {
+      "AssignSystem": "Assign system roles",
       "Create": "Create roles",
       "Read": "View roles",
       "Update": "Update roles",
       "Delete": "Delete roles"
     },
     "Group": {
+      "AssignSystem": "Assign system groups",
       "Create": "Create groups",
       "Read": "View groups",
       "Update": "Update groups",
@@ -1222,6 +1232,18 @@
     "session": "Sessions"
   },
   "Roles": {
+    "Access": {
+      "None": "None",
+      "View": "View",
+      "Manage": "Manage",
+      "Partial": "Partial access",
+      "Composition": "Permissions",
+      "OpensInNewTab": "(opens in a new tab)",
+      "OpensExternal": "(external site, opens in a new tab)",
+      "Kept": "This role also holds permissions that are not on this page. Saving keeps them:",
+      "OtherSets": "Some of these permissions are also granted by:",
+      "Hidden": "Permissions of this section you cannot grant: {{.Count}}. You do not have them yourself."
+    },
     "Meta": {
       "List": {
         "Title": "Roles"
@@ -1467,6 +1489,14 @@
   "System": "System",
   "UpdatedAt": "Updated at",
   "Users": {
+		"EditDenial": {
+		"Title": "Editing is not available",
+		"Self": "This is your own account. Change it in your account settings.",
+		"System": "This is a system account. It cannot be changed.",
+		"Unavailable": "You cannot manage this user.",
+		"Missing": "This user holds permissions you do not have:",
+		"More": "{{.Count}} more"
+		},
 		"PendingOnboarding": {
 			"Notice": "The user has not finished onboarding yet: access opens after they set their own password."
 		},

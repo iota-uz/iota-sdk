@@ -84,3 +84,41 @@ func TestNotificationRecipientDirectory_ScopesAndPages(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, []uint{first, second, percent, outsider}, ids(everyone))
 }
+
+// Employees (type staff) receive notifications like accounts not classified
+// yet; system accounts and types the SDK does not know do not.
+func TestNotificationRecipients_IncludeStaff(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t)
+	tx, err := composables.UseTx(f.Ctx)
+	require.NoError(t, err)
+	tenant, err := composables.UseTenantID(f.Ctx)
+	require.NoError(t, err)
+	// A host that stores more types widens the constraint itself.
+	_, err = tx.Exec(f.Ctx, `ALTER TABLE users DROP CONSTRAINT IF EXISTS users_type_check`)
+	require.NoError(t, err)
+	seed := func(kind string) uint {
+		var id uint
+		require.NoError(t, tx.QueryRow(f.Ctx, `INSERT INTO users(first_name,last_name,email,ui_language,tenant_id,type,status,is_blocked) VALUES($1,'Kindred',$2,'en',$3,$1,'active',false) RETURNING id`, kind, kind+uuid.NewString()+"@example.test", tenant).Scan(&id))
+		return id
+	}
+	person, staff, system, client := seed("user"), seed("staff"), seed("system"), seed("client")
+
+	found, err := persistence.NewNotificationRecipientDirectory().Search(f.Ctx, notifications.RecipientQuery{Search: "Kindred", Limit: 50})
+	require.NoError(t, err)
+	ids := make([]uint, 0, len(found))
+	for _, recipient := range found {
+		ids = append(ids, recipient.ID)
+	}
+	require.ElementsMatch(t, []uint{person, staff}, ids)
+
+	audience, ok := persistence.NewNotificationAudienceRepository().(notifications.AudienceUsers)
+	require.True(t, ok)
+	states, err := audience.UserStates(f.Ctx, []uint{person, staff, system, client})
+	require.NoError(t, err)
+	active := map[uint]bool{}
+	for _, state := range states {
+		active[state.ID] = state.Active
+	}
+	require.Equal(t, map[uint]bool{person: true, staff: true, system: false, client: false}, active)
+}
