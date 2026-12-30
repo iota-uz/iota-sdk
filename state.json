@@ -728,10 +728,10 @@
   ],
   "candidate": {
     "version": "0.80.0",
-    "source": "b032b5ca69f55e4a4831a758c86724dc14ac1c50",
-    "sha": "f665a6899c71d5a6ab27d230931a5eb4a1539360",
-    "phase": "failed",
-    "run_id": "52655670880"
+    "source": "6ddec34284cc0c50fa226ad04ca064403a9f6118",
+    "sha": "0528e9fc62f4936ae0fde55fbf0d1291063b18c2",
+    "phase": "testing",
+    "run_id": "52664043078"
   },
   "ready": {
     "version": "0.79.0",
