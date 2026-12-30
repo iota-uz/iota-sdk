@@ -142,6 +142,8 @@ test('first HTMX swap loads SDK behavior without authorizing injected handlers o
 	expect(fragmentNonce).not.toBe(documentNonce);
 	expect(await fragment.text()).toContain(`nonce="${fragmentNonce}"`);
 	await expect.poll(() => page.evaluate(() => '__upload' in window)).toBe(true);
+	// The script runs on insertion; htmx binds the inserted input when it settles.
+	await expect(page.locator('#fragment .htmx-added')).toHaveCount(0);
 
 	await dropFile(page, 'swapped-file', 'large.txt', 'a'.repeat(64));
 	await expect(page.getByRole('alert')).toHaveText(/large.txt.*too large/);
