@@ -43,4 +43,17 @@ describe('RunsList (P4, #1352)', () => {
     // The order follows the list.
     expect([...view.container.querySelectorAll('[data-run]')].map((e) => e.getAttribute('data-run'))).toEqual(['r3', 'r1', 'r2'])
   })
+
+  it('titles a run with its start in the display time zone', () => {
+    const view = render(() => (
+      <RunsList
+        items={[{ ...row('r1'), created_at: '2026-12-14T21:10:00Z' }]} error={false} refreshedAt={null} selected={null} states={[]} subject=""
+        graph={sample} catalog={catalog} locale="ru" timeZone="Asia/Tashkent" now={Date.parse(at)} more={false} loadingMore={false}
+        onOpen={() => {}} onStates={() => {}} onSubject={() => {}} onReset={() => {}} onRetry={() => {}} onMore={() => {}}
+      />
+    ))
+    const title = view.container.querySelector('[data-run="r1"] time')!.getAttribute('title')!
+    expect(title).toContain('15')
+    expect(title).toContain('02:10:00')
+  })
 })

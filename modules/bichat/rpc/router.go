@@ -119,6 +119,8 @@ func upsertSessionMember(ctx context.Context, sessionCommands services.SessionCo
 	return nil
 }
 
+// Router builds the chat procedures without host options. Its signature is what
+// the applet CLI calls to generate the client types.
 func Router(
 	sessionCommands services.SessionCommands,
 	sessionQueries services.SessionQueries,
@@ -128,6 +130,24 @@ func Router(
 	artifactSvc services.ArtifactService,
 	logger *logrus.Logger,
 ) *applets.TypedRPCRouter {
+	return NewRouter(sessionCommands, sessionQueries, turnCommands, turnQueries, hitlCommands, artifactSvc, logger)
+}
+
+// NewRouter builds the chat procedures with the options of the host.
+func NewRouter(
+	sessionCommands services.SessionCommands,
+	sessionQueries services.SessionQueries,
+	turnCommands services.TurnCommands,
+	turnQueries services.TurnQueries,
+	hitlCommands services.HITLCommands,
+	artifactSvc services.ArtifactService,
+	logger *logrus.Logger,
+	opts ...RouterOption,
+) *applets.TypedRPCRouter {
+	var options routerOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
 	// Reserved for dedicated non-streaming turn command RPC procedures.
 	_ = turnCommands
 	r := applets.NewTypedRPCRouter()
@@ -455,7 +475,7 @@ func Router(
 				out = append(out, toArtifactDTO(a))
 			}
 			return SessionArtifactsResult{
-				Artifacts:  out,
+				Artifacts:  withReaderRecords(ctx, options, out, logger),
 				HasMore:    hasMore,
 				NextOffset: offset + len(out),
 			}, nil
@@ -499,6 +519,26 @@ func Router(
 				out = append(out, toArtifactDTO(artifact))
 			}
 			return SessionUploadArtifactsResult{Artifacts: out}, nil
+		},
+	}))
+
+	mustAdd(applets.AddProcedure(r, "bichat.artifact.records", applets.Procedure[ArtifactRecordsParams, ArtifactRecordsResult]{
+		RequirePermissions: []string{"BiChat.Access"},
+		Handler: func(ctx context.Context, p ArtifactRecordsParams) (ArtifactRecordsResult, error) {
+			const op serrors.Op = "bichat.rpc.artifact.records"
+
+			artifactID, err := parseUUID(p.ID)
+			if err != nil {
+				return ArtifactRecordsResult{}, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(err)
+			}
+			artifact, err := artifactSvc.GetArtifact(ctx, artifactID)
+			if err != nil {
+				return ArtifactRecordsResult{}, serrors.Wrap(op, err)
+			}
+			if _, _, err := requireSessionAccess(ctx, sessionQueries, artifact.SessionID().String(), false, false); err != nil {
+				return ArtifactRecordsResult{}, serrors.Wrap(op, err)
+			}
+			return artifactRecords(ctx, options.reports, artifact, p)
 		},
 	}))
 
@@ -821,6 +861,7 @@ var methodKinds = map[string]appletenginerpc.MethodKind{
 	"bichat.session.pin":                appletenginerpc.MethodKindMutation,
 	"bichat.session.unpin":              appletenginerpc.MethodKindMutation,
 	"bichat.session.uploadArtifacts":    appletenginerpc.MethodKindMutation,
+	"bichat.artifact.records":           appletenginerpc.MethodKindQuery,
 	"bichat.artifact.update":            appletenginerpc.MethodKindMutation,
 	"bichat.artifact.delete":            appletenginerpc.MethodKindMutation,
 	"bichat.session.archive":            appletenginerpc.MethodKindMutation,

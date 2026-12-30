@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"User pages answer a missing permission with the standard 403 screen and an unknown user with 404 instead of 500; 500 is left for real failures. Unblocking a user who is not blocked answers 409."}

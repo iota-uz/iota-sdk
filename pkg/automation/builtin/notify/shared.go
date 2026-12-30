@@ -77,6 +77,9 @@ type Config struct {
 	// Channels is the application's channel registry: a node may name its channels. Nil: the built-in
 	// channels only.
 	Channels notifications.ChannelRegistry
+	// Rules queues the rule-mode deliveries of notifications.deliver_rule (the core dispatch service).
+	// Nil: the node type is not registered.
+	Rules notifications.RuleSender
 }
 
 // known reports whether c is a channel of the application.
@@ -108,12 +111,20 @@ func (c Config) validate() error {
 	return nil
 }
 
-// Register adds both node types to the catalog registry.
+// Register adds notify, send_to_contact and, with Config.Rules, notifications.deliver_rule to the catalog
+// registry.
 func Register(reg catalog.Registry, cfg Config) error {
 	if err := cfg.validate(); err != nil {
 		return err
 	}
-	for _, nt := range []catalog.NodeType{NewNotify(cfg), NewSendToContact(cfg)} {
+	types := []catalog.NodeType{NewNotify(cfg), NewSendToContact(cfg)}
+	if cfg.Rules != nil {
+		if cfg.Catalog == nil {
+			return errors.New("automation notify: Config.Catalog is required with Config.Rules: notifications.deliver_rule delivers the definitions of the catalog")
+		}
+		types = append(types, NewDeliverRule(cfg))
+	}
+	for _, nt := range types {
 		if err := reg.RegisterNode(nt); err != nil {
 			return err
 		}

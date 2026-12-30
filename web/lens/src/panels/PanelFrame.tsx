@@ -27,8 +27,12 @@ export interface PanelFrameProps {
    * renderer), so the frame does not swap them for a kind-shaped skeleton.
    */
   rendersLoading?: boolean
+  /** The body is one figure instead of a ring, and that figure is not the total. */
+  totalUnstated?: boolean
   /** Reader controls that belong to this panel, placed before export chrome. */
   headerActions?: JSXElement
+  /** `headerActions` renders something, so the header needs a line of its own. */
+  hasHeaderActions?: boolean
   /**
    * The total the header badge prints. Overrides `panel.total`, which is the
    * root frame's total and is wrong once the panel is showing a drill level:
@@ -204,7 +208,9 @@ export function PanelFrame(props: PanelFrameProps) {
   // idle — the retry control beside it is the thing to act on.
   const busy = () => props.frame.isLoading || (props.frame.isStale && !props.frame.error)
   const badgePlacement = () => props.panel.presentation?.totalBadge ?? 'header'
-  const showTotal = () => variant === 'chart' && total() !== undefined && badgePlacement() === 'header'
+  // A ring prints the total in its hub, which exists to carry it.
+  const hubTotal = () => !props.totalUnstated && (props.panel.kind === 'donut' || (props.panel.kind === 'radial' && props.panel.radial?.mode === 'partition'))
+  const showTotal = () => variant === 'chart' && total() !== undefined && badgePlacement() === 'header' && !hubTotal()
   const totalLabel = translate('panel.total', 'Total')
   const expandLabel = () => expanded() ? translate('panel.collapse', 'Collapse panel') : translate('panel.expand', 'Expand panel')
   // Opt-out chrome: a drawer-hosted panel disables expand (an overlay over a
@@ -264,6 +270,17 @@ export function PanelFrame(props: PanelFrameProps) {
   }
   const foldedActions = () => compactHeader() && exportable() && expandable
 
+  // What is left of the header when a tab already prints the panel's name. The
+  // tab group places each kind differently (see `.lens-tab-group-card`): a
+  // control of the panel's own needs a line, a total some room, a note little
+  // and a single control a corner.
+  const bare = () => {
+    if (!chrome?.titleIsRedundant || chrome.trail) return undefined
+    if (chrome.explore || props.hasHeaderActions) return 'line'
+    if (showTotal()) return 'total'
+    return !showHeading() && exportable() && (!expandable || foldedActions()) ? 'control' : 'marks'
+  }
+
   const collapse = () => {
     restoreFocus = true
     setExpanded(false)
@@ -300,7 +317,7 @@ export function PanelFrame(props: PanelFrameProps) {
       data-testid={`lens-panel-${props.panel.id}`}
       data-stale={props.frame.isStale || undefined}
     >
-      <header class="lens-panel-header" ref={watchHeader}>
+      <header class={`lens-panel-header${bare() ? ' lens-panel-header-bare' : ''}`} data-bare={bare()} ref={watchHeader}>
         {/* The panel's identity travels as one item. The note explains the
             panel's subject, so it hangs off the title rather than joining the
             controls: export and expand are things you do to the panel, this is
@@ -318,22 +335,12 @@ export function PanelFrame(props: PanelFrameProps) {
         </Show>
         {chrome?.explore}
         <div class="lens-panel-actions">
-          {props.headerActions}
-          <Show when={showTotal()}>
-            <span
-              class="lens-panel-total"
-              data-testid={`lens-panel-${props.panel.id}-total`}
-              data-value={total() ?? undefined}
-              title={`${totalLabel}: ${formatTotal(total())}`}
-            >
-              <span class="lens-panel-total-label">{totalLabel}:</span>
-              {' '}
-              {formatTotal(total())}
-            </span>
-          </Show>
           <Show when={busy() && !props.frame.isLoading}>
             <span class="lens-panel-status" role="status">{translate('panel.updating', 'Updating')}</span>
           </Show>
+          {/* Export and expand are drawn only while the card is being read, so
+              they come first: what stays on screen at rest (the panel's own
+              controls, its total) keeps the card's right edge. */}
           <Show when={exportable()}>
             <PanelExportMenu
               compact={foldedActions() ? { expanded: expanded(), onExpand: expanded() ? collapse : toggleExpanded } : undefined}
@@ -354,6 +361,19 @@ export function PanelFrame(props: PanelFrameProps) {
             >
               {expanded() ? <ArrowsIn /> : <ArrowsOut />}
             </button>
+          </Show>
+          {props.headerActions}
+          <Show when={showTotal()}>
+            <span
+              class="lens-panel-total"
+              data-testid={`lens-panel-${props.panel.id}-total`}
+              data-value={total() ?? undefined}
+              title={`${totalLabel}: ${formatTotal(total())}`}
+            >
+              <span class="lens-panel-total-label">{totalLabel}:</span>
+              {' '}
+              {formatTotal(total())}
+            </span>
           </Show>
         </div>
       </header>

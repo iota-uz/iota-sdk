@@ -1,7 +1,21 @@
 import { expectChartsReady, expectFontsReady } from '@iota-uz/sdk/testing'
 import { expect, test, type Page } from '@playwright/test'
 
+// Every state a component has to stay tidy in: long and short names, huge and
+// tiny figures, one row and many. Captured in both widths and both themes.
+const componentStateStories = [
+  ['component-states--tables', 0],
+  ['component-states--stats', 0],
+  ['component-states--charts', 6],
+  ['component-states--tabs', 3],
+  ['component-states--titled-tabs', 1],
+] as const
+
 const storyIds = [
+  ...componentStateStories.map(([storyId]) => storyId as string),
+  'dashboard-polish--count-and-kpis',
+  'layout-fit--tab-actions',
+  'layout-fit--metric-min-height',
   'scoped-filters--light',
   'scoped-filters--dark',
   'scoped-filters--conflict-light',
@@ -184,6 +198,8 @@ const storyIds = [
   'explore--narrow-card-deepest-path--dark',
   'explore--narrow-card-deepest-path--light',
   'explore--perspective-switching-on-a-segment',
+  'explore--record-overlay--light',
+  'explore--record-overlay-with-an-expansion--dark',
   'explore--segment-overlay-statistics--dark',
   'explore--segment-overlay-statistics--light',
   'filter-controls--calendar-dark',
@@ -268,6 +284,11 @@ const storyIds = [
   'table-fit--phone390',
   'table-readability--narrow',
   'table-readability--wide',
+  'table-column-actions--rest-light',
+  'table-column-actions--rest-dark',
+  'table-column-actions--cell-formula-light',
+  'table-column-actions--cell-formula-dark',
+  'table-column-actions--header-formula',
   'parity--clickable-panels',
   'parity--chart-readability-states',
   'parity--compact-table-cells',
@@ -512,6 +533,8 @@ const staticStories = [
   ['explore--table-as-the-last-level--light', 0],
   ['theme-auto--auto-follows-a-dark-application', 6],
   ['theme-auto--auto-follows-a-light-application', 6],
+  ['explore--record-overlay--light', 0],
+  ['explore--record-overlay-with-an-expansion--dark', 0],
   ['explore--segment-overlay-statistics--dark', 0],
   ['explore--segment-overlay-statistics--light', 0],
   ['dashboard-header--header-dark', 0],
@@ -627,6 +650,13 @@ const staticStories = [
   ['table-fit--phone390', 0],
   ['table-readability--narrow', 0],
   ['table-readability--wide', 0],
+  // A per-row ƒ, a secondary icon link and a pinned total above a collapsed
+  // group; the formula stories open the real popover bound to one row.
+  ['table-column-actions--rest-light', 0],
+  ['table-column-actions--rest-dark', 0],
+  ['table-column-actions--cell-formula-light', 0],
+  ['table-column-actions--cell-formula-dark', 0],
+  ['table-column-actions--header-formula', 0],
   ['print-report--composed-report', 2],
   ['parity--clickable-panels', 0],
   ['parity--chart-readability-states', 2],
@@ -736,12 +766,196 @@ test('VR manifest covers every Ladle story', async ({ request }) => {
     ...staticStories.map(([storyId]) => storyId),
     ...keyframeCovered,
     ...measuredStories,
+    ...componentStateStories.map(([storyId]) => storyId as string),
     'parity--metric-group-responsive',
+    'dashboard-polish--count-and-kpis',
+    // Measured rather than captured: what these hold is geometry and hit targets.
+    'layout-fit--tab-actions',
+    'layout-fit--metric-min-height',
     // Captured at 390px by the save-form reach test.
     'investigation--save-form--narrow',
   ])
 
   expect(storyIds.filter((storyId) => !covered.has(storyId))).toEqual([])
+})
+
+for (const width of [1366, 390]) {
+  for (const theme of ['light', 'dark']) {
+    test(`dashboard polish at ${width}px in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await page.addInitScript((dark) => {
+        if (dark) document.addEventListener('readystatechange', () => document.documentElement.classList.add('dark'), { once: true })
+      }, theme === 'dark')
+      await openStory(page, 'dashboard-polish--count-and-kpis', 1)
+      await expect(page.locator('.lens-root').first()).toHaveAttribute('data-theme', theme)
+      const subtitle = page.locator('.lens-dashboard-subtitle')
+      await expect(subtitle).toBeVisible()
+      expect(await subtitle.evaluate((node) => getComputedStyle(node, '::before').content)).toBe('none')
+      const strips = page.locator('.lens-metric-row-columns')
+      await expect(strips).toHaveCount(2)
+      for (let index = 0; index < 2; index += 1) {
+        const grid = strips.nth(index)
+        const columns = await grid.evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').map(Number.parseFloat))
+        expect(columns).toHaveLength(width === 390 ? 1 : 5 + index)
+        expect(Math.max(...columns) - Math.min(...columns)).toBeLessThan(1)
+        expect(await grid.locator('.lens-stat-metric-value').evaluateAll((nodes) => nodes.every((node) => {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          return node.scrollWidth <= node.clientWidth + 1 && range.getBoundingClientRect().right <= node.getBoundingClientRect().right + 1
+        }))).toBe(true)
+      }
+      await screenshot(page, `dashboard-polish-${width}-${theme}`)
+
+      await openStory(page, 'choropleth-map--dense-region-labels', 1)
+      await expect(page.locator('.lens-root').first()).toHaveAttribute('data-theme', theme)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      // The small city polygon sits inside its surrounding region in this fixture.
+      await page.locator('canvas').hover({ position: { x: width === 390 ? 258 : 315, y: 152 } })
+      await expect(page.locator('.lens-echarts-tooltip')).toContainText('город Ташкент')
+      await screenshot(page, `dense-map-${width}-${theme}`, { pointer: 'keep', maxDiffPixels: 10 })
+    })
+  }
+}
+
+for (const [storyId, canvasCount] of componentStateStories) {
+  for (const width of [1366, 390]) {
+    for (const theme of ['light', 'dark']) {
+      test(`${storyId} at ${width}px in ${theme}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await page.addInitScript((dark) => {
+          if (dark) document.addEventListener('readystatechange', () => document.documentElement.classList.add('dark'), { once: true })
+        }, theme === 'dark')
+        await openStory(page, storyId, canvasCount)
+        await expect(page.locator('.lens-root').first()).toHaveAttribute('data-theme', theme)
+        // Whatever the data, only a table's own frame may scroll sideways.
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+        await screenshot(page, `${storyId}-${width}-${theme}`, { maxDiffPixels: 40 })
+      })
+    }
+  }
+}
+
+for (const width of [1440, 1024, 960, 800, 700, 390]) {
+  test(`tabs stay clickable beside the panel controls at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await openStory(page, 'layout-fit--tab-actions', 2)
+    const cards = page.locator('.lens-tab-group-card')
+    await expect(cards).toHaveCount(2)
+    for (const card of await cards.all()) {
+      const tabs = card.getByRole('tab')
+      // Forwards then back, so every tab is clicked beside every panel's controls.
+      for (const index of [...Array(await tabs.count()).keys(), 0]) {
+        // A real click: Playwright refuses one that another element would take.
+        await tabs.nth(index).click({ timeout: 5_000 })
+        await expect(tabs.nth(index)).toHaveAttribute('aria-selected', 'true')
+        const header = card.locator('.lens-panel-header')
+        await expect(header.locator('.lens-panel-export-button')).toBeVisible()
+        await expect.poll(() => card.evaluate((node) => {
+          const controls = [...node.querySelectorAll('.lens-panel-header button, .lens-panel-total')].map((item) => item.getBoundingClientRect())
+          // A switch wider than its room scrolls, so only the part it shows counts.
+          const taken = [...node.querySelectorAll('[role="tablist"], .lens-panel-group-header h3, .lens-panel-group-header h2')].map((item) => item.getBoundingClientRect())
+          return controls.filter((a) => taken.some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)).length
+        })).toBe(0)
+        // The controls' room must not come out of the card's own name.
+        await expect.poll(() => card.evaluate((node) => {
+          const title = node.querySelector('.lens-panel-group-header h3, .lens-panel-group-header h2')!.getBoundingClientRect()
+          const strip = node.querySelector('[role="tablist"]')!.getBoundingClientRect()
+          return {
+            readable: title.width >= 80 && title.height < 50,
+            apart: title.right <= strip.left || title.bottom <= strip.top,
+            contained: node.scrollWidth <= node.clientWidth,
+          }
+        })).toEqual({ readable: true, apart: true, contained: true })
+      }
+      await card.locator('.lens-panel-export-button').click({ timeout: 5_000 })
+      await expect(page.getByRole('menu')).toBeVisible()
+      await page.keyboard.press('Escape')
+    }
+  })
+}
+
+for (const [width, columns] of [[1440, 6], [1024, 2], [390, 1]] as const) {
+  test(`a KPI cell keeps the host's minimum height in ${columns} columns`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await openStory(page, 'layout-fit--metric-min-height', 0)
+    const cells = page.locator('.lens-metric-cell')
+    await expect(cells).toHaveCount(6)
+    const boxes = await cells.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON() as DOMRect))
+    expect(new Set(boxes.map((box) => Math.round(box.x))).size).toBe(columns)
+    for (const box of boxes) expect(box.height).toBeGreaterThanOrEqual(168)
+    // The content still fills its card.
+    expect(await cells.evaluateAll((nodes) => nodes.every((node) => (
+      Math.abs(node.querySelector('.lens-stat-metric')!.getBoundingClientRect().width - node.getBoundingClientRect().width) < 1
+    )))).toBe(true)
+    // The four parts still stand together at the top of the card.
+    const gap = await cells.first().evaluate((node) => (
+      node.querySelector('.lens-stat-metric-main')!.getBoundingClientRect().top - node.querySelector('.lens-stat-metric-label')!.getBoundingClientRect().bottom
+    ))
+    expect(gap).toBeLessThan(8)
+  })
+}
+
+// What is left of a panel's header shares the group's title line with the
+// switch, and must never lie over a tab or the title.
+for (const width of [1366, 1100, 760, 390]) {
+  test(`tab groups keep the title, the panel header and the switch apart at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    for (const [storyId, canvasCount] of [['component-states--titled-tabs', 1], ['component-states--tabs', 3]] as const) {
+      await openStory(page, storyId, canvasCount)
+      const groups = page.locator('.lens-tab-group-card')
+      for (let group = 0; group < await groups.count(); group++) {
+        const tabs = groups.nth(group).getByRole('tab')
+        for (let tab = await tabs.count() - 1; tab >= 0; tab--) {
+          await tabs.nth(tab).click({ timeout: 2000 })
+          await expect(tabs.nth(tab)).toHaveAttribute('aria-selected', 'true')
+          expect(await groups.nth(group).evaluate((card) => {
+            const box = (node: Element) => node.getBoundingClientRect()
+            const all = [...card.querySelectorAll('.lens-panel-group-header > .lens-panel-title, .lens-tabstrip, .lens-panel-header-bare > .lens-panel-heading > *, .lens-panel-header-bare > .lens-panel-actions > *')]
+            const hasSize = (node: Element) => box(node).width > 0 && box(node).height > 0
+            const squeezed = all.filter((node) => !hasSize(node)).map((node) => `${node.className} has no size`)
+            const shown = all.filter(hasSize)
+            return squeezed.concat(shown.flatMap((a, i) => shown.slice(i + 1).filter((b) => {
+              const [p, q] = [box(a), box(b)]
+              return p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1
+            }).map((b) => `${a.className} × ${b.className}`)))
+          })).toEqual([])
+        }
+      }
+    }
+  })
+}
+
+// The formula is typeset after the panel opens and makes it taller. Until the
+// next frame moves the panel, a click on the ƒ must still land on the ƒ.
+test('a formula panel above its trigger grows away from it', async ({ page }) => {
+  await openStory(page, 'table-column-actions--cell-formula-light', 0)
+  await expect(page.locator('.lens-formula[data-state="ready"]')).toHaveCount(1)
+  const trigger = page.locator('.lens-formula-button[aria-expanded="true"]')
+  const bottom = await trigger.evaluate((node) => node.getBoundingClientRect().bottom)
+  // Put the ƒ on the viewport's last line, so the panel can only open above.
+  await page.evaluate((offset) => { document.body.style.paddingTop = `${offset}px` }, 600)
+  await page.setViewportSize({ width: 1280, height: Math.ceil(bottom + 600 + 8) })
+  const bubble = page.locator('.lens-formula-bubble')
+  await expect(bubble).toHaveAttribute('data-side', 'above')
+  expect(await bubble.evaluate((node) => {
+    const button = document.querySelector('.lens-formula-button[aria-expanded="true"]')!
+    const extra = document.createElement('div')
+    extra.style.cssText = 'height: 60px; flex: none'
+    node.append(extra)
+    // Read in the same task: no observer has had a chance to reposition it.
+    const covered = node.getBoundingClientRect().bottom > button.getBoundingClientRect().top
+    extra.remove()
+    return covered
+  })).toBe(false)
+})
+
+test('dashboard subtitle punctuation follows its visible neighbors across a wrap', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 844 })
+  await openStory(page, 'dashboard-header--header-with-subtitle', 0)
+  const subtitle = page.locator('.lens-dashboard-subtitle')
+  await expect(subtitle).toHaveAttribute('data-separated', '')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(subtitle).not.toHaveAttribute('data-separated', '')
 })
 
 for (const [storyId, canvasCount, maxDiffPixels] of staticStories) {
@@ -769,9 +983,9 @@ for (const [storyId, canvasCount, maxDiffPixels] of staticStories) {
     }
     if (storyId.startsWith('formula--formula-reader-aids')) {
       // The ƒ opens on a timer once its trigger mounts; wait for the real
-      // popover with the note and hint, and for both formulas to typeset.
+      // popover with the note and its variables, and for both formulas to typeset.
       await expect(page.getByTestId('lens-formula-note')).toBeVisible()
-      await expect(page.getByTestId('lens-formula-hint')).toBeVisible()
+      await expect(page.locator('.lens-formula-bubble .lens-formula-variable-list')).toBeVisible()
       await expect(page.locator('.lens-formula[data-state="ready"]')).toHaveCount(2)
     }
     if (storyId.startsWith('formula--formula-states')) {
@@ -788,6 +1002,13 @@ for (const [storyId, canvasCount, maxDiffPixels] of staticStories) {
         if (!symbol || !tip) return undefined
         return Math.round(Math.abs((tip.left + tip.width / 2) - (symbol.left + symbol.width / 2)) * 10) / 10
       })).toBeLessThanOrEqual(0.5)
+    }
+    if (storyId.startsWith('table-column-actions--cell-formula') || storyId === 'table-column-actions--header-formula') {
+      // The story pins the ƒ once it mounts; KaTeX typesets lazily.
+      await expect(page.locator('.lens-formula[data-state="ready"]')).toHaveCount(1)
+      await expect(page.locator('.lens-formula-variable-list')).toBeVisible()
+      if (storyId === 'table-column-actions--header-formula') await expect(page.getByTestId('lens-formula-per-row')).toBeVisible()
+      else await expect(page.getByTestId('lens-formula-value')).toBeVisible()
     }
     if (storyId.startsWith('filter-controls--dashboard-filter-chips')) {
       // The chip kit loads lazily; the open story clicks its chip once it mounts.
@@ -872,7 +1093,7 @@ async function tableFit(page: Page) {
     client: scroller.clientWidth,
     scroll: scroller.scrollWidth,
     spacer: scroller.querySelector('.lens-table-scroll-spacer') !== null,
-    actionWraps: (scroller.querySelector('tbody .lens-leaf-action')?.getBoundingClientRect().height ?? 0) > 30,
+    row: Math.min(...[...scroller.querySelectorAll('tbody tr')].map((row) => row.getBoundingClientRect().height)),
   }))
 }
 
@@ -907,7 +1128,9 @@ test('the wide drawer shows every column, the action included, at 1280px', async
   const frame = await table.locator('.lens-table-scroll-frame').boundingBox()
   const action = await table.locator('tbody .lens-leaf-action').first().boundingBox()
   expect(frame && action && action.x + action.width <= frame.x + frame.width).toBe(true)
-  expect((await tableFit(page)).actionWraps).toBe(true)
+  // The eye is a pointer target, and it does not make the row any taller.
+  expect(action!.width).toBeGreaterThanOrEqual(32)
+  expect((await tableFit(page)).row).toBeLessThanOrEqual(41)
 })
 
 test('a loading KPI cell shows a placeholder the size of the figure it stands in for', async ({ page }) => {
@@ -1131,6 +1354,10 @@ test('explore perspective switching keyframes', async ({ page }) => {
 })
 
 test('nested tabs: keyboard navigation and inner-tab persistence', async ({ page }) => {
+  // The relationship connector's ⇄ glyph comes from a fallback font and its
+  // raster is bistable run to run (87px observed in CI run 50494692712) with
+  // identical geometry; tolerate that glyph only, not layout or focus-ring drift.
+  const glyphJitter = 150
   await openStory(page, 'metric-composition--full', 0)
 
   // The outer tablist starts on "Association"; ArrowRight moves focus to
@@ -1139,7 +1366,7 @@ test('nested tabs: keyboard navigation and inner-tab persistence', async ({ page
   await page.getByRole('tab', { name: 'Association' }).focus()
   await page.keyboard.press('ArrowRight')
   await expect(page.getByRole('tab', { name: 'Composition', selected: false })).toBeFocused()
-  await screenshot(page, 'metric-composition-outer-tab-focus-visible')
+  await screenshot(page, 'metric-composition-outer-tab-focus-visible', { maxDiffPixels: glyphJitter })
   await page.keyboard.press('Enter')
   await expect(page.getByRole('tab', { name: 'Composition', selected: true })).toBeFocused()
 
@@ -1151,7 +1378,7 @@ test('nested tabs: keyboard navigation and inner-tab persistence', async ({ page
   await page.keyboard.press('ArrowRight')
   await expect(innerTabs.getByRole('tab', { name: 'Movement', selected: false })).toBeFocused()
   await expect(page.getByRole('tab', { name: 'Composition', selected: true })).toBeVisible()
-  await screenshot(page, 'metric-composition-inner-tab-focus-visible')
+  await screenshot(page, 'metric-composition-inner-tab-focus-visible', { maxDiffPixels: glyphJitter })
   await page.keyboard.press('Space')
   await expect(innerTabs.getByRole('tab', { name: 'Movement', selected: true })).toBeFocused()
 
@@ -1161,7 +1388,7 @@ test('nested tabs: keyboard navigation and inner-tab persistence', async ({ page
   await page.getByRole('tab', { name: 'Composition' }).click()
   await expect(page.getByRole('tablist').nth(1).getByRole('tab', { name: 'Movement', selected: true })).toBeVisible()
   await expect(page.getByText(/800,000/).first()).toBeVisible()
-  await screenshot(page, 'metric-composition-inner-tab-persisted')
+  await screenshot(page, 'metric-composition-inner-tab-persisted', { maxDiffPixels: glyphJitter })
 })
 
 // Falsely green if clicks are dispatched through JS or scrolling is assigned directly: both bypass hit testing.

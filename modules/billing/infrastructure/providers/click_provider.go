@@ -44,12 +44,11 @@ func (e ClickReversalError) Error() string {
 	return fmt.Sprintf("click reversal rejected: code=%d note=%s", e.Code, e.Note)
 }
 
+// ClickConfig configures the Click provider. The URLs are the environment's; the service, merchant and
+// key are the company's, read per payment through Credentials.
 type ClickConfig struct {
-	URL            string
-	ServiceID      int64
-	SecretKey      string
-	MerchantID     int64
-	MerchantUserID int64
+	URL         string
+	Credentials *billing.CredentialsResolver
 	// APIURL overrides the Merchant API base (sandbox, or a recording proxy in
 	// tests). Empty means DefaultClickAPIURL.
 	APIURL string
@@ -74,7 +73,7 @@ func (p *clickProvider) Gateway() billing.Gateway {
 	return billing.Click
 }
 
-func (p *clickProvider) Create(_ context.Context, t billing.Transaction) (billing.Transaction, error) {
+func (p *clickProvider) Create(ctx context.Context, t billing.Transaction) (billing.Transaction, error) {
 	if t.Amount().Currency() != billing.UZS {
 		return nil, fmt.Errorf("click can work only with UZS currency, provided: %s", t.Amount().Currency())
 	}
@@ -87,10 +86,16 @@ func (p *clickProvider) Create(_ context.Context, t billing.Transaction) (billin
 		return nil, err
 	}
 
+	creds, t, err := credentialsForCreate(ctx, p.config.Credentials, t)
+	if err != nil {
+		return nil, err
+	}
+	account := creds.Click
+
 	params := clickDetails.Params()
-	params["service_id"] = p.config.ServiceID
-	params["merchant_id"] = p.config.MerchantID
-	params["merchant_user_id"] = p.config.MerchantUserID
+	params["service_id"] = account.ServiceID
+	params["merchant_id"] = account.MerchantID
+	params["merchant_user_id"] = account.MerchantUserID
 	// https://docs.click.uz/click-button/ (format N.NN)
 	params["amount"] = fmt.Sprintf("%.2f", t.Amount().Quantity())
 	params["transaction_param"] = clickDetails.MerchantTransID()
@@ -104,9 +109,9 @@ func (p *clickProvider) Create(_ context.Context, t billing.Transaction) (billin
 
 	t = t.SetDetails(
 		clickDetails.
-			SetServiceID(p.config.ServiceID).
-			SetMerchantID(p.config.MerchantID).
-			SetMerchantUserID(p.config.MerchantUserID).
+			SetServiceID(account.ServiceID).
+			SetMerchantID(account.MerchantID).
+			SetMerchantUserID(account.MerchantUserID).
 			SetLink(link).
 			SetParams(params),
 	)
@@ -171,12 +176,13 @@ func (p *clickProvider) Refund(ctx context.Context, t billing.Transaction, quant
 		return nil, ErrClickPaymentIDMissing
 	}
 
-	serviceID := clickDetails.ServiceID()
-	if serviceID == 0 {
-		serviceID = p.config.ServiceID
+	// The reversal goes to the account that captured the payment, with that account's key.
+	creds, err := credentialsForExisting(ctx, p.config.Credentials, t)
+	if err != nil {
+		return nil, err
 	}
 
-	response, err := p.reverse(ctx, serviceID, paymentID)
+	response, err := p.reverse(ctx, *creds.Click, paymentID)
 	if err != nil {
 		return nil, err
 	}
@@ -198,20 +204,20 @@ type clickReversalResponse struct {
 	PaymentID int64  `json:"payment_id"`
 }
 
-func (p *clickProvider) reverse(ctx context.Context, serviceID, paymentID int64) (clickReversalResponse, error) {
+func (p *clickProvider) reverse(ctx context.Context, account billing.ClickCredentials, paymentID int64) (clickReversalResponse, error) {
 	var response clickReversalResponse
 
 	base := p.config.APIURL
 	if base == "" {
 		base = DefaultClickAPIURL
 	}
-	endpoint := fmt.Sprintf("%s/payment/reversal/%d/%d", base, serviceID, paymentID)
+	endpoint := fmt.Sprintf("%s/payment/reversal/%d/%d", base, account.ServiceID, paymentID)
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
 	if err != nil {
 		return response, err
 	}
-	request.Header.Set("Auth", p.authHeader(time.Now()))
+	request.Header.Set("Auth", clickAuthHeader(account, time.Now()))
 	request.Header.Set("Accept", "application/json")
 
 	client := p.config.HTTPClient
@@ -243,11 +249,11 @@ func (p *clickProvider) reverse(ctx context.Context, serviceID, paymentID int64)
 
 // authHeader builds the Merchant API credential:
 // merchant_user_id:sha1(timestamp + secret_key):timestamp.
-func (p *clickProvider) authHeader(now time.Time) string {
+func clickAuthHeader(account billing.ClickCredentials, now time.Time) string {
 	timestamp := strconv.FormatInt(now.Unix(), 10)
 	// SHA-1 is what the Merchant API specifies; the algorithm is not ours to choose.
-	digest := sha1.Sum([]byte(timestamp + p.config.SecretKey)) //nolint:gosec // required by the Click Merchant API
-	return fmt.Sprintf("%d:%s:%s", p.config.MerchantUserID, hex.EncodeToString(digest[:]), timestamp)
+	digest := sha1.Sum([]byte(timestamp + account.SecretKey)) //nolint:gosec // required by the Click Merchant API
+	return fmt.Sprintf("%d:%s:%s", account.MerchantUserID, hex.EncodeToString(digest[:]), timestamp)
 }
 
 func toClickDetails(detailsObj details.Details) (details.ClickDetails, error) {

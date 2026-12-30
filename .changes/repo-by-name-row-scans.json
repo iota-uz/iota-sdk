@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Add generic pkg/repo helpers All, AllPtr, One, and ScanColumn for scanning pgx query results by struct field name or as a single column."
+}

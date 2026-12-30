@@ -164,6 +164,33 @@ describe('compact floor', () => {
   })
 })
 
+describe('localized currency labels', () => {
+  it.each([
+    ['ru', 'сум'],
+    ['uz', "so'm"],
+    ['uz-Cyrl', 'сум'],
+    ['en', 'UZS'],
+  ])('uses the document symbol in exact and compact %s formats', (locale, symbol) => {
+    const field: FieldFormat = { kind: 'money', currency: 'UZS', minorUnits: false, precision: 2, symbol }
+    const compact: FieldFormat = { ...field, compact: true }
+    expect(formatFieldValue(1_234_567.89, field, locale)).toMatch(new RegExp(`\\s${symbol}$`))
+    expect(formatFieldValue(11_300_000_000, compact, locale)).toMatch(new RegExp(`\\s${symbol}$`))
+    expect(formatFieldValue(0, compact, locale)).toBe(`0\u00A0${symbol}`)
+  })
+
+  it('keeps the localized symbol in Russian parity output and chart tooltips', () => {
+    const field: FieldFormat = {
+      kind: 'money', currency: 'UZS', minorUnits: false, precision: 2, compact: true, symbol: 'сум',
+    }
+    const parity = { ...field, decimalSeparator: '.' }
+    expect(formatFieldValue(1_234_567.89, { ...field, compact: false }, 'ru')).toBe('1\u00A0234\u00A0567,89\u00A0сум')
+    expect(formatFieldValue(11_300_000_000, field, 'ru')).toBe('11,30\u00A0млрд\u00A0сум')
+    expect(formatFieldValue(11_300_000_000, parity, 'ru')).toBe('11.30 млрд\u00A0сум')
+    expect(formatFieldValueExact(11_300_000_000, parity, 'ru')).toBe('11 300 000 000\u00A0сум')
+    expect(formatFieldValueAtReference(11_300_000_000, 11_300_000_000, parity, 'ru')).toBe('11.30\u00A0млрд\u00A0сум')
+  })
+})
+
 describe('formatFieldValueExact', () => {
   it('returns the full grouped value for a compact money field', () => {
     const field: FieldFormat = {

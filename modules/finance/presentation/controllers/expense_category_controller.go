@@ -120,9 +120,10 @@ func (c *ExpenseCategoriesController) List(w http.ResponseWriter, r *http.Reques
 		Key: "created_at", Type: filterq.FieldTypeDate, Label: pageCtx.T("CreatedAt"),
 	})
 	conditions := registry.Decode(filterq.LegacyDateRange(r.URL.Query(), "CreatedAt.From", "CreatedAt.To", "created_at"))
+	now := composables.Now(ctx)
 	params.Filters = append(params.Filters, filterq.RepoFilters(conditions, registry.Schema(),
-		map[string]filterq.RepoField[category.Field]{"created_at": {Column: category.CreatedAt}}, time.Now())...)
-	barProps := filterbuilder.Props{Registry: registry, Filters: conditions, ID: "expense-category-filters", ShowResetAlways: true}
+		map[string]filterq.RepoField[category.Field]{"created_at": {Column: category.CreatedAt, Timestamp: true}}, now)...)
+	barProps := filterbuilder.Props{Registry: registry, Filters: conditions, ID: "expense-category-filters", ShowResetAlways: true, Now: now}
 
 	expenseEntities, err := c.expenseCategoryService.GetPaginated(ctx, params)
 	if err != nil {

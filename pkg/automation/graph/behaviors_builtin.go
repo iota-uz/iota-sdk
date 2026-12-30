@@ -244,6 +244,11 @@ func (callBehavior) Validate(v *GraphView, node Node, spec NodeSpec) []GraphErro
 		if spec.OutcomesFrom.Field != "" {
 			at += "." + spec.OutcomesFrom.Field
 		}
+		o, mapped := spec.OutcomesFrom.outcome(o)
+		if !mapped {
+			out = append(out, GraphError{Path: at, Code: CodeParams, Message: "this value has no outcome"})
+			continue
+		}
 		switch {
 		case !IsID(o):
 			out = append(out, GraphError{Path: at, Code: CodeParams, Message: fmt.Sprintf("%q cannot be an outcome: lowercase letters, digits and _", o)})

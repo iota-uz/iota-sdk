@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Allow SDK consumers to display fractional vCPU capacity, disk mount paths, and a localized unavailable disk quota state in System Info."
+}

@@ -2,14 +2,18 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/iota-uz/go-i18n/v2/i18n"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/config"
+	"github.com/iota-uz/iota-sdk/pkg/entitlements"
 	"github.com/iota-uz/iota-sdk/pkg/health"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,7 +29,8 @@ type Runtime struct {
 	Engine             *composition.Engine
 	CapabilityRegistry health.CapabilityRegistry // optional; set via WithCapabilityRegistry
 
-	container *composition.Container
+	container    *composition.Container
+	entitlements composition.EntitlementPolicy
 
 	lifecycleCtx    context.Context
 	lifecycleCancel context.CancelFunc
@@ -114,7 +119,7 @@ func (rt *Runtime) BuildContext() composition.BuildContext {
 	if rt == nil {
 		return composition.BuildContext{}
 	}
-	opts := make([]any, 0, 3)
+	opts := []any{composition.WithEntitlementPolicy(rt.entitlements)}
 	if rt.Source != nil {
 		opts = append(opts, rt.Source)
 	}
@@ -159,6 +164,8 @@ type Option func(*options)
 type options struct {
 	source             config.Source
 	capabilityRegistry health.CapabilityRegistry
+	buildProfile       *composition.BuildProfile
+	verifyLicense      func(time.Time) (*entitlements.VerifiedLicense, error)
 	loggerFactory      func(context.Context, any) (*logrus.Logger, func() error, error)
 	poolFactory        func(context.Context, any, *logrus.Logger) (*pgxpool.Pool, func() error, error)
 	bundleFactory      func(context.Context, any) (*i18n.Bundle, error)
@@ -166,6 +173,25 @@ type options struct {
 	supportedLanguages []string
 	defaultLanguage    string
 	timezone           string
+}
+
+// WithBuildProfile supplies the profile compiled into the deployment.
+func WithBuildProfile(profile *composition.BuildProfile) Option {
+	return func(o *options) {
+		o.buildProfile = profile
+	}
+}
+
+// WithSignedLicense requires a valid license at startup, before opening resources.
+// Supply the vendor key and expected deployment tenant from trusted application wiring.
+func WithSignedLicense(data []byte, keyID string, publicKey ed25519.PublicKey, tenant uuid.UUID) Option {
+	data = slices.Clone(data)
+	publicKey = slices.Clone(publicKey)
+	return func(o *options) {
+		o.verifyLicense = func(now time.Time) (*entitlements.VerifiedLicense, error) {
+			return entitlements.VerifyLicense(data, keyID, publicKey, tenant, now)
+		}
+	}
 }
 
 func WithLoggerFactory(factory func(context.Context, any) (*logrus.Logger, func() error, error)) Option {
@@ -230,6 +256,18 @@ func NewRuntime(ctx context.Context, opts ...Option) (*Runtime, func() error, er
 		}
 	}
 
+	var license *entitlements.VerifiedLicense
+	if cfg.verifyLicense != nil {
+		verified, err := cfg.verifyLicense(time.Now())
+		if err != nil {
+			return nil, nil, serrors.Wrap(op, err)
+		}
+		license = verified
+	}
+	policy := composition.NewEntitlementPolicy(cfg.buildProfile, license)
+	if err := policy.Validate(); err != nil {
+		return nil, nil, serrors.Wrap(op, err)
+	}
 	if cfg.loggerFactory == nil {
 		return nil, nil, errors.New("bootstrap runtime requires a logger factory")
 	}
@@ -247,6 +285,7 @@ func NewRuntime(ctx context.Context, opts ...Option) (*Runtime, func() error, er
 	rt := &Runtime{
 		Source:             cfg.source,
 		CapabilityRegistry: cfg.capabilityRegistry,
+		entitlements:       policy,
 		lifecycleCtx:       lifecycleCtx,
 		lifecycleCancel:    lifecycleCancel,
 	}

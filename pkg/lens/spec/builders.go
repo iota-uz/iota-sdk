@@ -688,6 +688,19 @@ func (c TableColumnSpec) Heatmap() TableColumnSpec {
 	return c
 }
 
+// InGroup lists the column under a named section of the column picker.
+func (c TableColumnSpec) InGroup(name string) TableColumnSpec {
+	c.Group = LiteralText(name)
+	return c
+}
+
+// HiddenByDefault leaves the column out of the reader's first view; the column
+// picker offers it and exports carry it regardless.
+func (c TableColumnSpec) HiddenByDefault() TableColumnSpec {
+	c.Hidden = true
+	return c
+}
+
 // LowSample qualifies values backed by fewer than minimum observations.
 func (c TableColumnSpec) LowSample(sampleSizeField string, minimum int) TableColumnSpec {
 	c.SampleSizeField = sampleSizeField
@@ -705,6 +718,34 @@ func (c TableColumnSpec) WithTotal() TableColumnSpec {
 func (c TableColumnSpec) AsShareOf(sourceField string) TableColumnSpec {
 	c.ShareOf = sourceField
 	return c
+}
+
+// WithFormula attaches a per-row methodology to the column: the header shows
+// its definition and every cell shows it bound to that row's operands.
+func (c TableColumnSpec) WithFormula(f formula.Spec) TableColumnSpec {
+	c.Formula = &f
+	return c
+}
+
+// WithSecondaryAction adds a compact icon link beside the cell content. An
+// empty icon defaults to panel.TableActionIconExternal.
+func (c TableColumnSpec) WithSecondaryAction(act action.Spec, label string, icon string) TableColumnSpec {
+	c.SecondaryAction = &TableColumnSecondaryAction{Label: LiteralText(label), Icon: panel.TableActionIcon(icon), Action: act}
+	return c
+}
+
+// PinnedBottom keeps the rows with these ID-field values after every other
+// ordinary table row, regardless of sort, and above collapsed row groups.
+func (b *PanelBuilder) PinnedBottom(ids ...string) *PanelBuilder {
+	b.panel.Presentation.PinnedBottomIDs = append(b.panel.Presentation.PinnedBottomIDs, ids...)
+	return b
+}
+
+// RowGroupField names the frame column carrying per-row group tags; see
+// panel.PresentationHints.RowGroupField.
+func (b *PanelBuilder) RowGroupField(field string) *PanelBuilder {
+	b.panel.Presentation.RowGroupField = field
+	return b
 }
 
 // Searchable enables server-side substring search for a table panel.

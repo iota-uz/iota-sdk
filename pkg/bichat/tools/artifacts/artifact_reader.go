@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -211,6 +212,8 @@ func (t *ArtifactReaderTool) listArtifactsStructured(ctx context.Context, sessio
 		}, err
 	}
 
+	hitCap := len(artifacts) >= artifactReaderMaxArtifacts
+	artifacts = slices.DeleteFunc(artifacts, isShownTable)
 	total := len(artifacts)
 	pages := 1
 	if total > 0 {
@@ -225,7 +228,7 @@ func (t *ArtifactReaderTool) listArtifactsStructured(ctx context.Context, sessio
 				TotalPages: pages,
 				Artifacts:  []types.ArtifactEntry{},
 				HasNext:    false,
-				HitCap:     total >= artifactReaderMaxArtifacts,
+				HitCap:     hitCap,
 			},
 		}, nil
 	}
@@ -263,9 +266,16 @@ func (t *ArtifactReaderTool) listArtifactsStructured(ctx context.Context, sessio
 			TotalPages: pages,
 			Artifacts:  entries,
 			HasNext:    hasNext,
-			HitCap:     total >= artifactReaderMaxArtifacts,
+			HitCap:     hitCap,
 		},
 	}, nil
+}
+
+// isShownTable reports a table of an answer. It keeps rows for the reader's
+// screen, some of which the model has never been given, so it is neither listed
+// nor read; the file of a report is an artifact of its own.
+func isShownTable(artifact domain.Artifact) bool {
+	return artifact.Type() == domain.ArtifactTypeTable && artifact.UploadID() == nil && strings.TrimSpace(artifact.URL()) == ""
 }
 
 func (t *ArtifactReaderTool) readArtifactStructured(
@@ -285,6 +295,17 @@ func (t *ArtifactReaderTool) readArtifactStructured(
 				Code:    string(tools.ErrCodeInvalidRequest),
 				Message: err.Error(),
 				Hints:   []string{tools.HintCheckRequiredFields, "Use action=\"list\" to discover available artifact names and IDs"},
+			},
+		}, nil
+	}
+
+	if isShownTable(artifact) {
+		return &types.ToolResult{
+			CodecID: types.CodecToolError,
+			Payload: types.ToolErrorPayload{
+				Code:    string(tools.ErrCodeInvalidRequest),
+				Message: "This table is shown to the user and has no file to read.",
+				Hints:   []string{"Read the exported file of the report, or run the query again"},
 			},
 		}, nil
 	}
@@ -378,7 +399,7 @@ func (t *ArtifactReaderTool) resolveArtifact(
 
 	var matches []domain.Artifact
 	for _, artifact := range artifacts {
-		if strings.EqualFold(strings.TrimSpace(artifact.Name()), artifactName) {
+		if !isShownTable(artifact) && strings.EqualFold(strings.TrimSpace(artifact.Name()), artifactName) {
 			matches = append(matches, artifact)
 		}
 	}

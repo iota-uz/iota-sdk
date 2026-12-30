@@ -413,7 +413,7 @@ jobs:
 
       - name: Install air
         run: |
-          go install github.com/air-verse/air@latest
+          go install github.com/air-verse/air@v1.61.7
           air -v
 
       - name: Setup Node.js
@@ -422,7 +422,7 @@ jobs:
           node-version: "20"
 
       - name: Test Alpine calendar, filter panel and layout helpers
-        run: node --test scripts/alpine-date-filters.test.mjs scripts/alpine-filter-panel.test.mjs scripts/alpine-mobile-layout.test.mjs
+        run: node --test scripts/alpine-date-filters.test.mjs scripts/alpine-datepicker-init.test.mjs scripts/alpine-filter-panel.test.mjs scripts/alpine-mobile-layout.test.mjs
 
       - name: Setup pnpm
         uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3

@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "BiChat result tables link record numbers to the host pages: render_table takes record_links, the host resolves identifiers in one batch per read through records.Resolver (bichatrpc.NewRouter with WithRecordLinks), and the identifier column stays out of the table and of Excel."
+}

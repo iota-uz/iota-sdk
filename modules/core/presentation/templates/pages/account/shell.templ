@@ -42,9 +42,9 @@ type TabInfo struct {
 // Tabs are the account sections in the order of the tab bar.
 var Tabs = []TabInfo{
 	{Tab: TabProfile, Path: BasePath, TitleKey: "Account.Tabs.Profile", Icon: icons.UserCircle},
-	{Tab: TabNotifications, Path: BasePath + "/notifications", TitleKey: "Account.Tabs.Notifications", Icon: icons.Bell},
-	{Tab: TabPassword, Path: BasePath + "/password", TitleKey: "Account.Tabs.Password", Icon: icons.Password},
+	{Tab: TabPassword, Path: BasePath + "/password", TitleKey: "Account.Security.Title", Icon: icons.ShieldCheck},
 	{Tab: TabSessions, Path: BasePath + "/sessions", TitleKey: "Account.Tabs.Sessions", Icon: icons.Devices},
+	{Tab: TabNotifications, Path: BasePath + "/notifications", TitleKey: "Account.Tabs.Notifications", Icon: icons.Bell},
 }
 
 // TabByName returns the tab of a ?tab= value of the old single page.
@@ -82,8 +82,7 @@ templ Page(props ShellProps, content templ.Component) {
 	@layouts.Authenticated(layouts.AuthenticatedProps{
 		BaseProps: layouts.BaseProps{Title: tabTitle(ctx, props.Active)},
 	}) {
-		<div class="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 md:px-8 md:py-8" data-testid="account-page">
-			@Header(props.User, false)
+		<div class="mx-auto flex w-full max-w-[944px] flex-col gap-8 px-4 pb-12 md:gap-12 md:px-8" data-testid="account-page">
 			@tabBar(props.Active)
 			<div id={ TabPanelID } class="flex min-w-0 flex-col gap-6" data-tab={ string(props.Active) }>
 				@content
@@ -100,10 +99,9 @@ templ TabContent(active Tab, content templ.Component) {
 
 // Header shows who the account belongs to.
 templ Header(user *viewmodels.User, oob bool) {
-	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	<header
 		id={ HeaderID }
-		class="flex min-w-0 items-center gap-4"
+		class="mb-3 flex min-w-0 items-center gap-4"
 		if oob {
 			hx-swap-oob="true"
 		}
@@ -114,8 +112,7 @@ templ Header(user *viewmodels.User, oob bool) {
 			Class:    templ.Classes("!size-14 shrink-0 cursor-default text-xl md:!size-16 md:text-2xl"),
 		})
 		<div class="min-w-0">
-			<p class="text-xs font-medium uppercase tracking-wide text-200">{ pageCtx.T("Account.Meta.Index.Title") }</p>
-			<h1 class="truncate text-xl font-semibold text-100 md:text-2xl" data-testid="account-name">{ displayName(user) }</h1>
+			<h1 class="truncate text-2xl font-semibold tracking-tight text-100 md:text-[32px] md:leading-10" data-testid="account-name">{ displayName(user) }</h1>
 			if user.Email != "" {
 				<p class="truncate text-sm text-200">{ user.Email }</p>
 			}
@@ -136,9 +133,9 @@ templ tabBar(active Tab) {
 		x-on:htmx:history-restore.window="path = window.location.pathname"
 		x-on:htmx:pushed-into-history.window="path = window.location.pathname"
 	>
-		<ul class="-mb-px flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="list">
+		<ul class="-mb-px grid grid-cols-2 gap-x-3 md:flex md:gap-6" role="list">
 			for _, t := range Tabs {
-				<li class="shrink-0">
+				<li class="min-w-0">
 					<a
 						href={ templ.SafeURL(t.Path) }
 						hx-get={ t.Path }
@@ -151,9 +148,8 @@ templ tabBar(active Tab) {
 							aria-current="page"
 						}
 						x-bind:aria-current={ "path === '" + t.Path + "' ? 'page' : null" }
-						class="group inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-t-md border-b-2 border-transparent px-3 text-sm font-medium text-200 transition-colors hover:border-strong hover:text-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 aria-[current=page]:border-brand aria-[current=page]:text-100"
+						class="group flex min-h-11 items-center justify-center gap-2 text-center md:min-h-14 border-b-2 border-transparent text-sm font-medium text-200 transition-colors hover:border-strong hover:text-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 aria-[current=page]:border-brand aria-[current=page]:text-100"
 					>
-						@t.Icon(icons.Props{Size: "18", Class: "hidden shrink-0 text-200 group-aria-[current=page]:text-brand-500 sm:block"})
 						<span>{ pageCtx.T(t.TitleKey) }</span>
 					</a>
 				</li>
@@ -184,9 +180,9 @@ templ Section(p SectionProps) {
 		if p.TestID != "" {
 			data-testid={ p.TestID }
 		}
-		class="min-w-0 rounded-lg border border-subtle bg-surface-300"
+		class="min-w-0 border-b border-subtle"
 	>
-		<div class="flex flex-col gap-3 px-4 pt-5 sm:flex-row sm:items-start sm:justify-between md:px-6">
+		<div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 			<div class="min-w-0">
 				<h2 class="text-base font-semibold text-100">{ p.Title }</h2>
 				if p.Description != "" {
@@ -199,11 +195,11 @@ templ Section(p SectionProps) {
 				</div>
 			}
 		</div>
-		<div class={ twmerge.Merge("px-4 pb-5 pt-4 md:px-6", p.BodyCls) }>
+		<div class={ twmerge.Merge("pb-5 pt-4", p.BodyCls) }>
 			{ children... }
 		</div>
 		if p.Footer != nil {
-			<div class="flex flex-wrap items-center justify-end gap-3 rounded-b-lg border-t border-subtle bg-surface-100 px-4 py-3 md:px-6">
+			<div class="flex flex-wrap items-center justify-end gap-3 py-3">
 				@p.Footer
 			</div>
 		}

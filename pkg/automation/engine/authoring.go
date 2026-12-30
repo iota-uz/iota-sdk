@@ -263,13 +263,38 @@ func (au *authoring) authorGraph(ctx context.Context, a Actor, raw json.RawMessa
 	return v, in, nil
 }
 
+// CodeOutsideScope is the problem of a graph a scoped author checks or saves while it holds a node the
+// author's AuthorScope does not admit (S5): the reason names the node.
+const CodeOutsideScope = "outside_scope"
+
 func (au *authoring) Validate(ctx context.Context, a Actor, raw json.RawMessage) ([]graph.GraphError, error) {
-	if err := au.r.service.authorize(a, PermAuthor); err != nil {
+	if err := au.r.service.authorize(a); err != nil {
 		return nil, err
 	}
+	// A scoped author checks graphs as well: a graph outside its scope is a problem of the graph, told
+	// where the editor shows the others.
+	scoped := !a.Subject.Has(PermAuthor)
+	if scoped && len(au.r.scopesOf(a, false)) == 0 {
+		return nil, fmt.Errorf("%w: %s is required", ErrForbidden, PermAuthor)
+	}
+	var outside []graph.GraphError
+	if scoped {
+		var se *ScopeError
+		if err := au.r.service.authorizeNew(a, PermAuthor, decodeForAuth(raw)); errors.As(err, &se) {
+			outside = append(outside, graph.GraphError{Path: "graph", Code: CodeOutsideScope, Message: se.Message()})
+		}
+	}
 	v, err := au.r.validate(ctx, a, raw)
+	var verr *ValidationError
+	if errors.As(err, &verr) && len(outside) > 0 {
+		verr.Errors = append(outside, verr.Errors...)
+		return nil, verr
+	}
 	if err != nil {
 		return nil, err
+	}
+	if len(outside) > 0 {
+		return nil, &ValidationError{Errors: outside, Warnings: v.warnings}
 	}
 	return v.warnings, nil
 }

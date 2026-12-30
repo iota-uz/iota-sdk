@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Remove unused panel.formula.more key from Lens runtime i18n catalogue"
+}

@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Simplify Spotlight matches and Help Center navigation, polish the account menu and profile, load sessions by recent activity, and remove document overflow from automation notifications."
+}

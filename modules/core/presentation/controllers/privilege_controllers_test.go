@@ -145,7 +145,7 @@ func TestAdministrativeControllers_RejectForgedEscalationRequests(t *testing.T) 
 		))
 
 		// Falsely green if the test revokes a session owned by the actor instead of the stronger target.
-		response := suite.DELETE("/settings/sessions/" + token).HTMX().Assert(t)
+		response := suite.DELETE("/settings/sessions/" + session.TokenReference(token)).HTMX().Assert(t)
 		response.ExpectStatus(403).
 			ExpectBodyContains("Changes were not saved").
 			ExpectHeaderContains("HX-Trigger", "notify")

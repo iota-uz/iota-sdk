@@ -1,32 +1,17 @@
-/** @jsxImportSource solid-js */
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
-/**
- * Translation hook using locale from IotaContext
- */
+/** Translation hook using the locale from IotaContext. */
 import { useIotaContext } from '../context/IotaContext';
+export type TranslateParams = Record<string, string | number | boolean>;
+/** Looks up `key` and fills its `{{param}}` placeholders. Returns the key when there is no text for it. */
+export function translateKey(translations: Record<string, string>, key: string, params?: TranslateParams): string {
+    const raw = translations[key];
+    if (typeof raw !== 'string' || !raw.trim())
+        return key;
+    return params ? raw.replace(/{{(\w+)}}/g, (match, name: string) => name in params ? String(params[name]) : match) : raw;
+}
 export function useTranslation() {
-    const solidState1 = useIotaContext();
-    const { translations, language } = solidState1.locale;
-    /**
-     * Translate a key with optional parameter interpolation
-     * @param key - Translation key (e.g., 'bichat.title')
-     * @param params - Optional parameters for interpolation (e.g., { name: 'John' })
-     * @returns Translated string
-     */
-    const t = (key: string, params?: Record<string, string | number | boolean>): string => {
-        const raw = translations[key];
-        let text = typeof raw === 'string' && raw.trim() ? raw : key;
-        // Simple interpolation: replace {{key}} with params[key]
-        if (params) {
-            Object.keys(params).forEach((paramKey) => {
-                const value = params[paramKey];
-                text = text.replace(new RegExp(`{{${paramKey}}}`, 'g'), String(value));
-            });
-        }
-        return text.trim() ? text : key;
-    };
+    const { translations, language } = useIotaContext().locale;
     return {
-        t,
+        t: (key: string, params?: TranslateParams): string => translateKey(translations, key, params),
         locale: language,
     };
 }

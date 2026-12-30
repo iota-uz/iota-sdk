@@ -156,8 +156,13 @@ type FindParams struct {
 	Resource  string
 	SubjectID string
 	// Resources keeps events that concern at least one of them.
-	Resources  []string
-	ActorID    string
+	Resources []string
+	// SubjectRefs, when not nil, keeps events about at least one of the objects, each written
+	// "<resource>:<id>"; an empty list keeps none.
+	SubjectRefs []string
+	ActorID     string
+	// ActorIDs keeps events of at least one of the actors.
+	ActorIDs   []string
 	EventTypes []string
 	Channels   []Channel
 	// WithoutChannel includes legacy events, which have no channel.
@@ -198,4 +203,7 @@ type Repository interface {
 	ListByOperation(ctx context.Context, operationID string) ([]Event, error)
 	// Find returns the tenant's events newest first.
 	Find(ctx context.Context, params FindParams) ([]Event, error)
+	// Actors returns the users who acted in the events Find would return, each as of their latest one,
+	// ordered by name. It ignores After.
+	Actors(ctx context.Context, params FindParams) ([]ActorSnapshot, error)
 }

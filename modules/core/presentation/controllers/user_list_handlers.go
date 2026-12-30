@@ -3,7 +3,6 @@ package controllers
 import (
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/a-h/templ"
 	"github.com/sirupsen/logrus"
@@ -13,6 +12,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/users"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/htmx"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
 )
 
@@ -72,7 +72,8 @@ func (c *UsersController) Users(
 		Search:  search,
 		Filters: []query.Filter{},
 	}
-	applyUserFilterSet(time.Now(), filterSet, findParams)
+	now := composables.Now(ctx)
+	applyUserFilterSet(now, filterSet, findParams)
 
 	userViewModels, total, err := userQueryService.FindUsers(ctx, findParams)
 	if err != nil {
@@ -101,7 +102,9 @@ func (c *UsersController) Users(
 			userViewModel.CanDelete = false
 			continue
 		}
-		canManage := policy.CanManageUser(actor, target)
+		denial := policy.ExplainUserDenial(actor, target)
+		canManage := denial == nil
+		userViewModel.EditDenial = userEditDenial(denial)
 		userViewModel.CanUpdate = userViewModel.CanUpdate && canManage
 		userViewModel.CanDelete = userViewModel.CanDelete && canManage
 	}
@@ -116,8 +119,13 @@ func (c *UsersController) Users(
 		Search:   search,
 		Registry: registry,
 		Filters:  filterSet,
+		Now:      now,
 	}
 
-	cfg := users.BuildTableConfig(ctx, props, r)
-	templ.Handler(table.ContentHTMX(cfg), templ.WithStreaming()).ServeHTTP(w, r)
+	register := users.BuildRegister(ctx, props, r)
+	content := users.Index(register)
+	if htmx.IsHxRequest(r) {
+		content = table.RegisterHTMX(register)
+	}
+	templ.Handler(content, templ.WithStreaming()).ServeHTTP(w, r)
 }

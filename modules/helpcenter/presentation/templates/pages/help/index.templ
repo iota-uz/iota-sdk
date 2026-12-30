@@ -83,8 +83,6 @@ templ Index(props IndexProps) {
 		<div
 			id="help-center-shell"
 			class="help-shell"
-			data-sidebar-collapsed="false"
-			data-mobile-sidebar-open="false"
 			data-copy-label={ pageCtx.T("HelpCenter.CopyCode") }
 			data-copied-label={ pageCtx.T("HelpCenter.Copied") }
 			data-diagram-label={ pageCtx.T("HelpCenter.Diagram.Label") }
@@ -94,9 +92,6 @@ templ Index(props IndexProps) {
 			data-diagram-zoom-level-label={ pageCtx.T("HelpCenter.Diagram.ZoomLevel") }
 			data-diagram-enter-fullscreen-label={ pageCtx.T("HelpCenter.Diagram.EnterFullscreen") }
 			data-diagram-exit-fullscreen-label={ pageCtx.T("HelpCenter.Diagram.ExitFullscreen") }
-			data-expand-navigation-label={ pageCtx.T("HelpCenter.ExpandNavigation") }
-			data-collapse-navigation-label={ pageCtx.T("HelpCenter.CollapseNavigation") }
-			data-close-navigation-label={ pageCtx.T("HelpCenter.CloseNavigation") }
 			data-note-label={ pageCtx.T("HelpCenter.Callouts.Note") }
 			data-tip-label={ pageCtx.T("HelpCenter.Callouts.Tip") }
 			data-important-label={ pageCtx.T("HelpCenter.Callouts.Important") }
@@ -106,22 +101,6 @@ templ Index(props IndexProps) {
 		>
 			<header class="help-topbar">
 				<div class="help-brand">
-					<button
-						id="help-sidebar-toggle"
-						type="button"
-						class="help-sidebar-toggle"
-						aria-controls="help-library"
-						aria-expanded="true"
-						aria-label={ pageCtx.T("HelpCenter.CollapseNavigation") }
-						title={ pageCtx.T("HelpCenter.CollapseNavigation") }
-					>
-						<span class="help-icon-collapse">
-							@icons.CaretDoubleLeft(icons.Props{Size: "17"})
-						</span>
-						<span class="help-icon-expand">
-							@icons.CaretDoubleRight(icons.Props{Size: "17"})
-						</span>
-					</button>
 					<a
 						class="help-brand-mark"
 						href={ templ.URL(props.BasePath) }
@@ -146,6 +125,7 @@ templ Index(props IndexProps) {
 						type="search"
 						name="q"
 						placeholder={ pageCtx.T("HelpCenter.Search.Placeholder") }
+						aria-label={ pageCtx.T("HelpCenter.Search.Placeholder") }
 						disabled?={ !props.SearchAvailable }
 						hx-get={ props.BasePath + "/search" }
 						hx-target="#help-search-results"
@@ -157,9 +137,6 @@ templ Index(props IndexProps) {
 					<div id="help-search-spinner" class="htmx-indicator absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">
 						@icons.CircleNotch(icons.Props{Size: "16", Class: "animate-spin"})
 					</div>
-					if props.SearchAvailable {
-						<kbd class="help-search-kbd">⌘ K</kbd>
-					}
 					<div id="help-search-results" class="absolute left-0 right-0 top-full z-50 mt-2"></div>
 				</form>
 				<nav class="help-topbar-links" aria-label={ pageCtx.T("HelpCenter.TopbarLinks.Label") }>
@@ -169,35 +146,30 @@ templ Index(props IndexProps) {
 					}
 				</nav>
 			</header>
-			<div class="help-workspace">
-				<aside id="help-library" class="help-library" aria-label={ pageCtx.T("HelpCenter.Categories") }>
-					<div class="help-library-scroll">
-						<div class="help-library-heading">
-							<span>{ pageCtx.T("HelpCenter.Categories") }</span>
-							<button id="help-sidebar-close" type="button" class="help-sidebar-close" aria-label={ pageCtx.T("HelpCenter.CloseNavigation") }>
-								@icons.X(icons.Props{Size: "16"})
-							</button>
-						</div>
-						<nav>
+			<main class="help-main">
+				if len(props.Tree) > 0 {
+					<details id="help-library" class="help-library">
+						<summary>
+							{ pageCtx.T("HelpCenter.Categories") }
+							@icons.CaretDown(icons.Props{Size: "14", Class: "help-library-caret"})
+						</summary>
+						<nav aria-label={ pageCtx.T("HelpCenter.Categories") }>
 							for _, node := range props.Tree {
 								@categoryNode(props.BasePath, node, props.Doc, false)
 							}
 						</nav>
-					</div>
-				</aside>
-				<button id="help-mobile-overlay" type="button" class="help-mobile-overlay" aria-label={ pageCtx.T("HelpCenter.CloseNavigation") }></button>
-				<main class="help-main">
-					<div id="help-doc-pane">
-						if props.Doc != nil {
-							@Doc(DocProps{BasePath: props.BasePath, Doc: props.Doc})
-						} else if len(props.Tasks) > 0 {
-							@Home(HomeProps{BasePath: props.BasePath, Groups: props.Tasks, Intro: props.Intro})
-						} else {
-							<div class="p-6 text-sm text-gray-500">{ pageCtx.T("HelpCenter.Empty") }</div>
-						}
-					</div>
-				</main>
-			</div>
+					</details>
+				}
+				<div id="help-doc-pane">
+					if props.Doc != nil {
+						@Doc(DocProps{BasePath: props.BasePath, Doc: props.Doc})
+					} else if len(props.Tasks) > 0 {
+						@Home(HomeProps{BasePath: props.BasePath, Groups: props.Tasks, Intro: props.Intro})
+					} else {
+						<div class="p-6 text-sm text-gray-500">{ pageCtx.T("HelpCenter.Empty") }</div>
+					}
+				</div>
+			</main>
 		</div>
 		<script src={ mermaidJS }></script>
 		<script nonce={ templ.GetNonce(ctx) }>
@@ -205,62 +177,7 @@ templ Index(props IndexProps) {
 				const shell = document.getElementById("help-center-shell");
 				if (!shell) return;
 
-				const storageKey = "iota-help-sidebar-collapsed";
-				const sidebarToggle = document.getElementById("help-sidebar-toggle");
-				const sidebarClose = document.getElementById("help-sidebar-close");
-				const mobileOverlay = document.getElementById("help-mobile-overlay");
-				const mobileQuery = window.matchMedia("(max-width: 1023px)");
-
-				const setSidebarCollapsed = (collapsed) => {
-					shell.dataset.sidebarCollapsed = String(collapsed);
-					sidebarToggle?.setAttribute("aria-expanded", String(!collapsed));
-					const label = collapsed
-						? shell.dataset.expandNavigationLabel
-						: shell.dataset.collapseNavigationLabel;
-					sidebarToggle?.setAttribute("aria-label", label);
-					sidebarToggle?.setAttribute("title", label);
-					try {
-						localStorage.setItem(storageKey, String(collapsed));
-					} catch (_) {}
-				};
-
-				const setMobileSidebarOpen = (open) => {
-					shell.dataset.mobileSidebarOpen = String(open);
-					sidebarToggle?.setAttribute("aria-expanded", String(open));
-					const label = open
-						? shell.dataset.closeNavigationLabel
-						: shell.dataset.expandNavigationLabel;
-					sidebarToggle?.setAttribute("aria-label", label);
-					sidebarToggle?.setAttribute("title", label);
-				};
-
-				const closeMobileSidebar = () => {
-					if (!mobileQuery.matches) return;
-					setMobileSidebarOpen(false);
-				};
-
-				try {
-					setSidebarCollapsed(localStorage.getItem(storageKey) === "true");
-				} catch (_) {}
-				if (mobileQuery.matches) setMobileSidebarOpen(false);
-
-				sidebarToggle?.addEventListener("click", () => {
-					if (mobileQuery.matches) {
-						setMobileSidebarOpen(shell.dataset.mobileSidebarOpen !== "true");
-						return;
-					}
-					setSidebarCollapsed(shell.dataset.sidebarCollapsed !== "true");
-				});
-				sidebarClose?.addEventListener("click", closeMobileSidebar);
-				mobileOverlay?.addEventListener("click", closeMobileSidebar);
-
-				document.addEventListener("keydown", (event) => {
-					if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-						event.preventDefault();
-						document.querySelector(".help-search-input")?.focus();
-					}
-					if (event.key === "Escape") closeMobileSidebar();
-				});
+				const library = document.getElementById("help-library");
 
 				const helpMermaid = window.mermaid;
 				if (helpMermaid?.initialize) {
@@ -595,7 +512,6 @@ templ Index(props IndexProps) {
 					for (const category of document.querySelectorAll(".help-category")) {
 						category.open = category.querySelector('.help-nav-link[aria-current="page"]') !== null;
 					}
-					document.querySelector('.help-nav-link[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
 				}
 
 				async function enhanceHelpDocument(root = document) {
@@ -611,8 +527,10 @@ templ Index(props IndexProps) {
 				document.body.addEventListener("htmx:afterSwap", (event) => {
 					enhanceHelpDocument(event.detail.target);
 					if (event.detail.target?.id === "help-doc-pane") {
-						closeMobileSidebar();
+						const restoreFocus = library?.contains(document.activeElement);
+						library?.removeAttribute("open");
 						document.querySelector(".help-main")?.scrollTo({ top: 0 });
+						if (restoreFocus) library.querySelector(":scope > summary")?.focus({ preventScroll: true });
 					}
 				});
 			})();
@@ -620,7 +538,7 @@ templ Index(props IndexProps) {
 	}
 }
 
-// categoryNode renders one sidebar entry. filtered is set below a category
+// categoryNode renders one documentation entry. filtered is set below a category
 // that already has a filter field, so nested categories do not repeat it.
 templ categoryNode(basePath string, node viewmodels.CategoryNode, active *viewmodels.DocView, filtered bool) {
 	if node.Path != "" {

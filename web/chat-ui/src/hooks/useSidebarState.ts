@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+import { createSignal, onMount, onCleanup, untrack } from 'solid-js';
 /**
  * useSidebarState — mobile breakpoint detection + drawer open/close state.
  * SSR-safe. Auto-closes drawer when resizing to desktop.

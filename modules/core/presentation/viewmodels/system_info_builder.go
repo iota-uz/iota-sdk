@@ -8,8 +8,11 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
 	"github.com/iota-uz/iota-sdk/pkg/health"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
+	"github.com/iota-uz/iota-sdk/pkg/runtimesettings"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -22,6 +25,9 @@ type SystemInfoBuilderOptions struct {
 	// Capabilities is consulted on every request so probes reflect live state.
 	// nil → Capabilities slice is empty.
 	Capabilities health.CapabilityService
+	// RuntimeSettings powers the read-only active overrides section on /system/info.
+	// nil → RuntimeSettingOverrides slice is empty.
+	RuntimeSettings runtimesettings.Store
 	// App supplies Environment. nil → Environment stays empty.
 	App *appconfig.Config
 	// Version, BranchName, GitCommit, GitCommitURL, BuildTime, BuildEnvironment,
@@ -55,7 +61,9 @@ func DefaultBuildViewModel(opts SystemInfoBuilderOptions) func(context.Context, 
 	return func(ctx context.Context, r *http.Request) (*SystemInfoViewModel, error) {
 		metrics := buildRuntimeMetrics(opts)
 		caps := fetchCapabilities(ctx, opts.Capabilities)
-		return NewSystemInfoViewModel(metrics, caps, r), nil
+		vm := NewSystemInfoViewModel(metrics, caps, r)
+		vm.RuntimeSettingOverrides = fetchRuntimeSettingOverrides(ctx, opts.RuntimeSettings)
+		return vm, nil
 	}
 }
 
@@ -120,6 +128,47 @@ func fetchCapabilities(ctx context.Context, svc health.CapabilityService) []heal
 		return nil
 	}
 	return svc.GetCapabilities(ctx)
+}
+
+// fetchRuntimeSettingOverrides returns the caller-readable active runtime
+// setting overrides for the current tenant. Degrades cleanly when the store or
+// tenant context is unavailable so /system/info never fails on partial setups.
+func fetchRuntimeSettingOverrides(ctx context.Context, store runtimesettings.Store) []RuntimeSettingOverrideSummary {
+	if store == nil {
+		return nil
+	}
+	u, err := composables.UseUser(ctx)
+	if err != nil || u == nil {
+		return nil
+	}
+	overrides, err := store.ListOverrides(ctx)
+	if err != nil {
+		return nil
+	}
+	out := make([]RuntimeSettingOverrideSummary, 0, len(overrides))
+	for _, entry := range overrides {
+		if !entry.Definition.CanRead(u) {
+			continue
+		}
+		def := entry.Definition
+		label := intl.TWithDefault(ctx, def.LabelKey, def.LabelKey)
+		groupLabel := def.Group.Key
+		if def.Group.LabelKey != "" {
+			groupLabel = intl.TWithDefault(ctx, def.Group.LabelKey, def.Group.Key)
+		}
+		out = append(out, RuntimeSettingOverrideSummary{
+			Key:           def.Key,
+			Group:         groupLabel,
+			Label:         label,
+			Type:          string(def.Type),
+			Value:         runtimesettings.FormatValue(def, entry.Value),
+			DefaultValue:  runtimesettings.FormatValue(def, entry.DefaultValue),
+			Revision:      entry.Revision,
+			UpdatedByName: entry.UpdatedByName,
+			UpdatedAt:     entry.UpdatedAt,
+		})
+	}
+	return out
 }
 
 // formatTimezoneOffset renders a seconds-from-UTC offset as ±HH:MM.

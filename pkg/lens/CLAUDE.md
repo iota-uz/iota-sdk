@@ -61,6 +61,24 @@ must emit an explicit `Other` row when that is the intended business statement.
 Mark actions receive the selected row, while `panel.RadialNodeKey(ring, category)`
 provides the stable composite identity used by drill graphs.
 
+### Table column formulas, secondary links and pinned rows
+
+- `spec.Column(...).WithFormula(formula.Spec{...})` (or
+  `panel.TableColumn{...}.WithFormula(...)`) explains a ratio column. The
+  header ƒ shows the definition (variables named and sourced, no values); each
+  data cell's ƒ resolves `RefField` / `RefMeasure` variables against that row.
+  Operand columns stay in the wire frame even when they are not visible
+  columns. Stage refs are rejected on columns.
+- `.WithSecondaryAction(action.Navigate("").WithFieldURL("policies_url"), "Open policies", "files")`
+  adds a quiet icon link beside the cell (`briefcase`, `folder`, `files`,
+  `external` (default), `list`). Rows whose URL resolves empty get no control.
+- `PanelBuilder.PinnedBottom("total")` keeps rows with those ID-field values
+  after every ordinary row, regardless of sort, and above `RowGroupField`
+  toggle groups (`.RowGroupField("row_group")`). Requires `IDField`.
+- With `Searchable()` and `RowGroupField`, a search that matches a folded
+  member keeps its group's `<group>:toggle` row; toggle rows are excluded from
+  summary totals and row counts.
+
 ## Cube Pattern
 
 Use `cube.New(...)` when:

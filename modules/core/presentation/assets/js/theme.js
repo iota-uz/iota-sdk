@@ -13,6 +13,8 @@
 (function () {
   "use strict";
 
+  if (window.iotaTheme) return;
+
   var KEY = "iota-theme";
   var VALID = ["system", "light", "dark"];
 
@@ -52,10 +54,9 @@
   }
 
   function syncRadio(choice) {
-    var input = document.getElementById("theme-" + choice);
-    if (input) {
-      input.checked = true;
-    }
+    document.querySelectorAll('input[data-iota-theme-choice]').forEach(function (input) {
+      input.checked = input.value === choice;
+    });
   }
 
   var choice = currentChoice();
@@ -73,6 +74,13 @@
       this.change(input.value);
     },
   };
+
+  document.addEventListener("change", function (event) {
+    if (event.target.matches('input[type="radio"][data-iota-theme-choice]')) {
+      window.iotaTheme.onRadioChange(event.target);
+    }
+  });
+  document.addEventListener("htmx:load", function () { syncRadio(choice); });
 
   if (media) {
     var onOSChange = function () {

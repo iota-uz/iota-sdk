@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import type { FieldFormat } from '../contract'
-import { ArrowUpRight, CaretRight, Check, Copy, BookmarkSimple, X } from '../icons'
+import { ArrowUpRight, CaretRight, Check, Copy, BookmarkSimple, Eye, X } from '../icons'
 import { useDrawer, useFormat, useTranslate } from '../runtime'
 import { copyText } from '../runtime/clipboard'
 import { rawValueText } from '../runtime/format'
@@ -530,20 +530,25 @@ export function DrillOverlay(props: DrillOverlayProps): JSX.Element | null {
             </Show>
 
             <footer class="lens-drill-footer">
-              <Show when={expandable}>
-                <button class="lens-drill-action lens-drill-action-primary" onClick={() => props.onDrillInto(props.target)} type="button">
-                  <span>{translate('explore.expandSegment', 'Expand segment')}</span>
-                  <CaretRight />
-                </button>
-              </Show>
-              <Show when={target.leafHref}>
-                <a
-                  class={`lens-drill-action lens-drill-action-leaf${expandable ? '' : ' lens-drill-action-primary'}`}
-                  href={target.leafHref}
-                >
-                  <span>{translate('table.openRecord', 'Open record')}</span>
-                  <ArrowUpRight />
-                </a>
+              <Show when={expandable || target.leafHref}>
+                <div class="lens-drill-actions">
+                  <Show when={expandable}>
+                    <button class="lens-drill-action lens-drill-action-primary" onClick={() => props.onDrillInto(props.target)} type="button">
+                      <span>{translate('explore.expandSegment', 'Expand segment')}</span>
+                      <CaretRight />
+                    </button>
+                  </Show>
+                  <Show when={target.leafHref}>
+                    <a
+                      aria-label={translate('table.openRecord', 'Open record')}
+                      class={`lens-drill-action lens-drill-action-leaf${expandable ? '' : ' lens-drill-action-primary'}`}
+                      href={target.leafHref}
+                      title={translate('table.openRecord', 'Open record')}
+                    >
+                      <Eye />
+                    </a>
+                  </Show>
+                </div>
               </Show>
               <Show when={empty}>
                 <p class="lens-drill-empty">{translate('explore.noDetail', 'No further detail')}</p>

@@ -35,7 +35,7 @@ const (
 	markOTPUsedQuery = `
         UPDATE two_factor_otps
         SET used_at = NOW()
-        WHERE id = $1 AND tenant_id = $2`
+        WHERE id = $1 AND tenant_id = $2 AND used_at IS NULL`
 
 	deleteExpiredQuery = `
         DELETE FROM two_factor_otps
@@ -143,11 +143,14 @@ func (o *OTPRepository) MarkUsed(ctx context.Context, id uint) error {
 		return errors.Wrap(err, "failed to get transaction")
 	}
 
-	_, err = tx.Exec(ctx, markOTPUsedQuery, id, tenantID.String())
+	tag, err := tx.Exec(ctx, markOTPUsedQuery, id, tenantID.String())
 	if err != nil {
 		return errors.Wrap(err, fmt.Sprintf("failed to mark OTP %d as used", id))
 	}
 
+	if tag.RowsAffected() != 1 {
+		return ErrOTPNotFound
+	}
 	return nil
 }
 

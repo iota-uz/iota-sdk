@@ -4,7 +4,7 @@ import { useApp } from './context'
 import { DisableDialog, ReviewDialog } from './Dialogs'
 import { Icon } from './Icon'
 import {
-  absoluteTime, errorText, graphPath, graphStatus, graphStatusText, readFilters, relativeTime, runIcon, runStatusKey, runTone, triggerIcon, writeFilters,
+  absoluteTime, errorText, graphPath, graphStatus, graphStatusText, readFilters, runIcon, runStatusKey, runTone, triggerIcon, writeFilters,
   type Filters, type ListItem, type ListResult, type StatusFilter,
 } from './model'
 
@@ -141,7 +141,7 @@ export function List(): JSX.Element {
       {(r) => (
         <a class="flex flex-col hover:underline" href={graphPath(app.props.basePath, item.id, { run: r().run_id })} data-testid="last-run">
           <span class={`flex items-center gap-1.5 ${TONE[runTone(r().status)]}`}><Icon name={runIcon(r().status)} />{t(runStatusKey(r().status))}</span>
-          <time class="text-xs text-300 tabular-nums" datetime={r().at} title={absoluteTime(r().at, app.lang)}>{relativeTime(r().at, app.now(), app.lang)}</time>
+          <time class="text-xs text-300 tabular-nums" datetime={r().at}>{absoluteTime(r().at, app.lang, app.props.timeZone)}</time>
         </a>
       )}
     </Show>
@@ -156,7 +156,7 @@ export function List(): JSX.Element {
   const updated = (item: ListItem) => (
     <span class="flex flex-col text-sm">
       <span class="truncate">{item.updated_by}</span>
-      <time class="text-xs text-300 tabular-nums" datetime={item.updated_at} title={absoluteTime(item.updated_at, app.lang)}>{relativeTime(item.updated_at, app.now(), app.lang)}</time>
+      <time class="text-xs text-300 tabular-nums" datetime={item.updated_at}>{absoluteTime(item.updated_at, app.lang, app.props.timeZone)}</time>
     </span>
   )
   const name = (item: ListItem) => (
@@ -167,7 +167,13 @@ export function List(): JSX.Element {
     <div class="flex flex-col gap-4 p-4 md:p-6 min-w-0" data-testid="automations-list">
       <header class="flex items-center justify-between gap-3">
         <h1 class="text-xl font-semibold truncate">{t('Title')}</h1>
-        {create()}
+        <div class="flex shrink-0 items-center gap-2">
+          {/* #1351: the section «Notifications» is a page of automations. */}
+          <Button variant="ghost" href={`${app.props.basePath}/notifications`} icon={<Icon name="bell" />} data-testid="notifications-link">
+            <span class="max-sm:sr-only">{t('Notifications.Title')}</span>
+          </Button>
+          {create()}
+        </div>
       </header>
       <div class="flex flex-col gap-3 md:flex-row md:items-center">
         <div class="md:w-80">
@@ -198,7 +204,7 @@ export function List(): JSX.Element {
       </Show>
       <Show when={error() && data()}>
         <p role="alert" class="flex flex-wrap items-center gap-2 text-sm text-300" data-testid="list-stale">
-          <Icon name="alert" class="text-yellow" />{t('List.Stale', { time: loadedAt() ? absoluteTime(loadedAt()!.toISOString(), app.lang) : '' })}
+          <Icon name="alert" class="text-yellow" />{t('List.Stale', { time: loadedAt() ? absoluteTime(loadedAt()!.toISOString(), app.lang, app.props.timeZone) : '' })}
           <Button variant="ghost" size="sm" onClick={() => void load()}>{t('Common.Retry')}</Button>
         </p>
       </Show>

@@ -47,12 +47,14 @@ const (
 type Reason string
 
 const (
-	ReasonAuth      Reason = "auth"
-	ReasonNetwork   Reason = "network"
-	ReasonRateLimit Reason = "rate_limit"
-	ReasonConfig    Reason = "config"
-	ReasonReauth    Reason = "reauth"
-	ReasonUnknown   Reason = "unknown"
+	ReasonAuth          Reason = "auth"
+	ReasonNetwork       Reason = "network"
+	ReasonRateLimit     Reason = "rate_limit"
+	ReasonConfig        Reason = "config"
+	ReasonReauth        Reason = "reauth"
+	ReasonUnknown       Reason = "unknown"
+	ReasonDidoxReauth   Reason = "didox_reauth"
+	ReasonAccountLocked Reason = "account_locked"
 )
 
 // ErrorCode is the refusal of an action that the screen explains.
@@ -138,6 +140,7 @@ type ConnectorView struct {
 // ListResponse is the result of automations.connectors.list.
 type ListResponse struct {
 	Connectors []ConnectorView `json:"connectors"`
+	Configured bool            `json:"configured"`
 	// CanManage is whether the caller holds Connections.Manage.
 	CanManage bool `json:"can_manage"`
 	// CanManageSecrets is whether the page shows the tenant's secrets: the application manages secrets
@@ -210,11 +213,13 @@ type OAuthStartRequest struct {
 	// Preset is the provider of a connector that has a form and a sign-in (gmail, m365); it is one of the
 	// connector's oauth_presets.
 	Preset string `json:"preset,omitempty"`
+	Popup  bool   `json:"popup,omitempty"`
 }
 
 // OAuthStartResponse is where to send the browser.
 type OAuthStartResponse struct {
 	AuthorizeURL string `json:"authorize_url"`
+	PopupReceipt string `json:"popup_receipt,omitempty"`
 }
 
 // TestResponse is the result of automations.connections.test.

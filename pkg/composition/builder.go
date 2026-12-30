@@ -15,6 +15,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/health"
 	"github.com/iota-uz/iota-sdk/pkg/helpdocs"
+	"github.com/iota-uz/iota-sdk/pkg/runtimesettings"
 	"github.com/iota-uz/iota-sdk/pkg/spotlight"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -40,6 +41,8 @@ type BuildContext struct {
 	registry           *config.Registry
 	capabilities       health.CapabilityRegistry // lazy-init via CapabilityRegistry()
 	ActiveCapabilities map[Capability]struct{}
+	entitlements       EntitlementPolicy
+	features           map[FeatureKey]struct{}
 }
 
 // BuildContextOption is a functional option for NewBuildContext.
@@ -171,25 +174,27 @@ type Builder struct {
 	context    BuildContext
 	descriptor Descriptor
 
-	providers             []*providerEntry
-	controllerFactories   []namedFactory[[]application.Controller]
-	navNodeFactories      []namedFactory[[]application.NavNode]
-	navProviderFactories  []namedFactory[[]application.NavProvider]
-	navItemFactories      []namedFactory[[]types.NavigationItem]
-	navWorkspaceFactories []namedFactory[[]types.NavWorkspace]
-	localeFactories       []namedFactory[[]*embed.FS]
-	schemaFactories       []namedFactory[[]application.GraphSchema]
-	appletFactories       []namedFactory[[]applets.Applet]
-	assetFactories        []namedFactory[[]*embed.FS]
-	hashFSFactories       []namedFactory[[]*hashfs.FS]
-	quickLinkFactories    []namedFactory[[]*spotlight.QuickLink]
-	spotlightFactories    []namedFactory[[]spotlight.SearchProvider]
-	helpSourceFactories   []namedFactory[[]helpdocs.Source]
-	spotlightAgent        *namedFactory[spotlight.Agent]
-	middlewareFactories   []namedFactory[[]mux.MiddlewareFunc]
-	hookFactories         []namedFactory[[]Hook]
-	settingsFactories     []namedFactory[[]types.SettingsSection]
-	contributions         []typedContribution
+	providers                []*providerEntry
+	controllerFactories      []namedFactory[[]application.Controller]
+	navNodeFactories         []namedFactory[[]application.NavNode]
+	navProviderFactories     []namedFactory[[]application.NavProvider]
+	navItemFactories         []namedFactory[[]types.NavigationItem]
+	navWorkspaceFactories    []namedFactory[[]types.NavWorkspace]
+	localeFactories          []namedFactory[[]*embed.FS]
+	schemaFactories          []namedFactory[[]application.GraphSchema]
+	appletFactories          []namedFactory[[]applets.Applet]
+	assetFactories           []namedFactory[[]*embed.FS]
+	hashFSFactories          []namedFactory[[]*hashfs.FS]
+	quickLinkFactories       []namedFactory[[]*spotlight.QuickLink]
+	spotlightFactories       []namedFactory[[]spotlight.SearchProvider]
+	helpSourceFactories      []namedFactory[[]helpdocs.Source]
+	spotlightAgent           *namedFactory[spotlight.Agent]
+	middlewareFactories      []namedFactory[[]mux.MiddlewareFunc]
+	hookFactories            []namedFactory[[]Hook]
+	settingsFactories        []namedFactory[[]types.SettingsSection]
+	staticRuntimeSettings    []runtimesettings.Definition
+	runtimeSettingsFactories []namedFactory[[]runtimesettings.Definition]
+	contributions            []typedContribution
 
 	// Removals are recorded here and processed after every builder has
 	// contributed, so a downstream component can cleanly replace upstream

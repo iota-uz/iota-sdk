@@ -127,6 +127,31 @@ func TestNotificationAudience_GroupsRolesAndParticipantsAreUnique(t *testing.T) 
 	require.Equal(t, 5, c.count(t, "SELECT COUNT(*) FROM core.notifications WHERE tenant_id=$1", c.f.TenantID()))
 }
 
+// An employee (type staff) can be named in a rule and gets what is sent to
+// their group; an account of a type the SDK does not know gets nothing.
+func TestNotificationAudience_StaffReceive(t *testing.T) {
+	c := setupAudience(t, 2)
+	staff, client := c.people[0], c.people[1]
+	// A host that stores more types widens the constraint itself; the database
+	// of the test is its own.
+	for _, stmt := range []string{
+		"ALTER TABLE users DROP CONSTRAINT IF EXISTS users_type_check",
+		fmt.Sprintf("UPDATE users SET type = 'staff' WHERE id = %d", staff),
+		fmt.Sprintf("UPDATE users SET type = 'client' WHERE id = %d", client),
+	} {
+		_, err := c.f.Pool.Exec(c.committed, stmt)
+		require.NoError(t, err)
+	}
+	require.NoError(t, c.router.SaveRule(c.committed, notifications.Rule{EventKey: participantEventKey, Enabled: true, UserIDs: []uint{staff}}))
+	require.Error(t, c.router.SaveRule(c.committed, notifications.Rule{EventKey: participantEventKey, Enabled: true, UserIDs: []uint{client}}))
+
+	_, err := c.send(t, notifications.AudienceRequest{Event: c.event(uuid.NewString()), Audience: notifications.Audience{Groups: []uuid.UUID{c.group(t, c.f.TenantID(), staff, client)}}})
+	require.NoError(t, err)
+	c.drain(t)
+	require.Equal(t, 1, c.count(t, "SELECT COUNT(*) FROM core.notifications WHERE tenant_id=$1 AND user_id=$2", c.f.TenantID(), staff))
+	require.Zero(t, c.count(t, "SELECT COUNT(*) FROM core.notifications WHERE tenant_id=$1 AND user_id=$2", c.f.TenantID(), client))
+}
+
 func TestNotificationAudience_SubjectAccessIsCheckedPerRecipientAtDelivery(t *testing.T) {
 	c := setupAudience(t, 3)
 	id := uuid.NewString()

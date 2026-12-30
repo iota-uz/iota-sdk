@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveInitials } from './initials';
+import { deriveInitials, nameTone } from './initials';
 import { toSession } from '../data/mappers';
 
 describe('deriveInitials', () => {
@@ -18,5 +18,13 @@ describe('session owner mapping', () => {
   expect(noNames.owner?.initials).toBe('');
   const named = toSession({ id: 's', title: 't', status: 'active', pinned: false, createdAt: '', updatedAt: '', owner: { id: '7', firstName: 'Ada', lastName: 'Lovelace', initials: '' } } as never);
   expect(named.owner?.initials).toBe('AL');
+ });
+});
+
+describe('nameTone', () => {
+ it('keeps the tone of a name and spreads different names', () => {
+  expect(nameTone('Дилноза Каримова')).toBe(nameTone('Дилноза Каримова'));
+  const names = ['Дилноза Каримова', 'Тимур Садыков', 'Олим Каримов', 'Малик Фаттаев', 'Азиз Рахимов', 'Нодира Юсупова', 'Сардор Алиев', 'Лола Назарова'];
+  expect(new Set(names.map(nameTone)).size).toBeGreaterThanOrEqual(4);
  });
 });

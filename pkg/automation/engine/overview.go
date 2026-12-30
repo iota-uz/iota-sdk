@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -18,8 +19,15 @@ const attentionSQL = `(` + statusSQL + ` IN ('failed', 'blocked', 'filter_failed
 const MaxOverviews = 100
 
 func (s *service) Overviews(ctx context.Context, a Actor, ids []uuid.UUID) (map[uuid.UUID]Overview, error) {
-	if err := s.authorize(a, PermRead); err != nil {
+	if err := s.authorize(a); err != nil {
 		return nil, err
+	}
+	// Without Automations.Read an actor sees the graphs of the scopes it reads.
+	scopes := []string{}
+	if !a.Subject.Has(PermRead) {
+		if scopes = s.r.scopesOf(a, true); len(scopes) == 0 {
+			return nil, fmt.Errorf("%w: %s is required", ErrForbidden, PermRead)
+		}
 	}
 	out := make(map[uuid.UUID]Overview, len(ids))
 	if len(ids) == 0 {
@@ -45,7 +53,7 @@ func (s *service) Overviews(ctx context.Context, a Actor, ids []uuid.UUID) (map[
 		FROM automation.automations am
 		JOIN automation.versions v ON v.tenant_id = am.tenant_id AND v.automation_id = am.id AND v.version = am.latest_version
 		LEFT JOIN automation.versions ev ON ev.tenant_id = am.tenant_id AND ev.automation_id = am.id AND ev.version = am.enabled_version
-		WHERE am.tenant_id = $1 AND am.id = ANY($2) AND am.deleted_at IS NULL`, a.TenantID, ids)
+		WHERE am.tenant_id = $1 AND am.id = ANY($2) AND am.deleted_at IS NULL AND (cardinality($3::text[]) = 0 OR am.scope = ANY($3))`, a.TenantID, ids, scopes)
 	if err != nil {
 		return nil, serrors.FromDB(opService, err)
 	}
@@ -150,14 +158,17 @@ func (s *service) CountLive(ctx context.Context, a Actor, id uuid.UUID) (LiveCou
 	if err := s.authorize(a); err != nil {
 		return LiveCount{}, err
 	}
+	am, err := loadAutomation(ctx, s.r.cfg.DB, a.TenantID, id, false)
 	if !a.Subject.Has(PermRead) && !a.Subject.Has(PermEnable) && !a.Subject.Has(PermAuthor) {
-		return LiveCount{}, ErrForbidden
+		if err != nil || s.authorizeRead(a, am.Scope) != nil {
+			return LiveCount{}, ErrForbidden
+		}
 	}
-	if _, err := loadAutomation(ctx, s.r.cfg.DB, a.TenantID, id, false); err != nil {
+	if err != nil {
 		return LiveCount{}, err
 	}
 	var out LiveCount
-	err := s.r.cfg.DB.QueryRow(ctx, `
+	err = s.r.cfg.DB.QueryRow(ctx, `
 		SELECT count(*), coalesce(sum((SELECT count(*) FROM automation.waits w WHERE w.tenant_id = r.tenant_id AND w.run_id = r.id AND w.status = 'open')), 0)`+runFrom+`
 		WHERE r.tenant_id = $1 AND r.automation_id = $2 AND `+liveSQL, a.TenantID, id).Scan(&out.Runs, &out.Waits)
 	if err != nil {

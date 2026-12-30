@@ -43,11 +43,55 @@
       "InvalidSelection": "所选访问选项之一无效或不可用。更改未保存。"
     },
     "Notices": {
+      "ReadOnly": "您可以查看此项，但没有修改权限。",
       "ReadOnlyTarget": "此项目具有更高的访问级别。您可以查看，但不能修改。"
     }
   },
   "Account": {
-    "Tabs": {"Label": "账户分区", "Profile": "个人资料", "Notifications": "通知", "Password": "密码", "Sessions": "会话"}, "Profile": {"Photo": {"Title": "头像", "DescText": "在应用中显示在您的姓名旁边。"}, "Personal": {"Title": "个人信息", "DescText": "同事看到的您的姓名。"}, "Contact": {"Title": "联系方式", "DescText": "联系您的方式。", "Locked": "如需更改邮箱或电话，请联系管理员。"}, "Preferences": {"Title": "偏好设置", "DescText": "界面语言。"}, "Unsaved": "有未保存的更改。", "FixErrors": "请修正标出的字段后再次保存。", "Saved": "个人资料已保存"},
+    "Security": {
+      "Title": "安全",
+      "Off": "仅使用密码保护登录",
+      "On": "使用密码和验证码保护登录",
+      "Intro": "启用双重验证后，仅凭密码无法登录。",
+      "LoginCode": "登录验证码",
+      "Options": "使用身份验证器、短信或电子邮件。",
+      "Later": "设置后可用。",
+      "Since": "启用双重验证的日期",
+      "Offline": "无需联网即可使用。",
+      "Remaining": "剩余恢复码",
+      "Required": "组织要求使用双重验证，无法关闭。",
+      "Then": "然后",
+      "Or": "或",
+      "SignOut": "更改密码后需要重新登录。",
+      "change": "更改验证方式",
+      "Connect": "启用",
+      "Unavailable": "此账户不可用",
+      "Codes": "恢复码",
+      "DisableTitle": "关闭双重验证",
+      "DisableHint": "只需密码即可登录。请用当前验证码确认。",
+      "disable": "关闭",
+      "Method": "方式",
+      "Code": "验证码",
+      "Current": "当前使用中",
+      "Manual": "手动输入密钥",
+      "NewCodes": "新恢复码",
+      "Download": "下载",
+      "Exit": "退出登录",
+      "ReplaceHint": "确认后原有恢复码将失效。",
+      "totp": "身份验证器",
+      "sms": "短信",
+      "email": "电子邮件",
+      "Copied": "已复制恢复码",
+      "Reissue": "生成新恢复码"
+    },
+    "Tabs": {
+      "Label": "账户分区",
+      "Profile": "个人信息",
+      "Notifications": "通知",
+      "Password": "密码",
+      "Sessions": "设备和会话"
+    },
+    "Profile": {"Photo": {"Title": "头像", "DescText": "在应用中显示在您的姓名旁边。"}, "Personal": {"Title": "个人信息", "DescText": "同事看到的您的姓名。"}, "Contact": {"Title": "联系方式", "DescText": "联系您的方式。", "Locked": "如需更改邮箱或电话，请联系管理员。"}, "Preferences": {"Title": "偏好设置", "DescText": "界面语言。"}, "Unsaved": "有未保存的更改。", "FixErrors": "请修正标出的字段后再次保存。", "Saved": "个人资料已保存"},
       "Notifications": {"NoChannels": "没有可用的通知渠道。", "Accounts": {"Title": "已连接的账户", "DescText": "在应用之外接收通知的账户。"},
         "Retry": "重试",
         "Title": "通知",
@@ -146,7 +190,9 @@
       "Email": "电子邮件地址",
       "EmailPlaceholder": "输入电子邮件地址"
     },
-    "Sessions": {"SignedIn": "登录于",
+    "Sessions": {
+      "LoadMore": "加载更多会话",
+      "SignedIn": "登录于",
       "Title": "活动会话",
       "DescText": "管理您在不同设备上的活动会话",
       "CurrentDevice": "当前",
@@ -234,7 +280,8 @@
     "SaveFailed": "无法保存",
     "NetworkError": "无法连接到服务器",
     "NetworkErrorHint": "请检查网络连接后重试。",
-    "TogglePassword": "显示密码"
+    "TogglePassword": "显示密码",
+    "OpenHelpArticle": "打开帮助文章"
   },
   "ConfirmDelete": "您确定要删除此项吗？",
   "Countries": {
@@ -465,18 +512,43 @@
   },
   "Delete": "删除",
   "Edit": "编辑",
+  "AccessRequest": {
+    "Locked": "无访问权限",
+    "Request": "申请访问",
+    "RequestAgain": "再次申请",
+    "Retry": "重试",
+    "Pending": "申请已发送",
+    "PendingTitle": "申请待审批",
+    "PendingHint": "您的申请正在等待决定。",
+    "Approved": "已授予访问权限",
+    "ApprovedHint": "刷新页面以继续。",
+    "Reload": "刷新",
+    "Rejected": "申请被拒绝",
+    "RejectedHint": "未授予访问权限。",
+    "Failed": "无法发送申请",
+    "FailedHint": "请检查网络连接后重试。"
+  },
   "ErrorPages": {
     "NotFound": {
       "Title": "404",
       "Message": "页面未找到",
-      "Home": "首页"
+      "Home": "首页",
+      "GoBack": "返回",
+      "Eyebrow": "错误 404",
+      "Reason": "它可能已被删除，或链接已过期。"
     },
     "Forbidden": {
       "Title": "403",
       "Message": "访问被拒绝",
       "_Description": "您没有权限访问此资源。",
       "Home": "首页",
-      "GoBack": "返回"
+      "GoBack": "返回",
+      "Eyebrow": "错误 403",
+      "Heading": "您无权访问此页面",
+      "FragmentHeading": "您无权访问此部分",
+      "Reason": "您的账户缺少所需的权限。",
+      "RequestHint": "申请将发送给可以授予此权限的人员。",
+      "NoRequestHint": "如果工作需要此权限，请联系管理员。"
     }
   },
   "Errors": {
@@ -501,7 +573,31 @@
     "ToCSV": "导出到 CSV",
     "ToJSON": "导出到 JSON",
     "ToTXT": "导出到 TXT",
-    "Preparing": "正在准备文件…"
+    "Preparing": "正在准备文件…",
+    "Dialog": {
+      "Format": "文件格式",
+      "Columns": "列",
+      "SelectAll": "全选",
+      "ClearAll": "全部清除",
+      "NoColumns": "请至少选择一列。",
+      "Counting": "正在统计行数…",
+      "RowCount": "文件行数：",
+      "CountFailed": "无法统计行数。",
+      "NoRows": "没有符合当前筛选条件的行。",
+      "Failed": "导出失败，请重试。",
+      "Jobs": "我的导出",
+      "JobsFailed": "无法加载您的导出。",
+      "Back": "返回"
+    },
+    "Jobs": {
+      "Empty": "您还没有导出。",
+      "Pending": "排队中",
+      "Running": "进行中",
+      "Failed": "失败",
+      "Rows": "行数：",
+      "Hint": "您可以离开此页面：文件会出现在“我的导出”中。",
+      "Download": "下载"
+    }
   },
   "Filters": {
     "CreatedAt": {
@@ -660,6 +756,9 @@
     "Warehouse": "仓库",
     "Website": "网站"
   },
+  "SystemInfo": {
+    "DiskQuotaUnavailable": "磁盘配额不可用"
+  },
   "NavigationLinks": {
     "QuickLinks": "快速链接",
     "Dashboard": "仪表板",
@@ -794,6 +893,14 @@
       "ExtensionsView": {
         "Label": "查看扩展",
         "_Description": "查看已安装的扩展包和版本"
+      },
+      "RuntimeSettingsView": {
+        "Label": "查看运行时设置",
+        "_Description": "查看运行时设置的值和变更历史"
+      },
+      "RuntimeSettingsManage": {
+        "Label": "管理运行时设置",
+        "_Description": "更新和重置运行时设置覆盖项"
       },
       "ExtensionsAuthor": {
         "Label": "开发扩展",
@@ -1008,12 +1115,22 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "创建部门",
+      "Read": "查看部门",
+      "Update": "更新部门",
+      "Delete": "删除部门"
+    },
     "Extensions": {
       "Read": "查看扩展",
       "Author": "编辑扩展草稿",
       "Review": "审核扩展版本",
       "Publish": "发布并启用扩展",
       "Operate": "运行和终止扩展任务"
+    },
+    "RuntimeSettings": {
+      "Read": "查看运行时设置",
+      "Update": "更新运行时设置"
     },
     "NotificationRules": {
       "Read": "查看通知设置",
@@ -1027,12 +1144,14 @@
       "UpdateBlockStatus": "封禁/解封用户"
     },
     "Role": {
+      "AssignSystem": "分配系统角色",
       "Create": "创建角色",
       "Read": "查看角色",
       "Update": "更新角色",
       "Delete": "删除角色"
     },
     "Group": {
+      "AssignSystem": "分配系统组",
       "Create": "创建组",
       "Read": "查看组",
       "Update": "更新组",
@@ -1103,6 +1222,7 @@
   "Remove": "移除",
   "Resources": {
     "extension": "扩展",
+    "runtime_settings": "运行时设置",
     "department": "部门",
     "notification_rules": "通知设置",
     "bichat": "BI-聊天",
@@ -1116,6 +1236,18 @@
     "session": "会话"
   },
   "Roles": {
+    "Access": {
+      "None": "无",
+      "View": "查看",
+      "Manage": "管理",
+      "Partial": "部分权限",
+      "Composition": "权限明细",
+      "OpensInNewTab": "（在新标签页中打开）",
+      "OpensExternal": "（外部网站，在新标签页中打开）",
+      "Kept": "该角色还拥有本页未列出的权限，保存时将保留：",
+      "OtherSets": "其中部分权限也由以下权限集授予：",
+      "Hidden": "本部分中您无法授予的权限数：{{.Count}}。您自己没有这些权限。"
+    },
     "Meta": {
       "List": {
         "Title": "角色"
@@ -1171,6 +1303,9 @@
   "Save": "保存",
   "Scaffold": {
     "Table": {
+      "ClearSearch": "清除搜索",
+      "Add": "添加",
+      "LoadMoreFailed": "无法加载更多行。",
       "NoDataTitle": "无可用数据",
       "NoDataDescription": "此表没有可用数据。",
       "NothingFound": "未找到任何内容",
@@ -1202,6 +1337,15 @@
       "SelectValues": "选择值...",
       "NothingFound": "未找到",
       "Remove": "移除筛选",
+      "ReadyPeriods": "预设时段",
+      "NoFilter": "无筛选",
+      "DateFrom": "开始日期",
+      "DateTo": "结束日期",
+      "DatePlaceholder": "年-月-日",
+      "PreviousMonth": "上个月",
+      "NextMonth": "下个月",
+      "AppliesAtOnce": "选择后立即生效。",
+      "AllTimeHint": "“全部时间”会移除筛选。",
       "Operators": {
         "Is": "是",
         "IsNot": "不是",
@@ -1215,6 +1359,12 @@
         "Empty": "为空"
       },
       "Presets": {
+        "Today": "今天",
+        "Yesterday": "昨天",
+        "ThisWeek": "本周",
+        "LastWeek": "上周",
+        "YearToDate": "年初至今",
+        "AllTime": "全部时间",
         "ThisMonth": "本月",
         "LastMonth": "上月",
         "Last30Days": "过去30天",
@@ -1342,6 +1492,14 @@
   "System": "系统",
   "UpdatedAt": "更新于",
   "Users": {
+		"EditDenial": {
+		"Title": "无法编辑",
+		"Self": "这是您自己的账户，请在个人账户设置中修改。",
+		"System": "这是系统账户，无法修改。",
+		"Unavailable": "您无法管理此用户。",
+		"Missing": "该用户拥有您没有的权限：",
+		"More": "另外 {{.Count}} 项"
+		},
 		"PendingOnboarding": {
 			"Notice": "该用户尚未完成账户设置：设置自己的密码后才能访问。"
 		},
@@ -1492,6 +1650,22 @@
       "Unblocked": {
         "Title": "已解封用户",
         "Summary": "用户已被解除封禁"
+      },
+      "TwoFactorEnabled": {
+        "Title": "已启用双重验证",
+        "Summary": "已启用双重验证"
+      },
+      "TwoFactorChanged": {
+        "Title": "已更改验证方式",
+        "Summary": "已更改验证方式"
+      },
+      "TwoFactorDisabled": {
+        "Title": "已关闭双重验证",
+        "Summary": "已关闭双重验证"
+      },
+      "TwoFactorCodesReissued": {
+        "Title": "已重新生成恢复码",
+        "Summary": "已重新生成恢复码"
       },
       "PasswordChanged": {
         "Title": "已修改密码",
@@ -1681,6 +1855,10 @@
         "Organization": "组织"
       },
       "Pages": {
+        "Runtime": {
+          "Name": "运行时设置",
+          "Summary": "运行开关和限制，附带更改历史"
+        },
         "General": {
           "Name": "常规",
           "Summary": "公司标志、电话和电子邮件"
@@ -1828,6 +2006,8 @@
     "Configure": "设置"
   },
   "NotificationSettings": {
+      "ChannelsIntro": "发送通知的渠道、其连接以及投递队列。",
+      "EventsInAutomations": "哪些事件通知谁在“自动化”→“通知”中配置",
       "Connection": {
         "Choose": "选择机器人",
         "Title": "{{.Channel}} 机器人",
@@ -2065,5 +2245,111 @@
 		"SVGMalformed": "此文件不是有效的 SVG 图片。",
 		"SVGTooLarge": "此 SVG 过大或过于复杂。",
 		"InvalidSlug": "slug 只能包含拉丁字母、数字、“-”和“_”（最多 128 个）。"
+	},
+	"RuntimeSettings": {
+		"Title": "运行时设置",
+		"Screen": {
+			"Subtitle": "无需重新部署即可生效的运行开关和限制。每次更改都会记录在历史中。",
+			"Back": "设置",
+			"Breadcrumb": "导航",
+			"Search": {
+				"Placeholder": "按键名、名称或描述搜索",
+				"Label": "搜索设置"
+			},
+			"Group": {
+				"All": "所有分组",
+				"Label": "设置分组"
+			},
+			"Filter": {
+				"Label": "显示设置",
+				"All": "全部",
+				"Overridden": "仅已覆盖"
+			},
+			"Summary": "共 {total} 项设置，显示 {shown} 项 · 已覆盖 {overridden} 项",
+			"GroupCount": "{count} 项设置 · 已覆盖 {overridden} 项",
+			"UnknownGroup": "未找到分组“{group}”。已显示全部设置。",
+			"Source": {
+				"Default": "默认",
+				"Overridden": "已覆盖"
+			},
+			"Changed": "{when}更改",
+			"ChangedBy": "{who} 于{when}更改",
+			"DefaultValue": "默认值：{value}",
+			"ReadOnly": "只读",
+			"ReadOnlyHint": "您可以查看此设置，但不能更改。",
+			"EmptyString": "（空）",
+			"Bool": {
+				"On": "开启",
+				"Off": "关闭"
+			},
+			"DurationHint": "时长，例如 500ms、30s、5m 或 1h30m",
+			"DurationPlaceholder": "例如 30s",
+			"Validation": {
+				"Required": "请输入值。",
+				"Integer": "请输入整数。",
+				"Range": "数字过大。",
+				"Number": "请输入数字。",
+				"Duration": "请输入时长，例如 30s、5m 或 2h。",
+				"Option": "请选择一个选项。",
+				"Nul": "值包含无效字符。",
+				"Bool": "请选择开启或关闭。"
+			},
+			"Actions": {
+				"Save": "保存",
+				"Cancel": "取消",
+				"Reset": "恢复默认",
+				"ResetFor": "恢复默认：{label}",
+				"History": "历史",
+				"HistoryFor": "历史：{label}",
+				"Retry": "重试",
+				"Close": "关闭"
+			},
+			"Reason": {
+				"Title": "确认更改“{label}”",
+				"Label": "原因",
+				"LabelOptional": "原因（可选）",
+				"Placeholder": "为什么需要此更改？",
+				"Hint": "原因将保存在更改历史中。",
+				"Required": "请输入原因：此设置的每次更改都需要填写原因。"
+			},
+			"Reset": {
+				"Title": "将“{label}”恢复为默认值？"
+			},
+			"Toast": {
+				"Saved": "“{label}”已保存",
+				"Reset": "“{label}”已恢复为默认值（{value}）"
+			},
+			"Errors": {
+				"Load": "无法加载设置。",
+				"Network": "无法连接服务器。请重试。",
+				"Conflict": "在此期间有人更改了此设置。已显示最新值：请检查后重试。",
+				"Forbidden": "您无权更改此设置。",
+				"NotFound": "此设置已不存在。",
+				"Invalid": "值无效。",
+				"Save": "更改未保存。请重试。"
+			},
+			"Empty": {
+				"Title": "没有运行时设置",
+				"Text": "没有您可以访问的运行时设置。"
+			},
+			"NoMatch": {
+				"Title": "没有匹配项",
+				"Text": "没有符合搜索或筛选条件的设置。",
+				"Clear": "清除筛选"
+			},
+			"History": {
+				"Title": "历史 · {label}",
+				"Current": "当前值",
+				"Count": "更改：{count}",
+				"Empty": "暂无更改：此设置一直使用默认值。",
+				"LoadFailed": "无法加载历史。",
+				"More": "显示更早的更改",
+				"ActionSet": "已更改",
+				"ActionReset": "已恢复默认",
+				"System": "系统",
+				"NoReason": "未填写原因",
+				"To": "更改为"
+			}
+		}
 	}
 }

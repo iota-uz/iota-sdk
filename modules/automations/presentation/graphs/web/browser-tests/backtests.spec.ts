@@ -53,6 +53,13 @@ for (const width of [1440, 390]) {
   }
 }
 
+test('shows exact backtest creation times', async ({ page }) => {
+  await page.goto(`/?${base}`)
+  const created = page.getByTestId(`backtest-${V3}`).locator('time[datetime="2026-11-20T09:00:00Z"]')
+  await expect(created).toBeVisible()
+  await expect(created).toHaveText('20.11.2026 09:00')
+})
+
 test('BT1: the editor links to «Backtests: N»; without Automations.Author the link is not in the DOM', async ({ page }) => {
   await page.goto(`/?view=editor&id=${GRAPH}`)
   const link = page.getByTestId('backtests-link')

@@ -1,10 +1,12 @@
 package controllers_test
 
 import (
+	"context"
 	"fmt"
 	"html"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,9 +15,43 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/notification"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	"github.com/stretchr/testify/require"
 )
+
+// TestNotificationController_Index_DaysFollowTheApplicationZone keeps the
+// queried days those the date window shows, whatever zone the database uses.
+func TestNotificationController_Index_DaysFollowTheApplicationZone(t *testing.T) {
+	suite := itf.NewSuiteBuilder(t).WithComponents(modules.Components()...).AsUser().Build()
+	persistAdministrativeTestActor(t, suite)
+	suite.Register(controllers.NewNotificationController())
+	tashkent := time.FixedZone("Asia/Tashkent", 5*3600)
+	suite.BeforeEach(func(ctx context.Context) context.Context { return composables.WithLocation(ctx, tashkent) })
+	repo := persistence.NewNotificationRepository()
+	for title, at := range map[string]time.Time{
+		"Last of November":  time.Date(2020, 11, 30, 18, 59, 0, 0, time.UTC),
+		"First of December": time.Date(2020, 11, 30, 20, 0, 0, 0, time.UTC),
+		"Late on the first": time.Date(2020, 12, 1, 18, 59, 0, 0, time.UTC),
+		"Second of the day": time.Date(2020, 12, 1, 19, 0, 0, 0, time.UTC),
+	} {
+		n, err := notification.New(suite.Env().User.ID(), title, "", notification.WithCreatedAt(at))
+		require.NoError(t, err)
+		_, err = repo.Create(suite.Env().Ctx, n)
+		require.NoError(t, err)
+	}
+	for filter, want := range map[string][]string{
+		"on:2020-12-01":                 {"First of December", "Late on the first"},
+		"between:2020-12-01,2020-12-01": {"First of December", "Late on the first"},
+		"before:2020-12-01":             {"Last of November"},
+		"after:2020-12-01":              {"Second of the day"},
+	} {
+		body := suite.GET("/notifications?fb=1&f=created_at:" + filter).Expect(t).Status(http.StatusOK).Body()
+		for _, title := range []string{"Last of November", "First of December", "Late on the first", "Second of the day"} {
+			require.Equal(t, slices.Contains(want, title), strings.Contains(body, title), "%s: %s", filter, title)
+		}
+	}
+}
 
 // TestNotificationController_Index_FilterChips covers the chip bar of the
 // notification center: read state, importance and arrival date narrow the

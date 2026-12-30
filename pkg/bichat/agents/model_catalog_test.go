@@ -8,9 +8,9 @@ import (
 )
 
 func TestLookupModelSpec_OpenAI(t *testing.T) {
-	spec, ok := LookupModelSpec(ProviderOpenAI, "gpt-6.0-sol")
+	spec, ok := LookupModelSpec(ProviderOpenAI, "gpt-6-sol")
 	require.True(t, ok)
-	assert.Equal(t, "gpt-6.0-sol", spec.Name)
+	assert.Equal(t, "gpt-6-sol", spec.Name)
 	assert.Equal(t, ProviderOpenAI, spec.Provider)
 	assert.Equal(t, 1_050_000, spec.ContextWindow)
 	assert.NotEmpty(t, spec.Pricing.Currency)
@@ -24,7 +24,17 @@ func TestLookupModelSpec_OpenAI(t *testing.T) {
 	assert.False(t, ok3)
 }
 
-func TestLookupModelSpec_GPT60(t *testing.T) {
+// OpenAI publishes the GPT-6 family as gpt-6-sol and gpt-6-luna; the dotted
+// "gpt-6.0-*" names answer 404 model_not_found, so the catalog must not offer
+// them as a default or resolve them to a priced spec.
+func TestLookupModelSpec_RejectsDottedGPT6Names(t *testing.T) {
+	for _, model := range []string{"gpt-6.0-sol", "gpt-6.0", "gpt-6.0-luna"} {
+		_, ok := LookupModelSpec(ProviderOpenAI, model)
+		assert.False(t, ok, model)
+	}
+}
+
+func TestLookupModelSpec_GPT6(t *testing.T) {
 	tests := []struct {
 		name            string
 		model           string
@@ -36,17 +46,8 @@ func TestLookupModelSpec_GPT60(t *testing.T) {
 	}{
 		{
 			name:            "Sol canonical model",
-			model:           "gpt-6.0-sol",
-			wantName:        "gpt-6.0-sol",
-			inputPer1M:      2,
-			outputPer1M:     10,
-			cacheWritePer1M: 2.5,
-			cacheReadPer1M:  0.2,
-		},
-		{
-			name:            "Sol alias",
-			model:           "gpt-6.0",
-			wantName:        "gpt-6.0-sol",
+			model:           "gpt-6-sol",
+			wantName:        "gpt-6-sol",
 			inputPer1M:      2,
 			outputPer1M:     10,
 			cacheWritePer1M: 2.5,
@@ -54,8 +55,8 @@ func TestLookupModelSpec_GPT60(t *testing.T) {
 		},
 		{
 			name:            "Luna canonical model",
-			model:           "gpt-6.0-luna",
-			wantName:        "gpt-6.0-luna",
+			model:           "gpt-6-luna",
+			wantName:        "gpt-6-luna",
 			inputPer1M:      0.1,
 			outputPer1M:     0.5,
 			cacheWritePer1M: 0.125,
@@ -92,7 +93,7 @@ func TestDefaultModelForProvider_OpenAI(t *testing.T) {
 func TestDefaultModelSpecForProvider_OpenAI(t *testing.T) {
 	spec, ok := DefaultModelSpecForProvider(ProviderOpenAI)
 	require.True(t, ok)
-	assert.Equal(t, "gpt-6.0-sol", spec.Name)
+	assert.Equal(t, "gpt-6-sol", spec.Name)
 	assert.Equal(t, ProviderOpenAI, spec.Provider)
 
 	_, ok2 := DefaultModelSpecForProvider("unknown-provider")

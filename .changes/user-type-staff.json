@@ -1,0 +1,1 @@
+{"bump":"minor","summary":"user.TypeStaff is the type of an employee in a host that keeps employees and clients apart; user.WorkerTypes and Type.IsWorker name the people who work in the system. Staff accounts receive notifications and live updates and may own notification graphs; an active system account keeps the graphs it owns. The host widens users_type_check itself."}

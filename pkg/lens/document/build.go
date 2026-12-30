@@ -19,7 +19,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/lens/frame"
 	"github.com/iota-uz/iota-sdk/pkg/lens/panel"
 	"github.com/iota-uz/iota-sdk/pkg/lens/runtime"
-	sdkmoney "github.com/iota-uz/iota-sdk/pkg/money"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
 
@@ -31,6 +31,9 @@ type BuildOptions struct {
 	Endpoints   Endpoints
 	I18n        map[string]string
 	Theme       Theme
+	// CurrencySymbolResolver receives the uppercase currency code and effective
+	// document locale. A blank return uses the SDK's locale-specific default.
+	CurrencySymbolResolver func(code, locale string) string
 	// Header supplies the optional document identity block rendered above the
 	// dashboard body. Drawer-hosted documents suppress it because drawer chrome
 	// owns that identity.
@@ -78,7 +81,16 @@ func Build(spec lens.DashboardSpec, result *runtime.Result, opts BuildOptions) (
 	}
 	locale := strings.TrimSpace(opts.Locale)
 	if locale == "" {
-		locale = result.Locale
+		locale = strings.TrimSpace(result.Locale)
+	}
+
+	resolveSymbol := func(code string) string {
+		if opts.CurrencySymbolResolver != nil {
+			if symbol := strings.TrimSpace(opts.CurrencySymbolResolver(code, locale)); symbol != "" {
+				return symbol
+			}
+		}
+		return defaultCurrencySymbol(code, locale)
 	}
 
 	doc := &DashboardDocument{
@@ -114,14 +126,14 @@ func Build(spec lens.DashboardSpec, result *runtime.Result, opts BuildOptions) (
 	for _, rowSpec := range spec.Rows {
 		layoutRow := LayoutRow{Heading: rowSpec.Heading, Class: rowSpec.Class, Anchor: rowSpec.Anchor, Panels: make([]LayoutItem, 0)}
 		for _, panelSpec := range rowSpec.Panels {
-			if err := appendPanelTree(doc, panelSpec, result, hosts, &layoutRow, nil, opts.DeferPanels); err != nil {
+			if err := appendPanelTree(doc, panelSpec, result, hosts, &layoutRow, nil, opts.DeferPanels, resolveSymbol); err != nil {
 				return nil, serrors.Wrap(op, err)
 			}
 		}
 		doc.Layout.Rows = append(doc.Layout.Rows, layoutRow)
 	}
 	for _, explorerSpec := range spec.Explorers {
-		if err := buildExplorer(doc, explorerSpec, result); err != nil {
+		if err := buildExplorer(doc, explorerSpec, result, resolveSymbol); err != nil {
 			return nil, serrors.Wrap(op, err)
 		}
 	}
@@ -146,6 +158,7 @@ func appendPanelTree(
 	row *LayoutRow,
 	groups []LayoutGroup,
 	deferPanels bool,
+	resolveSymbol func(string) string,
 ) error {
 	if spec.Kind.IsContainer() {
 		//nolint:exhaustive // Only stat groups and tabs become wire containers; the rest flatten.
@@ -153,7 +166,7 @@ func appendPanelTree(
 		case panel.KindGrid:
 			chain := appendGroup(groups, LayoutGroup{ID: spec.ID, Kind: LayoutGroupGrid, Label: spec.Title, Caption: spec.Description, FilterContext: spec.FilterContext, Unavailable: GroupUnavailable(spec.Unavailable), Span: containerSpan(spec)})
 			for _, child := range spec.Children {
-				if err := appendPanelTree(doc, child, result, hosts, row, chain, deferPanels); err != nil {
+				if err := appendPanelTree(doc, child, result, hosts, row, chain, deferPanels, resolveSymbol); err != nil {
 					return err
 				}
 			}
@@ -169,7 +182,7 @@ func appendPanelTree(
 			}
 			chain := appendGroup(groups, descriptor)
 			for _, child := range spec.Children {
-				if err := appendPanelTree(doc, child, result, hosts, row, chain, deferPanels); err != nil {
+				if err := appendPanelTree(doc, child, result, hosts, row, chain, deferPanels, resolveSymbol); err != nil {
 					return err
 				}
 			}
@@ -186,14 +199,14 @@ func appendPanelTree(
 					tab.Tab = fmt.Sprintf("%s %d", spec.ID, index+1)
 				}
 				chain := appendGroup(groups, tab)
-				if err := appendPanelTree(doc, child, result, hosts, row, chain, deferPanels); err != nil {
+				if err := appendPanelTree(doc, child, result, hosts, row, chain, deferPanels, resolveSymbol); err != nil {
 					return err
 				}
 			}
 			return nil
 		default:
 			for _, child := range spec.Children {
-				if err := appendPanelTree(doc, child, result, hosts, row, groups, deferPanels); err != nil {
+				if err := appendPanelTree(doc, child, result, hosts, row, groups, deferPanels, resolveSymbol); err != nil {
 					return err
 				}
 			}
@@ -226,7 +239,7 @@ func appendPanelTree(
 		doc.Frames[frameRef] = wireFrame
 	}
 	actions := panelActions(spec)
-	columns := buildTableColumns(spec)
+	columns := buildTableColumns(spec, resolveSymbol)
 	semantics := inferSemantics(kind)
 	// Evidence is a claim about the panel's rows: each one is a source record
 	// with a leaf link. An aggregate table whose interactions live outside the
@@ -285,7 +298,7 @@ func appendPanelTree(
 				return declaredEncoding(spec.Fields)
 			}
 			return buildEncoding(spec.Fields, wireFrame)
-		}(), Format: buildFormats(spec), Total: func() *float64 {
+		}(), Format: buildFormats(spec, resolveSymbol), Total: func() *float64 {
 			// Same reasoning as the ring totals below: a badge total is computed
 			// from rows, a deferred panel has none yet, and the figure standing
 			// here came from the layout skeleton — «Итого: 10 UZS» over a donut
@@ -300,7 +313,7 @@ func appendPanelTree(
 		DrillRoot: drillRoot, Actions: actions,
 		Accent: panelAccent(spec), Status: buildStatus(spec), Caption: strings.TrimSpace(spec.Description),
 		Info:     strings.TrimSpace(spec.Info),
-		Formula:  BuildFormula(spec.ID, spec.Formula),
+		Formula:  buildFormula(spec.ID, spec.Formula, resolveSymbol),
 		Headline: spec.HeadlineValue, Trend: buildTrend(spec), Presentation: buildPresentation(spec),
 		ValueAxis: buildValueAxis(spec.ValueAxis),
 		Sparkline: buildSparkline(spec), Target: buildTarget(spec), Temporal: buildTemporal(spec),
@@ -568,15 +581,16 @@ func convertPresentation(hints panel.PresentationHints) *Presentation {
 		presentation.BridgeLayout = BridgeLayoutWaterfall
 	}
 	if hints.NonSortable {
-		presentation.Sortable = boolPtr(false)
+		presentation.Sortable = mapping.Ptr(false)
 	}
 	if hints.NonExpandable {
-		presentation.Expandable = boolPtr(false)
+		presentation.Expandable = mapping.Ptr(false)
 	}
 	if hints.NonExportable {
-		presentation.Exportable = boolPtr(false)
+		presentation.Exportable = mapping.Ptr(false)
 	}
 	presentation.RowGroupField = hints.RowGroupField
+	presentation.PinnedBottomIDs = append([]string(nil), hints.PinnedBottomIDs...)
 	presentation.LineSeries = append([]string(nil), hints.LineSeries...)
 	if hints.FocusCanvas {
 		presentation.Focus = FocusModeCanvas
@@ -586,8 +600,6 @@ func convertPresentation(hints panel.PresentationHints) *Presentation {
 	}
 	return &presentation
 }
-
-func boolPtr(v bool) *bool { return &v }
 
 // buildMetricFlow maps a metric_flow panel's builder stages onto the wire
 // config. Per-element actions go through the same convertAction(a, true) path
@@ -908,20 +920,20 @@ func buildEncoding(fields panel.FieldMapping, frame Frame) Encoding {
 	return encoding
 }
 
-func buildFormats(spec panel.Spec) map[string]FieldFormat {
+func buildFormats(spec panel.Spec, resolveSymbol func(string) string) map[string]FieldFormat {
 	formats := make(map[string]FieldFormat)
 	if !spec.Fields.Value.Empty() && spec.Formatter != nil {
-		if converted, ok := convertFormat(*spec.Formatter); ok {
+		if converted, ok := convertFormat(*spec.Formatter, resolveSymbol); ok {
 			formats[spec.Fields.Value.Name()] = converted
 		}
 	}
 	if !spec.Fields.Previous.Empty() && spec.Formatter != nil {
-		if converted, ok := convertFormat(*spec.Formatter); ok {
+		if converted, ok := convertFormat(*spec.Formatter, resolveSymbol); ok {
 			formats[spec.Fields.Previous.Name()] = converted
 		}
 	}
 	if spec.Kind == panel.KindBoxPlot && spec.Formatter != nil {
-		if converted, ok := convertFormat(*spec.Formatter); ok {
+		if converted, ok := convertFormat(*spec.Formatter, resolveSymbol); ok {
 			for _, field := range []panel.FieldRef{spec.Fields.Lower, spec.Fields.Q1, spec.Fields.Median, spec.Fields.Q3, spec.Fields.Upper} {
 				if !field.Empty() {
 					formats[field.Name()] = converted
@@ -930,7 +942,7 @@ func buildFormats(spec panel.Spec) map[string]FieldFormat {
 		}
 	}
 	if spec.Trend != nil && !spec.Trend.AbsoluteField.Empty() && spec.Formatter != nil {
-		if converted, ok := convertFormat(*spec.Formatter); ok {
+		if converted, ok := convertFormat(*spec.Formatter, resolveSymbol); ok {
 			formats[spec.Trend.AbsoluteField.Name()] = converted
 		}
 	}
@@ -941,7 +953,7 @@ func buildFormats(spec panel.Spec) map[string]FieldFormat {
 		if column.Field.Empty() || column.Formatter == nil {
 			continue
 		}
-		if converted, ok := convertFormat(*column.Formatter); ok {
+		if converted, ok := convertFormat(*column.Formatter, resolveSymbol); ok {
 			formats[column.Field.Name()] = converted
 		}
 	}
@@ -958,7 +970,7 @@ func buildFormats(spec panel.Spec) map[string]FieldFormat {
 	return formats
 }
 
-func buildTableColumns(spec panel.Spec) []TableColumn {
+func buildTableColumns(spec panel.Spec, resolveSymbol func(string) string) []TableColumn {
 	if spec.Kind != panel.KindTable {
 		return nil
 	}
@@ -972,6 +984,7 @@ func buildTableColumns(spec panel.Spec) []TableColumn {
 			BadgeField: column.BadgeField.Name(),
 			Heat:       column.Heat, SampleSizeField: column.SampleSizeField.Name(),
 			MinSampleSize: column.MinSampleSize, Total: column.Total, ShareOf: column.ShareOf.Name(),
+			Group: column.Group, Hidden: column.Hidden,
 		}
 		if column.Cell != nil {
 			wireColumn.Cell.Kind = TableCellKind(column.Cell.Kind)
@@ -990,33 +1003,37 @@ func buildTableColumns(spec panel.Spec) []TableColumn {
 				wireColumn.Action = &converted
 			}
 		}
+		if column.SecondaryAction != nil {
+			if converted, ok := convertAction(column.SecondaryAction.Action, true); ok {
+				icon := TableActionIcon(column.SecondaryAction.Icon)
+				if icon == "" {
+					icon = TableActionIconExternal
+				}
+				wireColumn.SecondaryAction = &TableColumnSecondaryAction{
+					Label: column.SecondaryAction.Label, Icon: icon, Action: converted,
+				}
+			}
+		}
+		wireColumn.Formula = buildFormula(fmt.Sprintf("%s column %s", spec.ID, column.Field.Name()), column.Formula, resolveSymbol)
 		columns = append(columns, wireColumn)
 	}
 	return columns
 }
 
-func convertFormat(spec format.Spec) (FieldFormat, bool) {
+func convertFormat(spec format.Spec, resolveSymbol func(string) string) (FieldFormat, bool) {
 	result := FieldFormat{Precision: PrecisionOf(spec.Precision), Layout: spec.Layout}
 	//nolint:exhaustive // Formats without a wire representation are dropped via default.
 	switch spec.Kind {
-	case format.KindMoney:
+	case format.KindMoney, format.KindAbbreviatedMoney:
+		code := strings.ToUpper(strings.TrimSpace(spec.Currency))
+		result.Compact = spec.Kind == format.KindAbbreviatedMoney
 		result.Kind = FormatMoney
-		result.Currency = spec.Currency
-		result.MinorUnits = false
-		result.Symbol = currencySymbol(spec.Currency)
-	case format.KindAbbreviatedMoney:
-		if strings.TrimSpace(spec.Currency) == "" {
+		result.Currency = code
+		if code != "" {
+			result.Symbol = resolveSymbol(code)
+		} else if result.Compact {
 			result.Kind = FormatNumber
-		} else {
-			result.Kind = FormatMoney
-			result.Currency = spec.Currency
-			result.MinorUnits = false
-			// The same grapheme as the exact money format: a tile printing
-			// «so’m» beside a chart printing «UZS» is two currency formats on
-			// one board.
-			result.Symbol = currencySymbol(spec.Currency)
 		}
-		result.Compact = true
 	case format.KindPercent:
 		result.Kind = FormatPercent
 	case format.KindDate, format.KindMonthLabel:
@@ -1032,19 +1049,24 @@ func convertFormat(spec format.Spec) (FieldFormat, bool) {
 	return result, true
 }
 
-// currencySymbol resolves a currency code to the grapheme the server money
-// formatter prints (UZS → "so’m") so every output uses the same suffix.
-// Unknown codes keep the code itself.
-func currencySymbol(currency string) string {
-	code := strings.TrimSpace(currency)
-	if code == "" {
-		return ""
+func defaultCurrencySymbol(code, locale string) string {
+	if code != "UZS" {
+		return code
 	}
-	definition := sdkmoney.GetCurrency(code)
-	if definition == nil || strings.TrimSpace(definition.Grapheme) == "" {
-		return ""
+	tag := strings.ToLower(strings.ReplaceAll(locale, "_", "-"))
+	base, subtags, _ := strings.Cut(tag, "-")
+	switch base {
+	case "ru", "oz":
+		return "сум"
+	case "uz":
+		script, _, _ := strings.Cut(subtags, "-")
+		if script == "cyrl" {
+			return "сум"
+		}
+		return "so'm"
+	default:
+		return code
 	}
-	return definition.Grapheme
 }
 
 func buildFrame(source *frame.Frame) (Frame, error) {
@@ -1147,11 +1169,31 @@ func buildPanelFrame(spec panel.Spec, source *frame.Frame, extra ...frameDepende
 		if spec.URLSource != nil {
 			addDependency(*spec.URLSource)
 		}
+		if spec.DrawerKey != nil {
+			addDependency(*spec.DrawerKey)
+		}
 		for _, param := range spec.Params {
 			addDependency(param.Source)
 		}
 		for _, source := range spec.Payload {
 			addDependency(source)
+		}
+	}
+
+	// A formula's variables are read from the served frame; keep their columns
+	// (and the availability companions) even when the table does not show them.
+	addFormulaDependencies := func(spec *formula.Spec) {
+		if spec == nil {
+			return
+		}
+		for _, variable := range spec.Variables {
+			if variable.Ref == nil || variable.Ref.Kind == formula.RefStage {
+				continue
+			}
+			addDependency(action.FieldValue(variable.Ref.Name))
+			if variable.Ref.Availability != "" {
+				addDependency(action.FieldValue(variable.Ref.Availability))
+			}
 		}
 	}
 
@@ -1179,6 +1221,12 @@ func buildPanelFrame(spec panel.Spec, source *frame.Frame, extra ...frameDepende
 			addDependency(action.FieldValue(column.ShareOf.Name()))
 		}
 		addActionDependencies(column.Action)
+		if column.SecondaryAction != nil {
+			addActionDependencies(&column.SecondaryAction.Action)
+		}
+		// A column formula binds each row's operands, which are often not
+		// columns of their own (the premium behind a ratio, say).
+		addFormulaDependencies(column.Formula)
 	}
 	if spec.Presentation.RowGroupField != "" {
 		addDependency(action.FieldValue(spec.Presentation.RowGroupField))
@@ -1186,13 +1234,7 @@ func buildPanelFrame(spec panel.Spec, source *frame.Frame, extra ...frameDepende
 	addActionDependencies(spec.Action)
 	// A formula's variables are read from the served frame; keep their columns
 	// even when the table does not show them.
-	if spec.Formula != nil {
-		for _, variable := range spec.Formula.Variables {
-			if variable.Ref != nil && variable.Ref.Kind != formula.RefStage {
-				addDependency(action.FieldValue(variable.Ref.Name))
-			}
-		}
-	}
+	addFormulaDependencies(spec.Formula)
 	for _, dependencies := range extra {
 		for _, source := range dependencies.sources {
 			addDependency(source)
@@ -1377,7 +1419,7 @@ func defaultExplorerSemantics(spec explore.Spec, fallback Semantics) Semantics {
 	return Semantics(perspective.Semantics)
 }
 
-func buildExplorer(doc *DashboardDocument, spec explore.Spec, result *runtime.Result) error {
+func buildExplorer(doc *DashboardDocument, spec explore.Spec, result *runtime.Result, resolveSymbol func(string) string) error {
 	rootKey := explorerRootKey(spec.ID)
 	rootPath := NodePath{rootKey}
 	root := Level{Path: rootPath, Label: "", Children: make([]Node, 0, len(spec.Branches)), Perspectives: make([]PerspectiveRef, 0)}
@@ -1457,8 +1499,8 @@ func buildExplorer(doc *DashboardDocument, spec explore.Spec, result *runtime.Re
 				}
 				if level.View == PanelKindTable && nodeSpec.Panel != nil {
 					level.Table = &LevelTable{
-						Columns: buildTableColumns(*nodeSpec.Panel),
-						Format:  buildFormats(*nodeSpec.Panel),
+						Columns: buildTableColumns(*nodeSpec.Panel, resolveSymbol),
+						Format:  buildFormats(*nodeSpec.Panel, resolveSymbol),
 						Actions: panelActions(*nodeSpec.Panel),
 					}
 				}
@@ -1513,8 +1555,8 @@ func buildExplorer(doc *DashboardDocument, spec explore.Spec, result *runtime.Re
 						level.Source = &LevelSource{
 							Label:   nodeSpec.SourceData.Label,
 							Frame:   sourceRef,
-							Columns: buildTableColumns(nodeSpec.SourceData.Panel),
-							Format:  buildFormats(nodeSpec.SourceData.Panel),
+							Columns: buildTableColumns(nodeSpec.SourceData.Panel, resolveSymbol),
+							Format:  buildFormats(nodeSpec.SourceData.Panel, resolveSymbol),
 						}
 					}
 				}

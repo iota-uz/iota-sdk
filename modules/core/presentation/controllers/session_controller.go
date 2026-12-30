@@ -2,12 +2,9 @@
 package controllers
 
 import (
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/a-h/templ"
 	"github.com/gorilla/mux"
@@ -84,6 +81,7 @@ func (c *SessionController) List(
 	conditions := registry.Decode(query)
 
 	// Build session find params
+	now := composables.Now(r.Context())
 	findParams := &session.FindParams{
 		Limit:  params.Limit,
 		Offset: params.Offset,
@@ -93,9 +91,9 @@ func (c *SessionController) List(
 			// nothing instead of failing the query.
 			sessionFilterUser:    {Column: session.UserID, Expr: func(column string) string { return column + "::text" }},
 			sessionFilterStatus:  {Column: session.Status},
-			sessionFilterCreated: {Column: session.CreatedAt},
-			sessionFilterExpires: {Column: session.ExpiresAt},
-		}, time.Now()),
+			sessionFilterCreated: {Column: session.CreatedAt, Timestamp: true},
+			sessionFilterExpires: {Column: session.ExpiresAt, Timestamp: true},
+		}, now),
 		SortBy: session.SortBy{
 			Fields: []session.SortByField{
 				{
@@ -156,7 +154,7 @@ func (c *SessionController) List(
 		BasePath:    c.basePath,
 		Query:       query,
 		Filters: filterbuilder.Props{
-			Registry: registry, Filters: conditions, ID: "session-filters", ShowResetAlways: true,
+			Registry: registry, Filters: conditions, ID: "session-filters", ShowResetAlways: true, Now: now,
 		},
 	}
 
@@ -243,7 +241,12 @@ func (c *SessionController) Revoke(
 		return
 	}
 
-	sess, err := sessionService.GetByToken(r.Context(), token)
+	tokenHash, err := session.ReferenceHash(token)
+	if err != nil {
+		http.Error(w, "Invalid session reference", http.StatusBadRequest)
+		return
+	}
+	sess, err := sessionService.GetByReference(r.Context(), token)
 	if err != nil {
 		logger.WithError(err).Error("Failed to retrieve session")
 		if errors.Is(err, persistence.ErrSessionNotFound) {
@@ -254,7 +257,7 @@ func (c *SessionController) Revoke(
 		return
 	}
 
-	if err := sessionService.TerminateUserSession(r.Context(), sess.UserID(), token); err != nil {
+	if err := sessionService.TerminateUserSessionByReference(r.Context(), sess.UserID(), token); err != nil {
 		if respondPrivilegeDenied(w, r, err) {
 			return
 		}
@@ -268,7 +271,7 @@ func (c *SessionController) Revoke(
 	}
 
 	logger.
-		WithField("token_hash", hashToken(token)).
+		WithField("token_hash", tokenHash).
 		WithField("revoked_by", composables.MustUseUser(r.Context()).ID()).
 		Info("Session revoked")
 
@@ -276,13 +279,5 @@ func (c *SessionController) Revoke(
 	w.Header().Set("Content-Type", "text/html")
 	w.WriteHeader(http.StatusOK)
 	// Use hash of token for the ID (consistent with the FullToken field in viewmodel)
-	tokenHash := hashToken(token)
 	_, _ = w.Write([]byte(`<tr id="session-row-` + tokenHash + `" hx-swap-oob="delete"></tr>`))
-}
-
-// hashToken creates a SHA-256 hash of the token for safe comparison
-// Must match the implementation in viewmodels/session.go
-func hashToken(token string) string {
-	hash := sha256.Sum256([]byte(token))
-	return fmt.Sprintf("%x", hash)
 }

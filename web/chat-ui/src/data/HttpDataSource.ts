@@ -13,7 +13,7 @@
  */
 import { createAppletRPCClient } from './applet-rpc';
 import type { BichatRPC } from './rpc.generated';
-import type { ChatDataSource, Session, SessionMember, SessionListResult, SessionUser, SessionArtifact, Attachment, StreamChunk, StreamStatus, QuestionAnswers, SendMessageOptions, AsyncRunAccepted, } from '../types';
+import type { ChatDataSource, Session, SessionMember, SessionListResult, SessionUser, FigureRecords, SessionArtifact, Attachment, StreamChunk, StreamStatus, QuestionAnswers, SendMessageOptions, AsyncRunAccepted, } from '../types';
 import * as Sessions from './SessionManager';
 import type { SessionState } from './SessionManager';
 import * as Messages from './MessageTransport';
@@ -63,11 +63,15 @@ export class HttpDataSource implements ChatDataSource {
             : this.config.csrfToken;
     }
     private createHeaders(additionalHeaders?: Record<string, string>): Headers {
-        const headers = new Headers({
-            'Content-Type': 'application/json',
-            ...this.config.headers,
-            ...additionalHeaders,
-        });
+        // Merge case-insensitively so a transport-supplied "content-type" replaces the default
+        // instead of being comma-joined with it.
+        const headers = new Headers({ 'Content-Type': 'application/json' });
+        for (const source of [this.config.headers, additionalHeaders]) {
+            if (!source) continue;
+            for (const [key, value] of Object.entries(source)) {
+                headers.set(key, value);
+            }
+        }
         const csrfToken = this.getCSRFToken();
         if (csrfToken) {
             headers.set('X-CSRF-Token', csrfToken);
@@ -294,6 +298,9 @@ export class HttpDataSource implements ChatDataSource {
     }
     async deleteSessionArtifact(artifactId: string): Promise<void> {
         return Artifacts.deleteSessionArtifact(this.boundCallRPC, artifactId);
+    }
+    async fetchFigureRecords(artifactId: string, row: number, measure: string): Promise<FigureRecords> {
+        return Artifacts.fetchFigureRecords(this.boundCallRPC, artifactId, row, measure);
     }
 }
 /**
