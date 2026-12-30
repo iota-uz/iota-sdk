@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "minor",
+      "summary": "Access requests ask why: a host Handler that implements pkg/accessrequest.ReasonRequester receives the reason, the request page has a required reason field and the inline controls lead to it. UserService.GrantApprovedPermissions grants permissions a host workflow has approved. The Configure action of a notification preselects its default recipients."
+    }
+  ],
+  "source": "77bd89a3ebe07e35f1c5fd809889be7ea5d73f04",
+  "version": "0.81.0"
+}
