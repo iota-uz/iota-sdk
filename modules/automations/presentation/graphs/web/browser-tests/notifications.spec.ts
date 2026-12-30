@@ -305,6 +305,7 @@ test('NP5a: a graph for an event delivered by default starts with its current re
   const dialog = page.getByTestId('configure-dialog')
   await expect(dialog.getByTestId('create-form')).toBeVisible()
   await expect(dialog.getByLabel('Approvers of the request')).toBeChecked()
+  await expect(dialog.getByTestId('channels').getByLabel('Email')).toBeChecked()
   await expect(dialog.getByTestId('nobody-hint')).toHaveCount(0)
 })
 

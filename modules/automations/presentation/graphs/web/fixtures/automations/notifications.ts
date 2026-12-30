@@ -105,12 +105,12 @@ export function seedNotifications(can: Result['can'], empty: boolean): Result {
       {
         key: ACCESS, module: 'Users', title: 'Access requested', description: 'An employee asked for a permission.', native: true, graphs: [],
         recipient_keys: [{ key: 'approvers', name: 'Approvers of the request' }],
-        legacy: { enabled: true, users: [], groups: [], roles: [], recipient_keys: ['approvers'], channels: [] },
+        legacy: { enabled: true, users: [], groups: [], roles: [], recipient_keys: ['Approvers of the request'], channels: ['in_app', 'email'], params: { users: [], groups: [], roles: [], recipient_keys: ['approvers'], channels: ['in_app', 'email'], level: '' } },
       },
       { key: WON, module: 'CRM', title: 'Deal won', description: 'A deal moved to «Won».', native: true, graphs: [{ id: CRM_GRAPH, name: 'Notifications: CRM', enabled: false, delivers: true }], recipient_keys: [] },
       {
         key: 'core.password.reset', module: 'Users', title: 'Password reset requested', description: '', native: false, graphs: [], recipient_keys: [],
-        legacy: { enabled: true, users: ['Dilnoza Karimova'], groups: ['Support'], roles: [], recipient_keys: [], channels: ['in_app', 'email'] },
+        legacy: { enabled: true, users: ['Dilnoza Karimova'], groups: ['Support'], roles: [], recipient_keys: [], channels: ['in_app', 'email'], params: { users: [], groups: [], roles: [], recipient_keys: [], channels: ['in_app', 'email'], level: '' } },
       },
     ],
     graphs: [

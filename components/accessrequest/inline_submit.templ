@@ -42,6 +42,7 @@ templ inlineSubmit(props ControlProps) {
 templ inlineLink(props ControlProps) {
 	<a
 		href={ templ.SafeURL(props.Target.PageURLReturning(props.Next)) }
+		hx-boost="false"
 		class="btn btn-primary-outline btn-xs shrink-0 gap-2"
 		data-access-request-open
 	>

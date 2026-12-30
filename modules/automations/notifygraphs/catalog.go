@@ -54,6 +54,8 @@ type LegacyRule struct {
 	// RecipientKeys are the names of the event's recipients the rule names.
 	RecipientKeys []string
 	Channels      []notifications.Channel
+	// Rule is the rule itself: what a new graph starts from, so nobody it reaches is lost.
+	Rule notifications.Rule
 }
 
 // EventEntry is an event of the catalog.
@@ -554,7 +556,7 @@ func (s *Service) names(ctx context.Context) (*recipientNames, error) {
 }
 
 func (n *recipientNames) legacy(ctx context.Context, names Names, rule notifications.Rule, d notifications.Definition, locale string) *LegacyRule {
-	l := &LegacyRule{Configured: rule.Configured, Enabled: rule.Enabled, Users: []string{}, Groups: []string{}, Roles: []string{}, RecipientKeys: []string{}, Channels: rule.EffectiveChannels()}
+	l := &LegacyRule{Configured: rule.Configured, Enabled: rule.Enabled, Users: []string{}, Groups: []string{}, Roles: []string{}, RecipientKeys: []string{}, Channels: rule.EffectiveChannels(), Rule: rule}
 	if names != nil && len(rule.UserIDs) > 0 {
 		if people, err := names.RecipientsByIDs(ctx, rule.UserIDs); err == nil {
 			for _, p := range people {
