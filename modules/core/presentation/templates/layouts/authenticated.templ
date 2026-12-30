@@ -362,7 +362,10 @@ templ NotificationBell() {
 				@NotificationBellCount(services.NotificationUnreadCount(ctx))
 			</span>
 		</summary>
-		<div class="fixed inset-x-4 top-[4.5rem] z-[80] max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-xl border border-secondary bg-surface-300 shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:max-h-[75vh] sm:w-96 sm:max-w-[calc(100vw-2rem)]" id="notification-dropdown" data-htmx-error-toast="off" hx-get="/notifications/dropdown" hx-trigger="load, notificationsChanged from:body" hx-swap="innerHTML"></div>
+		<div class="fixed inset-x-4 top-[4.5rem] z-[80] max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-xl border border-secondary bg-surface-300 shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:max-h-[75vh] sm:w-96 sm:max-w-[calc(100vw-2rem)]" id="notification-dropdown">
+			<div data-htmx-error-toast="off" hx-get="/notifications/dropdown" hx-trigger="load, notificationsChanged from:body" hx-swap="outerHTML"></div>
+			<div class="sticky bottom-0 z-10" data-notification-undo aria-live="polite"></div>
+		</div>
 	</details>
 }
 
@@ -408,56 +411,133 @@ templ NotificationLevelIcon(level notification.Level) {
 	}
 }
 
+// NotificationRowTitle is the title of a notification. It makes the whole row
+// (its closest positioned ancestor) the way to open it, and opening a new
+// notification is what marks it read. One that leads nowhere is read by the click.
+templ NotificationRowTitle(n notification.Notification) {
+	{{ unread := n.ReadAt() == nil }}
+	{{ row := "text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-primary" }}
+	if safe, ok := action.SafeRelativeURL(n.ActionURL()); ok {
+		if unread {
+			<a href={ templ.URL("/notifications/" + n.ID().String() + "/open") } class={ row }>{ n.Title() }</a>
+		} else {
+			<a href={ templ.URL(safe) } class={ row }>{ n.Title() }</a>
+		}
+	} else if unread {
+		<form method="post" action={ templ.URL("/notifications/" + n.ID().String() + "/read") } hx-post={ "/notifications/" + n.ID().String() + "/read" } hx-swap="none">
+			<button type="submit" class={ row, "font-semibold" }>{ n.Title() }</button>
+		</form>
+	} else {
+		{ n.Title() }
+	}
+}
+
+// NotificationRowClass marks a row that a click does something to.
+func NotificationRowClass(n notification.Notification) string {
+	if _, ok := action.SafeRelativeURL(n.ActionURL()); ok || n.ReadAt() == nil {
+		return "hover:bg-surface-400/60"
+	}
+	return ""
+}
+
 templ NotificationItem(n notification.Notification) {
-	{{ pageCtx := composables.UsePageCtx(ctx) }}
-	<li class={ "group relative flex gap-3 border-t border-secondary px-4 py-3 first:border-t-0", templ.KV("bg-surface-400/60", n.ReadAt() == nil) } data-testid="notification-dropdown-item">
+	<li class={ "relative flex gap-3 border-t border-secondary px-4 py-3 first:border-t-0", NotificationRowClass(n) } data-testid="notification-dropdown-item">
 		@NotificationLevelIcon(n.Level())
 		<div class="min-w-0 flex-1">
-			<p class={ "break-words text-sm", templ.KV("font-semibold", n.ReadAt() == nil), templ.KV("font-medium", n.ReadAt() != nil) }>{ n.Title() }</p>
+			<div class={ "break-words text-sm", templ.KV("font-semibold", n.ReadAt() == nil), templ.KV("font-medium text-200", n.ReadAt() != nil) }>
+				@NotificationRowTitle(n)
+			</div>
 			<p class="mt-0.5 whitespace-pre-wrap break-words text-sm text-200">{ n.Body() }</p>
-			if safe, ok := action.SafeRelativeURL(n.ActionURL()); ok {
-				<a href={ templ.URL(safe) } class="mt-1 inline-block text-sm text-primary hover:underline">{ pageCtx.T("Notifications.Open") }</a>
-			}
 		</div>
-		<time class="shrink-0 pt-0.5 text-xs text-200 sm:group-hover:invisible" datetime={ n.CreatedAt().Format("2006-01-02T15:04:05Z07:00") }>{ notificationTime(n.CreatedAt()) }</time>
-		if n.ReadAt() == nil {
-			<span class="mt-2 size-1.5 shrink-0 rounded-full bg-primary sm:group-hover:hidden" aria-hidden="true"></span>
-			<form class="shrink-0 sm:absolute sm:right-3 sm:top-3 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100" method="post" action={ templ.URL("/notifications/" + n.ID().String() + "/read") } hx-post={ "/notifications/" + n.ID().String() + "/read" } hx-swap="none">
-				<button type="submit" class="flex size-9 items-center justify-center rounded-md border border-secondary bg-surface-300 text-200 hover:text-100 sm:size-7" aria-label={ pageCtx.T("Notifications.MarkRead") } title={ pageCtx.T("Notifications.MarkRead") }>
-					@icons.Check(icons.Props{Size: "14"})
-				</button>
-			</form>
-		}
+		<time class="shrink-0 pt-0.5 text-xs text-200" datetime={ n.CreatedAt().Format("2006-01-02T15:04:05Z07:00") }>{ notificationTime(n.CreatedAt()) }</time>
 	</li>
 }
 
-templ NotificationDropdown(items []notification.Notification, count int64) {
+// NotificationClearNew marks all read; the bar that takes it back appears in
+// the next [data-notification-undo] of the page.
+templ NotificationClearNew(count int64) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
-	<div class="flex items-center gap-2 border-b border-secondary px-4 py-3">
-		<h2 class="text-sm font-semibold">{ pageCtx.T("Notifications.Title") }</h2>
-		if count > 0 {
-			<span class="text-xs font-medium text-primary">{ pageCtx.T("Notifications.NewCount", map[string]interface{}{"Count": count}) }</span>
-		}
-		<form class="ml-auto" method="post" action="/notifications/read-all" hx-post="/notifications/read-all" hx-swap="none">
-			<button type="submit" disabled?={ count == 0 } class="text-sm text-primary hover:underline disabled:hidden">{ pageCtx.T("Notifications.MarkAllRead") }</button>
+	if count > 0 {
+		<form class="ml-auto" method="post" action="/notifications/read-all" hx-post="/notifications/read-all" hx-target="next [data-notification-undo]" hx-swap="innerHTML">
+			<button type="submit" class="text-sm text-primary hover:underline" data-testid="notifications-clear-new">{ pageCtx.T("Notifications.ClearNew") }</button>
 		</form>
-	</div>
-	if len(items) == 0 {
-		<div class="px-6 py-10 text-center">
-			<p class="text-sm font-semibold">{ pageCtx.T("Notifications.Empty") }</p>
-			<p class="mx-auto mt-1 max-w-60 text-sm text-200">{ pageCtx.T("Notifications.EmptyHint") }</p>
-		</div>
-	} else {
-		<ul>
-			for _, n := range items {
-				@NotificationItem(n)
-			}
-		</ul>
 	}
-	<div class="flex items-center justify-between border-t border-secondary bg-surface-400/40 px-4 py-2.5 text-sm">
-		<a href="/notifications" class="text-primary hover:underline">{ pageCtx.T("Notifications.ViewAll") }</a>
-		if composables.CanUserStrict(ctx, permissions.NotificationRulesRead) == nil {
-			<a href="/settings/notifications" class="text-200 hover:text-100">{ pageCtx.T("Notifications.Configure") }</a>
+}
+
+templ NotificationUndoBar(batch notification.ReadBatch) {
+	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	if batch.Count > 0 {
+		<form
+			class="flex items-center gap-3 border-t border-secondary bg-surface-400 px-4 py-2.5 text-sm"
+			method="post"
+			action="/notifications/read-all/undo"
+			hx-post="/notifications/read-all/undo"
+			hx-target="closest [data-notification-undo]"
+			hx-swap="innerHTML"
+			x-data
+			x-init="setTimeout(() => $el.remove(), 10000)"
+			data-testid="notifications-undo"
+		>
+			<input type="hidden" name="read_at" value={ batch.ReadAt.Format(time.RFC3339Nano) }/>
+			<span>{ pageCtx.T("Notifications.MarkedRead", map[string]interface{}{"Count": batch.Count}) }</span>
+			<button type="submit" class="ml-auto text-primary hover:underline">{ pageCtx.T("Notifications.Undo") }</button>
+		</form>
+	}
+}
+
+// NotificationEmpty is the text of an empty list of new or of all notifications.
+templ NotificationEmpty(all bool) {
+	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	if all {
+		<p class="text-sm font-semibold">{ pageCtx.T("Notifications.Empty") }</p>
+		<p class="mx-auto mt-1 max-w-60 text-sm text-200">{ pageCtx.T("Notifications.EmptyHint") }</p>
+	} else {
+		<p class="text-sm font-semibold">{ pageCtx.T("Notifications.EmptyNew") }</p>
+		<p class="mx-auto mt-1 max-w-60 text-sm text-200">{ pageCtx.T("Notifications.EmptyNewHint") }</p>
+	}
+}
+
+templ notificationTab(label string, count int64, url string, active bool) {
+	<button type="button" class={ "rounded-full px-2.5 py-1 text-sm", templ.KV("bg-surface-400 font-medium text-100", active), templ.KV("text-200 hover:text-100", !active) } aria-pressed={ strconv.FormatBool(active) } hx-get={ url } hx-target="closest [data-notification-panel]" hx-swap="outerHTML">
+		{ label }
+		if count > 0 {
+			<span class="ml-0.5 text-primary">{ strconv.FormatInt(count, 10) }</span>
 		}
+	</button>
+}
+
+func notificationDropdownURL(all bool) string {
+	if all {
+		return "/notifications/dropdown?tab=all"
+	}
+	return "/notifications/dropdown"
+}
+
+// NotificationDropdown refreshes itself on the tab it shows.
+templ NotificationDropdown(items []notification.Notification, count int64, all bool) {
+	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	<div data-notification-panel data-htmx-error-toast="off" hx-get={ notificationDropdownURL(all) } hx-trigger="notificationsChanged from:body" hx-swap="outerHTML">
+		<div class="flex items-center gap-1 border-b border-secondary px-3 py-2.5">
+			@notificationTab(pageCtx.T("Notifications.Unread"), count, notificationDropdownURL(false), !all)
+			@notificationTab(pageCtx.T("Notifications.All"), 0, notificationDropdownURL(true), all)
+			@NotificationClearNew(count)
+		</div>
+		if len(items) == 0 {
+			<div class="px-6 py-10 text-center">
+				@NotificationEmpty(all)
+			</div>
+		} else {
+			<ul>
+				for _, n := range items {
+					@NotificationItem(n)
+				}
+			</ul>
+		}
+		<div class="flex items-center justify-between border-t border-secondary bg-surface-400/40 px-4 py-2.5 text-sm">
+			<a href="/notifications" class="text-primary hover:underline">{ pageCtx.T("Notifications.ViewAll") }</a>
+			if composables.CanUserStrict(ctx, permissions.NotificationRulesRead) == nil {
+				<a href="/settings/notifications" class="text-200 hover:text-100">{ pageCtx.T("Notifications.Configure") }</a>
+			}
+		</div>
 	</div>
 }

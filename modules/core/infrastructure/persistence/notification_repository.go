@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/notification"
@@ -123,28 +124,44 @@ func (r *PgNotificationRepository) UnreadCount(ctx context.Context, userID uint)
 	}
 	return count, nil
 }
-func (r *PgNotificationRepository) MarkRead(ctx context.Context, userID uint, id uuid.UUID) error {
+func (r *PgNotificationRepository) MarkRead(ctx context.Context, userID uint, id uuid.UUID) (notification.Notification, error) {
 	const op serrors.Op = "PgNotificationRepository.MarkRead"
 	tenant, err := composables.UseTenantID(ctx)
 	if err != nil {
-		return serrors.Wrap(op, err)
+		return nil, serrors.Wrap(op, err)
 	}
 	tx, err := composables.UseTx(ctx)
 	if err != nil {
-		return serrors.Wrap(op, err)
+		return nil, serrors.Wrap(op, err)
 	}
-	var found uuid.UUID
-	err = tx.QueryRow(ctx, `UPDATE core.notifications SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE tenant_id=$1 AND user_id=$2 AND id=$3 RETURNING id`, tenant, userID, id).Scan(&found)
+	read, err := scanNotification(tx.QueryRow(ctx, `UPDATE core.notifications SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE tenant_id=$1 AND user_id=$2 AND id=$3 RETURNING `+notificationColumns, tenant, userID, id))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return serrors.New(serrors.NotFound, "").WithOp(op).WithCause(notification.ErrNotFound)
+		return nil, serrors.New(serrors.NotFound, "").WithOp(op).WithCause(notification.ErrNotFound)
 	}
 	if err != nil {
-		return serrors.Wrap(op, err)
+		return nil, serrors.Wrap(op, err)
 	}
-	return nil
+	return read, nil
 }
-func (r *PgNotificationRepository) MarkAllRead(ctx context.Context, userID uint) error {
+func (r *PgNotificationRepository) MarkAllRead(ctx context.Context, userID uint) (notification.ReadBatch, error) {
 	const op serrors.Op = "PgNotificationRepository.MarkAllRead"
+	var batch notification.ReadBatch
+	tenant, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return batch, serrors.Wrap(op, err)
+	}
+	tx, err := composables.UseTx(ctx)
+	if err != nil {
+		return batch, serrors.Wrap(op, err)
+	}
+	err = tx.QueryRow(ctx, `WITH read AS (UPDATE core.notifications SET read_at=CURRENT_TIMESTAMP WHERE tenant_id=$1 AND user_id=$2 AND read_at IS NULL RETURNING 1) SELECT COUNT(*),CURRENT_TIMESTAMP FROM read`, tenant, userID).Scan(&batch.Count, &batch.ReadAt)
+	if err != nil {
+		return notification.ReadBatch{}, serrors.Wrap(op, err)
+	}
+	return batch, nil
+}
+func (r *PgNotificationRepository) UndoMarkAllRead(ctx context.Context, userID uint, readAt time.Time) error {
+	const op serrors.Op = "PgNotificationRepository.UndoMarkAllRead"
 	tenant, err := composables.UseTenantID(ctx)
 	if err != nil {
 		return serrors.Wrap(op, err)
@@ -153,8 +170,7 @@ func (r *PgNotificationRepository) MarkAllRead(ctx context.Context, userID uint)
 	if err != nil {
 		return serrors.Wrap(op, err)
 	}
-	_, err = tx.Exec(ctx, `UPDATE core.notifications SET read_at=CURRENT_TIMESTAMP WHERE tenant_id=$1 AND user_id=$2 AND read_at IS NULL`, tenant, userID)
-	if err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE core.notifications SET read_at=NULL WHERE tenant_id=$1 AND user_id=$2 AND read_at=$3`, tenant, userID, readAt); err != nil {
 		return serrors.Wrap(op, err)
 	}
 	return nil

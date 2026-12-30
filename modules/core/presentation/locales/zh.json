@@ -1995,19 +1995,20 @@
   "Notifications": {
     "Title": "通知",
     "All": "全部",
-    "Unread": "未读",
-    "MarkAllRead": "全部标为已读",
-    "MarkRead": "标为已读",
+    "Unread": "新通知",
     "Empty": "暂无通知",
-    "Open": "打开",
     "Pagination": "分页",
     "Previous": "上一页",
     "Next": "下一页",
     "Intro": "系统通知您的所有内容。",
     "EmptyHint": "有新动态时会显示在这里。",
-    "NewCount": "{{.Count}} 条新通知",
     "ViewAll": "全部通知",
-    "Configure": "设置"
+    "Configure": "设置",
+    "ClearNew": "清除新通知",
+    "MarkedRead": "已标为已读：{{.Count}}",
+    "Undo": "撤销",
+    "EmptyNew": "没有新通知",
+    "EmptyNewHint": "已读通知在“全部”中。"
   },
   "NotificationSettings": {
       "ChannelsIntro": "发送通知的渠道、其连接以及投递队列。",

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/notification"
@@ -73,23 +74,46 @@ func (s *NotificationService) UnreadCount(ctx context.Context) (int64, error) {
 	}
 	return s.repo.UnreadCount(ctx, u.ID())
 }
-func (s *NotificationService) MarkRead(ctx context.Context, id uuid.UUID) error {
+
+// Open marks the notification read and returns it, for the caller to go where it leads.
+func (s *NotificationService) Open(ctx context.Context, id uuid.UUID) (notification.Notification, error) {
 	u, err := composables.UseUser(ctx)
 	if err != nil {
-		return serrors.Wrap("NotificationService.MarkRead", err)
+		return nil, serrors.Wrap("NotificationService.Open", err)
 	}
-	if err := s.repo.MarkRead(ctx, u.ID(), id); err != nil {
-		return err
+	opened, err := s.repo.MarkRead(ctx, u.ID(), id)
+	if err != nil {
+		return nil, err
 	}
 	s.invalidate(ctx)
-	return nil
+	return opened, nil
 }
-func (s *NotificationService) MarkAllRead(ctx context.Context) error {
+func (s *NotificationService) MarkRead(ctx context.Context, id uuid.UUID) error {
+	_, err := s.Open(ctx, id)
+	return err
+}
+
+// MarkAllRead returns what it marked, for UndoMarkAllRead.
+func (s *NotificationService) MarkAllRead(ctx context.Context) (notification.ReadBatch, error) {
 	u, err := composables.UseUser(ctx)
 	if err != nil {
-		return serrors.Wrap("NotificationService.MarkAllRead", err)
+		return notification.ReadBatch{}, serrors.Wrap("NotificationService.MarkAllRead", err)
 	}
-	if err := s.repo.MarkAllRead(ctx, u.ID()); err != nil {
+	batch, err := s.repo.MarkAllRead(ctx, u.ID())
+	if err != nil {
+		return notification.ReadBatch{}, err
+	}
+	s.invalidate(ctx)
+	return batch, nil
+}
+
+// UndoMarkAllRead makes the notifications of one MarkAllRead unread again.
+func (s *NotificationService) UndoMarkAllRead(ctx context.Context, readAt time.Time) error {
+	u, err := composables.UseUser(ctx)
+	if err != nil {
+		return serrors.Wrap("NotificationService.UndoMarkAllRead", err)
+	}
+	if err := s.repo.UndoMarkAllRead(ctx, u.ID(), readAt); err != nil {
 		return err
 	}
 	s.invalidate(ctx)

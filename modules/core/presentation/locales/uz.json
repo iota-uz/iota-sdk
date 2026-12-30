@@ -1991,19 +1991,20 @@
   "Notifications": {
     "Title": "Bildirishnomalar",
     "All": "Barchasi",
-    "Unread": "O‘qilmagan",
-    "MarkAllRead": "Barchasini o‘qilgan deb belgilash",
-    "MarkRead": "O‘qilgan deb belgilash",
+    "Unread": "Yangi",
     "Empty": "Bildirishnomalar yo‘q",
-    "Open": "Ochish",
     "Pagination": "Sahifalar",
     "Previous": "Oldingi",
     "Next": "Keyingi",
     "Intro": "Tizim sizga xabar bergan hamma narsa.",
     "EmptyHint": "Biror narsa yuz bersa, uni shu yerda ko‘rasiz.",
-    "NewCount": "{{.Count}} ta yangi",
     "ViewAll": "Barcha bildirishnomalar",
-    "Configure": "Sozlash"
+    "Configure": "Sozlash",
+    "ClearNew": "Yangilarni tozalash",
+    "MarkedRead": "O‘qilgan deb belgilandi: {{.Count}}",
+    "Undo": "Bekor qilish",
+    "EmptyNew": "Yangi bildirishnomalar yo‘q",
+    "EmptyNewHint": "O‘qilganlari «Barchasi» bo‘limida qoldi."
   },
   "NotificationSettings": {
       "ChannelsIntro": "Bildirishnomalar yuboriladigan kanallar, ularning ulanishlari va yetkazish navbati.",
