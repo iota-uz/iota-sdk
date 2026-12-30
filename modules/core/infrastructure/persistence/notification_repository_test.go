@@ -65,11 +65,7 @@ func TestNotificationRepository_OwnershipDedupeAndRead(t *testing.T) {
 	require.NoError(t, err)
 	_, err = r.Create(f.Ctx, plain)
 	require.NoError(t, err)
-	// The first one keeps the moment it was read at: the undo below must leave it read.
-	tx, err := composables.UseTx(f.Ctx)
-	require.NoError(t, err)
-	_, err = tx.Exec(f.Ctx, `UPDATE core.notifications SET read_at=read_at - INTERVAL '1 minute' WHERE id=$1`, first.ID())
-	require.NoError(t, err)
+	// The first one was read in this same transaction: the undo below must leave it read.
 	batch, err := r.MarkAllRead(f.Ctx, recipient.ID())
 	require.NoError(t, err)
 	require.EqualValues(t, 1, batch.Count)

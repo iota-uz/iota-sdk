@@ -497,8 +497,9 @@ templ NotificationEmpty(all bool) {
 	}
 }
 
-templ notificationTab(label string, count int64, url string, active bool) {
-	<button type="button" class={ "rounded-full px-2.5 py-1 text-sm", templ.KV("bg-surface-400 font-medium text-100", active), templ.KV("text-200 hover:text-100", !active) } aria-pressed={ strconv.FormatBool(active) } hx-get={ url } hx-target="closest [data-notification-panel]" hx-swap="outerHTML">
+// The id lets htmx return the keyboard focus to the tab after the panel is replaced.
+templ notificationTab(id, label string, count int64, url string, active bool) {
+	<button id={ id } type="button" class={ "rounded-full px-2.5 py-1 text-sm", templ.KV("bg-surface-400 font-medium text-100", active), templ.KV("text-200 hover:text-100", !active) } aria-pressed={ strconv.FormatBool(active) } hx-get={ url } hx-target="closest [data-notification-panel]" hx-swap="outerHTML">
 		{ label }
 		if count > 0 {
 			<span class="ml-0.5 text-primary">{ strconv.FormatInt(count, 10) }</span>
@@ -518,8 +519,8 @@ templ NotificationDropdown(items []notification.Notification, count int64, all b
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	<div data-notification-panel data-htmx-error-toast="off" hx-get={ notificationDropdownURL(all) } hx-trigger="notificationsChanged from:body" hx-swap="outerHTML">
 		<div class="flex items-center gap-1 border-b border-secondary px-3 py-2.5">
-			@notificationTab(pageCtx.T("Notifications.Unread"), count, notificationDropdownURL(false), !all)
-			@notificationTab(pageCtx.T("Notifications.All"), 0, notificationDropdownURL(true), all)
+			@notificationTab("notification-tab-new", pageCtx.T("Notifications.Unread"), count, notificationDropdownURL(false), !all)
+			@notificationTab("notification-tab-all", pageCtx.T("Notifications.All"), 0, notificationDropdownURL(true), all)
 			@NotificationClearNew(count)
 		</div>
 		if len(items) == 0 {

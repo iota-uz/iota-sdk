@@ -47,11 +47,13 @@ test('opening a notification from the bell marks it read and moves it out of the
 	await expect(rows.filter({ hasText: 'Access request' })).toHaveCount(0);
 
 	// One that leads nowhere is read by the click, in place; the tab «All» keeps what is read.
-	await bell.getByRole('button', { name: 'All', exact: true }).click();
+	const all = bell.getByRole('button', { name: 'All', exact: true });
+	await all.press('Enter');
 	await expect(rows).toHaveCount(3);
+	await expect(all).toBeFocused();
 	await rows.filter({ hasText: 'Nightly import finished' }).click();
 	await expect(badge).toHaveText('1');
-	await expect(bell.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await expect(all).toHaveAttribute('aria-pressed', 'true');
 	await expect(rows).toHaveCount(3);
 });
 

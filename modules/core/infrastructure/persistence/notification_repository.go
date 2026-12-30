@@ -154,7 +154,8 @@ func (r *PgNotificationRepository) MarkAllRead(ctx context.Context, userID uint)
 	if err != nil {
 		return batch, serrors.Wrap(op, err)
 	}
-	err = tx.QueryRow(ctx, `WITH read AS (UPDATE core.notifications SET read_at=CURRENT_TIMESTAMP WHERE tenant_id=$1 AND user_id=$2 AND read_at IS NULL RETURNING 1) SELECT COUNT(*),CURRENT_TIMESTAMP FROM read`, tenant, userID).Scan(&batch.Count, &batch.ReadAt)
+	// clock_timestamp, unlike CURRENT_TIMESTAMP, differs from a MarkRead of the same transaction.
+	err = tx.QueryRow(ctx, `WITH batch AS MATERIALIZED (SELECT clock_timestamp() AS read_at), read AS (UPDATE core.notifications n SET read_at=batch.read_at FROM batch WHERE n.tenant_id=$1 AND n.user_id=$2 AND n.read_at IS NULL RETURNING 1) SELECT (SELECT COUNT(*) FROM read),read_at FROM batch`, tenant, userID).Scan(&batch.Count, &batch.ReadAt)
 	if err != nil {
 		return notification.ReadBatch{}, serrors.Wrap(op, err)
 	}
