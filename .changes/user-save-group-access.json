@@ -1,1 +1,1 @@
-{"bump":"minor","summary":"Save a user without loading the members of their groups."}
+{"bump":"major","summary":"Save a user without loading the members of their groups. Implementations of group.Repository must add GetAccess."}
