@@ -71,7 +71,9 @@ templ Control(props ControlProps) {
 			aria-live="polite"
 		>
 			@controlStatus(props)
-			if props.State.CanSubmit() {
+			if props.State.CanSubmit() && props.Variant != VariantPage {
+				@inlineSubmit(props)
+			} else if props.State.CanSubmit() {
 				<form
 					class={ templ.KV("w-full sm:w-auto", props.Variant == VariantPage) }
 					method="post"

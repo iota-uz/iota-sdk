@@ -1,10 +1,13 @@
 import { fireEvent, render, screen } from '@solidjs/testing-library'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { scrollToEnd, stubIntersectionObserver } from '../test/intersection'
 import { ContentHTMX, DateTime, DefaultPanelSkeleton, FillerRowsWrapper, SearchClearButton, Table, TableContent, type ScaffoldTableLoadRequest, type ScaffoldTableResult } from './TableWorkflow'
 
 const columns = [{ key: 'name', label: 'Name', sortable: true }, { key: 'owner', label: 'Owner', priority: 3 }]
 
 describe('scaffold table workflow', () => {
+  beforeEach(stubIntersectionObserver)
+
   it('renders responsive rows and drives sort, clear and infinite callbacks', async () => {
     const sort = vi.fn()
     const more = vi.fn()
@@ -15,7 +18,7 @@ describe('scaffold table workflow', () => {
     await fireEvent.click(screen.getByRole('columnheader', { name: 'Name' }))
     expect(sort).toHaveBeenCalledWith('name', 'asc')
     expect(screen.getByRole('cell', { name: 'Alice' })).toHaveClass('max-lg:hidden')
-    await fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    scrollToEnd()
     expect(more).toHaveBeenCalledOnce()
     expect(screen.getByText('Grid').parentElement).toHaveClass('table-filler-container', 'table-nowrap')
   })

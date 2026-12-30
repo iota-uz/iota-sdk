@@ -163,8 +163,8 @@ func TestAccessRequestOldFormAfterDecisionCreatesNothing(t *testing.T) {
 	assert.Equal(t, 1, handler.RequestCalls(), "the stale form never reaches the host")
 	assert.Equal(t, 1, handler.Submissions(accessTarget))
 
-	seen := regexp.MustCompile(`name="seen" value="([^"]+)"`).FindStringSubmatch(body)
-	require.Len(t, seen, 2, "the rejected control binds its form to the decision")
+	seen := regexp.MustCompile(`&#34;seen&#34;:&#34;(.+?)&#34;`).FindStringSubmatch(body)
+	require.Len(t, seen, 2, "the rejected control binds its request to the decision")
 	require.Equal(t, "rejected:2", seen[1])
 
 	again := submitAccessRequest(t, accessRequestContext(t, handler), url.Values{"action": {"User.Create"}, pkgaccess.FieldSeen: {seen[1]}}, true)
@@ -320,7 +320,7 @@ func TestAccessRequestSubmitAfterConcurrentDecisionCreatesNothing(t *testing.T) 
 	assert.Zero(t, inner.Submissions(accessTarget), "the form saw the first decision, not the second")
 	current, err := inner.State(context.Background(), accessTarget)
 	require.NoError(t, err)
-	assert.Contains(t, w.Body.String(), `value="`+current.Seen()+`"`, "the control shows the newer decision")
+	assert.Contains(t, w.Body.String(), `&#34;seen&#34;:&#34;`+current.Seen()+`&#34;`, "the control shows the newer decision")
 }
 
 type rejectedTwice struct {

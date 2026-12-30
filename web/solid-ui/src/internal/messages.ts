@@ -1,0 +1,267 @@
+import { createSignal, onMount, sharedConfig } from 'solid-js'
+
+/**
+ * Built-in texts of the register components. They repeat the templ ones
+ * (modules/core/presentation/locales); messages.test.ts compares them.
+ */
+const en = {
+  search: 'Search',
+  clearSearch: 'Clear search',
+  add: 'Add',
+  moreActions: 'More actions',
+  tableSettings: 'Table settings',
+  resetSettings: 'Reset settings',
+  columns: 'Columns',
+  grid: 'Grid',
+  gridVertical: 'Vertical lines',
+  gridHorizontal: 'Horizontal lines',
+  sortBy: 'Sort by',
+  noData: 'No data available',
+  noDataHint: 'There is no data available for this table.',
+  nothingFound: 'Nothing found',
+  nothingFoundHint: 'Try changing the search or filters.',
+  loading: 'Loading...',
+  loadFailed: 'Could not load data',
+  loadMoreFailed: 'Could not load more rows.',
+  retry: 'Retry',
+  close: 'Close',
+  cancel: 'Cancel',
+  export: 'Export',
+  exportPreparing: 'Preparing your file…',
+  exportFormat: 'File format',
+  exportColumns: 'Columns',
+  exportSelectAll: 'Select all',
+  exportClearAll: 'Clear all',
+  exportNoColumns: 'Choose at least one column.',
+  exportCounting: 'Counting rows…',
+  exportRowCount: 'Rows in the file:',
+  exportCountFailed: 'Could not count the rows.',
+  exportNoRows: 'No rows match the current filters.',
+  exportFailed: 'Export failed. Try again.',
+  exportJobs: 'My exports',
+  exportJobsFailed: 'Could not load your exports.',
+  exportBack: 'Back',
+  jobsEmpty: 'You have no exports yet.',
+  jobPending: 'Queued',
+  jobRunning: 'In progress',
+  jobFailed: 'Failed',
+  jobRows: 'Rows:',
+  jobHint: 'You can leave this page: the file will be in My exports.',
+  jobDownload: 'Download',
+}
+
+export type RegisterMessages = typeof en
+export type MessageLanguage = 'en' | 'ru' | 'uz' | 'uz-Cyrl'
+
+/** Where each text lives in the templ locale files. */
+export const messagePaths: Record<keyof RegisterMessages, string> = {
+  search: 'Search',
+  clearSearch: 'Scaffold.Table.ClearSearch',
+  add: 'Scaffold.Table.Add',
+  moreActions: 'Scaffold.Table.MoreActions',
+  tableSettings: 'Scaffold.Table.TableSettings',
+  resetSettings: 'Scaffold.Table.ResetSettings',
+  columns: 'Scaffold.Table.Columns',
+  grid: 'Scaffold.Table.Grid',
+  gridVertical: 'Scaffold.Table.GridVertical',
+  gridHorizontal: 'Scaffold.Table.GridHorizontal',
+  sortBy: 'Scaffold.Table.SortBy',
+  noData: 'Scaffold.Table.NoDataTitle',
+  noDataHint: 'Scaffold.Table.NoDataDescription',
+  nothingFound: 'Scaffold.Table.NothingFound',
+  nothingFoundHint: 'Scaffold.Table.NothingFoundDescription',
+  loading: 'Common.Loading',
+  loadFailed: 'Common.LoadFailed',
+  loadMoreFailed: 'Scaffold.Table.LoadMoreFailed',
+  retry: 'Common.Retry',
+  close: 'Common.Close',
+  cancel: 'Cancel',
+  export: 'Export.Title',
+  exportPreparing: 'Export.Preparing',
+  exportFormat: 'Export.Dialog.Format',
+  exportColumns: 'Export.Dialog.Columns',
+  exportSelectAll: 'Export.Dialog.SelectAll',
+  exportClearAll: 'Export.Dialog.ClearAll',
+  exportNoColumns: 'Export.Dialog.NoColumns',
+  exportCounting: 'Export.Dialog.Counting',
+  exportRowCount: 'Export.Dialog.RowCount',
+  exportCountFailed: 'Export.Dialog.CountFailed',
+  exportNoRows: 'Export.Dialog.NoRows',
+  exportFailed: 'Export.Dialog.Failed',
+  exportJobs: 'Export.Dialog.Jobs',
+  exportJobsFailed: 'Export.Dialog.JobsFailed',
+  exportBack: 'Export.Dialog.Back',
+  jobsEmpty: 'Export.Jobs.Empty',
+  jobPending: 'Export.Jobs.Pending',
+  jobRunning: 'Export.Jobs.Running',
+  jobFailed: 'Export.Jobs.Failed',
+  jobRows: 'Export.Jobs.Rows',
+  jobHint: 'Export.Jobs.Hint',
+  jobDownload: 'Export.Jobs.Download',
+}
+
+const ru: RegisterMessages = {
+  search: 'Поиск',
+  clearSearch: 'Очистить поиск',
+  add: 'Добавить',
+  moreActions: 'Ещё действия',
+  tableSettings: 'Настройки таблицы',
+  resetSettings: 'Сбросить настройки',
+  columns: 'Колонки',
+  grid: 'Сетка',
+  gridVertical: 'Вертикальные линии',
+  gridHorizontal: 'Горизонтальные линии',
+  sortBy: 'Сортировка',
+  noData: 'Данные недоступны',
+  noDataHint: 'Для этой таблицы нет доступных данных.',
+  nothingFound: 'Ничего не найдено',
+  nothingFoundHint: 'Попробуйте изменить поиск или фильтры.',
+  loading: 'Загрузка...',
+  loadFailed: 'Не удалось загрузить данные',
+  loadMoreFailed: 'Не удалось загрузить следующие строки.',
+  retry: 'Повторить',
+  close: 'Закрыть',
+  cancel: 'Отмена',
+  export: 'Экспортировать',
+  exportPreparing: 'Файл готовится…',
+  exportFormat: 'Формат файла',
+  exportColumns: 'Колонки',
+  exportSelectAll: 'Выбрать все',
+  exportClearAll: 'Снять все',
+  exportNoColumns: 'Выберите хотя бы одну колонку.',
+  exportCounting: 'Считаем строки…',
+  exportRowCount: 'Строк в файле:',
+  exportCountFailed: 'Не удалось посчитать строки.',
+  exportNoRows: 'Под текущие фильтры не попадает ни одна строка.',
+  exportFailed: 'Не удалось выгрузить файл. Повторите попытку.',
+  exportJobs: 'Мои выгрузки',
+  exportJobsFailed: 'Не удалось загрузить список выгрузок.',
+  exportBack: 'Назад',
+  jobsEmpty: 'Выгрузок пока нет.',
+  jobPending: 'В очереди',
+  jobRunning: 'Готовится',
+  jobFailed: 'Ошибка',
+  jobRows: 'Строк:',
+  jobHint: 'Страницу можно закрыть: файл появится в «Моих выгрузках».',
+  jobDownload: 'Скачать',
+}
+
+const uz: RegisterMessages = {
+  search: 'Qidirish',
+  clearSearch: 'Qidiruvni tozalash',
+  add: 'Qoʻshish',
+  moreActions: 'Boshqa amallar',
+  tableSettings: 'Jadval sozlamalari',
+  resetSettings: 'Sozlamalarni tiklash',
+  columns: 'Ustunlar',
+  grid: 'Tarmoq',
+  gridVertical: 'Vertikal chiziqlar',
+  gridHorizontal: 'Gorizontal chiziqlar',
+  sortBy: 'Saralash',
+  noData: 'Ma\'lumotlar yo\'q',
+  noDataHint: 'Bu jadvaldagi ma\'lumotlar mavjud emas.',
+  nothingFound: 'Hech narsa topilmadi',
+  nothingFoundHint: 'Qidiruv yoki filtrlarni o\'zgartirib ko\'ring.',
+  loading: 'Yuklanmoqda...',
+  loadFailed: 'Ma\'lumotlarni yuklab bo\'lmadi',
+  loadMoreFailed: 'Keyingi qatorlarni yuklab boʻlmadi.',
+  retry: 'Qayta urinish',
+  close: 'Yopish',
+  cancel: 'Bekor qilish',
+  export: 'Eksport',
+  exportPreparing: 'Fayl tayyorlanmoqda…',
+  exportFormat: 'Fayl formati',
+  exportColumns: 'Ustunlar',
+  exportSelectAll: 'Hammasini tanlash',
+  exportClearAll: 'Tanlovni bekor qilish',
+  exportNoColumns: 'Kamida bitta ustunni tanlang.',
+  exportCounting: 'Qatorlar sanalmoqda…',
+  exportRowCount: 'Fayldagi qatorlar:',
+  exportCountFailed: 'Qatorlarni sanab boʻlmadi.',
+  exportNoRows: 'Joriy filtrlarga mos qator yoʻq.',
+  exportFailed: 'Faylni eksport qilib boʻlmadi. Qayta urinib koʻring.',
+  exportJobs: 'Mening eksportlarim',
+  exportJobsFailed: 'Eksportlar roʻyxatini yuklab boʻlmadi.',
+  exportBack: 'Orqaga',
+  jobsEmpty: 'Hozircha eksportlar yoʻq.',
+  jobPending: 'Navbatda',
+  jobRunning: 'Tayyorlanmoqda',
+  jobFailed: 'Xatolik',
+  jobRows: 'Qatorlar:',
+  jobHint: 'Sahifani yopish mumkin: fayl «Mening eksportlarim» boʻlimida paydo boʻladi.',
+  jobDownload: 'Yuklab olish',
+}
+
+const uzCyrl: RegisterMessages = {
+  search: 'Қидириш',
+  clearSearch: 'Қидирувни тозалаш',
+  add: 'Қўшиш',
+  moreActions: 'Бошқа амаллар',
+  tableSettings: 'Жадвал созламалари',
+  resetSettings: 'Созламаларни тиклаш',
+  columns: 'Устунлар',
+  grid: 'Тармоқ',
+  gridVertical: 'Вертикал чизиқлар',
+  gridHorizontal: 'Горизонтал чизиқлар',
+  sortBy: 'Саралаш',
+  noData: 'Маълумотлар йўқ',
+  noDataHint: 'Бу жадвалдаги маълумотлар мавжуд эмас.',
+  nothingFound: 'Ҳеч нарса топилмади',
+  nothingFoundHint: 'Қидирув ёки филтрларни ўзгартириб кўринг.',
+  loading: 'Yuklanmoqda...',
+  loadFailed: 'Маълумотларни юклаб бўлмади',
+  loadMoreFailed: 'Кейинги қаторларни юклаб бўлмади.',
+  retry: 'Қайта уриниш',
+  close: 'Ёпиш',
+  cancel: 'Бекор қилиш',
+  export: 'Экспорт',
+  exportPreparing: 'Файл тайёрланмоқда…',
+  exportFormat: 'Файл формати',
+  exportColumns: 'Устунлар',
+  exportSelectAll: 'Ҳаммасини танлаш',
+  exportClearAll: 'Танловни бекор қилиш',
+  exportNoColumns: 'Камида битта устунни танланг.',
+  exportCounting: 'Қаторлар саналмоқда…',
+  exportRowCount: 'Файлдаги қаторлар:',
+  exportCountFailed: 'Қаторларни санаб бўлмади.',
+  exportNoRows: 'Жорий филтрларга мос қатор йўқ.',
+  exportFailed: 'Файлни экспорт қилиб бўлмади. Қайта уриниб кўринг.',
+  exportJobs: 'Менинг экспортларим',
+  exportJobsFailed: 'Экспортлар рўйхатини юклаб бўлмади.',
+  exportBack: 'Орқага',
+  jobsEmpty: 'Ҳозирча экспортлар йўқ.',
+  jobPending: 'Навбатда',
+  jobRunning: 'Тайёрланмоқда',
+  jobFailed: 'Хатолик',
+  jobRows: 'Қаторлар:',
+  jobHint: 'Саҳифани ёпиш мумкин: файл «Менинг экспортларим» бўлимида пайдо бўлади.',
+  jobDownload: 'Юклаб олиш',
+}
+
+export const registerMessages: Record<MessageLanguage, RegisterMessages> = { en, ru, uz, 'uz-Cyrl': uzCyrl }
+
+/** The language of the built-in texts for a BCP 47 tag; English when unknown. */
+export function messageLanguage(tag: string | null | undefined): MessageLanguage {
+  const value = (tag ?? '').toLowerCase()
+  if (value.startsWith('ru')) return 'ru'
+  if (value.startsWith('uz-cyrl')) return 'uz-Cyrl'
+  if (value.startsWith('uz')) return 'uz'
+  return 'en'
+}
+
+export interface Messages {
+  t: () => RegisterMessages
+  lang: () => MessageLanguage
+}
+
+/**
+ * The built-in texts in the `lang` prop, else in the nearest `[lang]` of the
+ * page. While hydrating, the first render matches the server (English).
+ */
+export function createMessages(lang: () => string | undefined, element: () => Element | undefined): Messages {
+  const documentLang = () => typeof document === 'undefined' ? undefined : document.documentElement.lang
+  const [detected, setDetected] = createSignal(sharedConfig.context ? undefined : documentLang())
+  onMount(() => setDetected(element()?.closest('[lang]')?.getAttribute('lang') ?? documentLang()))
+  const language = () => messageLanguage(lang() ?? detected())
+  return { t: () => registerMessages[language()], lang: language }
+}

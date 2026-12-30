@@ -62,8 +62,10 @@ export function collectExportParams(formID?: string, locationSearch = typeof win
     const form = document.getElementById(formID)
     if (!(form instanceof HTMLFormElement)) throw new Error(`ExportDropdown: ParamsFormID element is missing or not a form: ${formID}`)
     const formParams = new URLSearchParams(new FormData(form) as unknown as URLSearchParams)
-    const keys = new Set<string>()
+    // The form decides about its own filters, the cleared ones too.
+    const keys = new Set(Array.from(form.elements, (element) => element.getAttribute('name') ?? '').filter(Boolean))
     formParams.forEach((_value, key) => keys.add(key))
+    if (keys.has('fb')) keys.add('f') // the chips of the templ filterbuilder
     keys.forEach((key) => params.delete(key))
     formParams.forEach((value, key) => params.append(key, value))
   }

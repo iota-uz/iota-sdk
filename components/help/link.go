@@ -129,5 +129,5 @@ func linkAttrs(ctx context.Context, props LinkProps) templ.Attributes {
 }
 
 func linkClass(props LinkProps) templ.CSSClasses {
-	return withClass("inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-default bg-white text-gray-500 shadow-sm transition-colors hover:border-brand hover:bg-blue-50 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2", props.Class)
+	return withClass("inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-default bg-surface-300 text-200 shadow-sm transition-colors hover:border-brand hover:bg-surface-400 hover:text-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2", props.Class)
 }

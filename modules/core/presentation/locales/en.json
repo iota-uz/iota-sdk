@@ -573,7 +573,31 @@
     "ToCSV": "Export to CSV",
     "ToJSON": "Export to JSON",
     "ToTXT": "Export to TXT",
-    "Preparing": "Preparing your file…"
+    "Preparing": "Preparing your file…",
+    "Dialog": {
+      "Format": "File format",
+      "Columns": "Columns",
+      "SelectAll": "Select all",
+      "ClearAll": "Clear all",
+      "NoColumns": "Choose at least one column.",
+      "Counting": "Counting rows…",
+      "RowCount": "Rows in the file:",
+      "CountFailed": "Could not count the rows.",
+      "NoRows": "No rows match the current filters.",
+      "Failed": "Export failed. Try again.",
+      "Jobs": "My exports",
+      "JobsFailed": "Could not load your exports.",
+      "Back": "Back"
+    },
+    "Jobs": {
+      "Empty": "You have no exports yet.",
+      "Pending": "Queued",
+      "Running": "In progress",
+      "Failed": "Failed",
+      "Rows": "Rows:",
+      "Hint": "You can leave this page: the file will be in My exports.",
+      "Download": "Download"
+    }
   },
   "Filters": {
     "CreatedAt": {
@@ -1275,6 +1299,9 @@
   "Save": "Save",
   "Scaffold": {
     "Table": {
+      "ClearSearch": "Clear search",
+      "Add": "Add",
+      "LoadMoreFailed": "Could not load more rows.",
       "NoDataTitle": "No data available",
       "NoDataDescription": "There is no data available for this table.",
       "NothingFound": "Nothing found",

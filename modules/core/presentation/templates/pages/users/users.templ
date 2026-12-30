@@ -6,6 +6,7 @@ import (
 	"github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	corecomponents "github.com/iota-uz/iota-sdk/modules/core/presentation/templates/components"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"maps"
 	"net/http"
 	"time"
@@ -59,10 +60,10 @@ func TableColumns(ctx context.Context) []table.TableColumn {
 	}
 }
 
-// BuildTableConfig builds the sfui table configuration for the Users list:
-// columns, rows, the filterbuilder chip bar (role/group/createdAt), search
-// value, infinite scroll and the "New user" action gated by permission.
-func BuildTableConfig(ctx context.Context, props *IndexPageProps, r *http.Request) *table.TableConfig {
+// BuildRegister builds the Users register: columns, rows, the filterbuilder
+// chip bar (role/group/createdAt), search value, infinite scroll and the "Add"
+// button gated by permission.
+func BuildRegister(ctx context.Context, props *IndexPageProps, r *http.Request) table.RegisterProps {
 	pageCtx := composables.UsePageCtx(ctx)
 
 	cfg := table.NewTableConfig(
@@ -70,13 +71,8 @@ func BuildTableConfig(ctx context.Context, props *IndexPageProps, r *http.Reques
 		r.URL.Path,
 		table.WithSearchValue(props.Search),
 		table.WithInfiniteScroll(props.HasMore, props.Page, props.PerPage),
-		// Stacked toolbar: page actions (help icon, "New user") render on the
-		// title row; search sits above the filter chips; and the toolbar lives
-		// outside the row-swap target so typing in search never loses focus.
-		// The chip bar is re-rendered out-of-band via AddFiltersOOB below (the
-		// filters are server-rendered from props.Filters, so a newly-applied
-		// chip still appears even though only the <tr> rows swap).
-		table.WithStackedToolbar(),
+		table.WithID("users"),
+		table.WithHead(table.TableHeadConfig{Sticky: true}),
 	)
 
 	cfg.BodyAttrs = templ.Attributes{usersTableBodyAttr: true}
@@ -92,31 +88,31 @@ func BuildTableConfig(ctx context.Context, props *IndexPageProps, r *http.Reques
 			ID:              "users-filters",
 			ShowResetAlways: true,
 		}
-		cfg.AddFilters(filterbuilder.Builder(filterProps))
-		cfg.AddFiltersOOB(filterbuilder.BuilderOOB(filterProps))
-	}
-
-	if composables.CanUser(ctx, permissions.UserCreate) == nil || accessrequest.Enabled(ctx) {
-		cfg.AddActions(newUserButton())
+		table.WithFilterBar(filterbuilder.Builder(filterProps), filterbuilder.BuilderOOB(filterProps))(cfg)
 	}
 
 	for _, u := range props.Users {
 		cfg.AddRows(userTableRow(u))
 	}
 
-	return cfg
+	register := table.RegisterProps{Table: cfg}
+	if composables.CanUser(ctx, permissions.UserCreate) == nil || accessrequest.Enabled(ctx) {
+		register.Add = addUserButton()
+	}
+	return register
 }
 
-templ newUserButton() {
+// Index is the full Users page.
+templ Index(register table.RegisterProps) {
+	@layouts.Authenticated(layouts.AuthenticatedProps{BaseProps: layouts.BaseProps{Title: register.Table.Title}}) {
+		@table.Register(register)
+	}
+}
+
+templ addUserButton() {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserCreate}, Label: pageCtx.T("Users.List.New")}) {
-		@button.Primary(button.Props{
-			Size: button.SizeNormal,
-			Href: "/users/new",
-			Icon: icons.PlusCircle(icons.Props{Size: "18"}),
-		}) {
-			{ pageCtx.T("Users.List.New") }
-		}
+		@table.AddButton(table.AddButtonProps{Href: "/users/new"})
 	}
 }
 

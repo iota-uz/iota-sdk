@@ -573,7 +573,31 @@
     "ToCSV": "导出到 CSV",
     "ToJSON": "导出到 JSON",
     "ToTXT": "导出到 TXT",
-    "Preparing": "正在准备文件…"
+    "Preparing": "正在准备文件…",
+    "Dialog": {
+      "Format": "文件格式",
+      "Columns": "列",
+      "SelectAll": "全选",
+      "ClearAll": "全部清除",
+      "NoColumns": "请至少选择一列。",
+      "Counting": "正在统计行数…",
+      "RowCount": "文件行数：",
+      "CountFailed": "无法统计行数。",
+      "NoRows": "没有符合当前筛选条件的行。",
+      "Failed": "导出失败，请重试。",
+      "Jobs": "我的导出",
+      "JobsFailed": "无法加载您的导出。",
+      "Back": "返回"
+    },
+    "Jobs": {
+      "Empty": "您还没有导出。",
+      "Pending": "排队中",
+      "Running": "进行中",
+      "Failed": "失败",
+      "Rows": "行数：",
+      "Hint": "您可以离开此页面：文件会出现在“我的导出”中。",
+      "Download": "下载"
+    }
   },
   "Filters": {
     "CreatedAt": {
@@ -1279,6 +1303,9 @@
   "Save": "保存",
   "Scaffold": {
     "Table": {
+      "ClearSearch": "清除搜索",
+      "Add": "添加",
+      "LoadMoreFailed": "无法加载更多行。",
       "NoDataTitle": "无可用数据",
       "NoDataDescription": "此表没有可用数据。",
       "NothingFound": "未找到任何内容",
