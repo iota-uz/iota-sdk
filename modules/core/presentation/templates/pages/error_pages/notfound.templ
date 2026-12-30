@@ -1,29 +1,24 @@
 package error_pages
 
 import (
-	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
 )
 
-// NotFoundBody renders the 404 message without any layout wrapper.
+// NotFoundBody renders the 404 screen without any layout wrapper.
 templ NotFoundBody() {
-	<div class="flex flex-col items-center justify-center w-full h-full min-h-[calc(100vh-4rem)]">
-		<div class="flex flex-col items-center px-4 text-center">
-			<img src="/assets/images/search.svg" class="w-32 h-32" alt="404"/>
-			<h1 class="text-2xl font-bold text-primary">404</h1>
-			<h2 class="text-lg font-bold text-primary">
-				{ intl.MustT(ctx, "ErrorPages.NotFound.Message") }
-			</h2>
-			<div class="mt-4">
-				@button.Primary(button.Props{
-					Href: "/",
-				}) {
-					{ intl.MustT(ctx, "ErrorPages.NotFound.Home") }
-				}
-			</div>
-		</div>
-	</div>
+	@screen(screenProps{
+		Illustration: missingRowList(),
+		TitleID:      "not-found-title",
+		Eyebrow:      intl.MustT(ctx, "ErrorPages.NotFound.Eyebrow"),
+		Title:        intl.MustT(ctx, "ErrorPages.NotFound.Message"),
+		Reason:       intl.MustT(ctx, "ErrorPages.NotFound.Reason"),
+	}) {
+		@actions() {
+			@backButton(intl.MustT(ctx, "ErrorPages.NotFound.GoBack"))
+			@homeButton(intl.MustT(ctx, "ErrorPages.NotFound.Home"), true)
+		}
+	}
 }
 
 // NotFound renders the 404 page inside the authenticated layout (sidebar and
@@ -47,7 +42,7 @@ templ NotFound() {
 // NotFoundContent renders the standalone 404 page (no sidebar/navbar).
 templ NotFoundContent() {
 	@layouts.Base(&layouts.BaseProps{Title: intl.MustT(ctx, "ErrorPages.NotFound.Title"), WebsocketURL: "/ws"}) {
-		<div class="flex flex-col items-center justify-center h-screen w-full">
+		<div class="flex h-screen w-full flex-col overflow-y-auto bg-surface-100">
 			@NotFoundBody()
 		</div>
 	}

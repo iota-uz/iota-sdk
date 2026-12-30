@@ -11,6 +11,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/role"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
+	corepermissions "github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/users"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
@@ -141,15 +142,7 @@ func (c *UsersController) IssueTemporaryPassword(
 	}
 	result, err := userService.IssueTemporaryPassword(r.Context(), id, "")
 	if err != nil {
-		if respondPrivilegeDenied(w, r, err) {
-			return
-		}
-		if errors.Is(err, composables.ErrForbidden) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		logger.WithError(err).Error("error issuing temporary password")
-		http.Error(w, "Error issuing temporary password", http.StatusInternalServerError)
+		respondUserError(w, r, err, corepermissions.UserUpdate)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -190,8 +183,7 @@ func (c *UsersController) Update(
 			Errors: errors,
 		})
 		if err != nil {
-			logger.WithError(err).Error("error building edit form props")
-			http.Error(w, "Error retrieving user information", http.StatusInternalServerError)
+			respondUserError(w, r, err, corepermissions.UserRead)
 			return
 		}
 
@@ -201,14 +193,14 @@ func (c *UsersController) Update(
 		}
 	}
 
-	if errs, ok := dto.Ok(r.Context()); !ok {
-		respondWithForm(errs, dto)
+	userEntity, err := userService.GetByID(r.Context(), id)
+	if err != nil {
+		respondUserError(w, r, err, corepermissions.UserRead)
 		return
 	}
 
-	userEntity, err := userService.GetByID(r.Context(), id)
-	if err != nil {
-		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+	if errs, ok := dto.Ok(r.Context()); !ok {
+		respondWithForm(errs, dto)
 		return
 	}
 
@@ -243,11 +235,7 @@ func (c *UsersController) Update(
 			respondWithForm(map[string]string{"AvatarID": rejection.Message(r.Context())}, dto)
 			return
 		}
-		if respondPrivilegeDenied(w, r, err) {
-			return
-		}
-
-		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+		respondUserError(w, r, err, corepermissions.UserUpdate)
 		return
 	}
 

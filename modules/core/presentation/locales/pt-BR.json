@@ -532,7 +532,10 @@
     "NotFound": {
       "Title": "404",
       "Message": "Página não encontrada",
-      "Home": "Início"
+      "Home": "Início",
+      "GoBack": "Voltar",
+      "Eyebrow": "Erro 404",
+      "Reason": "Ela pode ter sido excluída ou o link está desatualizado."
     },
     "Forbidden": {
       "Title": "403",
@@ -543,9 +546,8 @@
       "Eyebrow": "Erro 403",
       "Heading": "Você não tem acesso a esta página",
       "FragmentHeading": "Você não tem acesso a esta seção",
-      "Reason": "Sua conta não tem a permissão necessária para esta ação, por isso o conteúdo está oculto.",
-      "RequestTitle": "Você pode solicitar acesso",
-      "RequestHint": "A solicitação vai para as pessoas que podem conceder esta permissão. O status aparece aqui.",
+      "Reason": "Sua conta não tem a permissão necessária para abri-la.",
+      "RequestHint": "A solicitação vai para as pessoas que podem conceder esta permissão.",
       "NoRequestHint": "Se você precisa deste acesso para trabalhar, fale com o administrador."
     }
   },
@@ -1088,6 +1090,12 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "Criar departamentos",
+      "Read": "Visualizar departamentos",
+      "Update": "Atualizar departamentos",
+      "Delete": "Excluir departamentos"
+    },
     "Extensions": {
       "Read": "Ver extensões",
       "Author": "Editar rascunhos de extensões",
@@ -1111,12 +1119,14 @@
       "UpdateBlockStatus": "Bloquear/desbloquear usuários"
     },
     "Role": {
+      "AssignSystem": "Atribuir funções do sistema",
       "Create": "Criar funções",
       "Read": "Visualizar funções",
       "Update": "Atualizar funções",
       "Delete": "Excluir funções"
     },
     "Group": {
+      "AssignSystem": "Atribuir grupos do sistema",
       "Create": "Criar grupos",
       "Read": "Visualizar grupos",
       "Update": "Atualizar grupos",
@@ -1201,6 +1211,18 @@
     "session": "Sessões"
   },
   "Roles": {
+    "Access": {
+      "None": "Nenhum",
+      "View": "Visualizar",
+      "Manage": "Gerenciar",
+      "Partial": "Acesso parcial",
+      "Composition": "Permissões",
+      "OpensInNewTab": "(abre em uma nova guia)",
+      "OpensExternal": "(site externo, abre em uma nova guia)",
+      "Kept": "Esta função também tem permissões que não estão nesta página. Elas serão mantidas ao salvar:",
+      "OtherSets": "Algumas dessas permissões também são concedidas por:",
+      "Hidden": "Permissões desta seção que você não pode conceder: {{.Count}}. Você também não as possui."
+    },
     "Meta": {
       "List": {
         "Title": "Papéis"
@@ -1444,6 +1466,14 @@
   "System": "Sistema",
   "UpdatedAt": "Atualizado em",
   "Users": {
+		"EditDenial": {
+		"Title": "Edição indisponível",
+		"Self": "Esta é a sua própria conta. Altere-a nas configurações da sua conta.",
+		"System": "Esta é uma conta do sistema e não pode ser alterada.",
+		"Unavailable": "Você não pode gerenciar este usuário.",
+		"Missing": "Este usuário tem permissões que você não possui:",
+		"More": "mais {{.Count}}"
+		},
 		"PendingOnboarding": {
 			"Notice": "O usuário ainda não concluiu a configuração: o acesso é liberado depois que ele definir a própria senha."
 		},

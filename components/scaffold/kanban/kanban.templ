@@ -29,12 +29,12 @@ templ Content[C Card](cfg *Config[C]) {
 		cardTriggerFormID := CardTriggerFormID(cfg.Board.Key())
 	}}
 	<div x-data="kanban" class="contents">
-		<div class="hidden" id={ columnTriggerID } hx-post={ cfg.ColumnChangeURL } hx-trigger="columnChanged" hx-swap="none" hx-push-url="false" hx-include="this">
+		<div class="hidden" id={ columnTriggerID } hx-post={ cfg.ColumnChangeURL } hx-trigger="columnChanged" hx-swap="none" @htmx:before-request="sent($event)" @htmx:response-error="refused($event)" @htmx:send-error="refused($event)" @htmx:timeout="refused($event)" hx-push-url="false" hx-include="this">
 			<input type="hidden" name={ FormParamColumnKey } form={ columnTriggerFormID } x-model="col.key"/>
 			<input type="hidden" name={ FormParamColumnOldIndex } form={ columnTriggerFormID } x-model="col.oldIndex"/>
 			<input type="hidden" name={ FormParamColumnNewIndex } form={ columnTriggerFormID } x-model="col.newIndex"/>
 		</div>
-		<div class="hidden" id={ cardTriggerID } hx-post={ cfg.CardChangeURL } hx-trigger="cardChanged" hx-swap="none" hx-push-url="false" hx-include="this">
+		<div class="hidden" id={ cardTriggerID } hx-post={ cfg.CardChangeURL } hx-trigger="cardChanged" hx-swap="none" @htmx:before-request="sent($event)" @htmx:response-error="refused($event)" @htmx:send-error="refused($event)" @htmx:timeout="refused($event)" hx-push-url="false" hx-include="this">
 			<input type="hidden" name={ FormParamCardKey } form={ cardTriggerFormID } x-model="card.key"/>
 			<input type="hidden" name={ FormParamCardOldColumn } form={ cardTriggerFormID } x-model="card.oldCol"/>
 			<input type="hidden" name={ FormParamCardNewColumn } form={ cardTriggerFormID } x-model="card.newCol"/>

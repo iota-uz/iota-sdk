@@ -141,23 +141,18 @@ func TestCardSortConfig(t *testing.T) {
 			assert: func(t *testing.T, got string) {
 				t.Helper()
 
-				want := `{
-		delayOnTouchOnly: true,
-		delay: 150,
-		touchStartThreshold: 8,
-		onEnd: (event) => {
-			changeCard({
-				key: event.item.dataset.cardKey,
-				newCol: event.to.dataset.colKey,
-				oldCol: event.from.dataset.colKey,
-				oldIndex: event.oldIndex,
-				newIndex: event.newIndex
-			})
-			$nextTick(() => htmx.trigger("#kanban-card-trigger-board", 'cardChanged'));
-		}
-	}`
-				if got != want {
-					t.Fatalf("cardSortConfig() mismatch:\ngot:  %s\nwant: %s", got, want)
+				for _, want := range []string{
+					"onStart: (event) => grab(event)",
+					"key: event.item.dataset.cardKey",
+					"newCol: event.to.dataset.colKey",
+					`commit("#kanban-card-trigger-board", 'cardChanged', undo)`,
+				} {
+					if !strings.Contains(got, want) {
+						t.Fatalf("cardSortConfig() missing %q:\n%s", want, got)
+					}
+				}
+				if strings.Contains(got, "allowed") {
+					t.Fatalf("cardSortConfig() must not check a move without a hook:\n%s", got)
 				}
 			},
 		},
@@ -188,11 +183,10 @@ func TestCardSortConfig(t *testing.T) {
 				t.Helper()
 
 				for _, want := range []string{
-					"const origin = event.item.__kanbanOrigin;",
-					"delete event.item.__kanbanOrigin;",
-					"origin.next.parentNode === origin.container",
-					"insertBefore(event.item, ref)",
-					"if (decision === false)",
+					"onStart: (event) => grab(event)",
+					"const undo = drop(event);",
+					"if (allowed === false) return undo();",
+					"checkFailed(undo, reason)",
 					"typeof decision.then === 'function'",
 				} {
 					if !strings.Contains(got, want) {
@@ -208,8 +202,8 @@ func TestCardSortConfig(t *testing.T) {
 				t.Helper()
 
 				for _, want := range []string{
-					`htmx.trigger("#kanban-card-trigger-board", 'cardChanged')`,
-					"changeCard(ctx)",
+					`commit("#kanban-card-trigger-board", 'cardChanged', undo)`,
+					"changeCard({ ...ctx, key: ctx.cardKey })",
 				} {
 					if !strings.Contains(got, want) {
 						t.Fatalf("cardSortConfig() missing %q:\n%s", want, got)

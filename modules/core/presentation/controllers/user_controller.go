@@ -61,6 +61,9 @@ func (ru *UserRealtimeUpdates) rowFor(recipient user.User, target user.User) *vi
 	canManage := ru.manage != nil && recipient != nil && ru.manage.CanManageUser(recipient, target)
 	row.CanUpdate = row.CanUpdate && canManage
 	row.CanDelete = row.CanDelete && canManage
+	if explainer, ok := ru.manage.(UserDenialExplainer); ok && !canManage {
+		row.EditDenial = userEditDenial(explainer.ExplainUserDenial(recipient, target))
+	}
 	return row
 }
 

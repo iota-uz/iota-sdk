@@ -532,7 +532,10 @@
     "NotFound": {
       "Title": "404",
       "Message": "Sahifa topilmadi",
-      "Home": "Bosh sahifa"
+      "Home": "Bosh sahifa",
+      "GoBack": "Orqaga",
+      "Eyebrow": "404-xato",
+      "Reason": "U o'chirilgan yoki havola eskirgan bo'lishi mumkin."
     },
     "Forbidden": {
       "Title": "403",
@@ -543,9 +546,8 @@
       "Eyebrow": "403-xato",
       "Heading": "Bu sahifaga ruxsatingiz yo'q",
       "FragmentHeading": "Bu bo'limga ruxsatingiz yo'q",
-      "Reason": "Hisobingizda bu amal uchun zarur huquq yo'q, shuning uchun mazmuni yashirilgan.",
-      "RequestTitle": "Ruxsat so'rashingiz mumkin",
-      "RequestHint": "So'rov bu huquqni bera oladigan xodimlarga yuboriladi. Uning holati shu yerda ko'rinadi.",
+      "Reason": "Hisobingizda buning uchun zarur huquq yo'q.",
+      "RequestHint": "So'rov bu huquqni bera oladigan xodimlarga yuboriladi.",
       "NoRequestHint": "Agar ruxsat ishingiz uchun kerak bo'lsa, administratorga murojaat qiling."
     }
   },
@@ -1085,6 +1087,12 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "Bo'lim yaratish",
+      "Read": "Bo'limlarni ko'rish",
+      "Update": "Bo'limni tahrirlash",
+      "Delete": "Bo'limni o'chirish"
+    },
     "Extensions": {
       "Read": "Kengaytmalarni ko'rish",
       "Author": "Kengaytma qoralamalarini tahrirlash",
@@ -1108,12 +1116,14 @@
       "UpdateBlockStatus": "Foydalanuvchilarni bloklash/blokdan chiqarish"
     },
     "Role": {
+      "AssignSystem": "Tizim rollarini tayinlash",
       "Create": "Rol yaratish",
       "Read": "Rollarni ko'rish",
       "Update": "Rolni tahrirlash",
       "Delete": "Rolni o'chirish"
     },
     "Group": {
+      "AssignSystem": "Tizim guruhlarini tayinlash",
       "Create": "Guruh yaratish",
       "Read": "Guruhlarni ko'rish",
       "Update": "Guruhni tahrirlash",
@@ -1198,6 +1208,18 @@
     "session": "Seanslar"
   },
   "Roles": {
+    "Access": {
+      "None": "Yo‘q",
+      "View": "Ko‘rish",
+      "Manage": "Boshqarish",
+      "Partial": "Qisman ruxsat",
+      "Composition": "Huquqlar tarkibi",
+      "OpensInNewTab": "(yangi oynada ochiladi)",
+      "OpensExternal": "(tashqi sayt, yangi oynada ochiladi)",
+      "Kept": "Bu rolda ushbu sahifada ko‘rsatilmagan huquqlar ham bor. Saqlashda ular o‘zgarmaydi:",
+      "OtherSets": "Bu huquqlarning bir qismini boshqa to‘plamlar ham beradi:",
+      "Hidden": "Bu bo‘limda siz bera olmaydigan huquqlar soni: {{.Count}}. Ular sizning o‘zingizda ham yo‘q."
+    },
     "Meta": {
       "List": {
         "Title": "Rollar"
@@ -1439,6 +1461,14 @@
   "System": "Tizim",
   "UpdatedAt": "Yangilangan sana",
   "Users": {
+		"EditDenial": {
+		"Title": "Tahrirlab bo‘lmaydi",
+		"Self": "Bu sizning hisobingiz. Uni o‘z profilingiz sozlamalarida o‘zgartiring.",
+		"System": "Bu tizim hisobi, uni o‘zgartirib bo‘lmaydi.",
+		"Unavailable": "Siz bu foydalanuvchini boshqara olmaysiz.",
+		"Missing": "Foydalanuvchida sizda yo‘q huquqlar bor:",
+		"More": "yana {{.Count}} ta"
+		},
 		"PendingOnboarding": {
 			"Notice": "Foydalanuvchi hali sozlashni yakunlamagan: o'z parolini o'rnatgandan keyin kirish ochiladi."
 		},

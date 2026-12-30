@@ -25,7 +25,8 @@ type Variant string
 const (
 	// VariantInline fits next to other actions of a toolbar or a footer.
 	VariantInline Variant = "inline"
-	// VariantPage is the full-width control of the 403 screen.
+	// VariantPage is the control of the 403 screen. It has no box of its own:
+	// its status, button and hint are items of the flex row around it.
 	VariantPage Variant = "page"
 )
 

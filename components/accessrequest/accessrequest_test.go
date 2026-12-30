@@ -219,7 +219,12 @@ func TestControlStates(t *testing.T) {
 	pending := control(pkgaccess.State{Requestable: true, Status: pkgaccess.StatusPending}, false)
 	assert.Contains(t, pending, `data-access-request-status="pending"`)
 	assert.Contains(t, pending, "Request pending")
-	assert.Regexp(t, `<button[^>]*\sdisabled[\s>][^>]*data-access-request-pending`, pending, "the pending button is natively disabled")
+	assert.Contains(t, pending, "data-access-request-pending")
+	assert.NotContains(t, pending, "<button", "the 403 screen says the request is pending and offers nothing to press")
+	inlinePending := render(t, ctx, accessrequest.Control(accessrequest.ControlProps{
+		Target: createTarget, State: pkgaccess.State{Status: pkgaccess.StatusPending}, Variant: accessrequest.VariantInline,
+	}), nil)
+	assert.Regexp(t, `<button[^>]*\sdisabled[\s>][^>]*data-access-request-pending`, inlinePending, "the pending button is natively disabled")
 	assert.NotContains(t, pending, "<form", "pending offers no second submission")
 	assert.Contains(t, pending, "every 30s")
 

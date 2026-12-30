@@ -34,6 +34,15 @@ func ResourceLabel(pageCtx types.PageContext, resource string) string {
 	return Humanize(resource)
 }
 
+// PermissionLabel returns the translated permission name, or the name itself
+// when the application has no translation for it.
+func PermissionLabel(pageCtx types.PageContext, name string) string {
+	if label := pageCtx.TSafe("Permissions." + name); label != "" {
+		return label
+	}
+	return name
+}
+
 func translate(pageCtx types.PageContext, prefix, name string) string {
 	lower := strings.ToLower(name)
 	seen := make(map[string]struct{}, 4)

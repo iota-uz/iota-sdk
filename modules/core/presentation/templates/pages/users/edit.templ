@@ -100,7 +100,11 @@ templ editFormBody(props *EditFormProps, canSave bool) {
 	{{ uploads := useUploads(props.User) }}
 	{{ blockDrawerURL := templ.URL(fmt.Sprintf("/users/%s/block/drawer", props.User.ID)) }}
 	<div class="flex-1 overflow-y-auto p-4 md:p-6">
-		if !props.User.CanUpdate {
+		if showsEditDenial(ctx, props.User) {
+			<div role="status" data-test-id="authorization-read-only-notice" class="mb-6 rounded-lg border border-default bg-surface-300 p-4">
+				@editDenialText(props.User.EditDenial)
+			</div>
+		} else if !props.User.CanUpdate {
 			<div role="status" aria-live="polite" data-test-id="authorization-read-only-notice" class="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
 				{ pageCtx.T("Authorization.Notices.ReadOnlyTarget") }
 			</div>
