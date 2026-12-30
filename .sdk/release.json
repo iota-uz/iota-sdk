@@ -1,0 +1,18 @@
+{
+  "changes": [
+    {
+      "bump": "patch",
+      "summary": "The delegation e2e follows a notification by its row link, which now goes through the page that marks it read."
+    },
+    {
+      "bump": "major",
+      "summary": "Notifications: opening one marks it read, the bell has New and All tabs, clearing the new ones can be undone. Implementations of notification.Repository must return the notification from MarkRead and a ReadBatch from MarkAllRead, and add UndoMarkAllRead. A website chat message sent in the millisecond its thread was created is no longer lost."
+    },
+    {
+      "bump": "major",
+      "summary": "Save a user without loading the members of their groups. Implementations of group.Repository must add GetAccess."
+    }
+  ],
+  "source": "fef25dddbb98aad0c763dc49a5a4a2c784fd0de6",
+  "version": "0.82.0"
+}
