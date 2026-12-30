@@ -73,7 +73,8 @@ func TestNotificationController_Index_FilterChips(t *testing.T) {
 		return n
 	}
 	read := create("Read info note", notification.WithLevel(notification.LevelInfo))
-	require.NoError(t, repo.MarkRead(ctx, userID, read.ID()))
+	_, err := repo.MarkRead(ctx, userID, read.ID())
+	require.NoError(t, err)
 	create("Unread error alert", notification.WithLevel(notification.LevelError))
 	create("Old warning", notification.WithLevel(notification.LevelWarning), notification.WithCreatedAt(time.Date(2020, 1, 15, 12, 0, 0, 0, time.UTC)))
 

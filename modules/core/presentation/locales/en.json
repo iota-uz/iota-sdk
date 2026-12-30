@@ -1992,19 +1992,20 @@
   "Notifications": {
     "Title": "Notifications",
     "All": "All",
-    "Unread": "Unread",
-    "MarkAllRead": "Mark all read",
-    "MarkRead": "Mark read",
+    "Unread": "New",
     "Empty": "No notifications",
-    "Open": "Open",
     "Pagination": "Pagination",
     "Previous": "Previous",
     "Next": "Next",
     "Intro": "Everything the system has told you.",
     "EmptyHint": "When something happens, you will see it here.",
-    "NewCount": "{{.Count}} new",
     "ViewAll": "All notifications",
-    "Configure": "Settings"
+    "Configure": "Settings",
+    "ClearNew": "Clear new",
+    "MarkedRead": "Marked read: {{.Count}}",
+    "Undo": "Undo",
+    "EmptyNew": "No new notifications",
+    "EmptyNewHint": "The ones you have read are under “All”."
   },
   "NotificationSettings": {
       "ChannelsIntro": "Channels the notifications are sent through, their connections and the delivery queue.",

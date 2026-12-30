@@ -4,7 +4,6 @@ import (
 	"github.com/iota-uz/iota-sdk/components/scaffold/filterbuilder"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/notification"
 	"github.com/iota-uz/iota-sdk/pkg/filterq"
-	"github.com/iota-uz/iota-sdk/pkg/lens/action"
 )
 
 // unreadField is the chip key of the read state (see the controller registry).
@@ -55,12 +54,4 @@ func (p *Props) link(fs filterq.FilterSet, cursor string) string {
 		q.Set("cursor", cursor)
 	}
 	return "/notifications?" + q.Encode()
-}
-
-func safeActionURL(raw string) string {
-	safe, ok := action.SafeRelativeURL(raw)
-	if !ok {
-		return ""
-	}
-	return safe
 }

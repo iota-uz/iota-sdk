@@ -37,8 +37,10 @@ type chatThread struct {
 
 func New(chatID uint, messages []chat.Message, opts ...Option) ChatThread {
 	thread := &chatThread{
-		id:        uuid.New(),
-		timestamp: time.Now(),
+		id: uuid.New(),
+		// Messages are stored with millisecond precision: one sent within the
+		// same millisecond must not read as older than the thread.
+		timestamp: time.Now().Truncate(time.Millisecond),
 		chatID:    chatID,
 		messages:  messages,
 	}
