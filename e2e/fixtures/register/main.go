@@ -218,6 +218,8 @@ func (f *fixture) index(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("Hx-Request") == "" {
+		// Each visit starts without an access request.
+		requests.Decide(policyCreate, pkgaccess.StatusNone, "")
 		http.SetCookie(w, &http.Cookie{Name: "lang", Value: r.URL.Query().Get("lang"), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		render(w, r, page(sfui.Register(f.props(r))))
 		return

@@ -19,6 +19,7 @@ templ inlineSubmit(props ControlProps) {
 		hx-swap="outerHTML"
 		hx-sync="this:drop"
 		hx-disabled-elt="this"
+		{ inlineIsolationAttrs... }
 		data-access-request-submit
 	>
 		if props.Failed {

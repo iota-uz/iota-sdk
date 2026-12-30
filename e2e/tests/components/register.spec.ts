@@ -270,6 +270,32 @@ test('a locked action inside the register sends its own request', async ({ page,
 	await expect(rows(page)).toHaveCount(10);
 });
 
+test('a locked action takes no request settings from the form around it', async ({ page, fixtureURL }) => {
+	const inherited: Record<string, string> = {
+		'hx-encoding': 'multipart/form-data',
+		'hx-select': '#absent',
+		'hx-select-oob': '#absent',
+		'hx-confirm': 'Save the record?',
+		'hx-prompt': 'Reason',
+		'hx-push-url': '/pushed',
+		'hx-replace-url': '/replaced',
+	};
+	for (const [name, value] of Object.entries(inherited)) {
+		await test.step(name, async () => {
+			await page.goto(`${fixtureURL}/?lang=en&locked=1`);
+			const button = page.getByRole('button', { name: 'Request access' });
+			await button.evaluate((node, [attr, content]) => node.closest('form')!.setAttribute(attr, content), [name, value]);
+			const address = page.url();
+			const sent = page.waitForRequest((request) => request.method() === 'POST', { timeout: 1_000 });
+			await button.click();
+			expect.soft((await sent.catch(() => null))?.headers()['content-type'], name).toBe('application/x-www-form-urlencoded');
+			await expect.soft(page.locator('.access-request button[data-access-request-submit]'), name).toHaveCount(0);
+			await expect.soft(page.locator('[data-access-request-status="pending"]'), name).toBeVisible({ timeout: 2_000 });
+			expect.soft(page.url(), name).toBe(address);
+		});
+	}
+});
+
 test('a date range starts from the first row', async ({ page, fixtureURL }) => {
 	await page.goto(`${fixtureURL}/?lang=en&wide=1`);
 	await scroller(page).evaluate((element) => element.scrollTo(300, 200));
