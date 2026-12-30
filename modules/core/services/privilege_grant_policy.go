@@ -335,6 +335,33 @@ func (p *PrivilegeGrantPolicy) AuthorizeUserUpdate(ctx context.Context, desired 
 	return canonical, nil
 }
 
+// lockGrantTarget takes the locks of an administrative change of userID and
+// returns the user as they are now. It judges nobody's privileges but refuses
+// the accounts no approval may change: another tenant's, a system account, a
+// blocked one, and the actor's own.
+func (p *PrivilegeGrantPolicy) lockGrantTarget(ctx context.Context, userID uint) (user.User, error) {
+	const action = "user.grant_approved"
+	targetID := strconv.FormatUint(uint64(userID), 10)
+	actor, err := p.actor(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	target, err := p.users.GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.validateTenant(ctx, actor, target.TenantID(), action, "user", targetID); err != nil {
+		return nil, err
+	}
+	if actor.ID() == target.ID() {
+		return nil, p.deny(actor, action, "user", targetID, "self_admin_route", denialSelfAdmin)
+	}
+	if target.Type() == user.TypeSystem || target.IsBlocked() || actor.IsBlocked() {
+		return nil, p.deny(actor, action, "user", targetID, "target_dominance", denialTargetDominance)
+	}
+	return target, nil
+}
+
 func containsPasswordChange(events []interface{}) bool {
 	for _, event := range events {
 		if _, ok := event.(*user.UpdatedPasswordEvent); ok {

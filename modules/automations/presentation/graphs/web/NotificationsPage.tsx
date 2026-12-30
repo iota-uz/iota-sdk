@@ -413,14 +413,17 @@ function ConfigureDialog(props: {
   const app = useApp()
   const t = app.t
   const graphs = () => props.data.graphs
-  const [mode, setMode] = createSignal<'add' | 'create'>(graphs().length > 0 ? 'add' : 'create')
+  // The recipients the event reaches now, before any graph delivers it: a graph takes their place, so a new
+  // one starts with them chosen and nobody is lost unnoticed.
+  const current = () => (props.event.graphs.length === 0 && props.event.legacy?.enabled ? props.event.legacy.recipient_keys : [])
+  const [mode, setMode] = createSignal<'add' | 'create'>(graphs().length > 0 && current().length === 0 ? 'add' : 'create')
   const [graphId, setGraphId] = createSignal(graphs().length === 1 ? graphs()[0]!.id : '')
   const [nodeId, setNodeId] = createSignal('')
   const [name, setName] = createSignal(t('Notifications.DefaultName', { module: props.event.module }))
   const [users, setUsers] = createSignal<string[]>([])
   const [groups, setGroups] = createSignal<string[]>([])
   const [roles, setRoles] = createSignal<string[]>([])
-  const [keys, setKeys] = createSignal<string[]>([])
+  const [keys, setKeys] = createSignal<string[]>([...current()])
   const [channels, setChannels] = createSignal<string[]>(['in_app'])
   const [level, setLevel] = createSignal('')
   const [busy, setBusy] = createSignal(false)

@@ -526,7 +526,10 @@
     "Rejected": "Solicitação recusada",
     "RejectedHint": "O acesso não foi concedido.",
     "Failed": "Não foi possível enviar a solicitação",
-    "FailedHint": "Verifique sua conexão e tente novamente."
+    "FailedHint": "Verifique sua conexão e tente novamente.",
+    "Reason": "Por que você precisa deste acesso?",
+    "ReasonPlaceholder": "Por exemplo: cuido de sinistros de automóveis e preciso abrir o pagamento",
+    "ReasonMissing": "Informe por que você precisa deste acesso."
   },
   "ErrorPages": {
     "NotFound": {
@@ -548,7 +551,8 @@
       "FragmentHeading": "Você não tem acesso a esta seção",
       "Reason": "Sua conta não tem a permissão necessária para abri-la.",
       "RequestHint": "A solicitação vai para as pessoas que podem conceder esta permissão.",
-      "NoRequestHint": "Se você precisa deste acesso para trabalhar, fale com o administrador."
+      "NoRequestHint": "Se você precisa deste acesso para trabalhar, fale com o administrador.",
+      "Permission": "Permissão"
     }
   },
   "Errors": {

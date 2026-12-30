@@ -526,7 +526,10 @@
     "Rejected": "So'rov rad etildi",
     "RejectedHint": "Ruxsat berilmadi.",
     "Failed": "So'rovni yuborib bo'lmadi",
-    "FailedHint": "Ulanishni tekshirib, qayta urinib ko'ring."
+    "FailedHint": "Ulanishni tekshirib, qayta urinib ko'ring.",
+    "Reason": "Bu kirish sizga nima uchun kerak?",
+    "ReasonPlaceholder": "Masalan: KASKO da'volarini yuritaman, to'lovni ochishim kerak",
+    "ReasonMissing": "Bu kirish nima uchun kerakligini yozing."
   },
   "ErrorPages": {
     "NotFound": {
@@ -548,7 +551,8 @@
       "FragmentHeading": "Bu bo'limga ruxsatingiz yo'q",
       "Reason": "Hisobingizda buning uchun zarur huquq yo'q.",
       "RequestHint": "So'rov bu huquqni bera oladigan xodimlarga yuboriladi.",
-      "NoRequestHint": "Agar ruxsat ishingiz uchun kerak bo'lsa, administratorga murojaat qiling."
+      "NoRequestHint": "Agar ruxsat ishingiz uchun kerak bo'lsa, administratorga murojaat qiling.",
+      "Permission": "Huquq"
     }
   },
   "Errors": {

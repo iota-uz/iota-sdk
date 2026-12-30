@@ -300,6 +300,14 @@ test('NP5: an event on its prior setup shows its recipients and channels, withou
   await expect(legacy.locator('[role="alert"], .text-danger')).toHaveCount(0)
 })
 
+test('NP5a: a graph for an event delivered by default starts with its current recipients', async ({ page }) => {
+  await page.goto('/?view=notifications&configure=access.request.submitted.v1')
+  const dialog = page.getByTestId('configure-dialog')
+  await expect(dialog.getByTestId('create-form')).toBeVisible()
+  await expect(dialog.getByLabel('Approvers of the request')).toBeChecked()
+  await expect(dialog.getByTestId('nobody-hint')).toHaveCount(0)
+})
+
 test('NP6: a graph without an owner needs attention, with the reason; «Become the owner» turns it on', async ({ page }) => {
   await page.goto('/?view=notifications')
   const item = page.getByTestId(`attention-${CRM}`)
