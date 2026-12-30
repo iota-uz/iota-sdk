@@ -159,7 +159,32 @@ func (h *Handler) RequestSeen(ctx context.Context, target accessrequest.Target, 
 	return h.Request(ctx, target)
 }
 
+// ReasonHandler is a Handler of a host that asks for a reason.
+type ReasonHandler struct {
+	*Handler
+	reasons []string
+}
+
+// NewWithReason returns an empty ReasonHandler.
+func NewWithReason() *ReasonHandler { return &ReasonHandler{Handler: New()} }
+
+// RequestWithReason implements accessrequest.ReasonRequester.
+func (h *ReasonHandler) RequestWithReason(ctx context.Context, target accessrequest.Target, seen, reason string) (accessrequest.State, error) {
+	h.mu.Lock()
+	h.reasons = append(h.reasons, reason)
+	h.mu.Unlock()
+	return h.RequestSeen(ctx, target, seen)
+}
+
+// Reasons returns the reasons the host was given, in order.
+func (h *ReasonHandler) Reasons() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.reasons...)
+}
+
 var (
-	_ accessrequest.BatchHandler  = (*Handler)(nil)
-	_ accessrequest.SeenRequester = (*Handler)(nil)
+	_ accessrequest.ReasonRequester = (*ReasonHandler)(nil)
+	_ accessrequest.BatchHandler    = (*Handler)(nil)
+	_ accessrequest.SeenRequester   = (*Handler)(nil)
 )

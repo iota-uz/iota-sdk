@@ -1,6 +1,8 @@
 package accessrequest
 
 import (
+	"strconv"
+
 	icons "github.com/iota-uz/icons/phosphor"
 	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
 )
@@ -71,10 +73,16 @@ templ Control(props ControlProps) {
 			aria-live="polite"
 		>
 			@controlStatus(props)
-			if props.State.CanSubmit() && props.Variant != VariantPage {
+			if props.State.CanSubmit() && props.Variant != VariantPage && pkgaccess.AsksReason(ctx) {
+				@inlineLink(props)
+			} else if props.State.CanSubmit() && props.Variant != VariantPage {
 				@inlineSubmit(props)
 			} else if props.State.CanSubmit() {
+				if pkgaccess.AsksReason(ctx) {
+					@reasonField(props)
+				}
 				<form
+					id={ formID(props.Target) }
 					class={ templ.KV("w-full sm:w-auto", props.Variant == VariantPage) }
 					method="post"
 					action={ templ.SafeURL(pkgaccess.BasePath) }
@@ -139,6 +147,34 @@ templ Control(props ControlProps) {
 			}
 		</div>
 	}
+}
+
+// reasonField asks why the user needs the access. It stands above the buttons
+// of the 403 screen and belongs to the form of the request button by its form
+// attribute, so the buttons stay on one row.
+templ reasonField(props ControlProps) {
+	{{ id := formID(props.Target) + "-reason" }}
+	<div class="order-first flex w-full flex-col gap-1.5 text-left">
+		<label for={ id } class="form-control-label text-sm font-medium text-100">{ Text(ctx, "AccessRequest.Reason") }</label>
+		<textarea
+			id={ id }
+			name={ pkgaccess.FieldReason }
+			form={ formID(props.Target) }
+			rows="3"
+			required
+			maxlength={ strconv.Itoa(pkgaccess.MaxReasonLength) }
+			placeholder={ Text(ctx, "AccessRequest.ReasonPlaceholder") }
+			class="form-control form-control-input w-full"
+			if props.ReasonMissing {
+				aria-invalid="true"
+				aria-describedby={ id + "-error" }
+			}
+			data-access-request-reason
+		>{ props.Reason }</textarea>
+		if props.ReasonMissing {
+			<p id={ id + "-error" } class="text-sm text-danger">{ Text(ctx, "AccessRequest.ReasonMissing") }</p>
+		}
+	</div>
 }
 
 templ controlStatus(props ControlProps) {

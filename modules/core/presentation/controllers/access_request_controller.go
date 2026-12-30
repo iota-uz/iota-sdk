@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/a-h/templ"
 	"github.com/gorilla/mux"
@@ -139,7 +141,17 @@ func (c *AccessRequestController) Submit(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var state pkgaccess.State
-	if requester, ok := handler.(pkgaccess.SeenRequester); ok {
+	if requester, ok := handler.(pkgaccess.ReasonRequester); ok {
+		props.Reason = strings.TrimSpace(r.PostForm.Get(pkgaccess.FieldReason))
+		if props.Reason == "" || utf8.RuneCountInString(props.Reason) > pkgaccess.MaxReasonLength {
+			// The browser refuses an empty field itself, so this form was sent
+			// past it; without JavaScript the request page opens again.
+			props.ReasonMissing = true
+			c.respond(w, r, props)
+			return
+		}
+		state, err = requester.RequestWithReason(ctx, target, current.Seen(), props.Reason)
+	} else if requester, ok := handler.(pkgaccess.SeenRequester); ok {
 		// The host checks the Seen of the form atomically with creating the
 		// request, so a decision made since the check above is never passed.
 		state, err = requester.RequestSeen(ctx, target, current.Seen())

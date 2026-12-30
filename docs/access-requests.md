@@ -76,6 +76,25 @@ type BatchHandler interface {
   | not `Requestable`, no status | action hidden (as `auth.Guard`); 403 shows `Note` or "contact your administrator", no button |
   | Handler error | action hidden, and the failed Targets read as hidden for the rest of the request (an `Any` action, sidebar item or 403 keeps an alternative the request already holds as shown); after a submission: **Could not send the request**, with **Try again** only if the last known State allowed a submission; while refreshing, the control on the page stays as it was |
 
+## Asking why
+
+A host that implements the optional `ReasonRequester`
+(`RequestWithReason(ctx, target, seen, reason)`) gets a reason with every
+request. The request page then shows a required field, inline controls become
+links to that page, and a submission without a reason (or over
+`MaxReasonLength`) never reaches the host. It replaces `RequestSeen` and
+`Request` and must check `seen` the same way.
+
+## Granting after an approval
+
+`UserService.Update` grants only what the current user holds and may administer.
+A host whose approvers decide requests without administering accounts uses
+`UserService.GrantApprovedPermissions(ctx, userID, perms)` in the transaction
+that records the decision. It adds direct permissions with the same locks,
+history and events, and checks neither `User.Update` nor the grant ceiling:
+who may decide, and that no account-administering permission is granted this
+way, is the host's to check first.
+
 ## Connecting a host
 
 Provide the Handler in the composition container; the core component installs

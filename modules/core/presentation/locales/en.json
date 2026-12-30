@@ -526,7 +526,10 @@
     "Rejected": "Request declined",
     "RejectedHint": "The access was not granted.",
     "Failed": "Could not send the request",
-    "FailedHint": "Check your connection and try again."
+    "FailedHint": "Check your connection and try again.",
+    "Reason": "Why do you need this access?",
+    "ReasonPlaceholder": "For example: I settle motor claims and need to open the payout",
+    "ReasonMissing": "Say why you need this access."
   },
   "ErrorPages": {
     "NotFound": {
@@ -548,7 +551,8 @@
       "FragmentHeading": "You don't have access to this section",
       "Reason": "Your account lacks the permission needed to open it.",
       "RequestHint": "Your request goes to the people who can grant this permission.",
-      "NoRequestHint": "If you need this access for your work, contact your administrator."
+      "NoRequestHint": "If you need this access for your work, contact your administrator.",
+      "Permission": "Permission"
     }
   },
   "Errors": {
