@@ -1,0 +1,10 @@
+{
+  "changes": [
+    {
+      "bump": "major",
+      "summary": "Save a user without loading the members of their groups. Implementations of group.Repository must add GetAccess."
+    }
+  ],
+  "source": "d7e010544acbd38899d144a7b21f66860966f657",
+  "version": "0.82.0"
+}
