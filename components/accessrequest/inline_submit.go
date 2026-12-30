@@ -17,17 +17,16 @@ const inlineFieldNames = pkgaccess.FieldAction + "," + pkgaccess.FieldScope + ",
 
 // inlineIsolationAttrs stops htmx from taking the request settings of the
 // surrounding form: its encoding would lose the fields, its hx-select would
-// drop the returned control, its confirmation and address belong to the form.
+// drop the returned control, its confirmation belongs to the form. The address
+// is kept by the hx-push-url of Control.
 // hx-headers stays inherited: a page may set a CSRF or tenant header there.
 var inlineIsolationAttrs = templ.Attributes{
-	"hx-encoding":    "unset",
-	"hx-include":     "unset",
-	"hx-select":      "unset",
-	"hx-select-oob":  "unset",
-	"hx-confirm":     "unset",
-	"hx-prompt":      "unset",
-	"hx-push-url":    "false",
-	"hx-replace-url": "false",
+	"hx-encoding":   "unset",
+	"hx-include":    "unset",
+	"hx-select":     "unset",
+	"hx-select-oob": "unset",
+	"hx-confirm":    "unset",
+	"hx-prompt":     "unset",
 }
 
 func inlineFields(ctx context.Context, props ControlProps) map[string]string {

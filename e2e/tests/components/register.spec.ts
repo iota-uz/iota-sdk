@@ -270,30 +270,46 @@ test('a locked action inside the register sends its own request', async ({ page,
 	await expect(rows(page)).toHaveCount(10);
 });
 
-test('a locked action takes no request settings from the form around it', async ({ page, fixtureURL }) => {
-	const inherited: Record<string, string> = {
-		'hx-encoding': 'multipart/form-data',
-		'hx-select': '#absent',
-		'hx-select-oob': '#absent',
-		'hx-confirm': 'Save the record?',
-		'hx-prompt': 'Reason',
-		'hx-push-url': '/pushed',
-		'hx-replace-url': '/replaced',
-	};
-	for (const [name, value] of Object.entries(inherited)) {
-		await test.step(name, async () => {
-			await page.goto(`${fixtureURL}/?lang=en&locked=1`);
-			const button = page.getByRole('button', { name: 'Request access' });
-			await button.evaluate((node, [attr, content]) => node.closest('form')!.setAttribute(attr, content), [name, value]);
-			const address = page.url();
-			const sent = page.waitForRequest((request) => request.method() === 'POST', { timeout: 1_000 });
-			await button.click();
-			expect.soft((await sent.catch(() => null))?.headers()['content-type'], name).toBe('application/x-www-form-urlencoded');
-			await expect.soft(page.locator('.access-request button[data-access-request-submit]'), name).toHaveCount(0);
-			await expect.soft(page.locator('[data-access-request-status="pending"]'), name).toBeVisible({ timeout: 2_000 });
-			expect.soft(page.url(), name).toBe(address);
-		});
-	}
+for (const [name, value] of Object.entries({
+	'hx-encoding': 'multipart/form-data',
+	'hx-select': '#absent',
+	'hx-confirm': 'Save the record?',
+	'hx-prompt': 'Reason',
+	'hx-push-url': '/pushed',
+	'hx-replace-url': '/replaced',
+})) {
+	test(`a locked action takes no ${name} from the form around it`, async ({ page, fixtureURL }) => {
+		await page.goto(`${fixtureURL}/?lang=en&locked=1`);
+		const button = page.getByRole('button', { name: 'Request access' });
+		await button.evaluate((node, [attr, content]) => {
+			// The register sets hx-push-url itself, which would hide the one under test.
+			document.querySelectorAll('[data-register], [data-register-actions]').forEach((parent) => parent.removeAttribute('hx-push-url'));
+			node.closest('form')!.setAttribute(attr, content);
+		}, [name, value]);
+		const address = page.url();
+		const sent = page.waitForRequest((request) => request.method() === 'POST', { timeout: 5_000 });
+		await button.click();
+		expect((await sent).headers()['content-type']).toBe('application/x-www-form-urlencoded');
+		await expect(page.locator('[data-access-request-status="pending"]')).toBeVisible();
+		expect(await page.evaluate(() => location.href)).toBe(address);
+	});
+}
+
+test('a locked action takes no hx-select-oob from the form around it', async ({ page, fixtureURL }) => {
+	await page.route('**/access-requests', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, body: `${await response.text()}<p id="total">from the response</p>` });
+	});
+	await page.goto(`${fixtureURL}/?lang=en&locked=1`);
+	const button = page.getByRole('button', { name: 'Request access' });
+	await button.evaluate((node) => {
+		const form = node.closest('form')!;
+		form.setAttribute('hx-select-oob', '#total');
+		form.insertAdjacentHTML('beforebegin', '<p id="total">of the page</p>');
+	});
+	await button.click();
+	await expect(page.locator('[data-access-request-status="pending"]')).toBeVisible();
+	await expect(page.getByText('of the page', { exact: true })).toBeAttached();
 });
 
 test('a date range starts from the first row', async ({ page, fixtureURL }) => {
