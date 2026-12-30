@@ -742,10 +742,10 @@
   ],
   "candidate": {
     "version": "0.82.0",
-    "source": "d7e010544acbd38899d144a7b21f66860966f657",
-    "sha": "64cd408b2c58a19b23686a79f73a6eca148f85fc",
-    "phase": "failed",
-    "run_id": "52788262100"
+    "source": "aef78c094554b9bbe2b9de9b869913340e2562a0",
+    "sha": "6a54f29a08733b12478277e35993fc2594bb8d14",
+    "phase": "testing",
+    "run_id": "52797843450"
   },
   "ready": {
     "version": "0.81.0",
