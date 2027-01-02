@@ -54,7 +54,7 @@ func (a signInApp) Controllers() []application.Controller {
 	var mounted []application.Controller
 	for _, controller := range a.Application.Controllers() {
 		switch controller.Descriptor().ID {
-		case "core.login", "core.graphql", "core.twofactor_verify", "core.onboarding", "test.signed-in":
+		case "core.login", "core.graphql", "core.twofactor_verify", "core.onboarding", "test.signed-in", "test.authorization":
 			mounted = append(mounted, controller)
 		}
 	}
@@ -98,7 +98,7 @@ func newSignInEnv(t *testing.T, options *controllers.LoginControllerOptions, gra
 	})))
 	users, err := composition.Resolve[user.Repository](env.Container)
 	require.NoError(t, err)
-	env.Container.AppendControllers(signedInRoutes{}, controllers.NewGraphQLController(
+	env.Container.AppendControllers(signedInRoutes{}, authorizationRoutes{}, controllers.NewGraphQLController(
 		env.App, itf.GetService[services.UserService](env), itf.GetService[services.UploadService](env),
 		itf.GetService[services.AuthService](env), itf.GetService[services.BrowserSessionService](env),
 		itf.GetService[httpconfig.Config](env), itf.GetService[cookies.Config](env),
@@ -511,6 +511,74 @@ func TestGraphQLAuthenticate_WebSocketLeavesTheBrowserSessionAlone(t *testing.T)
 	r.Header.Set("Content-Type", "application/json")
 	e.handler.ServeHTTP(httptest.NewRecorder(), r)
 	assert.NotEqual(t, http.StatusNoContent, e.open(signedInRoute, withCookies(browser)).Code)
+}
+
+// The mutation signs in without an audience, whoever asks; a sign-in with an
+// audience keeps it through the rules of the flow.
+func TestGraphQLAuthenticate_AgreesWithSessionAudiences(t *testing.T) {
+	e := newSignInEnv(t, nil)
+	auth := itf.GetService[services.AuthService](e.TestEnvironment)
+	flow := itf.GetService[services.AuthFlowService](e.TestEnvironment)
+	open := func(path, token string) int {
+		return e.open(path, func(r *http.Request) { r.Header.Set("Authorization", token) }).Code
+	}
+	customerSignIn := func(t *testing.T, u user.User) session.Session {
+		t.Helper()
+		_, sess, err := auth.AuthenticateWithAudience(e.Ctx, u.Email().Value(), signInPassword, customerAudience)
+		require.NoError(t, err)
+		result, err := flow.FinalizeAuthentication(e.Ctx, &services.AuthenticationResult{
+			User: u, Session: sess, Method: twofactor.AuthMethodPassword,
+		}, services.FinalizeAuthenticationOptions{WithoutCookie: true})
+		require.NoError(t, err)
+		assert.Equal(t, customerAudience, result.Session.Audience())
+		return result.Session
+	}
+
+	t.Run("the mutation with a session of an audience in the header", func(t *testing.T) {
+		u := e.newUser(t)
+		customer := customerSignIn(t, u).Token()
+		r := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(fmt.Sprintf(`{"query":%q}`, signInMutation(u.Email().Value(), signInPassword))))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", customer)
+		w := httptest.NewRecorder()
+		e.handler.ServeHTTP(w, r)
+		var response signInResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response), w.Body.String())
+		require.Empty(t, response.Errors, w.Body.String())
+		token := response.Data["authenticate"].Token
+
+		sess, err := auth.Authorize(e.Ctx, token)
+		require.NoError(t, err)
+		assert.Empty(t, sess.Audience())
+		assert.Equal(t, http.StatusNoContent, open("/test/authorize", token))
+		_, err = auth.AuthorizeWithAudience(e.Ctx, token, customerAudience)
+		require.ErrorIs(t, err, services.ErrAudienceMismatch)
+
+		assert.Equal(t, http.StatusUnauthorized, open("/test/authorize", customer))
+		assert.Equal(t, http.StatusNoContent, open("/test/authorize-audience", customer))
+	})
+
+	t.Run("a second factor leaves the audience in place", func(t *testing.T) {
+		u := e.newUser(t, user.WithTwoFactorMethod(twofactor.MethodTOTP), user.WithTwoFactorEnabledAt(time.Now()))
+		sess := customerSignIn(t, u)
+		require.True(t, sess.IsPending())
+		for path, code := range map[string]int{
+			"/test/authorize":            http.StatusUnauthorized,
+			"/test/authorize-audience":   http.StatusUnauthorized,
+			"/test/any-session":          http.StatusUnauthorized,
+			"/login/2fa/verify":          http.StatusUnauthorized,
+			"/test/any-session-audience": http.StatusNoContent,
+		} {
+			assert.Equal(t, code, open(path, sess.Token()), path)
+		}
+	})
+
+	t.Run("a temporary password opens no session with an audience", func(t *testing.T) {
+		u := e.newUserWithTemporaryPassword(t)
+		_, _, err := auth.AuthenticateWithAudience(e.Ctx, u.Email().Value(), signInPassword, customerAudience)
+		require.ErrorIs(t, err, services.ErrOnboardingRequired)
+		assert.Empty(t, e.sessionStatuses(t, u))
+	})
 }
 
 // Without a cookie to write, a restricted browser session still cannot sign

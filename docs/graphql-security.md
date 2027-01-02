@@ -63,6 +63,10 @@ minute per IP unless `LoginControllerOptions.PasswordAttemptLimit` replaces it.
 Every attempt counts, also several in one operation or on one WebSocket
 connection.
 
+The session has no audience, so `Authorize()` accepts it on every SDK route. The
+mutation does not sign in for an
+[audience](http-logging-session-security.md#session-audiences-and-expiry).
+
 A complete sign-in returns `Session` and sets the session cookie. Anything else
 returns an error without a token:
 
@@ -102,7 +106,8 @@ application that
 
 `AuthService.Authenticate*`, `CookieAuthenticate*`, `AuthenticateGoogle*` and
 `CreateSession` create a full session and apply none of these rules. Use
-`AuthFlowService` in a custom sign-in endpoint.
+`AuthFlowService` in a custom sign-in endpoint, also after
+`AuthenticateWithAudience`.
 
 ## Operation limits
 
