@@ -20,7 +20,9 @@ Who may upload:
 
 `POST /api/uploads` exists only in an application that sets
 `core.ModuleOptions.UploadsAuthorizer` or `DefaultTenantID`. Public uploads
-belong there, not on the form routes. It answers with JSON, while the
+belong there, not on the form routes. An anonymous request needs a tenant, from
+`DefaultTenantID` or a middleware of the application, and a custom authorizer
+that allows it. The route answers with JSON, while the
 `UploadInput` widget expects the HTML of the form route, so a public page sends
 the file with its own script.
 
