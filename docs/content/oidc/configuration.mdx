@@ -122,6 +122,84 @@ WHERE client_id = 'my-client-id';
 - Web apps: 7-30 days
 - Backend services: No refresh tokens (use client credentials)
 
+## Access Token Revocation
+
+Every access token carries a random `jti`. The server keeps one row per issued
+token in `oidc.access_tokens` (the SHA-256 of the `jti`, user, client, expiry),
+and removes rows after the token expires. A token is refused once its row is
+revoked, and a token without a row is not accepted as an access token.
+
+| Event | Access tokens revoked |
+|-------|-----------------------|
+| `POST /oidc/revoke` with an access token | that token |
+| `POST /oidc/revoke` with a refresh token | the user's tokens for that client |
+| `/oidc/end_session` | the user's tokens for that client |
+| Reuse of a rotated refresh token | the user's tokens for that client |
+| MCP connection revoked in `/mcp-ui` | the user's tokens for that client |
+| Password change, by the user or an administrator | all of the user's tokens |
+
+"The user's tokens for that client" includes other devices signed in through
+the same client:
+
+- After a refresh token is revoked or reused, their own refresh tokens stay
+  valid, so they obtain a new access token on the next refresh.
+- After `/oidc/end_session` or an MCP connection revocation, their refresh
+  tokens are removed too, so they sign in again.
+
+The revocation after a password change runs once the change is committed. If it
+fails, for example because the database is unavailable, the error is logged and
+the revocation is not retried: the password stays changed, and the tokens stay
+valid until they expire or are revoked another way.
+
+### Resource servers
+
+Userinfo and introspection check revocation themselves. A resource server that
+validates tokens only by signature (JWKS) does not see a revocation and accepts
+the token until it expires, unless it does one of the following:
+
+- In the same application, call `Storage.CheckAccessToken` with the `jti` of the
+  verified token. `mcpgateway` has a hook for it:
+
+  ```go
+  gateway := mcpgateway.OAuth{
+      // ...
+      KeySet: storage.GetKeySet,
+      RevocationChecker: func(ctx context.Context, _ mcp.Principal, meta mcpgateway.TokenMeta) error {
+          return storage.CheckAccessToken(ctx, meta.JTI)
+      },
+  }
+  ```
+
+  The SDK does not mount the gateway, so the application sets the checker. An
+  existing checker should call `CheckAccessToken` in addition to its own rules.
+- In another process, use the introspection endpoint or keep access token
+  lifetimes short.
+
+Refuse the token on any error from `CheckAccessToken`: it also fails when the
+state cannot be read.
+
+Code that builds its own provider on `Storage` passes
+`op.WithAccessTokenKeySet(storage.AccessTokenKeySet())` to apply the same check
+to every endpoint that accepts an access token, token exchange included.
+
+### Revoking from application code
+
+An application that revokes access itself does it in one transaction and takes
+the lock first, so that a token being issued at the same moment is revoked too:
+
+- One user and client: `token.Repository.LockGrant`, then
+  `DeleteByUserAndClient`, then `AccessTokenRepository.RevokeByUserAndClient`.
+- All clients of a user: `token.Repository.DeleteByUserID`, which takes the
+  lock itself, then `AccessTokenRepository.RevokeByUserID`. Run it before the
+  transaction locks the row of the user in `users`, or after that transaction
+  has committed; a token being issued waits for that row, so the other order can
+  end in a deadlock.
+
+Both also remove pending authorization codes.
+
+Deleting `oidc.refresh_tokens` rows with SQL alone does not revoke access
+tokens.
+
 ## Multi-Tenant Considerations
 
 ### Tenant Isolation
