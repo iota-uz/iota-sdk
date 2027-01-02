@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -174,7 +173,7 @@ func shouldLogBody(contentType string) bool {
 
 func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) mux.MiddlewareFunc {
 	resolver := clientIPResolver(cfg)
-	var warnForwarded sync.Once
+	warnings := &forwardedWarnings{logger: logger, cfg: cfg, resolver: resolver}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
@@ -182,13 +181,7 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 				start := time.Now()
 				requestID := getRequestID(r, cfg)
 				clientIP := resolver.Resolve(r)
-				if forwardedAddressUnused(r, cfg, clientIP) {
-					warnForwarded.Do(func() {
-						logger.WithField("peer", clientIP).Warn(
-							"a forwarded client address was not used: check HTTP_TRUSTED_PROXIES and HTTP_HEADERS_REALIP if this peer is your proxy; logged once",
-						)
-					})
-				}
+				warnings.check(r, clientIP)
 
 				fieldsLogger := logger.WithFields(logrus.Fields{
 					"request-id": requestID,
@@ -264,6 +257,7 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 
 				ctx = context.WithValue(ctx, constants.LoggerKey, fieldsLogger)
 				ctx = context.WithValue(ctx, constants.RequestStart, start)
+				ctx = context.WithValue(ctx, clientIPKey{}, clientIP)
 
 				propagator.Inject(ctx, propagation.HeaderCarrier(w.Header()))
 

@@ -30,6 +30,10 @@ func TestNew_GlobalRateLimitKeysByClientAddress(t *testing.T) {
 		}
 	}
 
+	ipv6 := func(network string) func(int) (string, string) {
+		return func(i int) (string, string) { return fmt.Sprintf("["+network+"]:1", i+1), "" }
+	}
+
 	for _, tc := range []struct {
 		name    string
 		config  map[string]any
@@ -37,6 +41,8 @@ func TestNew_GlobalRateLimitKeysByClientAddress(t *testing.T) {
 		limited bool
 	}{
 		{"public peer rotating port and header", nil, direct, true},
+		{"IPv6 peer rotating inside its /64", nil, ipv6("2001:db8:1:2::%x"), true},
+		{"IPv6 peers in separate /64 networks", nil, ipv6("2001:db8:1:%x::1"), false},
 		{"clients behind a private proxy", nil, proxied("100.64.0.3"), false},
 		{"clients behind a listed proxy", map[string]any{"http.trusted.proxies": "198.51.100.7"}, proxied("198.51.100.7"), false},
 		{"private peer with none trusted", map[string]any{"http.trusted.proxies": "none"}, proxied("10.0.0.1"), true},

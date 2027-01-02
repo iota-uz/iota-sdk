@@ -137,6 +137,69 @@ func TestRateLimit_DefaultKeyFollowsConfiguredProxies(t *testing.T) {
 	}
 }
 
+func TestRateLimit_DefaultKeyBeforeRequestParamsFollowsConfiguredProxies(t *testing.T) {
+	cfg := testHTTPConfig()
+	cfg.TrustedProxies = []string{"none"}
+	logger := logrus.New()
+	logger.SetOutput(&bytes.Buffer{})
+	handler := WithLogger(logger, NewLoggerOptions(false, false, 0), cfg)(
+		RateLimitPeriod(1, time.Minute, nil)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})))
+	for i, want := range []int{http.StatusOK, http.StatusTooManyRequests} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, requestFrom("10.0.0.1:1", fmt.Sprintf("203.0.113.%d", i)))
+		assert.Equal(t, want, rec.Code)
+	}
+}
+
+func TestRateLimit_IPv6ClientsShareTheirNetworkKey(t *testing.T) {
+	ok := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	for name, handler := range map[string]http.Handler{
+		"by IP":                IPRateLimitPeriod(1, time.Minute, testHTTPConfig())(ok),
+		"default key":          RateLimitPeriod(1, time.Minute, nil)(ok),
+		"default key in chain": RequestParams(testHTTPConfig())(RateLimitPeriod(1, time.Minute, nil)(ok)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, step := range []struct {
+				peer string
+				want int
+			}{
+				{"[2001:db8:1:2::1]:1", http.StatusOK},
+				{"[2001:db8:1:2:aaaa::1]:1", http.StatusTooManyRequests},
+				{"[2001:db8:1:3::1]:1", http.StatusOK},
+			} {
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, requestFrom(step.peer, ""))
+				assert.Equal(t, step.want, rec.Code, step.peer)
+			}
+		})
+	}
+
+	var ip string
+	RequestParams(testHTTPConfig())(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		ip, _ = composables.UseIP(r.Context())
+	})).ServeHTTP(httptest.NewRecorder(), requestFrom("[2001:db8:1:2::1]:1", ""))
+	assert.Equal(t, "2001:db8:1:2::1", ip)
+}
+
+func TestWithLogger_WarnsOnceAboutPassedThroughHeader(t *testing.T) {
+	var out bytes.Buffer
+	logger := logrus.New()
+	logger.SetOutput(&out)
+	handler := WithLogger(logger, NewLoggerOptions(false, false, 0), testHTTPConfig())(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	serve := func(realIP string) {
+		req := requestFrom("10.0.0.1:1", realIP)
+		req.Header.Set("X-Forwarded-For", "203.0.113.9")
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	const message = "the proxy sent different client addresses"
+	serve("203.0.113.9")
+	assert.NotContains(t, out.String(), message)
+	serve("192.0.2.66")
+	serve("192.0.2.67")
+	assert.Equal(t, 1, strings.Count(out.String(), message))
+}
+
 func TestClientIPResolver_PanicsOnInvalidHandBuiltConfig(t *testing.T) {
 	assert.Panics(t, func() { RequestParams(&headers.Config{TrustedProxies: []string{"bad"}}) })
 }

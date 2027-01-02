@@ -13,6 +13,7 @@ import (
 	"github.com/ulule/limiter/v3/drivers/store/memory"
 	"github.com/ulule/limiter/v3/drivers/store/redis"
 
+	"github.com/iota-uz/iota-sdk/pkg/clientip"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/headers"
 )
@@ -26,7 +27,8 @@ type RateLimitConfig struct {
 	// Period defines the time window for rate limiting (optional, defaults to 1 second)
 	Period time.Duration
 	// KeyFunc defines how to generate keys for rate limiting (e.g., by IP, user, etc.).
-	// Defaults to the client IP address.
+	// Defaults to the client IP address as configured for RequestParams or
+	// WithLogger; mount the limiter inside one of them.
 	KeyFunc func(r *http.Request) string
 	// Store defines the storage backend (memory or redis)
 	Store limiter.Store
@@ -35,19 +37,27 @@ type RateLimitConfig struct {
 }
 
 // DefaultKeyFunc returns a key function that resolves the client address for
-// rate limiting. The address has no port, and a header names it only when the
-// peer is one of cfg's trusted proxies.
+// rate limiting. The key has no port, a header names the client only when the
+// peer is one of cfg's trusted proxies, and IPv6 clients share the key of their
+// /64 network.
 func DefaultKeyFunc(cfg *headers.Config) func(r *http.Request) string {
-	return clientIPResolver(cfg).Resolve
+	resolver := clientIPResolver(cfg)
+	return func(r *http.Request) string {
+		return clientip.RateLimitKey(resolver.Resolve(r))
+	}
 }
 
-// requestIPKey keys by the client address RequestParams resolved, and by the
-// default trusted proxies outside of it.
+// requestIPKey keys by the address RequestParams or WithLogger resolved with the
+// configured proxies. Outside of both the configuration is unknown and the
+// default trusted proxies apply.
 func requestIPKey() func(r *http.Request) string {
 	fallback := DefaultKeyFunc(&headers.Config{RealIP: "X-Real-IP"})
 	return func(r *http.Request) string {
 		if ip, ok := composables.UseIP(r.Context()); ok && ip != "" {
-			return ip
+			return clientip.RateLimitKey(ip)
+		}
+		if ip, ok := r.Context().Value(clientIPKey{}).(string); ok {
+			return clientip.RateLimitKey(ip)
 		}
 		return fallback(r)
 	}

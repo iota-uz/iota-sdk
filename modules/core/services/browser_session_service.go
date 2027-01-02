@@ -77,6 +77,7 @@ type BrowserSessionService struct {
 	appCfg                *appconfig.Config
 	now                   func() time.Time
 	authorizationRequests AuthorizationRequestValidator
+	addresses             SessionAddressValidator
 }
 
 type AuthorizationRequestValidator interface {
@@ -85,6 +86,12 @@ type AuthorizationRequestValidator interface {
 
 func (s *BrowserSessionService) SetAuthorizationRequestValidator(validator AuthorizationRequestValidator) {
 	s.authorizationRequests = validator
+}
+
+// SetSessionAddressValidator rejects sessions used from another address in
+// Resolve, Active and Activate. Without a validator every address is accepted.
+func (s *BrowserSessionService) SetSessionAddressValidator(validator SessionAddressValidator) {
+	s.addresses = validator
 }
 
 func (s *BrowserSessionService) ValidateAuthorizationRequest(ctx context.Context, id string) error {
@@ -127,7 +134,7 @@ func (s *BrowserSessionService) Resolve(w http.ResponseWriter, r *http.Request) 
 		return nil, serrors.Wrap(op, err)
 	}
 
-	state, sessions, changed, err := s.resolveValue(r.Context(), value)
+	state, sessions, changed, err := s.resolveValue(r.Context(), value, s.addresses)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
@@ -158,7 +165,8 @@ func (s *BrowserSessionService) Add(ctx context.Context, cookieValue string, ses
 	if _, guarded := restrictedBrowserSession(ctx); guarded || hasRestrictedBrowserToken(cookieValue) || session.IsRestrictedToken(sess.Token()) {
 		return nil, serrors.Wrap(op, session.ErrRestrictedSession)
 	}
-	state, sessions, _, err := s.resolveValue(ctx, cookieValue)
+	// Sessions this one replaces are revoked whatever address they belong to.
+	state, sessions, _, err := s.resolveValue(ctx, cookieValue, nil)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
@@ -213,7 +221,7 @@ func (s *BrowserSessionService) Activate(w http.ResponseWriter, r *http.Request,
 	if cookie, err := r.Cookie(s.sidName()); err == nil && hasRestrictedBrowserToken(cookie.Value) {
 		return BrowserSession{}, serrors.Wrap(op, session.ErrRestrictedSession)
 	}
-	state, sessions, changed, err := s.resolveRequest(r)
+	state, sessions, changed, err := s.resolveRequest(r, s.addresses)
 	if err != nil {
 		return BrowserSession{}, serrors.Wrap(op, err)
 	}
@@ -243,7 +251,8 @@ func (s *BrowserSessionService) Activate(w http.ResponseWriter, r *http.Request,
 func (s *BrowserSessionService) RemoveCurrent(w http.ResponseWriter, r *http.Request) ([]BrowserSession, error) {
 	const op serrors.Op = "core.BrowserSessionService.RemoveCurrent"
 
-	state, sessions, _, err := s.resolveRequest(r)
+	// Signing out revokes a session from any address.
+	state, sessions, _, err := s.resolveRequest(r, nil)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
@@ -269,7 +278,7 @@ func (s *BrowserSessionService) RemoveCurrent(w http.ResponseWriter, r *http.Req
 func (s *BrowserSessionService) RemoveAll(w http.ResponseWriter, r *http.Request) error {
 	const op serrors.Op = "core.BrowserSessionService.RemoveAll"
 
-	state, _, _, err := s.resolveRequest(r)
+	state, _, _, err := s.resolveRequest(r, nil)
 	if err != nil {
 		return serrors.Wrap(op, err)
 	}
@@ -286,18 +295,21 @@ func (s *BrowserSessionService) Clear(w http.ResponseWriter) {
 	http.SetCookie(w, s.clearCookie())
 }
 
-func (s *BrowserSessionService) resolveRequest(r *http.Request) (browserSessionState, []BrowserSession, bool, error) {
+func (s *BrowserSessionService) resolveRequest(r *http.Request, addresses SessionAddressValidator) (browserSessionState, []BrowserSession, bool, error) {
 	value := ""
 	if cookie, err := r.Cookie(s.sidName()); err == nil {
 		value = cookie.Value
 	}
-	return s.resolveValue(r.Context(), value)
+	return s.resolveValue(r.Context(), value, addresses)
 }
 
-func (s *BrowserSessionService) resolveValue(ctx context.Context, value string) (browserSessionState, []BrowserSession, bool, error) {
+// resolveValue returns the usable sessions of a cookie. Callers that accept a
+// session pass s.addresses; nil skips the address check.
+func (s *BrowserSessionService) resolveValue(ctx context.Context, value string, addresses SessionAddressValidator) (browserSessionState, []BrowserSession, bool, error) {
 	state, migrated := decodeBrowserSessionState(value, s.now())
 	if state.restricted {
-		if browser, ok := restrictedBrowserSession(ctx); ok && browser.Session.Token() == value && browser.Session.IsActive() {
+		if browser, ok := restrictedBrowserSession(ctx); ok && browser.Session.Token() == value && browser.Session.IsActive() &&
+			(addresses == nil || addresses.ValidateSessionAddress(ctx, browser.Session) == nil) {
 			return state, []BrowserSession{browser}, false, nil
 		}
 		return browserSessionState{}, nil, false, serrors.Wrap("core.BrowserSessionService.resolveValue", session.ErrRestrictedSession)
@@ -317,6 +329,10 @@ func (s *BrowserSessionService) resolveValue(ctx context.Context, value string) 
 		}
 		agentSession := agentsession.Is(sess, s.appCfg.Environment)
 		if (sess.Audience() != "" && !agentSession) || sess.IsExpired() || (!sess.IsActive() && !sess.IsPending() && !sess.IsPendingOnboarding()) {
+			changed = true
+			continue
+		}
+		if addresses != nil && addresses.ValidateSessionAddress(ctx, sess) != nil {
 			changed = true
 			continue
 		}

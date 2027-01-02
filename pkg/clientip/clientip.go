@@ -143,6 +143,22 @@ func (r *Resolver) lastUntrustedHop(peer netip.Addr, values []string) netip.Addr
 	return client
 }
 
+// Contradicts reports that a trusted proxy sent a client address that differs
+// from the one its X-Forwarded-For chain ends with. Such a proxy may pass the
+// client's own header through instead of overwriting it.
+func (r *Resolver) Contradicts(req *http.Request) bool {
+	peer, ok := parseAddr(req.RemoteAddr)
+	if !ok || r.header == "" || r.header == forwardedFor || !r.trusts(peer) {
+		return false
+	}
+	values, chain := req.Header.Values(r.header), req.Header.Values(forwardedFor)
+	if len(values) != 1 || len(chain) == 0 {
+		return false
+	}
+	client, ok := parseAddr(values[0])
+	return ok && client != r.lastUntrustedHop(peer, chain)
+}
+
 func (r *Resolver) trusts(addr netip.Addr) bool {
 	for _, prefix := range r.trusted {
 		if prefix.Contains(addr) {
@@ -159,6 +175,20 @@ func Normalize(value string) string {
 		return addr.String()
 	}
 	return value
+}
+
+// RateLimitKey returns the unit an address is limited by: the address itself
+// for IPv4 and its /64 network for IPv6, where one client owns the whole
+// network. Anything else is returned unchanged.
+func RateLimitKey(value string) string {
+	addr, ok := parseAddr(value)
+	if !ok {
+		return value
+	}
+	if addr.Is6() {
+		return netip.PrefixFrom(addr, 64).Masked().String()
+	}
+	return addr.String()
 }
 
 func parseAddr(value string) (netip.Addr, bool) {

@@ -1,11 +1,16 @@
 package headers_test
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/iota-uz/iota-sdk/pkg/config"
+	"github.com/iota-uz/iota-sdk/pkg/config/providers/env"
 	"github.com/iota-uz/iota-sdk/pkg/config/providers/static"
+	"github.com/iota-uz/iota-sdk/pkg/config/providers/yamlfile"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/headers"
 )
 
@@ -62,11 +67,12 @@ func TestTrustedProxies(t *testing.T) {
 		values map[string]any
 		want   []string
 	}{
-		"unset":      {nil, nil},
-		"env string": {map[string]any{"http.trusted.proxies": "10.1.0.0/16, 203.0.113.7"}, []string{"10.1.0.0/16, 203.0.113.7"}},
-		"list":       {map[string]any{"http.trusted.proxies": []string{"10.1.0.0/16", "::1"}}, []string{"10.1.0.0/16", "::1"}},
-		"none":       {map[string]any{"http.trusted.proxies": "none"}, []string{"none"}},
-		"no alias":   {map[string]any{"http.headers.trustedproxies": "10.1.0.0/16"}, nil},
+		"unset":        {nil, nil},
+		"env string":   {map[string]any{"http.trusted.proxies": "10.1.0.0/16, 203.0.113.7"}, []string{"10.1.0.0/16, 203.0.113.7"}},
+		"list":         {map[string]any{"http.trusted.proxies": []string{"10.1.0.0/16", "::1"}}, []string{"10.1.0.0/16", "::1"}},
+		"none":         {map[string]any{"http.trusted.proxies": "none"}, []string{"none"}},
+		"blank string": {map[string]any{"http.trusted.proxies": " "}, nil},
+		"yaml null":    {map[string]any{"http.trusted.proxies": nil}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -84,5 +90,58 @@ func TestTrustedProxies(t *testing.T) {
 		if _, err := config.Register[headers.Config](config.NewRegistry(buildSource(t, map[string]any{"http.trusted.proxies": value}))); err == nil {
 			t.Errorf("http.trusted.proxies=%q: expected a registration error", value)
 		}
+	}
+}
+
+func TestTrustedProxies_RejectsEmptyListAndMisspelledKeys(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		key   string
+		value any
+		want  string
+	}{
+		{"http.trusted.proxies", []string{}, `use "none"`},
+		{"http.trusted.proxies", []any{}, `use "none"`},
+		{"http.headers.trustedproxies", "10.1.0.0/16", "HTTP_TRUSTED_PROXIES"},
+		{"http.headers.trusted.proxies", "10.1.0.0/16", "HTTP_TRUSTED_PROXIES"},
+		{"http.trustedproxies", "10.1.0.0/16", "HTTP_TRUSTED_PROXIES"},
+	} {
+		_, err := config.Register[headers.Config](config.NewRegistry(buildSource(t, map[string]any{tc.key: tc.value})))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s=%v: got error %v, want one that contains %q", tc.key, tc.value, err, tc.want)
+		}
+	}
+}
+
+func TestTrustedProxies_Providers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	register := func(yaml, variable string) (*headers.Config, error) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+		t.Setenv("HTTP_TRUSTED_PROXIES", variable)
+		src, err := config.Build(yamlfile.New(path), env.New())
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		return config.Register[headers.Config](config.NewRegistry(src))
+	}
+
+	cfg, err := register("", "")
+	if err != nil || cfg.TrustedProxies != nil {
+		t.Errorf("empty variable: got %v, %v; want the default", cfg, err)
+	}
+	cfg, err = register("", "10.1.0.0/16,none-such")
+	if err == nil {
+		t.Errorf("invalid variable: got %v, want an error", cfg)
+	}
+	cfg, err = register("http:\n  trusted:\n    proxies: [10.1.0.0/16, '::1']\n", "")
+	if err != nil || !slices.Equal(cfg.TrustedProxies, []string{"10.1.0.0/16", "::1"}) {
+		t.Errorf("yaml list: got %v, %v", cfg, err)
+	}
+	if _, err = register("http:\n  trusted:\n    proxies: []\n", ""); err == nil {
+		t.Error("empty yaml list: expected an error")
 	}
 }

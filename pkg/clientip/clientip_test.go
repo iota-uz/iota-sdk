@@ -120,3 +120,46 @@ func TestNormalize(t *testing.T) {
 		assert.Equal(t, want, clientip.Normalize(value))
 	}
 }
+
+func TestRateLimitKey(t *testing.T) {
+	t.Parallel()
+	for value, want := range map[string]string{
+		"203.0.113.9": "203.0.113.9", "203.0.113.9:4431": "203.0.113.9", "::ffff:203.0.113.9": "203.0.113.9",
+		"2001:db8:1:2:3:4:5:6": "2001:db8:1:2::/64", "[2001:db8:1:2::9]:443": "2001:db8:1:2::/64", "2001:db8:1:3::9": "2001:db8:1:3::/64",
+		"@": "@", "": "",
+	} {
+		assert.Equal(t, want, clientip.RateLimitKey(value))
+	}
+}
+
+func TestResolver_Contradicts(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, header, peer, realIP, forwarded string
+		want                                  bool
+	}{
+		{"proxy passes the header through", "X-Real-IP", "10.0.0.1:1", "192.0.2.66", "203.0.113.9", true},
+		{"proxy passes both through and appends", "X-Real-IP", "10.0.0.1:1", "192.0.2.66", "192.0.2.66, 203.0.113.9", true},
+		{"same address", "X-Real-IP", "10.0.0.1:1", "203.0.113.9", "192.0.2.66, 203.0.113.9", false},
+		{"same address behind a second proxy", "X-Real-IP", "10.0.0.1:1", "203.0.113.9", "203.0.113.9, 10.0.0.2", false},
+		{"no chain", "X-Real-IP", "10.0.0.1:1", "203.0.113.9", "", false},
+		{"no header", "X-Real-IP", "10.0.0.1:1", "", "203.0.113.9", false},
+		{"untrusted peer", "X-Real-IP", "198.51.100.1:1", "192.0.2.66", "203.0.113.9", false},
+		{"chain is the configured header", "X-Forwarded-For", "10.0.0.1:1", "192.0.2.66", "203.0.113.9", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			resolver, err := clientip.New(tc.header, nil)
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.RemoteAddr = tc.peer
+			if tc.realIP != "" {
+				req.Header.Set("X-Real-IP", tc.realIP)
+			}
+			if tc.forwarded != "" {
+				req.Header.Set("X-Forwarded-For", tc.forwarded)
+			}
+			assert.Equal(t, tc.want, resolver.Contradicts(req))
+		})
+	}
+}

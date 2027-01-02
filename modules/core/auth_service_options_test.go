@@ -2,12 +2,16 @@ package core
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
@@ -25,6 +29,32 @@ type storedSession struct {
 
 func (r storedSession) GetByToken(context.Context, string) (session.Session, error) {
 	return r.session, nil
+}
+
+func (r storedSession) GetByTokenAnyTenant(context.Context, string) (session.Session, error) {
+	return r.session, nil
+}
+
+func TestNewCoreBrowserSessionService_FollowsIPBinding(t *testing.T) {
+	t.Parallel()
+	store := services.NewSessionService(storedSession{session: session.New("token", 1, uuid.New(), "203.0.113.9", "test-agent")}, nil, nil)
+	c := &component{options: &ModuleOptions{}}
+	auth := c.newCoreAuthService(nil, store, &googleoauthconfig.Config{}, &httpconfig.Config{}, &cookies.Config{},
+		&httpsession.Config{IPBinding: httpsession.IPBindingStrict}, &appconfig.Config{}, logrus.New())
+	browser := newCoreBrowserSessionService(store, unusedUsers{}, &cookies.Config{SID: "sid"}, &appconfig.Config{}, auth)
+
+	request := httptest.NewRequest(http.MethodGet, "/login", nil)
+	request.AddCookie(&http.Cookie{Name: "sid", Value: "token"})
+	offered, err := browser.Resolve(nil, request.WithContext(
+		composables.WithParams(context.Background(), &composables.Params{IP: "198.51.100.1"})))
+	require.NoError(t, err)
+	require.Empty(t, offered)
+}
+
+type unusedUsers struct{ user.Repository }
+
+func (unusedUsers) GetByID(context.Context, uint) (user.User, error) {
+	return nil, errors.New("the session must be rejected before its user is loaded")
 }
 
 func TestNewCoreAuthService_IPBinding(t *testing.T) {

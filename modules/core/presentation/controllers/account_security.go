@@ -12,6 +12,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/account"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/twofactorsetup"
 	"github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
+	"github.com/iota-uz/iota-sdk/pkg/clientip"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
@@ -24,7 +25,7 @@ func factorRequests() mux.MiddlewareFunc {
 		sess, err := composables.UseSession(r.Context())
 		if err != nil {
 			ip, _ := composables.UseIP(r.Context())
-			return ip
+			return clientip.RateLimitKey(ip)
 		}
 		return fmt.Sprintf("%s:%d", sess.TenantID(), sess.UserID())
 	})

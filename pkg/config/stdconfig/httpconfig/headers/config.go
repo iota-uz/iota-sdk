@@ -4,6 +4,8 @@ package headers
 
 import (
 	"fmt"
+	"reflect"
+	"strings"
 
 	"github.com/iota-uz/iota-sdk/pkg/clientip"
 	"github.com/iota-uz/iota-sdk/pkg/config"
@@ -21,15 +23,39 @@ type Config struct {
 	// TrustedProxies lists the peers (CIDRs or addresses) whose RealIP header is
 	// believed. Env: HTTP_TRUSTED_PROXIES → http.trusted.proxies,
 	// comma-separated. Empty trusts loopback, private, link-local and
-	// 100.64.0.0/10 peers; clientip.TrustNone trusts nobody.
+	// 100.64.0.0/10 peers; clientip.TrustNone trusts nobody. An application that
+	// builds this config itself sets the list here.
 	TrustedProxies []string `koanf:"-"`
 }
 
 // ConfigPrefix returns the koanf prefix for headers ("http.headers").
 func (Config) ConfigPrefix() string { return "http.headers" }
 
-// LoadSource reads TrustedProxies, whose key lies outside ConfigPrefix.
+const trustedProxiesKey = "http.trusted.proxies"
+
+// misspelledKeys are near misses of trustedProxiesKey, which would otherwise
+// leave the default in place unnoticed.
+var misspelledKeys = []string{"http.headers.trustedproxies", "http.headers.trusted.proxies", "http.trustedproxies"}
+
+// LoadSource reads TrustedProxies, whose key lies outside ConfigPrefix. A blank
+// string means not set, because deployments pass unset variables through as
+// empty ones. An empty list is an error: it reads like "trust nobody".
 func (c *Config) LoadSource(src config.Source) error {
+	for _, key := range misspelledKeys {
+		if _, ok := src.Get(key); ok {
+			return fmt.Errorf("headersconfig: %s is not a setting; use %s (HTTP_TRUSTED_PROXIES)", key, trustedProxiesKey)
+		}
+	}
+	value, ok := src.Get(trustedProxiesKey)
+	if !ok || value == nil {
+		return nil
+	}
+	if text, ok := value.(string); ok && strings.TrimSpace(text) == "" {
+		return nil
+	}
+	if list := reflect.ValueOf(value); list.Kind() == reflect.Slice && list.Len() == 0 {
+		return fmt.Errorf("headersconfig: %s is an empty list; use %q to trust no proxy, or remove the key for the default", trustedProxiesKey, clientip.TrustNone)
+	}
 	var trusted struct {
 		Proxies []string `koanf:"proxies"`
 	}
@@ -43,7 +69,7 @@ func (c *Config) LoadSource(src config.Source) error {
 // Validate rejects a trusted-proxy list that cannot be parsed.
 func (c *Config) Validate() error {
 	if _, err := c.ClientIPResolver(); err != nil {
-		return fmt.Errorf("headersconfig: http.trusted.proxies: %w", err)
+		return fmt.Errorf("headersconfig: %s: %w", trustedProxiesKey, err)
 	}
 	return nil
 }

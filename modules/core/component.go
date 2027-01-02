@@ -429,7 +429,7 @@ func (c *component) Build(builder *composition.Builder) error {
 	}
 	composition.ProvideFunc(builder, services.NewSessionService)
 	composition.ProvideFunc(builder, newCoreUserService)
-	composition.ProvideFunc(builder, services.NewBrowserSessionService)
+	composition.ProvideFunc(builder, newCoreBrowserSessionService)
 	composition.ProvideFunc(builder, services.NewUserQueryService)
 	composition.ProvideFunc(builder, services.NewGroupQueryService)
 	composition.ProvideFunc(builder, services.NewRoleQueryService)
@@ -752,6 +752,18 @@ func (c *component) newCoreAuthService(
 	}
 	options = append(options, c.options.AuthServiceOptions...)
 	return services.NewAuthService(usersService, sessionService, googleCfg, httpCfg, cookiesCfg, appCfg, logger, options...)
+}
+
+func newCoreBrowserSessionService(
+	sessionService *services.SessionService,
+	userRepo user.Repository,
+	cookiesCfg *cookies.Config,
+	appCfg *appconfig.Config,
+	authService *services.AuthService,
+) *services.BrowserSessionService {
+	browser := services.NewBrowserSessionService(sessionService, userRepo, cookiesCfg, appCfg)
+	browser.SetSessionAddressValidator(authService)
+	return browser
 }
 
 // newCoreUserService injects the validator constructor inline since the

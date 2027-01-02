@@ -2,6 +2,9 @@ package middleware
 
 import (
 	"net/http"
+	"sync"
+
+	"github.com/sirupsen/logrus"
 
 	"github.com/iota-uz/iota-sdk/pkg/clientip"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/headers"
@@ -32,4 +35,32 @@ func forwardedAddressUnused(r *http.Request, cfg *headers.Config, resolved strin
 		}
 	}
 	return false
+}
+
+type clientIPKey struct{}
+
+// forwardedWarnings logs each suspicious proxy setup once.
+type forwardedWarnings struct {
+	logger         *logrus.Logger
+	cfg            *headers.Config
+	resolver       *clientip.Resolver
+	unused, passed sync.Once
+}
+
+func (w *forwardedWarnings) check(r *http.Request, resolved string) {
+	if forwardedAddressUnused(r, w.cfg, resolved) {
+		w.unused.Do(func() {
+			w.logger.WithField("peer", resolved).Warn(
+				"a forwarded client address was not used: check HTTP_TRUSTED_PROXIES and HTTP_HEADERS_REALIP if this peer is your proxy; logged once",
+			)
+		})
+	}
+	if w.resolver.Contradicts(r) {
+		w.passed.Do(func() {
+			w.logger.WithField("peer", clientip.Normalize(r.RemoteAddr)).Warnf(
+				"the proxy sent different client addresses in %s and X-Forwarded-For: make it overwrite %s, or set HTTP_HEADERS_REALIP=X-Forwarded-For; logged once",
+				w.cfg.RealIP, w.cfg.RealIP,
+			)
+		})
+	}
 }
