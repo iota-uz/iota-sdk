@@ -12,6 +12,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/oidc/infrastructure/oidc"
+	oidcpersistence "github.com/iota-uz/iota-sdk/modules/oidc/infrastructure/persistence"
 )
 
 type tokenRequest struct{ subject string }
@@ -27,7 +28,7 @@ func TestStorage_CreateAccessToken_RequiresEligibleUser(t *testing.T) {
 	env := setupTest(t)
 	require.NoError(t, oidc.BootstrapKeys(env.Ctx, env.Pool, testCryptoKey))
 	userRepo := persistence.NewUserRepository(persistence.NewUploadRepository())
-	storage := oidc.NewStorage(nil, nil, nil, userRepo, env.Pool, testCryptoKey, "https://issuer.example.com/oidc", time.Hour, 24*time.Hour)
+	storage := oidc.NewStorage(nil, nil, oidcpersistence.NewTokenRepository(), userRepo, env.Pool, testCryptoKey, "https://issuer.example.com/oidc", time.Hour, 24*time.Hour)
 
 	create := func(build func(user.User) user.User) user.User {
 		email, err := internet.NewEmail("oidc-" + uuid.NewString() + "@example.test")

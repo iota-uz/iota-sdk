@@ -43,6 +43,10 @@ func (c *UsersController) GetSingle(
 		return
 	}
 
+	if err := composables.CanUser(ctx, permissions.UserRead); err != nil {
+		respondUserError(w, r, err, permissions.UserRead)
+		return
+	}
 	us, err := userService.GetByID(ctx, id)
 	if err != nil {
 		respondUserError(w, r, err, permissions.UserRead)

@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	oidcpersistence "github.com/iota-uz/iota-sdk/modules/oidc/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/mcp/changes"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
@@ -184,6 +185,13 @@ func (s *PostgresConnectionStore) db(ctx context.Context) repo.Tx {
 		return tx
 	}
 	return s.pool
+}
+
+func (s *PostgresConnectionStore) withDB(ctx context.Context) context.Context {
+	if _, err := composables.UseTx(ctx); err == nil {
+		return ctx
+	}
+	return composables.WithPool(ctx, s.pool)
 }
 
 func isMissingRelation(err error) bool {
@@ -371,27 +379,37 @@ func (s *PostgresConnectionStore) UpdateAutonomyMode(ctx context.Context, tenant
 	return nil
 }
 
+// RevokeClient changes everything in one transaction: on an error the
+// connection and its tokens stay as they were. When the oidc schema exists,
+// its access token table must exist too.
 func (s *PostgresConnectionStore) RevokeClient(ctx context.Context, tenantID uuid.UUID, userID uint, clientID string, at time.Time) error {
 	const op serrors.Op = "mcp.services.PostgresConnectionStore.RevokeClient"
-	_, err := s.db(ctx).Exec(ctx, `
-		INSERT INTO mcp.connections (tenant_id, user_id, client_id, client_name, revoked_before, updated_at)
-		VALUES ($1, $2, $3, $3, $4, $4)
-		ON CONFLICT (tenant_id, user_id, client_id) DO UPDATE
-		SET revoked_before = EXCLUDED.revoked_before,
-		    updated_at = EXCLUDED.updated_at`,
-		tenantID, int64(userID), clientID, at,
-	)
-	if err != nil {
-		return serrors.Wrap(op, err)
-	}
-	if _, rtErr := s.db(ctx).Exec(ctx, `
-		DELETE FROM oidc.refresh_tokens
-		WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3`,
-		tenantID, int64(userID), clientID,
-	); rtErr != nil && !isMissingRelation(rtErr) {
-		return serrors.Wrap(op, rtErr)
-	}
-	return nil
+	return serrors.Wrap(op, composables.InTx(s.withDB(ctx), func(ctx context.Context) error {
+		if err := oidcpersistence.NewTokenRepository().LockGrant(ctx, int(userID), clientID); err != nil {
+			return err
+		}
+		if _, err := s.db(ctx).Exec(ctx, `
+			INSERT INTO mcp.connections (tenant_id, user_id, client_id, client_name, revoked_before, updated_at)
+			VALUES ($1, $2, $3, $3, $4, $4)
+			ON CONFLICT (tenant_id, user_id, client_id) DO UPDATE
+			SET revoked_before = EXCLUDED.revoked_before,
+			    updated_at = EXCLUDED.updated_at`,
+			tenantID, int64(userID), clientID, at,
+		); err != nil {
+			return err
+		}
+		var hasTokens bool
+		if err := s.db(ctx).QueryRow(ctx, `SELECT to_regclass('oidc.refresh_tokens') IS NOT NULL`).Scan(&hasTokens); err != nil {
+			return err
+		}
+		if !hasTokens {
+			return nil
+		}
+		if err := oidcpersistence.NewTokenRepository().DeleteByUserAndClient(ctx, int(userID), clientID); err != nil {
+			return err
+		}
+		return oidcpersistence.NewAccessTokenRepository().RevokeByUserAndClient(ctx, int(userID), clientID)
+	}))
 }
 
 func (s *PostgresConnectionStore) Touch(ctx context.Context, tenantID uuid.UUID, userID uint, clientID, clientName, ip, userAgent string, at time.Time) error {
