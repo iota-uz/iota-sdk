@@ -77,7 +77,7 @@ Content that byte-matches an upload the tenant already has resolves to that
 upload, for `Create`, `CreateKeeping` and `CreateMany`. `CreatePrivate` does
 not deduplicate by content, only by its deterministic slug. The content hash is
 unique per tenant, so storing the same bytes under a second private slug fails
-with a unique violation. `CreateMany` checks every file, and every upload it would
+with a unique violation when the first upload has a SHA-256. `CreateMany` checks every file, and every upload it would
 resolve to, before it stores the first one: it replays what `Create` does to
 the earlier files of the batch (new uploads, a slug moved to an upload of the
 same content, a holder overwritten) without storing anything, so each file is
@@ -134,10 +134,11 @@ with `ErrUploadSlugConflict`. The address of a private upload is not served
 publicly, see [Stored files](#stored-files).
 
 For the same reason `CreatePrivate` and `AdoptLocalFilePrivate` cannot store a
-content again that the tenant has only as a public upload with a SHA-256. Without
-a slug they fail with `ErrUploadSlugConflict` if the public upload has its
-default slug; otherwise the insert fails with a unique violation. A public upload
-with an MD5 is no obstacle: the content gets a private upload of its own.
+content again that the tenant has only as a public upload with a SHA-256. They
+fail with `ErrUploadSlugConflict` if the slug is the one the public upload has,
+which without a slug is its default slug; otherwise the insert fails with a
+unique violation. A public upload with an MD5 is an obstacle only if the call
+names its slug: otherwise the content gets a private upload of its own.
 
 When an upload takes the slug of another one whose file is gone, the other one
 still gives the slug up. If the file is in an object store or a bucket the
