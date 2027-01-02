@@ -6,6 +6,7 @@ import (
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/base/dialog"
 	"github.com/iota-uz/iota-sdk/components/base/input"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
@@ -128,18 +129,20 @@ templ EditDrawer(props *DrawerEditProps) {
 					}
 				</div>
 				<div class="p-6 border-t border-subtle flex justify-between">
-					@button.Danger(button.Props{
-						Attrs: templ.Attributes{
-							"type":       "button",
-							"hx-delete":  fmt.Sprintf("/project-stages/%s", props.ProjectStage.ID),
-							"hx-confirm": pageCtx.T("ProjectStages.Single.DeleteConfirmation"),
-							"hx-target":  "body",
-							"hx-swap":    "beforeend",
-						},
-					}) {
-						{ pageCtx.T("Delete") }
+					if composables.CanUser(ctx, permissions.ProjectStageDelete) == nil {
+						@button.Danger(button.Props{
+							Attrs: templ.Attributes{
+								"type":       "button",
+								"hx-delete":  fmt.Sprintf("/project-stages/%s", props.ProjectStage.ID),
+								"hx-confirm": pageCtx.T("ProjectStages.Single.DeleteConfirmation"),
+								"hx-target":  "body",
+								"hx-swap":    "beforeend",
+							},
+						}) {
+							{ pageCtx.T("Delete") }
+						}
 					}
-					<div class="flex gap-3">
+					<div class="flex gap-3 ml-auto">
 						@button.Secondary(button.Props{
 							Attrs: templ.Attributes{
 								"type":   "button",
@@ -148,14 +151,16 @@ templ EditDrawer(props *DrawerEditProps) {
 						}) {
 							{ pageCtx.T("Cancel") }
 						}
-						@button.Primary(button.Props{
-							Attrs: templ.Attributes{
-								"type":  "submit",
-								"name":  "_action",
-								"value": "save",
-							},
-						}) {
-							{ pageCtx.T("Save") }
+						if composables.CanUser(ctx, permissions.ProjectStageUpdate) == nil {
+							@button.Primary(button.Props{
+								Attrs: templ.Attributes{
+									"type":  "submit",
+									"name":  "_action",
+									"value": "save",
+								},
+							}) {
+								{ pageCtx.T("Save") }
+							}
 						}
 					</div>
 				</div>

@@ -21,6 +21,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project"
 	projectstage "github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project_stage"
 	"github.com/iota-uz/iota-sdk/modules/projects/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/modules/projects/services"
 	"github.com/iota-uz/iota-sdk/pkg/defaults"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
@@ -40,7 +41,7 @@ func TestRevenueService_KeepsBasesAndCurrenciesApart(t *testing.T) {
 		core.NewComponent(&core.ModuleOptions{PermissionSchema: defaults.PermissionSchema()}),
 		finance.NewComponent(),
 		projects.NewComponent(),
-	), itf.WithUser(itf.User(financepermissions.PaymentCreate)))
+	), itf.WithUser(itf.User(append(permissions.Permissions, financepermissions.PaymentCreate)...)))
 
 	currencyService := itf.GetService[coreservices.CurrencyService](env)
 	for _, c := range []currency.Currency{currency.USD, currency.EUR} {
@@ -136,7 +137,7 @@ func TestAcceptanceService_StatusChangeChecksStoredStatus(t *testing.T) {
 		core.NewComponent(&core.ModuleOptions{PermissionSchema: defaults.PermissionSchema()}),
 		finance.NewComponent(),
 		projects.NewComponent(),
-	), itf.WithUser(itf.User()))
+	), itf.WithUser(itf.User(permissions.Permissions...)))
 
 	require.NoError(t, itf.GetService[coreservices.CurrencyService](env).Create(env.Ctx, &currency.CreateDTO{
 		Code:   string(currency.USD.Code()),

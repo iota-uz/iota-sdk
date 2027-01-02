@@ -11,7 +11,9 @@ import (
 	"github.com/iota-uz/iota-sdk/components/base/pagination"
 	"github.com/iota-uz/iota-sdk/components/scaffold/filterbuilder"
 	"github.com/iota-uz/iota-sdk/components/scaffold/table"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	projectstage "github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project_stage"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/templates/pages/project_stages"
@@ -23,6 +25,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/htmx"
 	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
+	"github.com/iota-uz/iota-sdk/pkg/serrors/serrorhttp"
 	"github.com/iota-uz/iota-sdk/pkg/shared"
 )
 
@@ -45,7 +48,7 @@ func NewProjectStageController() application.Controller {
 }
 
 func (c *ProjectStageController) Descriptor() application.ControllerDescriptor {
-	return application.Descriptor("projects.project_stage", 0, application.Route("", c.basePath)).
+	return application.Descriptor("projects.project_stage", 0, application.Route("", c.basePath, application.RequireAll(permissions.ProjectStageRead))).
 		WithNav(application.NavNode{
 			ID:       "projects.project_stage",
 			Parent:   "projects",
@@ -55,6 +58,9 @@ func (c *ProjectStageController) Descriptor() application.ControllerDescriptor {
 				ID:       "projects.project_stage.new",
 				TitleKey: "ProjectStages.List.New",
 				Path:     c.basePath + "/new",
+				Auth: &application.AuthPolicy{
+					Permissions: []permission.Permission{permissions.ProjectStageCreate},
+				},
 			}},
 		})
 }
@@ -71,15 +77,15 @@ func (c *ProjectStageController) Register(r *mux.Router) {
 
 	router := r.PathPrefix(c.basePath).Subrouter()
 	router.Use(commonMiddleware...)
-	router.HandleFunc("", di.H(c.List)).Methods(http.MethodGet)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", di.H(c.GetEditDrawer)).Methods(http.MethodGet)
-	router.HandleFunc("/new/drawer", di.H(c.GetNewDrawer)).Methods(http.MethodGet)
-	router.HandleFunc("", di.H(c.Create)).Methods(http.MethodPost)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}", di.H(c.Update)).Methods(http.MethodPost)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}", di.H(c.Delete)).Methods(http.MethodDelete)
+	router.HandleFunc("", needs(permissions.ProjectStageRead, di.H(c.List))).Methods(http.MethodGet)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", needs(permissions.ProjectStageRead, di.H(c.GetEditDrawer))).Methods(http.MethodGet)
+	router.HandleFunc("/new/drawer", needs(permissions.ProjectStageCreate, di.H(c.GetNewDrawer))).Methods(http.MethodGet)
+	router.HandleFunc("", needs(permissions.ProjectStageCreate, di.H(c.Create))).Methods(http.MethodPost)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}", needs(permissions.ProjectStageUpdate, di.H(c.Update))).Methods(http.MethodPost)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}", needs(permissions.ProjectStageDelete, di.H(c.Delete))).Methods(http.MethodDelete)
 
 	// Additional route for stages by project
-	router.HandleFunc("/by-project/{projectId:[0-9a-fA-F-]+}", di.H(c.ListByProject)).Methods(http.MethodGet)
+	router.HandleFunc("/by-project/{projectId:[0-9a-fA-F-]+}", needs(permissions.ProjectStageRead, di.H(c.ListByProject))).Methods(http.MethodGet)
 }
 
 func (c *ProjectStageController) List(
@@ -109,14 +115,14 @@ func (c *ProjectStageController) List(
 
 	entities, err := projectStageService.Find(r.Context(), params)
 	if err != nil {
-		http.Error(w, "Failed to fetch project stages", http.StatusInternalServerError)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
 
 	// Get total count for pagination
 	total, err := projectStageService.CountFound(r.Context(), params)
 	if err != nil {
-		http.Error(w, "Failed to count project stages", http.StatusInternalServerError)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
 
@@ -171,7 +177,7 @@ func (c *ProjectStageController) ListByProject(
 
 	entities, err := projectStageService.GetByProjectID(r.Context(), projectID)
 	if err != nil {
-		http.Error(w, "Failed to fetch project stages", http.StatusInternalServerError)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
 
@@ -198,7 +204,7 @@ func (c *ProjectStageController) GetNewDrawer(
 	// Get available projects
 	projects, err := projectService.GetAll(r.Context())
 	if err != nil {
-		http.Error(w, "Failed to fetch projects", http.StatusInternalServerError)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
 
@@ -234,7 +240,7 @@ func (c *ProjectStageController) GetEditDrawer(
 
 	entity, err := projectStageService.GetByID(r.Context(), id)
 	if err != nil {
-		http.Error(w, "Project stage not found", http.StatusNotFound)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusNotFound, nil)
 		return
 	}
 
@@ -263,7 +269,7 @@ func (c *ProjectStageController) Create(
 		// Get available projects for re-rendering the form
 		projects, err := projectService.GetAll(r.Context())
 		if err != nil {
-			http.Error(w, "Failed to fetch projects", http.StatusInternalServerError)
+			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 			return
 		}
 
@@ -281,7 +287,7 @@ func (c *ProjectStageController) Create(
 	entity := dto.ToEntity()
 
 	if err := projectStageService.Create(r.Context(), entity); err != nil {
-		http.Error(w, "Failed to save project stage", http.StatusInternalServerError)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
 
@@ -308,7 +314,7 @@ func (c *ProjectStageController) Update(
 
 	existing, err := projectStageService.GetByID(r.Context(), id)
 	if err != nil {
-		http.Error(w, "Project stage not found", http.StatusNotFound)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusNotFound, nil)
 		return
 	}
 
@@ -326,7 +332,7 @@ func (c *ProjectStageController) Update(
 	updated := dto.Apply(existing)
 
 	if err := projectStageService.Update(r.Context(), updated); err != nil {
-		http.Error(w, "Failed to save project stage", http.StatusInternalServerError)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
 
@@ -347,7 +353,7 @@ func (c *ProjectStageController) Delete(
 
 	_, err = projectStageService.Delete(r.Context(), id)
 	if err != nil {
-		http.Error(w, "Failed to delete project stage", http.StatusInternalServerError)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
 

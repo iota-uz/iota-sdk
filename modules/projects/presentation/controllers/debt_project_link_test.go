@@ -27,6 +27,7 @@ func TestDebtForm_LinksProject(t *testing.T) {
 	t.Parallel()
 	user := itf.User(
 		permissions.ProjectRead,
+		permissions.ProjectCreate,
 		financepermissions.DebtCreate,
 		financepermissions.DebtRead,
 	)

@@ -17,6 +17,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/projects"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project"
 	projectstage "github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project_stage"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/projects/services"
 	"github.com/iota-uz/iota-sdk/pkg/defaults"
@@ -42,7 +43,7 @@ func newProjectStageSuiteBuilder(tb testing.TB) *itf.SuiteBuilder {
 
 func TestProjectStageController_List_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -110,7 +111,7 @@ func TestProjectStageController_List_Success(t *testing.T) {
 
 func TestProjectStageController_List_FilterChips(t *testing.T) {
 	t.Parallel()
-	suite := newProjectStageSuiteBuilder(t).Build().AsUser(itf.User())
+	suite := newProjectStageSuiteBuilder(t).Build().AsUser(itf.User(permissions.Permissions...))
 	env := suite.Environment()
 	suite.Register(controllers.NewProjectStageController())
 
@@ -191,7 +192,7 @@ func TestProjectStageController_List_FilterChips(t *testing.T) {
 
 func TestProjectStageController_List_HTMX_Request(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -246,7 +247,7 @@ func TestProjectStageController_List_HTMX_Request(t *testing.T) {
 
 func TestProjectStageController_ListByProject_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -331,7 +332,7 @@ func TestProjectStageController_ListByProject_Success(t *testing.T) {
 
 func TestProjectStageController_ListByProject_InvalidUUID(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -345,7 +346,7 @@ func TestProjectStageController_ListByProject_InvalidUUID(t *testing.T) {
 
 func TestProjectStageController_GetNewDrawer_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -367,7 +368,7 @@ func TestProjectStageController_GetNewDrawer_Success(t *testing.T) {
 
 func TestProjectStageController_Create_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -426,7 +427,7 @@ func TestProjectStageController_Create_Success(t *testing.T) {
 
 func TestProjectStageController_Create_ValidationError(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -458,7 +459,7 @@ func TestProjectStageController_Create_ValidationError(t *testing.T) {
 
 func TestProjectStageController_GetEditDrawer_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -519,7 +520,7 @@ func TestProjectStageController_GetEditDrawer_Success(t *testing.T) {
 
 func TestProjectStageController_GetEditDrawer_NotFound(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -534,7 +535,7 @@ func TestProjectStageController_GetEditDrawer_NotFound(t *testing.T) {
 
 func TestProjectStageController_GetEditDrawer_InvalidUUID(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -548,7 +549,7 @@ func TestProjectStageController_GetEditDrawer_InvalidUUID(t *testing.T) {
 
 func TestProjectStageController_Update_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -614,7 +615,7 @@ func TestProjectStageController_Update_Success(t *testing.T) {
 
 func TestProjectStageController_Update_ValidationError(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -680,7 +681,7 @@ func TestProjectStageController_Update_ValidationError(t *testing.T) {
 
 func TestProjectStageController_Update_NotFound(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -702,7 +703,7 @@ func TestProjectStageController_Update_NotFound(t *testing.T) {
 
 func TestProjectStageController_Update_InvalidUUID(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -722,7 +723,7 @@ func TestProjectStageController_Update_InvalidUUID(t *testing.T) {
 
 func TestProjectStageController_Delete_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -784,7 +785,7 @@ func TestProjectStageController_Delete_Success(t *testing.T) {
 
 func TestProjectStageController_Delete_NotFound(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -799,7 +800,7 @@ func TestProjectStageController_Delete_NotFound(t *testing.T) {
 
 func TestProjectStageController_Delete_InvalidUUID(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 
@@ -813,7 +814,7 @@ func TestProjectStageController_Delete_InvalidUUID(t *testing.T) {
 
 func TestProjectStageController_Create_WithDates(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := newProjectStageSuiteBuilder(t).Build().AsUser(adminUser)
 

@@ -22,10 +22,11 @@ func NewProjectDirectory(projectService *ProjectService) financeservices.Project
 	return &ProjectDirectory{projectService: projectService}
 }
 
-// Has reports whether the project belongs to the current tenant.
+// Has reports whether the project belongs to the current tenant. It needs no
+// permission: a debt keeps its project when a user who cannot read projects saves it.
 func (d *ProjectDirectory) Has(ctx context.Context, id uuid.UUID) (bool, error) {
 	const op serrors.Op = "ProjectDirectory.Has"
-	_, err := d.projectService.GetByID(ctx, id)
+	_, err := d.projectService.repo.GetByID(ctx, id)
 	if errors.Is(err, persistence.ErrProjectNotFound) {
 		return false, nil
 	}

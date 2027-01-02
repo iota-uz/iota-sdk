@@ -14,6 +14,7 @@ import (
 	financeServices "github.com/iota-uz/iota-sdk/modules/finance/services"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/acceptance"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/projects/services"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
@@ -24,7 +25,7 @@ import (
 
 func newAcceptanceSuite(t *testing.T, extensions ...composition.Component) (*itf.Suite, *itf.TestEnvironment, project.Project) {
 	t.Helper()
-	suite := newProjectStageSuiteBuilder(t).WithComponents(extensions...).Build().AsUser(itf.User())
+	suite := newProjectStageSuiteBuilder(t).WithComponents(extensions...).Build().AsUser(itf.User(permissions.Permissions...))
 	suite.Register(controllers.NewAcceptanceController())
 	env := suite.Environment()
 
