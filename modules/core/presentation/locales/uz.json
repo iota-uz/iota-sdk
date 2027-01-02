@@ -1464,7 +1464,7 @@
       "ModeLabel": "AI",
       "Button": "Yordamchi bilan qidirish",
       "Placeholder": "Savol bering...",
-      "EmptyHint": "Savol yozing va Yordamchi bilan qidirish uchun Enter bosing",
+      "EmptyHint": "Savol yozing va qidirish uchun Enter bosing",
       "Searching": "Qidirilmoqda",
       "Candidates": "Ehtimoliy mosliklar",
       "FollowUpPlaceholder": "Qo’shimcha izoh yoki yana bir belgi kiriting",

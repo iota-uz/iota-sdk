@@ -1468,7 +1468,7 @@
       "ModeLabel": "AI",
       "Button": "使用助手搜索",
       "Placeholder": "请输入问题...",
-      "EmptyHint": "输入问题并按 Enter 使用助手搜索",
+      "EmptyHint": "输入问题并按 Enter 搜索",
       "Searching": "搜索中",
       "Candidates": "可能匹配",
       "FollowUpPlaceholder": "继续补充线索或提出后续问题",

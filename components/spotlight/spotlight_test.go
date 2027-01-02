@@ -13,8 +13,14 @@ import (
 )
 
 func TestSpotlight_LocalizesAIModeLabel(t *testing.T) {
-	bundle := i18n.NewBundle(language.English)
-	bundle.RegisterUnmarshalFunc("json", json.Unmarshal)
+	newBundle := func(t *testing.T, locale string) *i18n.Bundle {
+		t.Helper()
+		bundle := i18n.NewBundle(language.English)
+		bundle.RegisterUnmarshalFunc("json", json.Unmarshal)
+		_, err := bundle.LoadMessageFile("../../modules/core/presentation/locales/" + locale + ".json")
+		require.NoError(t, err)
+		return bundle
+	}
 	for _, tt := range []struct {
 		locale string
 		label  string
@@ -27,8 +33,7 @@ func TestSpotlight_LocalizesAIModeLabel(t *testing.T) {
 		{"zh", "AI"},
 	} {
 		t.Run(tt.locale, func(t *testing.T) {
-			_, err := bundle.LoadMessageFile("../../modules/core/presentation/locales/" + tt.locale + ".json")
-			require.NoError(t, err)
+			bundle := newBundle(t, tt.locale)
 			ctx := intl.WithLocalizer(context.Background(), i18n.NewLocalizer(bundle, tt.locale))
 			var html strings.Builder
 			require.NoError(t, Spotlight().Render(ctx, &html))
@@ -36,6 +41,7 @@ func TestSpotlight_LocalizesAIModeLabel(t *testing.T) {
 		})
 	}
 	t.Run("custom label", func(t *testing.T) {
+		bundle := newBundle(t, "ru")
 		bundle.MustAddMessages(language.Russian, &i18n.Message{ID: "Spotlight.AI.ModeLabel", Other: "Али"})
 		ctx := intl.WithLocalizer(context.Background(), i18n.NewLocalizer(bundle, "ru"))
 		var html strings.Builder
