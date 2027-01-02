@@ -1,0 +1,118 @@
+package error_pages
+
+import (
+	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/base/button"
+)
+
+// screen lays out a whole-page error: an illustration, what happened, and the
+// next step passed as children. The 403 and 404 pages share it.
+templ screen(props screenProps) {
+	<section
+		class="flex min-h-[calc(100vh-4rem)] w-full flex-col items-center justify-center gap-7 px-6 py-10 text-center"
+		aria-labelledby={ props.TitleID }
+		{ props.Attrs... }
+	>
+		@props.Illustration
+		<div class="flex max-w-md flex-col gap-2">
+			<p class="text-sm font-medium text-200">{ props.Eyebrow }</p>
+			<h1 id={ props.TitleID } class="text-balance text-2xl font-semibold text-100">{ props.Title }</h1>
+			<p class="text-balance text-sm leading-6 text-200">{ props.Reason }</p>
+		</div>
+		{ children... }
+	</section>
+}
+
+// actions holds the buttons of an error screen. In a column (a phone) the
+// main button comes first, in a row it comes last; see backButton.
+templ actions() {
+	<div class="flex w-full max-w-md flex-col items-stretch justify-center gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+		{ children... }
+	</div>
+}
+
+templ backButton(label string) {
+	@button.Secondary(button.Props{
+		Size:  button.SizeNormal,
+		Class: "order-1 w-full justify-center sm:order-none sm:w-auto",
+		Icon:  icons.ArrowLeft(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}}),
+		Attrs: templ.Attributes{
+			"type":                   "button",
+			"data-iota-history-back": true,
+		},
+	}) {
+		{ label }
+	}
+}
+
+templ homeButton(label string, primary bool) {
+	{{
+		props := button.Props{
+			Size:  button.SizeNormal,
+			Href:  "/",
+			Class: "w-full justify-center sm:w-auto",
+			Icon:  icons.House(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}}),
+		}
+	}}
+	if primary {
+		@button.Primary(props) {
+			{ label }
+		}
+	} else {
+		@button.Secondary(props) {
+			{ label }
+		}
+	}
+}
+
+// lockedList is a list whose rows the user may not read.
+templ lockedList() {
+	@listIllustration() {
+		@listRow("w-24", "w-10", true)
+		@listRow("w-16", "w-14", true)
+		@listRow("w-28", "w-9", true)
+		@listRow("w-20", "w-11", true)
+		@listBadge() {
+			@icons.LockKey(icons.Props{Size: "24"})
+		}
+	}
+}
+
+// missingRowList is a list with the looked-for row gone.
+templ missingRowList() {
+	@listIllustration() {
+		@listRow("w-24", "w-10", false)
+		<div class="h-[4.75rem] p-2.5">
+			<div class="h-full rounded-lg border border-dashed border-brand-500 bg-brand-500/10 opacity-60"></div>
+		</div>
+		@listRow("w-20", "w-11", false)
+		@listBadge() {
+			@icons.MagnifyingGlass(icons.Props{Size: "24"})
+		}
+	}
+}
+
+templ listIllustration() {
+	<div
+		class="relative w-full max-w-xs divide-y divide-subtle overflow-hidden rounded-xl border border-subtle bg-surface-300"
+		aria-hidden="true"
+	>
+		{ children... }
+	</div>
+}
+
+templ listRow(name, value string, faded bool) {
+	<div class={ "flex h-[2.375rem] items-center gap-3 px-4", templ.KV("opacity-60", faded) }>
+		<span class="h-4 w-4 shrink-0 rounded-full bg-gray-200 dark:bg-gray-700"></span>
+		<span class={ "h-2 rounded-full bg-gray-200 dark:bg-gray-700", name }></span>
+		<span class={ "ml-auto h-2 rounded-full bg-gray-200 opacity-60 dark:bg-gray-700", value }></span>
+	</div>
+}
+
+templ listBadge() {
+	<div class="absolute inset-0 flex items-center justify-center border-0">
+		<span class="flex h-12 w-12 items-center justify-center rounded-full border border-subtle bg-surface-300 text-brand-500 shadow-md">
+			{ children... }
+		</span>
+	</div>
+}

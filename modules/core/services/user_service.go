@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/phone"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/logging/domain/aggregates/businessevent"
@@ -202,6 +204,43 @@ func (s *UserService) performAdminUpdate(ctx context.Context, data user.User) (u
 	})
 	if err != nil {
 		return nil, err
+	}
+	return updated, nil
+}
+
+// GrantApprovedPermissions adds perms to the direct permissions of a user on
+// the strength of an approval the host has recorded, for a host whose approvers
+// decide requests without administering accounts themselves. It checks neither
+// User.Update nor the grant ceiling: the caller must have checked, in the same
+// transaction, that the current user may decide this grant, and must never pass
+// permissions that administer accounts. Nothing else of the account changes.
+//
+// The locks, the history (permission_granted), and the events are those of
+// Update. The user's own account, a system account, a blocked account and
+// another tenant's are refused. Permissions already held directly are skipped.
+func (s *UserService) GrantApprovedPermissions(ctx context.Context, userID uint, perms []permission.Permission) (user.User, error) {
+	const op = serrors.Op("UserService.GrantApprovedPermissions")
+	var updated user.User
+	err := composables.InTx(ctx, func(txCtx context.Context) error {
+		target, err := s.policy.lockGrantTarget(txCtx, userID)
+		if err != nil {
+			return err
+		}
+		updated = target
+		next := target
+		for _, p := range perms {
+			if !slices.ContainsFunc(next.Permissions(), func(held permission.Permission) bool { return held.ID() == p.ID() }) {
+				next = next.AddPermission(p)
+			}
+		}
+		if len(next.Permissions()) == len(target.Permissions()) {
+			return nil
+		}
+		updated, err = s.performUpdate(txCtx, next)
+		return err
+	})
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
 	}
 	return updated, nil
 }
@@ -519,7 +558,7 @@ func (s *UserService) UnblockUser(ctx context.Context, userID uint) (user.User, 
 
 		// Validate is blocked
 		if !u.IsBlocked() {
-			return errors.New("user is not blocked")
+			return serrors.NewFailedPrecondition("user is not blocked")
 		}
 
 		before := u

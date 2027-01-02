@@ -142,6 +142,8 @@ test('first HTMX swap loads SDK behavior without authorizing injected handlers o
 	expect(fragmentNonce).not.toBe(documentNonce);
 	expect(await fragment.text()).toContain(`nonce="${fragmentNonce}"`);
 	await expect.poll(() => page.evaluate(() => '__upload' in window)).toBe(true);
+	// The script runs on insertion; htmx binds the inserted input when it settles.
+	await expect(page.locator('#fragment .htmx-added')).toHaveCount(0);
 
 	await dropFile(page, 'swapped-file', 'large.txt', 'a'.repeat(64));
 	await expect(page.getByRole('alert')).toHaveText(/large.txt.*too large/);
@@ -301,4 +303,24 @@ test('a chart refresh preserves formatters, legend state and drilldown under enf
 
 	await expect(page.locator('html')).toHaveAttribute('data-chart-inline-blocked', 'yes');
 	await expect(page.locator('body')).not.toHaveAttribute('data-chart-fragment-inline');
+});
+
+for (const name of ['forbidden', 'not-found']) {
+	test(`the last action of the standalone ${name} page is reachable on a short screen`, async ({ page, fixtureURL }) => {
+		await page.setViewportSize({ width: 700, height: 300 });
+		await page.goto(`${fixtureURL}/${name}`);
+		await page.mouse.move(350, 150);
+		await page.mouse.wheel(0, 3000);
+		await expect(page.locator('main, body').first().locator('section a:visible, section button:visible').last()).toBeInViewport({ ratio: 1 });
+	});
+}
+
+test('Home returns to a 403 page once the access request is sent', async ({ page, fixtureURL }) => {
+	await page.goto(`${fixtureURL}/forbidden-request`);
+	const home = page.locator('[data-access-denied-home] a');
+	await expect(page.locator('[data-access-request-submit]')).toBeVisible();
+	await expect(home).toBeHidden();
+	await page.locator('[data-access-request-submit]').click();
+	await expect(page.locator('[data-access-request-status="pending"]')).toHaveCount(1);
+	await expect(home).toBeVisible();
 });

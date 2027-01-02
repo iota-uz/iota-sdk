@@ -41,6 +41,7 @@ export * from './data/LazyLoad'
 export * from './display/Phone'
 export * from './charts/Chart'
 export * from './utilities/CopyButton'
+export * from './utilities/ExportDialog'
 export * from './utilities/ExportDropdown'
 export * from './utilities/Help'
 export * from './utilities/Motion'
@@ -52,6 +53,8 @@ export * from './scaffold/DefaultFilters'
 export * from './scaffold/FilterBuilder'
 export * from './scaffold/Filters'
 export * from './scaffold/Form'
+export { createInfiniteRows, type InfiniteRows, type InfiniteRowsOptions } from './scaffold/infiniteRows'
+export * from './scaffold/Register'
 export * from './scaffold/TableDrawers'
 export {
   Content,
@@ -68,6 +71,7 @@ export {
   Table as ScaffoldTable,
   TableContent,
   TableSection,
+  TableSettingsDrawer,
   TableSettingsTrigger,
   type ContentHTMXProps,
   type ContentProps,
@@ -77,6 +81,7 @@ export {
   type InfiniteScrollSpinnerProps,
   type PageProps,
   type RowsProps,
+  type ScaffoldMobileRole,
   type ScaffoldSortDirection,
   type ScaffoldTableAdapter,
   type ScaffoldTableColumn,
@@ -88,6 +93,7 @@ export {
   type TableContentProps,
   type TableProps as ScaffoldTableProps,
   type TableSectionProps,
+  type TableSettingsDrawerProps,
 } from './scaffold/TableWorkflow'
 export * from './import/Import'
 export * from './illustrations/Illustrations'

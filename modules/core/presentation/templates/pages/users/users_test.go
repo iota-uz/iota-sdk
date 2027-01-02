@@ -66,7 +66,7 @@ func parseTableFragment(t *testing.T, fragment string) *goquery.Document {
 	return doc
 }
 
-// TestUserTableRow_RowID verifies userTableRow (used by BuildTableConfig's
+// TestUserTableRow_RowID verifies userTableRow (used by BuildRegister's
 // full list render) sets the "user-<id>" row id the realtime OOB path relies
 // on to match rows for update/delete swaps.
 func TestUserTableRow_RowID(t *testing.T) {
@@ -154,7 +154,7 @@ func TestUsersTable_BodyMatchesCreatedEventTarget(t *testing.T) {
 	require.NoError(t, err)
 	ctx := composables.WithUser(usersTestCtx(), user.New("Jane", "Doe", email, user.UILanguageEN))
 	req := httptest.NewRequest(http.MethodGet, "/users", nil)
-	cfg := BuildTableConfig(ctx, &IndexPageProps{Users: []*viewmodels.User{testUser()}}, req)
+	cfg := BuildRegister(ctx, &IndexPageProps{Users: []*viewmodels.User{testUser()}}, req).Table
 
 	var b strings.Builder
 	require.NoError(t, table.Table(cfg).Render(ctx, &b))
@@ -184,35 +184,28 @@ func TestUsersTable_BodyMatchesCreatedEventTarget(t *testing.T) {
 	assert.Equal(t, 0, doc.Find(UsersTableBodySelector).Length())
 }
 
-// TestBuildTableConfig_ActionGating verifies the "New user" action (folded
-// into a single cfg.AddActions call site after the sidebar removal) is
-// omitted entirely for a context with a user lacking UserCreate permission,
-// and present when permission is granted. composables.CanUser treats an
-// absent user as permitted (fail-open for internal/system callers), so this
-// deliberately exercises both branches with an explicit user in context
-// rather than relying on an empty context to mean "no permission".
-func TestBuildTableConfig_ActionGating(t *testing.T) {
+// TestBuildRegister_AddGating verifies the "Add" button is omitted for a user
+// without UserCreate and present with it. composables.CanUser treats an absent
+// user as permitted (fail-open for internal/system callers), so both branches
+// use an explicit user.
+func TestBuildRegister_AddGating(t *testing.T) {
 	t.Parallel()
 
-	props := &IndexPageProps{
-		Users:   []*viewmodels.User{testUser()},
-		Page:    1,
-		PerPage: 25,
-	}
+	props := &IndexPageProps{Users: []*viewmodels.User{testUser()}, Page: 1, PerPage: 25}
 	req := httptest.NewRequest(http.MethodGet, "/users", nil)
 
-	email, err := internet.NewEmail("action-gating@example.com")
-	require.NoError(t, err)
-	noPermUser := user.New("No", "Perm", email, user.UILanguageEN)
-	cfgNoPerm := BuildTableConfig(composables.WithUser(usersTestCtx(), noPermUser), props, req)
-	require.Len(t, cfgNoPerm.Rows, 1)
-	// Only the help link action is present without UserCreate.
-	assert.Len(t, cfgNoPerm.Actions, 1)
+	register := BuildRegister(viewerCtx(), props, req)
+	require.Len(t, register.Table.Rows, 1)
+	assert.Nil(t, register.Add)
 
-	permUser := user.New("Has", "Perm", email, user.UILanguageEN, user.WithPermissions([]permission.Permission{permissions.UserCreate}))
-	cfgWithPerm := BuildTableConfig(composables.WithUser(usersTestCtx(), permUser), props, req)
-	// Help link + "New user" button are both present with UserCreate.
-	assert.Len(t, cfgWithPerm.Actions, 2)
+	ctx := viewerCtx(permissions.UserCreate)
+	register = BuildRegister(ctx, props, req)
+	require.NotNil(t, register.Add)
+	var b strings.Builder
+	require.NoError(t, register.Add.Render(ctx, &b))
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(b.String()))
+	require.NoError(t, err)
+	assert.Equal(t, "Add", strings.TrimSpace(doc.Find(`a[href="/users/new"]`).Text()))
 }
 
 // viewerCtx is usersTestCtx for a signed-in viewer holding perms.

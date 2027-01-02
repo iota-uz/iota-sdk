@@ -13,6 +13,8 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence/models"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
+	"github.com/iota-uz/iota-sdk/pkg/serrors"
+	"github.com/jackc/pgx/v5"
 )
 
 var (
@@ -147,6 +149,30 @@ func (g *PgGroupRepository) GetByID(ctx context.Context, id uuid.UUID) (group.Gr
 		return nil, errors.Wrap(ErrGroupNotFound, fmt.Sprintf("id: %s", id.String()))
 	}
 	return groups[0], nil
+}
+
+func (g *PgGroupRepository) GetAccess(ctx context.Context, id uuid.UUID) (group.Access, error) {
+	const op = serrors.Op("PgGroupRepository.GetAccess")
+	tx, err := composables.UseTx(ctx)
+	if err != nil {
+		return group.Access{}, serrors.Wrap(op, err)
+	}
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return group.Access{}, serrors.Wrap(op, err)
+	}
+	access := group.Access{ID: id}
+	err = tx.QueryRow(ctx, "SELECT name, type FROM user_groups WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&access.Name, &access.Type)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return group.Access{}, serrors.Wrap(op, ErrGroupNotFound)
+	}
+	if err != nil {
+		return group.Access{}, serrors.Wrap(op, err)
+	}
+	if access.Roles, err = g.groupRoles(ctx, id.String()); err != nil {
+		return group.Access{}, serrors.Wrap(op, err)
+	}
+	return access, nil
 }
 
 func (g *PgGroupRepository) Exists(ctx context.Context, id uuid.UUID) (bool, error) {

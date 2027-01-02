@@ -20,7 +20,7 @@ test('the notification inbox filters work with missing collapsed sidebar menu st
 
 	const filters = page.locator('#notification-filters');
 	await filters.getByRole('button', { name: /add filter/i }).click();
-	await filters.locator('[data-fb-label="Unread"]').click();
+	await filters.locator('[data-fb-label="New"]').click();
 	await expect(page).toHaveURL((url) => url.searchParams.get('f') === 'unread:is:true');
 	await filters.getByRole('button', { name: 'Clear all' }).click();
 	await expect(page).toHaveURL((url) => !url.searchParams.has('f'));

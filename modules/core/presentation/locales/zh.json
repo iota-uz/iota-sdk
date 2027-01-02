@@ -526,13 +526,19 @@
     "Rejected": "申请被拒绝",
     "RejectedHint": "未授予访问权限。",
     "Failed": "无法发送申请",
-    "FailedHint": "请检查网络连接后重试。"
+    "FailedHint": "请检查网络连接后重试。",
+    "Reason": "您为什么需要此权限？",
+    "ReasonPlaceholder": "例如：我负责车险理赔，需要打开赔付记录",
+    "ReasonMissing": "请说明您为什么需要此权限。"
   },
   "ErrorPages": {
     "NotFound": {
       "Title": "404",
       "Message": "页面未找到",
-      "Home": "首页"
+      "Home": "首页",
+      "GoBack": "返回",
+      "Eyebrow": "错误 404",
+      "Reason": "它可能已被删除，或链接已过期。"
     },
     "Forbidden": {
       "Title": "403",
@@ -543,10 +549,10 @@
       "Eyebrow": "错误 403",
       "Heading": "您无权访问此页面",
       "FragmentHeading": "您无权访问此部分",
-      "Reason": "您的账户缺少执行此操作所需的权限，因此内容已隐藏。",
-      "RequestTitle": "您可以申请访问权限",
-      "RequestHint": "申请将发送给可以授予此权限的人员，其状态会显示在这里。",
-      "NoRequestHint": "如果工作需要此权限，请联系管理员。"
+      "Reason": "您的账户缺少所需的权限。",
+      "RequestHint": "申请将发送给可以授予此权限的人员。",
+      "NoRequestHint": "如果工作需要此权限，请联系管理员。",
+      "Permission": "权限"
     }
   },
   "Errors": {
@@ -571,7 +577,31 @@
     "ToCSV": "导出到 CSV",
     "ToJSON": "导出到 JSON",
     "ToTXT": "导出到 TXT",
-    "Preparing": "正在准备文件…"
+    "Preparing": "正在准备文件…",
+    "Dialog": {
+      "Format": "文件格式",
+      "Columns": "列",
+      "SelectAll": "全选",
+      "ClearAll": "全部清除",
+      "NoColumns": "请至少选择一列。",
+      "Counting": "正在统计行数…",
+      "RowCount": "文件行数：",
+      "CountFailed": "无法统计行数。",
+      "NoRows": "没有符合当前筛选条件的行。",
+      "Failed": "导出失败，请重试。",
+      "Jobs": "我的导出",
+      "JobsFailed": "无法加载您的导出。",
+      "Back": "返回"
+    },
+    "Jobs": {
+      "Empty": "您还没有导出。",
+      "Pending": "排队中",
+      "Running": "进行中",
+      "Failed": "失败",
+      "Rows": "行数：",
+      "Hint": "您可以离开此页面：文件会出现在“我的导出”中。",
+      "Download": "下载"
+    }
   },
   "Filters": {
     "CreatedAt": {
@@ -1089,6 +1119,12 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "创建部门",
+      "Read": "查看部门",
+      "Update": "更新部门",
+      "Delete": "删除部门"
+    },
     "Extensions": {
       "Read": "查看扩展",
       "Author": "编辑扩展草稿",
@@ -1112,12 +1148,14 @@
       "UpdateBlockStatus": "封禁/解封用户"
     },
     "Role": {
+      "AssignSystem": "分配系统角色",
       "Create": "创建角色",
       "Read": "查看角色",
       "Update": "更新角色",
       "Delete": "删除角色"
     },
     "Group": {
+      "AssignSystem": "分配系统组",
       "Create": "创建组",
       "Read": "查看组",
       "Update": "更新组",
@@ -1202,6 +1240,18 @@
     "session": "会话"
   },
   "Roles": {
+    "Access": {
+      "None": "无",
+      "View": "查看",
+      "Manage": "管理",
+      "Partial": "部分权限",
+      "Composition": "权限明细",
+      "OpensInNewTab": "（在新标签页中打开）",
+      "OpensExternal": "（外部网站，在新标签页中打开）",
+      "Kept": "该角色还拥有本页未列出的权限，保存时将保留：",
+      "OtherSets": "其中部分权限也由以下权限集授予：",
+      "Hidden": "本部分中您无法授予的权限数：{{.Count}}。您自己没有这些权限。"
+    },
     "Meta": {
       "List": {
         "Title": "角色"
@@ -1257,6 +1307,9 @@
   "Save": "保存",
   "Scaffold": {
     "Table": {
+      "ClearSearch": "清除搜索",
+      "Add": "添加",
+      "LoadMoreFailed": "无法加载更多行。",
       "NoDataTitle": "无可用数据",
       "NoDataDescription": "此表没有可用数据。",
       "NothingFound": "未找到任何内容",
@@ -1444,6 +1497,14 @@
   "System": "系统",
   "UpdatedAt": "更新于",
   "Users": {
+		"EditDenial": {
+		"Title": "无法编辑",
+		"Self": "这是您自己的账户，请在个人账户设置中修改。",
+		"System": "这是系统账户，无法修改。",
+		"Unavailable": "您无法管理此用户。",
+		"Missing": "该用户拥有您没有的权限：",
+		"More": "另外 {{.Count}} 项"
+		},
 		"PendingOnboarding": {
 			"Notice": "该用户尚未完成账户设置：设置自己的密码后才能访问。"
 		},
@@ -1935,19 +1996,20 @@
   "Notifications": {
     "Title": "通知",
     "All": "全部",
-    "Unread": "未读",
-    "MarkAllRead": "全部标为已读",
-    "MarkRead": "标为已读",
+    "Unread": "新通知",
     "Empty": "暂无通知",
-    "Open": "打开",
     "Pagination": "分页",
     "Previous": "上一页",
     "Next": "下一页",
     "Intro": "系统通知您的所有内容。",
     "EmptyHint": "有新动态时会显示在这里。",
-    "NewCount": "{{.Count}} 条新通知",
     "ViewAll": "全部通知",
-    "Configure": "设置"
+    "Configure": "设置",
+    "ClearNew": "清除新通知",
+    "MarkedRead": "已标为已读：{{.Count}}",
+    "Undo": "撤销",
+    "EmptyNew": "没有新通知",
+    "EmptyNewHint": "已读通知在“全部”中。"
   },
   "NotificationSettings": {
       "ChannelsIntro": "发送通知的渠道、其连接以及投递队列。",

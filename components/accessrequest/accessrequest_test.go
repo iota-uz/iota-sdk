@@ -93,9 +93,10 @@ func TestActionLockedShowsRequestWithoutProtectedContent(t *testing.T) {
 	assert.Contains(t, html, "Create document")
 	assert.Contains(t, html, "Request access")
 	assert.Contains(t, html, `hx-post="/access-requests"`)
-	assert.Contains(t, html, `name="action" value="Doc.Create"`)
+	assert.Contains(t, html, `&#34;action&#34;:&#34;Doc.Create&#34;`)
 	assert.Contains(t, html, `hx-sync="this:drop"`)
-	assert.Contains(t, html, `name="subject" value="0"`, "the form names the user it was rendered for")
+	assert.Contains(t, html, `&#34;subject&#34;:&#34;0&#34;`, "the request names the user it was rendered for")
+	assert.NotContains(t, html, "<form", "a locked action may stand inside a form")
 }
 
 func TestActionLockedLocalized(t *testing.T) {
@@ -219,7 +220,12 @@ func TestControlStates(t *testing.T) {
 	pending := control(pkgaccess.State{Requestable: true, Status: pkgaccess.StatusPending}, false)
 	assert.Contains(t, pending, `data-access-request-status="pending"`)
 	assert.Contains(t, pending, "Request pending")
-	assert.Regexp(t, `<button[^>]*\sdisabled[\s>][^>]*data-access-request-pending`, pending, "the pending button is natively disabled")
+	assert.Contains(t, pending, "data-access-request-pending")
+	assert.NotContains(t, pending, "<button", "the 403 screen says the request is pending and offers nothing to press")
+	inlinePending := render(t, ctx, accessrequest.Control(accessrequest.ControlProps{
+		Target: createTarget, State: pkgaccess.State{Status: pkgaccess.StatusPending}, Variant: accessrequest.VariantInline,
+	}), nil)
+	assert.Regexp(t, `<button[^>]*\sdisabled[\s>][^>]*data-access-request-pending`, inlinePending, "the pending button is natively disabled")
 	assert.NotContains(t, pending, "<form", "pending offers no second submission")
 	assert.Contains(t, pending, "every 30s")
 
@@ -277,7 +283,7 @@ func TestActionAnyOffersTheRequestableAlternative(t *testing.T) {
 	html := render(t, ctx, accessrequest.Action(props), protected)
 	assertNoLeak(t, html)
 	assert.Contains(t, html, `data-access-locked="Doc.Sign"`)
-	assert.Contains(t, html, `name="action" value="Doc.Sign"`)
+	assert.Contains(t, html, `&#34;action&#34;:&#34;Doc.Sign&#34;`)
 	assert.True(t, accessrequest.Shown(ctx, props))
 	assert.Equal(t, 1, handler.StateCalls(), "one batch for both alternatives, reused by the control")
 
@@ -354,4 +360,24 @@ func TestActionAnyChoiceAfterAFailureMatchesLaterChoices(t *testing.T) {
 	again, _ := accessrequest.Denied(ctx, props)
 	assert.Equal(t, sign, again)
 	assert.Equal(t, calls, handler.StateCalls(), "the host is not asked again in the same request")
+}
+
+// A host that asks for a reason gets it on the request page only: the control
+// of a locked action leads there instead of sending a request at once.
+func TestActionLeadsToTheRequestPageWhenTheHostAsksForAReason(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.NewWithReason()
+	handler.Allow(createTarget)
+	ctx := pkgaccess.WithHandler(testContext(t, "en"), handler)
+	html := render(t, ctx, action(false), protected)
+	assertNoLeak(t, html)
+	assert.Contains(t, html, `href="/access-requests?action=Doc.Create"`)
+	assert.NotContains(t, html, "hx-post")
+
+	page := render(t, ctx, accessrequest.Control(accessrequest.ControlProps{
+		Target: createTarget, State: pkgaccess.State{Requestable: true}, Variant: accessrequest.VariantPage,
+	}), nil)
+	assert.Contains(t, page, `name="reason" form="access-request-Doc.Create"`)
+	assert.Contains(t, page, `<form id="access-request-Doc.Create"`)
+	assert.Contains(t, page, "required")
 }

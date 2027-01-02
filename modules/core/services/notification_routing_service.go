@@ -181,7 +181,7 @@ func (s *NotificationRoutingService) SaveRule(ctx context.Context, rule notifica
 		return serrors.New(serrors.Invalid, "invalid recipient").WithOp(op)
 	}
 	for _, u := range users {
-		if u.TenantID() != tenant || u.IsBlocked() || u.Type() != user.TypeUser || u.Status() != user.StatusActive {
+		if u.TenantID() != tenant || u.IsBlocked() || !u.Type().IsWorker() || u.Status() != user.StatusActive {
 			return serrors.New(serrors.Invalid, "invalid recipient").WithOp(op)
 		}
 	}
@@ -328,7 +328,7 @@ func (u userStates) UserStates(ctx context.Context, ids []uint) ([]notifications
 		if usr.TenantID() != tenant {
 			continue
 		}
-		states = append(states, notifications.UserState{ID: usr.ID(), Active: !usr.IsBlocked() && usr.Type() == user.TypeUser && usr.Status() == user.StatusActive})
+		states = append(states, notifications.UserState{ID: usr.ID(), Active: !usr.IsBlocked() && usr.Type().IsWorker() && usr.Status() == user.StatusActive})
 	}
 	return states, nil
 }
@@ -460,7 +460,7 @@ func (s *NotificationRoutingService) deliverUsers(ctx context.Context, event not
 		return 0, serrors.Wrap(op, err)
 	}
 	for _, u := range users {
-		if seen[u.ID()] || u.TenantID() != tenant || u.IsBlocked() || u.Type() != user.TypeUser || u.Status() != user.StatusActive || (definition.RequiredPermission != nil && !u.Can(definition.RequiredPermission)) {
+		if seen[u.ID()] || u.TenantID() != tenant || u.IsBlocked() || !u.Type().IsWorker() || u.Status() != user.StatusActive || (definition.RequiredPermission != nil && !u.Can(definition.RequiredPermission)) {
 			continue
 		}
 		seen[u.ID()] = true

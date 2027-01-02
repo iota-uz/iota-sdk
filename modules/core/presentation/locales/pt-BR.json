@@ -526,13 +526,19 @@
     "Rejected": "Solicitação recusada",
     "RejectedHint": "O acesso não foi concedido.",
     "Failed": "Não foi possível enviar a solicitação",
-    "FailedHint": "Verifique sua conexão e tente novamente."
+    "FailedHint": "Verifique sua conexão e tente novamente.",
+    "Reason": "Por que você precisa deste acesso?",
+    "ReasonPlaceholder": "Por exemplo: cuido de sinistros de automóveis e preciso abrir o pagamento",
+    "ReasonMissing": "Informe por que você precisa deste acesso."
   },
   "ErrorPages": {
     "NotFound": {
       "Title": "404",
       "Message": "Página não encontrada",
-      "Home": "Início"
+      "Home": "Início",
+      "GoBack": "Voltar",
+      "Eyebrow": "Erro 404",
+      "Reason": "Ela pode ter sido excluída ou o link está desatualizado."
     },
     "Forbidden": {
       "Title": "403",
@@ -543,10 +549,10 @@
       "Eyebrow": "Erro 403",
       "Heading": "Você não tem acesso a esta página",
       "FragmentHeading": "Você não tem acesso a esta seção",
-      "Reason": "Sua conta não tem a permissão necessária para esta ação, por isso o conteúdo está oculto.",
-      "RequestTitle": "Você pode solicitar acesso",
-      "RequestHint": "A solicitação vai para as pessoas que podem conceder esta permissão. O status aparece aqui.",
-      "NoRequestHint": "Se você precisa deste acesso para trabalhar, fale com o administrador."
+      "Reason": "Sua conta não tem a permissão necessária para abri-la.",
+      "RequestHint": "A solicitação vai para as pessoas que podem conceder esta permissão.",
+      "NoRequestHint": "Se você precisa deste acesso para trabalhar, fale com o administrador.",
+      "Permission": "Permissão"
     }
   },
   "Errors": {
@@ -571,7 +577,31 @@
     "ToCSV": "Exportar para CSV",
     "ToJSON": "Exportar para JSON",
     "ToTXT": "Exportar para TXT",
-    "Preparing": "Preparando seu arquivo…"
+    "Preparing": "Preparando seu arquivo…",
+    "Dialog": {
+      "Format": "Formato do arquivo",
+      "Columns": "Colunas",
+      "SelectAll": "Selecionar todas",
+      "ClearAll": "Limpar seleção",
+      "NoColumns": "Escolha ao menos uma coluna.",
+      "Counting": "Contando linhas…",
+      "RowCount": "Linhas no arquivo:",
+      "CountFailed": "Não foi possível contar as linhas.",
+      "NoRows": "Nenhuma linha corresponde aos filtros atuais.",
+      "Failed": "Falha na exportação. Tente novamente.",
+      "Jobs": "Minhas exportações",
+      "JobsFailed": "Não foi possível carregar suas exportações.",
+      "Back": "Voltar"
+    },
+    "Jobs": {
+      "Empty": "Você ainda não tem exportações.",
+      "Pending": "Na fila",
+      "Running": "Em andamento",
+      "Failed": "Falhou",
+      "Rows": "Linhas:",
+      "Hint": "Você pode sair desta página: o arquivo estará em Minhas exportações.",
+      "Download": "Baixar"
+    }
   },
   "Filters": {
     "CreatedAt": {
@@ -1088,6 +1118,12 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "Criar departamentos",
+      "Read": "Visualizar departamentos",
+      "Update": "Atualizar departamentos",
+      "Delete": "Excluir departamentos"
+    },
     "Extensions": {
       "Read": "Ver extensões",
       "Author": "Editar rascunhos de extensões",
@@ -1111,12 +1147,14 @@
       "UpdateBlockStatus": "Bloquear/desbloquear usuários"
     },
     "Role": {
+      "AssignSystem": "Atribuir funções do sistema",
       "Create": "Criar funções",
       "Read": "Visualizar funções",
       "Update": "Atualizar funções",
       "Delete": "Excluir funções"
     },
     "Group": {
+      "AssignSystem": "Atribuir grupos do sistema",
       "Create": "Criar grupos",
       "Read": "Visualizar grupos",
       "Update": "Atualizar grupos",
@@ -1201,6 +1239,18 @@
     "session": "Sessões"
   },
   "Roles": {
+    "Access": {
+      "None": "Nenhum",
+      "View": "Visualizar",
+      "Manage": "Gerenciar",
+      "Partial": "Acesso parcial",
+      "Composition": "Permissões",
+      "OpensInNewTab": "(abre em uma nova guia)",
+      "OpensExternal": "(site externo, abre em uma nova guia)",
+      "Kept": "Esta função também tem permissões que não estão nesta página. Elas serão mantidas ao salvar:",
+      "OtherSets": "Algumas dessas permissões também são concedidas por:",
+      "Hidden": "Permissões desta seção que você não pode conceder: {{.Count}}. Você também não as possui."
+    },
     "Meta": {
       "List": {
         "Title": "Papéis"
@@ -1256,6 +1306,9 @@
   "Save": "Salvar",
   "Scaffold": {
     "Table": {
+      "ClearSearch": "Limpar busca",
+      "Add": "Adicionar",
+      "LoadMoreFailed": "Não foi possível carregar mais linhas.",
       "NoDataTitle": "Nenhum dado disponível",
       "NoDataDescription": "Não há dados disponíveis para esta tabela.",
       "NothingFound": "Nada encontrado",
@@ -1445,6 +1498,14 @@
   "System": "Sistema",
   "UpdatedAt": "Atualizado em",
   "Users": {
+		"EditDenial": {
+		"Title": "Edição indisponível",
+		"Self": "Esta é a sua própria conta. Altere-a nas configurações da sua conta.",
+		"System": "Esta é uma conta do sistema e não pode ser alterada.",
+		"Unavailable": "Você não pode gerenciar este usuário.",
+		"Missing": "Este usuário tem permissões que você não possui:",
+		"More": "mais {{.Count}}"
+		},
 		"PendingOnboarding": {
 			"Notice": "O usuário ainda não concluiu a configuração: o acesso é liberado depois que ele definir a própria senha."
 		},
@@ -1936,19 +1997,20 @@
   "Notifications": {
     "Title": "Notificações",
     "All": "Todas",
-    "Unread": "Não lidas",
-    "MarkAllRead": "Marcar todas como lidas",
-    "MarkRead": "Marcar como lida",
+    "Unread": "Novas",
     "Empty": "Nenhuma notificação",
-    "Open": "Abrir",
     "Pagination": "Paginação",
     "Previous": "Anterior",
     "Next": "Próxima",
     "Intro": "Tudo o que o sistema avisou a você.",
     "EmptyHint": "Quando algo acontecer, você verá aqui.",
-    "NewCount": "{{.Count}} nova(s)",
     "ViewAll": "Todas as notificações",
-    "Configure": "Configurar"
+    "Configure": "Configurar",
+    "ClearNew": "Limpar novas",
+    "MarkedRead": "Marcadas como lidas: {{.Count}}",
+    "Undo": "Desfazer",
+    "EmptyNew": "Nenhuma notificação nova",
+    "EmptyNewHint": "As lidas continuam em “Todas”."
   },
   "NotificationSettings": {
       "ChannelsIntro": "Canais pelos quais as notificações são enviadas, suas conexões e a fila de entrega.",

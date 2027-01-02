@@ -526,13 +526,19 @@
     "Rejected": "So'rov rad etildi",
     "RejectedHint": "Ruxsat berilmadi.",
     "Failed": "So'rovni yuborib bo'lmadi",
-    "FailedHint": "Ulanishni tekshirib, qayta urinib ko'ring."
+    "FailedHint": "Ulanishni tekshirib, qayta urinib ko'ring.",
+    "Reason": "Bu kirish sizga nima uchun kerak?",
+    "ReasonPlaceholder": "Masalan: KASKO da'volarini yuritaman, to'lovni ochishim kerak",
+    "ReasonMissing": "Bu kirish nima uchun kerakligini yozing."
   },
   "ErrorPages": {
     "NotFound": {
       "Title": "404",
       "Message": "Sahifa topilmadi",
-      "Home": "Bosh sahifa"
+      "Home": "Bosh sahifa",
+      "GoBack": "Orqaga",
+      "Eyebrow": "404-xato",
+      "Reason": "U o'chirilgan yoki havola eskirgan bo'lishi mumkin."
     },
     "Forbidden": {
       "Title": "403",
@@ -543,10 +549,10 @@
       "Eyebrow": "403-xato",
       "Heading": "Bu sahifaga ruxsatingiz yo'q",
       "FragmentHeading": "Bu bo'limga ruxsatingiz yo'q",
-      "Reason": "Hisobingizda bu amal uchun zarur huquq yo'q, shuning uchun mazmuni yashirilgan.",
-      "RequestTitle": "Ruxsat so'rashingiz mumkin",
-      "RequestHint": "So'rov bu huquqni bera oladigan xodimlarga yuboriladi. Uning holati shu yerda ko'rinadi.",
-      "NoRequestHint": "Agar ruxsat ishingiz uchun kerak bo'lsa, administratorga murojaat qiling."
+      "Reason": "Hisobingizda buning uchun zarur huquq yo'q.",
+      "RequestHint": "So'rov bu huquqni bera oladigan xodimlarga yuboriladi.",
+      "NoRequestHint": "Agar ruxsat ishingiz uchun kerak bo'lsa, administratorga murojaat qiling.",
+      "Permission": "Huquq"
     }
   },
   "Errors": {
@@ -571,7 +577,31 @@
     "ToCSV": "CSV ga eksport",
     "ToJSON": "JSON ga eksport",
     "ToTXT": "TXT ga eksport",
-    "Preparing": "Fayl tayyorlanmoqda…"
+    "Preparing": "Fayl tayyorlanmoqda…",
+    "Dialog": {
+      "Format": "Fayl formati",
+      "Columns": "Ustunlar",
+      "SelectAll": "Hammasini tanlash",
+      "ClearAll": "Tanlovni bekor qilish",
+      "NoColumns": "Kamida bitta ustunni tanlang.",
+      "Counting": "Qatorlar sanalmoqda…",
+      "RowCount": "Fayldagi qatorlar:",
+      "CountFailed": "Qatorlarni sanab boʻlmadi.",
+      "NoRows": "Joriy filtrlarga mos qator yoʻq.",
+      "Failed": "Faylni eksport qilib boʻlmadi. Qayta urinib koʻring.",
+      "Jobs": "Mening eksportlarim",
+      "JobsFailed": "Eksportlar roʻyxatini yuklab boʻlmadi.",
+      "Back": "Orqaga"
+    },
+    "Jobs": {
+      "Empty": "Hozircha eksportlar yoʻq.",
+      "Pending": "Navbatda",
+      "Running": "Tayyorlanmoqda",
+      "Failed": "Xatolik",
+      "Rows": "Qatorlar:",
+      "Hint": "Sahifani yopish mumkin: fayl «Mening eksportlarim» boʻlimida paydo boʻladi.",
+      "Download": "Yuklab olish"
+    }
   },
   "Filters": {
     "CreatedAt": {
@@ -1085,6 +1115,12 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "Bo'lim yaratish",
+      "Read": "Bo'limlarni ko'rish",
+      "Update": "Bo'limni tahrirlash",
+      "Delete": "Bo'limni o'chirish"
+    },
     "Extensions": {
       "Read": "Kengaytmalarni ko'rish",
       "Author": "Kengaytma qoralamalarini tahrirlash",
@@ -1108,12 +1144,14 @@
       "UpdateBlockStatus": "Foydalanuvchilarni bloklash/blokdan chiqarish"
     },
     "Role": {
+      "AssignSystem": "Tizim rollarini tayinlash",
       "Create": "Rol yaratish",
       "Read": "Rollarni ko'rish",
       "Update": "Rolni tahrirlash",
       "Delete": "Rolni o'chirish"
     },
     "Group": {
+      "AssignSystem": "Tizim guruhlarini tayinlash",
       "Create": "Guruh yaratish",
       "Read": "Guruhlarni ko'rish",
       "Update": "Guruhni tahrirlash",
@@ -1198,6 +1236,18 @@
     "session": "Seanslar"
   },
   "Roles": {
+    "Access": {
+      "None": "Yo‘q",
+      "View": "Ko‘rish",
+      "Manage": "Boshqarish",
+      "Partial": "Qisman ruxsat",
+      "Composition": "Huquqlar tarkibi",
+      "OpensInNewTab": "(yangi oynada ochiladi)",
+      "OpensExternal": "(tashqi sayt, yangi oynada ochiladi)",
+      "Kept": "Bu rolda ushbu sahifada ko‘rsatilmagan huquqlar ham bor. Saqlashda ular o‘zgarmaydi:",
+      "OtherSets": "Bu huquqlarning bir qismini boshqa to‘plamlar ham beradi:",
+      "Hidden": "Bu bo‘limda siz bera olmaydigan huquqlar soni: {{.Count}}. Ular sizning o‘zingizda ham yo‘q."
+    },
     "Meta": {
       "List": {
         "Title": "Rollar"
@@ -1253,6 +1303,9 @@
   "Save": "Saqlash",
   "Scaffold": {
     "Table": {
+      "ClearSearch": "Qidiruvni tozalash",
+      "Add": "Qoʻshish",
+      "LoadMoreFailed": "Keyingi qatorlarni yuklab boʻlmadi.",
       "NoDataTitle": "Ma'lumotlar yo'q",
       "NoDataDescription": "Bu jadvaldagi ma'lumotlar mavjud emas.",
       "NothingFound": "Hech narsa topilmadi",
@@ -1440,6 +1493,14 @@
   "System": "Tizim",
   "UpdatedAt": "Yangilangan sana",
   "Users": {
+		"EditDenial": {
+		"Title": "Tahrirlab bo‘lmaydi",
+		"Self": "Bu sizning hisobingiz. Uni o‘z profilingiz sozlamalarida o‘zgartiring.",
+		"System": "Bu tizim hisobi, uni o‘zgartirib bo‘lmaydi.",
+		"Unavailable": "Siz bu foydalanuvchini boshqara olmaysiz.",
+		"Missing": "Foydalanuvchida sizda yo‘q huquqlar bor:",
+		"More": "yana {{.Count}} ta"
+		},
 		"PendingOnboarding": {
 			"Notice": "Foydalanuvchi hali sozlashni yakunlamagan: o'z parolini o'rnatgandan keyin kirish ochiladi."
 		},
@@ -1931,19 +1992,20 @@
   "Notifications": {
     "Title": "Bildirishnomalar",
     "All": "Barchasi",
-    "Unread": "O‘qilmagan",
-    "MarkAllRead": "Barchasini o‘qilgan deb belgilash",
-    "MarkRead": "O‘qilgan deb belgilash",
+    "Unread": "Yangi",
     "Empty": "Bildirishnomalar yo‘q",
-    "Open": "Ochish",
     "Pagination": "Sahifalar",
     "Previous": "Oldingi",
     "Next": "Keyingi",
     "Intro": "Tizim sizga xabar bergan hamma narsa.",
     "EmptyHint": "Biror narsa yuz bersa, uni shu yerda ko‘rasiz.",
-    "NewCount": "{{.Count}} ta yangi",
     "ViewAll": "Barcha bildirishnomalar",
-    "Configure": "Sozlash"
+    "Configure": "Sozlash",
+    "ClearNew": "Yangilarni tozalash",
+    "MarkedRead": "O‘qilgan deb belgilandi: {{.Count}}",
+    "Undo": "Bekor qilish",
+    "EmptyNew": "Yangi bildirishnomalar yo‘q",
+    "EmptyNewHint": "O‘qilganlari «Barchasi» bo‘limida qoldi."
   },
   "NotificationSettings": {
       "ChannelsIntro": "Bildirishnomalar yuboriladigan kanallar, ularning ulanishlari va yetkazish navbati.",

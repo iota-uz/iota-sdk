@@ -75,6 +75,7 @@ func UserToViewModel(entity user.User) *viewmodels.User {
 		BlockedByUser:        "",
 		CanBeBlocked:         entity.CanBeBlocked(),
 		PendingOnboarding:    entity.IsPendingOnboarding(),
+		EditDenial:           nil, // depends on the viewer, set by the controllers
 	}
 
 	if v := entity.LastAction(); !v.IsZero() {

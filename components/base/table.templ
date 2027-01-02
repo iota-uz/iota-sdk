@@ -164,6 +164,7 @@ func tableCanReorder(props TableProps) bool {
 
 templ tableHeadCell(props TableProps, col *TableColumn, reorderable bool) {
 	<th
+		scope="col"
 		class={
 			"px-4 py-3 font-medium text-left border-r border-subtle last-of-type:border-r-0 border-b-0",
 			templ.KV("cursor-pointer hover:bg-surface-400 transition-colors", col.Sortable),

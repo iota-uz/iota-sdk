@@ -195,6 +195,11 @@ just e2e ci       # Headless CI mode
 cd e2e && npx playwright test tests/module/specific.spec.ts  # Single test
 ```
 
+## Pull request screenshots
+
+- Attach images only with `gh pr create|edit|comment --attach './shot.png#Description'`.
+- Never create a branch, release or commit to host pull request images.
+
 ## Code Style Guidelines
 - Use `go fmt` for formatting. Do not indent code manually.
 - Use Go v1.24.10 and follow standard Go idioms

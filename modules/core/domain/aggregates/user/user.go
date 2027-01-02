@@ -3,6 +3,7 @@ package user
 
 import (
 	"database/sql"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,7 +27,22 @@ const (
 	TypeSystem     Type = "system"
 	TypeUser       Type = "user"
 	TypeSuperAdmin Type = "superadmin"
+	// TypeStaff is an employee of a host that keeps employees and clients
+	// apart; TypeUser is then an account not classified yet. The host widens
+	// users_type_check in its own migration before it stores this type.
+	TypeStaff Type = "staff"
 )
+
+// WorkerTypes are the types of the people who work in the system: they receive
+// notifications and live updates and may own automations.
+func WorkerTypes() []Type {
+	return []Type{TypeUser, TypeStaff}
+}
+
+// IsWorker reports whether t is one of WorkerTypes.
+func (t Type) IsWorker() bool {
+	return slices.Contains(WorkerTypes(), t)
+}
 
 // --- Option setters ---
 
