@@ -86,7 +86,7 @@ v0.57.0 Down overwrites all `NULL` lifetimes, including clients that already
 inherited their settings. If it already ran, reconcile against a backup or
 authoritative history before attempting to restore inherited settings.
 
-### Upgrade to enforced access token revocation
+### Upgrade to access token records
 
 `changes-1798887900-oidc-access-tokens.sql` creates `oidc.access_tokens`. Apply
 it **before** the new version starts; applications that copy SDK migrations into
@@ -94,8 +94,11 @@ their own directory copy this file too. With OIDC enabled and the table missing,
 the application does not start and names the migration in the error; issuing,
 checking and revoking tokens fail as well.
 
+The `mcp` module needs the table even when OIDC is disabled: without it,
+revoking an MCP connection fails with the same error and changes nothing.
+
 - No client change is needed. Claims, audiences, scopes and lifetimes of access
-  tokens are unchanged; `jti` is now a short random ID.
+  tokens are unchanged.
 - Access tokens issued before the upgrade stay valid until they expire and can
   be revoked one by one. Events that revoke all tokens of a user or client do
   not reach them, because they were not recorded at issue. This ends one access
@@ -105,9 +108,9 @@ checking and revoking tokens fail as well.
   Down migration only after the old version runs everywhere.
 - Resource servers that validate tokens by JWKS, including `mcpgateway`, must
   [add the revocation check](/oidc/configuration#resource-servers).
-- The ID token is no longer accepted in place of an access token.
+- An ID token is not accepted in place of an access token.
 
-The older `oidc.revoked_access_tokens` table was never used and is left as is.
+The `oidc.revoked_access_tokens` table is not used and is left as is.
 
 ## Step 2: Configure Environment Variables
 

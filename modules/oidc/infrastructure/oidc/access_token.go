@@ -35,7 +35,7 @@ func (s *Storage) CheckAccessToken(ctx context.Context, tokenID string) error {
 
 	record, err := s.accessTokenRepo.GetByJTIHash(s.withDB(ctx), hashTokenID(tokenID))
 	if serrors.HasCode(err, serrors.NotFound) {
-		if _, legacy := parseLegacyTokenID(tokenID); legacy {
+		if _, ok := parseUnrecordedTokenID(tokenID); ok {
 			return nil
 		}
 		return serrors.NewUnauthenticated("access token is not recognized").WithOp(op)
@@ -102,11 +102,10 @@ func newAccessToken(userID uint, clientID string, lifetime time.Duration) (strin
 	}
 }
 
-// parseLegacyTokenID recognizes the jti of access tokens issued before token
-// IDs were random: a JWT with the same subject, client and expiry. Such tokens
-// have no record until they are revoked. tokenID must come from a verified
-// token.
-func parseLegacyTokenID(tokenID string) (token.AccessToken, bool) {
+// parseUnrecordedTokenID recognizes access tokens issued before the upgrade
+// that introduced records. They are accepted until they expire or are revoked.
+// tokenID must come from a verified token.
+func parseUnrecordedTokenID(tokenID string) (token.AccessToken, bool) {
 	if strings.Count(tokenID, ".") != 2 {
 		return token.AccessToken{}, false
 	}
@@ -154,7 +153,7 @@ func (s *Storage) RevokeToken(ctx context.Context, tokenOrTokenID string, userID
 	if !serrors.HasCode(err, serrors.NotFound) {
 		return revocationFailed(ctx, err)
 	}
-	if record, legacy := parseLegacyTokenID(tokenOrTokenID); legacy {
+	if record, ok := parseUnrecordedTokenID(tokenOrTokenID); ok {
 		return s.revokeAccessToken(ctx, record, clientID)
 	}
 
@@ -217,7 +216,8 @@ func (s *Storage) revokeAccessToken(ctx context.Context, record token.AccessToke
 }
 
 // revokeRefreshToken also revokes the access tokens of the same user and
-// client (RFC 7009 2.1).
+// client (RFC 7009 2.1). id was read before the lock, so the token may have
+// been rotated since; Delete covers its replacements.
 func (s *Storage) revokeRefreshToken(ctx context.Context, id uuid.UUID, userID int, clientID string) *oidc.Error {
 	err := s.inTx(ctx, func(ctx context.Context) error {
 		if err := s.tokenRepo.LockGrant(ctx, userID, clientID); err != nil {

@@ -381,10 +381,31 @@ func (s *Storage) CreateAccessToken(ctx context.Context, req op.TokenRequest) (s
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	if err := s.accessTokenRepo.Create(s.withDB(ctx), record); err != nil {
+	if err := s.inTx(s.withDB(ctx), func(ctx context.Context) error {
+		return s.storeAccessToken(ctx, req, record)
+	}); err != nil {
 		return "", time.Time{}, serrors.Wrap(operation, err)
 	}
 	return tokenID, record.ExpiresAt, nil
+}
+
+// storeAccessToken locks the grant and records the token; ctx must carry a
+// transaction. A revocation running at the same moment either sees the record
+// or has finished, and then it has removed the authorization request.
+func (s *Storage) storeAccessToken(ctx context.Context, req op.TokenRequest, record token.AccessToken) error {
+	if err := s.tokenRepo.LockGrant(ctx, record.UserID, record.ClientID); err != nil {
+		return err
+	}
+	if authReq, ok := req.(*oidcAuthRequest); ok {
+		_, err := s.authRequestRepo.GetByID(ctx, authReq.authRequest.ID())
+		if serrors.HasCode(err, serrors.NotFound) {
+			return oidc.ErrInvalidGrant().WithDescription("the authorization was revoked").WithParent(err)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return s.accessTokenRepo.Create(ctx, record)
 }
 
 func (s *Storage) prepareAccessToken(ctx context.Context, req op.TokenRequest, lifetime time.Duration) (string, token.AccessToken, error) {
@@ -531,13 +552,10 @@ func (s *Storage) CreateAccessAndRefreshTokens(
 	// consumed token stays with a link to its replacement, so a later reuse
 	// revokes the chain (TokenRequestByRefreshToken).
 	if err := s.inTx(s.withDB(ctx), func(ctx context.Context) error {
-		// Rotation and reuse revocation of one grant never interleave: a
-		// revoke that started first sees this replacement only after it
-		// commits, which the lock guarantees by making the revoke wait.
-		if err := s.tokenRepo.LockGrant(ctx, int(userID), clientID); err != nil {
-			return err
-		}
-		if err := s.accessTokenRepo.Create(ctx, accessToken); err != nil {
+		// Rotation and revocation of one grant never interleave: a revoke
+		// that started first sees this replacement only after it commits,
+		// which the lock taken here guarantees by making the revoke wait.
+		if err := s.storeAccessToken(ctx, req, accessToken); err != nil {
 			return err
 		}
 		if err := s.tokenRepo.Create(ctx, domainToken); err != nil {
@@ -603,8 +621,8 @@ func (s *Storage) TokenRequestByRefreshToken(ctx context.Context, refreshToken s
 		// before refusing.
 		if serrors.CodeOf(err) == serrors.NotFound {
 			if revokeErr := s.inTx(ctx, func(ctx context.Context) error {
-				reused, err := s.tokenRepo.RevokeReused(ctx, tokenHash)
-				if err != nil || !reused {
+				revoked, err := s.tokenRepo.RevokeReused(ctx, tokenHash)
+				if err != nil || !revoked {
 					return err
 				}
 				return s.accessTokenRepo.RevokeByRefreshTokenHash(ctx, tokenHash)

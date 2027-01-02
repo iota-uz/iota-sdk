@@ -32,6 +32,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/oidc/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/oidc/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/oidc/services"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/oidcconfig"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
@@ -119,10 +120,10 @@ func (p *provider) post(path, clientID string, pairs ...string) *httptest.Respon
 	return recorder
 }
 
-// signIn runs the authorization code grant.
-func (p *provider) signIn(clientID string) issuedTokens {
+// authorize completes a login and returns the parameters that redeem its code.
+func (p *provider) authorize(clientID string, scopes ...string) []string {
 	p.t.Helper()
-	request := authrequest.New(clientID, testCallback, tokenScopes, "code").
+	request := authrequest.New(clientID, testCallback, scopes, "code").
 		CompleteAuthentication(int(p.userID), p.env.TenantID())
 	require.NoError(p.t, persistence.NewAuthRequestRepository().Create(p.ctx, request))
 	recorder := httptest.NewRecorder()
@@ -131,8 +132,14 @@ func (p *provider) signIn(clientID string) issuedTokens {
 	require.Equal(p.t, http.StatusFound, recorder.Code, recorder.Body.String())
 	location, err := url.Parse(recorder.Header().Get("Location"))
 	require.NoError(p.t, err)
-	return p.token(clientID, "grant_type", "authorization_code",
-		"code", location.Query().Get("code"), "redirect_uri", testCallback, "resource", testResource)
+	return []string{"grant_type", "authorization_code",
+		"code", location.Query().Get("code"), "redirect_uri", testCallback, "resource", testResource}
+}
+
+// signIn runs the authorization code grant.
+func (p *provider) signIn(clientID string) issuedTokens {
+	p.t.Helper()
+	return p.token(clientID, p.authorize(clientID, tokenScopes...)...)
 }
 
 func (p *provider) refresh(clientID, refreshToken string) issuedTokens {
@@ -215,9 +222,9 @@ func (p *provider) sign(claims jwt.MapClaims) string {
 	return raw
 }
 
-// legacyToken is what releases before random token IDs issued: the jti is a
-// JWT itself.
-func (p *provider) legacyToken(clientID string, lifetime time.Duration) string {
+// unrecordedToken is an access token issued before the upgrade that introduced
+// records.
+func (p *provider) unrecordedToken(clientID string, lifetime time.Duration) string {
 	now := time.Now()
 	claims := func() jwt.MapClaims {
 		return jwt.MapClaims{
@@ -231,7 +238,7 @@ func (p *provider) legacyToken(clientID string, lifetime time.Duration) string {
 }
 
 // Falsely green if the claims were read from a storage method instead of the
-// token the client receives. Passes unchanged on releases without random IDs.
+// token the client receives.
 func TestTokenEndpoint_AccessTokenClaims(t *testing.T) {
 	t.Parallel()
 	p := newProvider(t, "client-a")
@@ -257,8 +264,7 @@ func TestTokenEndpoint_AccessTokenClaims(t *testing.T) {
 	}
 }
 
-// Falsely green if the jti is unique but not a plain random ID, for example a
-// token of its own.
+// Falsely green if the jti is unique but not a random UUID.
 func TestTokenEndpoint_JTIIsRandomID(t *testing.T) {
 	t.Parallel()
 	p := newProvider(t, "client-a")
@@ -314,7 +320,7 @@ func TestRevokeEndpoint_ExpiredAndUnknownTokensSucceed(t *testing.T) {
 	p := newProvider(t, "client-a")
 	opaque, err := op.NewAESCrypto([32]byte{}).Encrypt("junk:1")
 	require.NoError(t, err)
-	for _, token := range []string{p.legacyToken("client-a", -time.Minute), "unknown", "a.b.c", opaque} {
+	for _, token := range []string{p.unrecordedToken("client-a", -time.Minute), "unknown", "a.b.c", opaque} {
 		for _, hint := range []string{"", "access_token"} {
 			recorder := p.revoke("client-a", token, hint)
 			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
@@ -345,10 +351,10 @@ func TestRevokeEndpoint_RefreshToken(t *testing.T) {
 	}
 }
 
-func TestLegacyAccessToken_AcceptedUntilRevoked(t *testing.T) {
+func TestUnrecordedAccessToken_AcceptedUntilRevoked(t *testing.T) {
 	t.Parallel()
 	p := newProvider(t, "client-a", "client-b")
-	revoked, kept := p.legacyToken("client-a", 10*time.Minute), p.legacyToken("client-a", 11*time.Minute)
+	revoked, kept := p.unrecordedToken("client-a", 10*time.Minute), p.unrecordedToken("client-a", 11*time.Minute)
 	p.requireAccepted(revoked)
 
 	require.Equal(t, http.StatusBadRequest, p.revoke("client-b", revoked, "").Code)
@@ -399,6 +405,12 @@ func TestRefreshTokenReuse_RevokesAccessTokensOfTheGrant(t *testing.T) {
 	p.requireAccepted(other.Access)
 }
 
+func (p *provider) changePassword() {
+	services.NewTokenRevocationHandler(p.env.Pool, persistence.NewTokenRepository(), logrus.New()).
+		WithAccessTokens(persistence.NewAccessTokenRepository()).
+		OnPasswordUpdated(&user.UpdatedPasswordEvent{UserID: p.userID})
+}
+
 func TestPasswordChange_RevokesAccessTokens(t *testing.T) {
 	t.Parallel()
 	p := newProvider(t, "client-a", "client-b")
@@ -406,9 +418,7 @@ func TestPasswordChange_RevokesAccessTokens(t *testing.T) {
 	p.env.CommitTx(t)
 	p.ctx = context.WithValue(p.ctx, constants.TxKey, nil)
 
-	services.NewTokenRevocationHandler(p.env.Pool, persistence.NewTokenRepository(), logrus.New()).
-		WithAccessTokens(persistence.NewAccessTokenRepository()).
-		OnPasswordUpdated(&user.UpdatedPasswordEvent{UserID: p.userID})
+	p.changePassword()
 
 	p.requireRefused(a.Access)
 	p.requireRefused(b.Access)
@@ -440,7 +450,7 @@ func TestCheckAccessToken_UsesTheStoragePool(t *testing.T) {
 func TestMissingAccessTokenTable_IsAnError(t *testing.T) {
 	t.Parallel()
 	p := newProvider(t, "client-a")
-	issued, legacy := p.signIn("client-a"), p.legacyToken("client-a", time.Hour)
+	issued, unrecorded := p.signIn("client-a"), p.unrecordedToken("client-a", time.Hour)
 	p.env.CommitTx(t)
 	p.ctx = context.WithValue(p.ctx, constants.TxKey, nil)
 	require.NoError(t, p.storage.CheckAccessTokenStore(p.ctx))
@@ -448,7 +458,7 @@ func TestMissingAccessTokenTable_IsAnError(t *testing.T) {
 	require.NoError(t, err)
 
 	require.ErrorContains(t, p.storage.CheckAccessTokenStore(p.ctx), "apply the SDK migration")
-	for _, access := range []string{issued.Access, legacy} {
+	for _, access := range []string{issued.Access, unrecorded} {
 		p.requireRefused(access)
 		for _, hint := range []string{"", "access_token"} {
 			recorder := p.revoke("client-a", access, hint)
@@ -460,4 +470,191 @@ func TestMissingAccessTokenTable_IsAnError(t *testing.T) {
 	require.NotEqual(t, http.StatusOK, recorder.Code)
 	_, err = p.storage.TokenRequestByRefreshToken(p.ctx, issued.Refresh)
 	require.NoError(t, err, "the presented refresh token is not consumed")
+}
+
+// Falsely green if the first replay ends the chain but later replays keep
+// revoking: the user signed in again in between.
+func TestRefreshTokenReuse_DeadChainLeavesNewSignInAlone(t *testing.T) {
+	t.Parallel()
+	for name, endChain := range map[string]func(p *provider, rotated string){
+		"revoked": func(p *provider, rotated string) {
+			p.replay("client-a", rotated)
+		},
+		"expired": func(p *provider, _ string) {
+			_, err := p.env.Tx.Exec(p.ctx, `UPDATE oidc.refresh_tokens SET expires_at = NOW() - INTERVAL '1 minute'`)
+			require.NoError(p.t, err)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newProvider(t, "client-a")
+			first := p.signIn("client-a")
+			p.refresh("client-a", first.Refresh)
+			endChain(p, first.Refresh)
+
+			again := p.signIn("client-a")
+			p.replay("client-a", first.Refresh)
+			p.requireAccepted(again.Access)
+			p.refresh("client-a", again.Refresh)
+		})
+	}
+}
+
+// replay presents a refresh token that must not be accepted.
+func (p *provider) replay(clientID, refreshToken string) {
+	p.t.Helper()
+	recorder := p.post("/oidc/oauth/token", clientID, "grant_type", "refresh_token", "refresh_token", refreshToken)
+	require.NotEqual(p.t, http.StatusOK, recorder.Code)
+}
+
+// inFlight runs change in a transaction of its own and starts blocked while
+// that transaction is open. Once blocked provably waits for it, it runs
+// beforeCommit in the transaction and commits.
+func (p *provider) inFlight(change, blocked func(), beforeCommit ...func(ctx context.Context)) {
+	p.t.Helper()
+	detached := context.WithValue(p.ctx, constants.TxKey, nil)
+	tx, err := p.env.Pool.Begin(detached)
+	require.NoError(p.t, err)
+	defer func() { _ = tx.Rollback(detached) }()
+	inTx := composables.WithTx(detached, tx)
+	p.ctx = inTx
+	change()
+	p.ctx = detached
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		blocked()
+	}()
+	require.Eventually(p.t, func() bool {
+		var waiting bool
+		err := p.env.Pool.QueryRow(detached, `
+			SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+				AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))`).Scan(&waiting)
+		return err == nil && waiting
+	}, 10*time.Second, 20*time.Millisecond, "the concurrent operation did not wait")
+	for _, run := range beforeCommit {
+		run(inTx)
+	}
+	require.NoError(p.t, tx.Commit(detached))
+	<-done
+}
+
+// Falsely green if the revocation started only after the tokens were committed.
+func TestRevocation_CoversTokensBeingIssued(t *testing.T) {
+	t.Parallel()
+	revocations := map[string]func(p *provider) error{
+		"password change": func(p *provider) error {
+			p.changePassword()
+			return nil
+		},
+		"mcp connection": func(p *provider) error {
+			return mcpservices.NewPostgresConnectionStore(p.env.Pool).
+				RevokeClient(p.ctx, p.env.TenantID(), p.userID, "client-a", time.Now())
+		},
+	}
+	// Each returns the parameters of a token request.
+	grants := map[string]func(p *provider) []string{
+		"code": func(p *provider) []string { return p.authorize("client-a", tokenScopes...) },
+		"code without refresh token": func(p *provider) []string {
+			return p.authorize("client-a", "openid")
+		},
+		"refresh": func(p *provider) []string {
+			return []string{"grant_type", "refresh_token", "refresh_token", p.signIn("client-a").Refresh}
+		},
+	}
+	for revocation, revoke := range revocations {
+		for grant, prepare := range grants {
+			t.Run(revocation+"/"+grant, func(t *testing.T) {
+				t.Parallel()
+				p := newProvider(t, "client-a")
+				request := prepare(p)
+				p.env.CommitTx(t)
+
+				var issued issuedTokens
+				var revokeErr error
+				p.inFlight(func() {
+					recorder := p.post("/oidc/oauth/token", "client-a", request...)
+					require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+					require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &issued))
+				}, func() { revokeErr = revoke(p) })
+				require.NoError(t, revokeErr)
+				p.requireRefused(issued.Access)
+				if issued.Refresh != "" {
+					p.replay("client-a", issued.Refresh)
+				}
+			})
+		}
+	}
+}
+
+// The other order: the grant was given under the old password, so a token
+// request that waited for the change gets nothing. Falsely green if the change
+// removes the code before the request has redeemed it, hence the two deletes:
+// the first takes the lock, the second runs once the request waits for it.
+func TestPasswordChange_RefusesGrantsGivenBefore(t *testing.T) {
+	t.Parallel()
+	for name, scopes := range map[string][]string{"with refresh token": tokenScopes, "without refresh token": {"openid"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newProvider(t, "client-a")
+			p.env.CommitTx(t)
+			change := func(ctx context.Context) {
+				require.NoError(t, persistence.NewTokenRepository().DeleteByUserID(ctx, int(p.userID)))
+			}
+
+			var waiting, later []string
+			var recorder *httptest.ResponseRecorder
+			p.inFlight(func() {
+				change(p.ctx)
+				p.ctx = context.WithValue(p.ctx, constants.TxKey, nil)
+				waiting, later = p.authorize("client-a", scopes...), p.authorize("client-a", scopes...)
+			}, func() { recorder = p.post("/oidc/oauth/token", "client-a", waiting...) }, change)
+			require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+			require.Contains(t, recorder.Body.String(), "invalid_grant")
+			require.NotEqual(t, http.StatusOK, p.post("/oidc/oauth/token", "client-a", later...).Code)
+			p.signIn("client-a")
+		})
+	}
+}
+
+// Falsely green if the rotation committed before the revocation looked the
+// presented token up.
+func TestRevokeEndpoint_RefreshTokenRotatedMeanwhile(t *testing.T) {
+	t.Parallel()
+	p := newProvider(t, "client-a")
+	first := p.signIn("client-a")
+	p.env.CommitTx(t)
+
+	var second issuedTokens
+	var recorder *httptest.ResponseRecorder
+	p.inFlight(func() { second = p.refresh("client-a", first.Refresh) },
+		func() { recorder = p.revoke("client-a", first.Refresh, "refresh_token") })
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	p.requireRefused(second.Access)
+	p.replay("client-a", second.Refresh)
+}
+
+// Falsely green if the failure comes after part of the revocation was stored.
+func TestMCPConnectionRevocation_MissingAccessTokenTableChangesNothing(t *testing.T) {
+	t.Parallel()
+	p := newProvider(t, "client-a")
+	issued := p.signIn("client-a")
+	p.env.CommitTx(t)
+	p.ctx = context.WithValue(p.ctx, constants.TxKey, nil)
+	store := mcpservices.NewPostgresConnectionStore(p.env.Pool)
+	revoke := func() error { return store.RevokeClient(p.ctx, p.env.TenantID(), p.userID, "client-a", time.Now()) }
+	_, err := p.env.Pool.Exec(p.ctx, `DROP TABLE oidc.access_tokens`)
+	require.NoError(t, err)
+
+	require.ErrorContains(t, revoke(), "apply the SDK migration")
+	_, err = p.storage.TokenRequestByRefreshToken(p.ctx, issued.Refresh)
+	require.NoError(t, err)
+	_, err = store.Get(p.ctx, p.env.TenantID(), p.userID, "client-a")
+	require.ErrorIs(t, err, mcpservices.ErrConnectionNotFound)
+
+	// Without the oidc schema there are no tokens to revoke.
+	_, err = p.env.Pool.Exec(p.ctx, `DROP SCHEMA oidc CASCADE`)
+	require.NoError(t, err)
+	require.NoError(t, revoke())
 }

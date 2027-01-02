@@ -38,19 +38,23 @@ const (
 		ON CONFLICT (jti_hash) DO UPDATE
 		SET revoked_at = COALESCE(oidc.access_tokens.revoked_at, EXCLUDED.revoked_at)`
 
+	// Bulk revocations skip rows the purge above may be deleting, and keep a
+	// margin for the same clock skew.
 	revokeAccessTokensByUserQuery = `
 		UPDATE oidc.access_tokens SET revoked_at = NOW()
-		WHERE user_id = $1 AND revoked_at IS NULL`
+		WHERE user_id = $1 AND revoked_at IS NULL
+			AND expires_at > NOW() - INTERVAL '30 minutes'`
 
 	revokeAccessTokensByUserAndClientQuery = `
 		UPDATE oidc.access_tokens SET revoked_at = NOW()
-		WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL`
+		WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL
+			AND expires_at > NOW() - INTERVAL '30 minutes'`
 
 	revokeAccessTokensByRefreshTokenQuery = `
 		UPDATE oidc.access_tokens a SET revoked_at = NOW()
 		FROM oidc.refresh_tokens r
 		WHERE r.token_hash = $1 AND a.user_id = r.user_id AND a.client_id = r.client_id
-			AND a.revoked_at IS NULL`
+			AND a.revoked_at IS NULL AND a.expires_at > NOW() - INTERVAL '30 minutes'`
 
 	undefinedTable = "42P01"
 )

@@ -8,4 +8,4 @@
 -- - oidc_refresh_tokens
 -- - oidc_signing_keys
 -- - oidc_access_tokens
--- - oidc_revoked_access_tokens (unused, superseded by oidc_access_tokens)
+-- - oidc_revoked_access_tokens (unused)

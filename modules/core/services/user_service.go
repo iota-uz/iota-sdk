@@ -337,10 +337,12 @@ func (s *UserService) ChangePassword(ctx context.Context, currentPassword, newPa
 
 	updatedEvent := user.NewUpdatedEvent(composables.WithoutTx(ctx), updated)
 	updatedEvent.Result = updated
-	if err := composables.AfterCommit(ctx, func() { s.publisher.Publish(updatedEvent) }); err != nil {
-		return err
-	}
-	return nil
+	return composables.AfterCommit(ctx, func() {
+		s.publisher.Publish(updatedEvent)
+		for _, e := range updated.Events() {
+			s.publisher.Publish(e)
+		}
+	})
 }
 
 // performUpdate executes the common update logic for both Update and UpdateSelf

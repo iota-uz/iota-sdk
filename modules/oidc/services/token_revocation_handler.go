@@ -12,7 +12,7 @@ import (
 )
 
 // TokenRevocationHandler revokes a user's refresh and access tokens when the
-// password is replaced, so a reset also ends access granted to OIDC clients.
+// password is replaced, so access granted to OIDC clients ends with it.
 type TokenRevocationHandler struct {
 	pool            *pgxpool.Pool
 	tokenRepo       token.Repository
@@ -33,15 +33,19 @@ func (h *TokenRevocationHandler) WithAccessTokens(repo token.AccessTokenReposito
 
 func (h *TokenRevocationHandler) OnPasswordUpdated(event *user.UpdatedPasswordEvent) {
 	ctx := composables.WithPool(context.Background(), h.pool)
-	h.report(event, "refresh", h.tokenRepo.DeleteByUserID(ctx, int(event.UserID)))
-	if h.accessTokenRepo != nil {
-		h.report(event, "access", h.accessTokenRepo.RevokeByUserID(ctx, int(event.UserID)))
-	}
-}
-
-func (h *TokenRevocationHandler) report(event *user.UpdatedPasswordEvent, kind string, err error) {
+	// One transaction: DeleteByUserID keeps tokens from being issued to the
+	// user until the access tokens are revoked as well.
+	err := composables.InTx(ctx, func(ctx context.Context) error {
+		if err := h.tokenRepo.DeleteByUserID(ctx, int(event.UserID)); err != nil {
+			return err
+		}
+		if h.accessTokenRepo == nil {
+			return nil
+		}
+		return h.accessTokenRepo.RevokeByUserID(ctx, int(event.UserID))
+	})
 	if err != nil && h.logger != nil {
 		h.logger.WithError(err).WithField("user_id", event.UserID).
-			Errorf("failed to revoke %s tokens after password change", kind)
+			Error("failed to revoke tokens after password change")
 	}
 }

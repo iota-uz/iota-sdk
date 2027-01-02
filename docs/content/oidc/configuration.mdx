@@ -136,7 +136,7 @@ revoked, and a token without a row is not accepted as an access token.
 | `/oidc/end_session` | the user's tokens for that client |
 | Reuse of a rotated refresh token | the user's tokens for that client |
 | MCP connection revoked in `/mcp-ui` | the user's tokens for that client |
-| Password change | all of the user's tokens |
+| Password change, by the user or an administrator | all of the user's tokens |
 
 "The user's tokens for that client" includes other devices signed in through
 the same client. Their refresh tokens stay valid, so they obtain a new access
@@ -171,9 +171,21 @@ state cannot be read.
 
 Code that builds its own provider on `Storage` passes
 `op.WithAccessTokenKeySet(storage.AccessTokenKeySet())` to apply the same check
-to every endpoint that accepts an access token, token exchange included. Code
-that revokes access by deleting `oidc.refresh_tokens` rows directly should also
-call `AccessTokenRepository.RevokeByUserAndClient` or `RevokeByUserID`.
+to every endpoint that accepts an access token, token exchange included.
+
+### Revoking from application code
+
+An application that revokes access itself does it in one transaction and takes
+the lock first, so that a token being issued at the same moment is revoked too:
+
+- One user and client: `token.Repository.LockGrant`, then
+  `DeleteByUserAndClient`, then `AccessTokenRepository.RevokeByUserAndClient`.
+- All clients of a user: `token.Repository.DeleteByUserID`, which takes the
+  lock itself and also removes pending authorization codes, then
+  `AccessTokenRepository.RevokeByUserID`.
+
+Deleting `oidc.refresh_tokens` rows with SQL alone does not revoke access
+tokens.
 
 ## Multi-Tenant Considerations
 

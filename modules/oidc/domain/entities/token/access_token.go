@@ -30,6 +30,10 @@ type AccessTokenRepository interface {
 	// revoking it again keeps the first revocation time.
 	Revoke(ctx context.Context, t AccessToken) error
 
+	// The bulk revocations below may skip tokens that have already expired. To
+	// cover a token being issued at the same moment, call them in one
+	// transaction after Repository.DeleteByUserID or Repository.LockGrant.
+
 	// RevokeByUserID revokes every access token of a user.
 	RevokeByUserID(ctx context.Context, userID int) error
 

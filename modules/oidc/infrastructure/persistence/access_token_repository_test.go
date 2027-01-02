@@ -87,3 +87,34 @@ func TestAccessTokenRepository_CreatePurgesExpiredInBatches(t *testing.T) {
 		require.NoError(t, err, hash)
 	}
 }
+
+// Falsely green if expired rows are skipped up to the purge boundary only:
+// verifiers that allow clock skew still accept a token that just expired.
+func TestAccessTokenRepository_BulkRevocationsSkipRowsBeingPurged(t *testing.T) {
+	t.Parallel()
+	env := setupTest(t)
+	tenantID := setupTokenFixtures(t, env)
+	repo := persistence.NewAccessTokenRepository()
+	require.NoError(t, persistence.NewTokenRepository().Create(env.Ctx, token.New(
+		"refresh", "client-1", 9, tenantID, []string{"openid"}, time.Now(), time.Hour)))
+
+	for name, revoke := range map[string]func() error{
+		"user":          func() error { return repo.RevokeByUserID(env.Ctx, 9) },
+		"client":        func() error { return repo.RevokeByUserAndClient(env.Ctx, 9, "client-1") },
+		"refresh token": func() error { return repo.RevokeByRefreshTokenHash(env.Ctx, "refresh") },
+	} {
+		_, err := env.Tx.Exec(env.Ctx, `DELETE FROM oidc.access_tokens`)
+		require.NoError(t, err)
+		_, err = env.Tx.Exec(env.Ctx, `
+			INSERT INTO oidc.access_tokens (jti_hash, user_id, client_id, expires_at) VALUES
+				('purgeable', 9, 'client-1', NOW() - INTERVAL '61 minutes'),
+				('just-expired', 9, 'client-1', NOW() - INTERVAL '5 minutes')`)
+		require.NoError(t, err)
+		require.NoError(t, revoke(), name)
+		for hash, revoked := range map[string]bool{"purgeable": false, "just-expired": true} {
+			stored, err := repo.GetByJTIHash(env.Ctx, hash)
+			require.NoError(t, err)
+			require.Equal(t, revoked, stored.RevokedAt != nil, name+" "+hash)
+		}
+	}
+}
