@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -51,6 +52,12 @@ const (
 )
 
 var messageEvent = native.Event[message](evMessage, native.EventSpec{Subject: "acme.client", Sensitive: map[string][]string{"secret": {permSec}}})
+
+type signed struct {
+	Kind string `json:"kind"`
+}
+
+var signedEvent = native.Event[signed]("acme.signed.v1", native.EventSpec{Subject: "acme.client", CatalogNames: map[string]string{"kind": "act_kind"}})
 
 type nativeEvents []native.EventDefinition
 
@@ -162,7 +169,7 @@ func newEnvWith(t *testing.T, extra func(e *env, reg catalog.Registry, cfg *back
 	reg := catalog.NewRegistry(e.store)
 	e.dir = connectors.NewDirectory(reg)
 	require.NoError(t, reg.RegisterTriggers(engine.Triggers()))
-	require.NoError(t, reg.RegisterTriggers(catalog.FromNativeEvents(nativeEvents{messageEvent})))
+	require.NoError(t, reg.RegisterTriggers(catalog.FromNativeEvents(nativeEvents{messageEvent, signedEvent})))
 	for _, spec := range append(graph.BuiltinNodes(nil, []string{evMessage}), graph.FlowNodes(nil)...) {
 		require.NoError(t, reg.RegisterNode(specNode{spec}))
 	}
@@ -249,6 +256,30 @@ func outcome(c backtest.ClassifierMetrics, o string) backtest.OutcomeMetrics {
 		}
 	}
 	return backtest.OutcomeMetrics{}
+}
+
+// A payload field called kind is imported under its catalog name.
+func TestJournalImportsPayloadKindUnderItsCatalogName(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a := e.human()
+	am, _, err := e.rt.Service().Create(ctx, a, engine.CreateInput{Graph: json.RawMessage(`{"name": "Signed",
+	 "triggers": [{"id": "s", "event": "acme.signed.v1", "filter": "event.act_kind == 'final'"}],
+	 "nodes": [{"id": "fin", "type": "end", "params": {}}], "edges": [{"from": {"node": "s", "outcome": "fired"}, "to": "fin"}]}`)})
+	require.NoError(t, err)
+	require.NoError(t, pgx.BeginFunc(ctx, e.db, func(tx pgx.Tx) error {
+		_, err := events.Publish(ctx, tx, spi.Scope{Subject: spi.Subject{TenantID: e.tenant}}, signedEvent, &spi.ObjectRef{Entity: "acme.client", Key: "c-1"}, signed{Kind: "final"})
+		return err
+	}))
+	ds, err := e.svc.CreateDataset(ctx, a, backtest.CreateDatasetInput{AutomationID: am.ID, Name: "Signed"})
+	require.NoError(t, err)
+	_, err = e.svc.Import(ctx, a, ds, backtest.ImportSource{Kind: backtest.ImportJournal, Window: backtest.TimeWindow{From: time.Now().Add(-time.Hour)}})
+	require.NoError(t, err)
+	e.drain()
+	page, err := e.svc.Examples(ctx, a, ds, backtest.ExampleFilter{})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	assert.JSONEq(t, `{"kind": "acme.signed.v1", "act_kind": "final"}`, string(page.Items[0].Event))
 }
 
 // A dataset of 30 days of the journal runs on two versions of the graph; the comparison names the

@@ -299,7 +299,7 @@ func (r *Runtime) fanOut(ctx context.Context, tx pgx.Tx, ev events.Envelope, sub
 	if err != nil {
 		payload = map[string]any{}
 	}
-	if payload, err = proj.project(ctx, ev.Event, payload, as); err != nil {
+	if payload, err = proj.published(ctx, ev.Event, payload, as); err != nil {
 		return &host.InfraError{Err: err}
 	}
 	gev := graph.Event{}
@@ -378,7 +378,7 @@ func (r *Runtime) wake(ctx context.Context, tx pgx.Tx, ev events.Envelope, w fan
 	if err != nil {
 		payload = map[string]any{}
 	}
-	if payload, err = proj.project(ctx, ev.Event, payload, &as); err != nil {
+	if payload, err = proj.published(ctx, ev.Event, payload, &as); err != nil {
 		return &host.InfraError{Err: err}
 	}
 	if by != nil && by.Inbound != nil {

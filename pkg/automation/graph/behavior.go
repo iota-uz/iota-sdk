@@ -180,6 +180,11 @@ type GraphView struct {
 // Catalog is the catalog the graph is checked against.
 func (v *GraphView) Catalog() Catalog { return copyCatalog(v.catalog) }
 
+// Published is the payload of an event, under the names of the catalog, as the event's source published it.
+func (v *GraphView) Published(event string, payload map[string]any) map[string]any {
+	return v.catalog.Events[event].Published(payload)
+}
+
 // Graph is the graph.
 func (v *GraphView) Graph() Graph { return copyGraph(v.graph) }
 
@@ -423,6 +428,7 @@ func copyCatalog(c Catalog) Catalog {
 			}
 			e.Match = m
 		}
+		e.Rename = maps.Clone(e.Rename)
 		out.Events[k] = e
 	}
 	out.Nodes = make(map[string]NodeSpec, len(c.Nodes))

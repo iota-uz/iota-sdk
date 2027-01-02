@@ -636,7 +636,8 @@ type GraphChecker interface {
 }
 
 // TriggerEvent is the event that started a run, as the run keeps it: the key and the id of the event and
-// its payload as the run's run-as could read it (the engine's own fields, kind and by_self, left out).
+// its payload as the run's run-as could read it, under the names its source published it with (the
+// engine's own fields, kind and by_self, left out).
 type TriggerEvent struct {
 	Key     string
 	ID      string

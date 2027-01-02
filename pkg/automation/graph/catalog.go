@@ -45,12 +45,16 @@ type SubjectSpec struct {
 
 // EventSpec is an event a graph may react to.
 type EventSpec struct {
-	Key           string
-	Title         string // localized by the caller
-	Description   string // localized by the caller; optional
-	Group         string
-	Subject       string // the entity the event is about; conversation and none are allowed
-	Payload       expr.Fields
+	Key         string
+	Title       string // localized by the caller
+	Description string // localized by the caller; optional
+	Group       string
+	Subject     string // the entity the event is about; conversation and none are allowed
+	Payload     expr.Fields
+	// Rename is the name in Payload of a top-level field the source publishes under another one (source
+	// name → name in Payload). A field called kind, the event's own, is exposed so: as document_kind, for
+	// example. Not part of the catalog format.
+	Rename        map[string]string
 	TriggerParams ParamsSpec // nil: params by Match, or none
 	Match         map[string]MatchField
 	NoTrigger     bool // the event only wakes waits and starts no graph
@@ -58,6 +62,39 @@ type EventSpec struct {
 	// name as the event's participants. Not part of the catalog format; a registry fills it.
 	Participants []string
 	MatchHook    string // a product's matching rule from Options.MatchHooks
+}
+
+// Exposed is a payload the source published, under the names of Payload.
+func (e EventSpec) Exposed(payload map[string]any) map[string]any {
+	return renamed(payload, e.Rename)
+}
+
+// Published is a payload under the names of Payload, as the source published it.
+func (e EventSpec) Published(payload map[string]any) map[string]any {
+	back := make(map[string]string, len(e.Rename))
+	for from, to := range e.Rename {
+		back[to] = from
+	}
+	return renamed(payload, back)
+}
+
+// renamed renames the top-level keys of a payload; a renamed key replaces one that has its new name.
+func renamed(payload map[string]any, names map[string]string) map[string]any {
+	if len(names) == 0 || payload == nil {
+		return payload
+	}
+	out := make(map[string]any, len(payload))
+	for k, v := range payload {
+		if _, ok := names[k]; !ok {
+			out[k] = v
+		}
+	}
+	for from, to := range names {
+		if v, ok := payload[from]; ok {
+			out[to] = v
+		}
+	}
+	return out
 }
 
 // MatchField is a field a trigger matches by without CEL: its value in the trigger's params (by the field's
@@ -366,7 +403,7 @@ func (c Catalog) Check(b *Behaviors) error {
 			return fmt.Errorf("event %s: payload: %w", key, err)
 		}
 		if _, ok := e.Payload.Get("kind"); ok {
-			return fmt.Errorf("event %s: payload: kind is the event's own field", key)
+			return fmt.Errorf("event %s: payload: kind is the event's own field; expose the payload's kind under another name (EventSpec.Rename)", key)
 		}
 		for _, name := range sortedKeys(e.Match) {
 			m := e.Match[name]

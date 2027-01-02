@@ -24,8 +24,8 @@ var versionedEventID = regexp.MustCompile(EventKeyPattern)
 func ValidEventKey(key string) bool { return versionedEventID.MatchString(key) }
 
 // EventSpec is the public part of a native event besides its ID and payload
-// type. Label, Description, Descriptions, ReadPermission, Sensitive and
-// Category are presentation and access metadata: they are not part of the
+// type. Label, Description, Descriptions, ReadPermission, Sensitive, Category
+// and CatalogNames are presentation and access metadata: they are not part of the
 // contract hash, so changing a text never changes the contract.
 type EventSpec struct {
 	// Subject is the entity resource ID the event is about ("crm.client");
@@ -52,6 +52,11 @@ type EventSpec struct {
 	Sensitive map[string][]string
 	// Category groups the event in the palette ("core.users", "finance.debts").
 	Category string
+	// CatalogNames maps a top-level payload field to the name the automation
+	// catalog shows it under. The published payload keeps its own names. A
+	// field called "kind" needs one ("document_kind"): in a graph, event.kind
+	// is the key of the event.
+	CatalogNames map[string]string
 }
 
 // EventDefinition is the untyped view of a native event.
@@ -120,6 +125,9 @@ func NewEvent[P any](id string, spec EventSpec) (*EventDef[P], error) {
 			return nil, serrors.New(serrors.Invalid, fmt.Sprintf("native event %s: sensitive field %q names no permission", id, path)).WithOp(op)
 		}
 	}
+	if err := checkCatalogNames(*payload, spec.CatalogNames); err != nil {
+		return nil, serrors.New(serrors.Invalid, fmt.Sprintf("native event %s: %v", id, err)).WithOp(op)
+	}
 	description := spec.Description
 	if description == "" {
 		description = spec.Descriptions["en"]
@@ -131,7 +139,28 @@ func NewEvent[P any](id string, spec EventSpec) (*EventDef[P], error) {
 	spec.Label = maps.Clone(spec.Label)
 	spec.Descriptions = maps.Clone(spec.Descriptions)
 	spec.Sensitive = cloneSensitive(spec.Sensitive)
+	spec.CatalogNames = maps.Clone(spec.CatalogNames)
 	return &EventDef[P]{id: id, res: res, spec: spec}, nil
+}
+
+// checkCatalogNames checks that every renamed field is a top-level field of t
+// and that its new name is free.
+func checkCatalogNames(t manifest.Type, names map[string]string) error {
+	taken := map[string]bool{}
+	for _, p := range t.Properties {
+		taken[p.Name] = true
+	}
+	for _, from := range slices.Sorted(maps.Keys(names)) {
+		to := names[from]
+		if !slices.ContainsFunc(t.Properties, func(p manifest.Property) bool { return p.Name == from }) {
+			return fmt.Errorf("catalog name of %q: no such top-level payload field", from)
+		}
+		if to == "" || to == "kind" || taken[to] {
+			return fmt.Errorf("catalog name of %q: %q is not free", from, to)
+		}
+		taken[to] = true
+	}
+	return nil
 }
 
 // hasPath reports whether the dotted path names a field of t; an array is
@@ -179,6 +208,10 @@ func (e *EventDef[P]) Sensitive() map[string][]string { return cloneSensitive(e.
 
 // Category is the palette group of the event.
 func (e *EventDef[P]) Category() string { return e.spec.Category }
+
+// CatalogNames maps payload fields to the names the automation catalog shows
+// them under.
+func (e *EventDef[P]) CatalogNames() map[string]string { return maps.Clone(e.spec.CatalogNames) }
 
 // Intent implements EventDefinition: the payload must match the declared
 // type and the subject the declared subject entity.
