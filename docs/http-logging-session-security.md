@@ -40,6 +40,33 @@ opts.RedactHeaders = []string{"x-internal-credential"}
 opts.RedactKeys = []string{"pin", "credential"}
 ```
 
+## Session audiences and expiry
+
+A session may be issued for an audience (`AuthenticateWithAudience`,
+`session.WithAudience`), for example for a customer site that shares the user
+table. Such a session opens nothing unless an endpoint names its audience:
+
+| API | Accepts |
+| --- | --- |
+| `middleware.Authorize()`, `middleware.AuthorizeAnySession()`, `AuthService.Authorize` | sessions without an audience |
+| `middleware.AuthorizeAudiences(a...)`, `middleware.AuthorizeAnySessionAudiences(a...)`, `AuthService.AuthorizeAudiences` | the same and the named audiences |
+| `AuthService.AuthorizeWithAudience` | the named audience only |
+
+Every SDK route uses the first row: pages, `/ws`, `/query`, BiChat and uploads.
+The browser-session cookie never holds a session with an audience, so the named
+ones are accepted only from the `Authorization` header. Local agent sign-in and
+restricted browser sessions keep their own rules.
+
+All of them refuse a session after `expires_at`, whatever its status. A
+WebSocket is checked at the upgrade; a request with a refused session continues
+as an anonymous one and the route decides.
+
+An application that sent sessions with an audience to routes behind
+`Authorize()` has to name them. On its own routes, replace `Authorize()` with
+`AuthorizeAudiences("customer-site")`. For a route the SDK mounts, install
+`AuthorizeAudiences("customer-site")` in an outer middleware limited to that
+path: the session it attaches stays in the request context.
+
 ## Session migration and rollout
 
 Migration `changes-1796700000.sql` converts every existing `sessions.token` to

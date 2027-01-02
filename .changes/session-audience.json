@@ -1,0 +1,1 @@
+{"bump":"minor","summary":"Authorize and AuthorizeAnySession accept only sessions without an audience, from the Authorization header too. Name further audiences with AuthorizeAudiences or AuthorizeAnySessionAudiences; an application that used such sessions behind Authorize must do so."}
