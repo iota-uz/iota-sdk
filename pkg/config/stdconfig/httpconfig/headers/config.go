@@ -39,14 +39,19 @@ var misspelledKeys = []string{"http.headers.trustedproxies", "http.headers.trust
 
 // LoadSource reads TrustedProxies, whose key lies outside ConfigPrefix. A blank
 // string means not set, because deployments pass unset variables through as
-// empty ones. An empty list is an error: it reads like "trust nobody".
+// empty ones. An empty list and a mapping are errors: they read like a
+// restriction, but would leave the default in place.
 func (c *Config) LoadSource(src config.Source) error {
 	for _, key := range misspelledKeys {
-		if _, ok := src.Get(key); ok {
+		if _, ok := src.Get(key); ok || src.HasPrefix(key) {
 			return fmt.Errorf("headersconfig: %s is not a setting; use %s (HTTP_TRUSTED_PROXIES)", key, trustedProxiesKey)
 		}
 	}
 	value, ok := src.Get(trustedProxiesKey)
+	// A mapping is flattened into its own keys; only an empty one keeps this key.
+	if src.HasPrefix(trustedProxiesKey) || reflect.ValueOf(value).Kind() == reflect.Map {
+		return fmt.Errorf("headersconfig: %s is a mapping; use a list of addresses or CIDRs, or %q to trust no proxy", trustedProxiesKey, clientip.TrustNone)
+	}
 	if !ok || value == nil {
 		return nil
 	}

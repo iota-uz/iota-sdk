@@ -33,6 +33,7 @@ These stop the application at startup:
 - an empty list in a configuration file (`proxies: []`), because it reads like
   "trust nobody": write `none`. A blank string and a key without a value mean
   not set;
+- a mapping in a configuration file (`proxies: {none: true}`);
 - the misspelled `HTTP_HEADERS_TRUSTEDPROXIES`, `HTTP_HEADERS_TRUSTED_PROXIES`
   and `HTTP_TRUSTEDPROXIES`.
 
@@ -97,8 +98,7 @@ IPv6 clients are limited per /64 network, because one client usually owns a whol
 address may make. Users behind one office NAT share an
 address. A page load takes some tens of requests, static files included, so the
 default leaves room for dozens of uncached page loads per second from one office.
-Keep this in mind before lowering the value, which earlier versions applied to
-each connection separately.
+Keep this in mind before lowering the value.
 
 ## Binding sessions to an address
 
@@ -109,12 +109,14 @@ address the session was created from:
 | --- | --- |
 | `disabled` (default) | none |
 | `warn` | logged, the request continues |
-| `strict` | the session is not accepted and the user has to sign in again |
+| `strict` | the session is not accepted; the user returns to the original address or signs in again |
 
 Any other value stops the application at startup. The check covers every use of a
 browser session: signed-in requests, the accounts offered on the sign-in page,
-switching accounts and OpenID Connect authorization. Signing out works from any
-address. Sessions stored by earlier versions with a port in the address still
+switching accounts and OpenID Connect authorization. The browser keeps a session
+that `strict` refuses: it works again from its own address, and signing out or
+signing in again to the same account ends it from any address. Another signed-in
+account does not take its place until the user chooses it. Sessions stored by earlier versions with a port in the address still
 match.
 
 Keep `disabled` unless every user has one stable address. An address changes when
@@ -123,7 +125,7 @@ without moving: a dual-stack browser can switch between IPv4 and IPv6 from one
 connection to the next, and IPv6 privacy addresses are replaced regularly, often
 daily. `strict` fits users who reach the application over IPv4 only, through a
 fixed office or VPN address. Run `warn` first to see whose sessions it would
-end; the log names the user and the tenant, and one request can be logged more
+refuse; the log names the user and the tenant, and one request can be logged more
 than once. Both modes need correct trusted-proxy settings. Changing those
 settings changes the address of existing sessions, which `strict` then rejects.
 
@@ -145,27 +147,26 @@ address and share its limits, including 10 sign-in attempts per minute.
 - **Proxy that sends only `X-Forwarded-For`:** set
   `HTTP_HEADERS_REALIP=X-Forwarded-For` before upgrading. Otherwise: shared
   address.
-- **Proxy that sends no client address at all:** shared address. Earlier versions
-  counted each proxy connection separately. Configure the proxy to send the
-  header before upgrading.
+- **Proxy that sends no client address at all:** shared address. Configure the
+  proxy to send the header before upgrading.
 - **Proxy that connects from a public address:** set `HTTP_TRUSTED_PROXIES`
   before upgrading. Otherwise: shared address.
 - **Application with its own list of public proxies, for example a middleware
   that verifies the header:** set `HTTP_TRUSTED_PROXIES` to the same list. The SDK
   does not read the application's list.
-- **No proxy:** the sign-in limit now counts per client address. It used to count
-  per connection. Users behind one office NAT share 10 sign-in attempts per
-  minute.
+- **No proxy:** limits count per client address. Check how many users share one
+  address: users behind one office NAT share 10 sign-in attempts per minute. Set
+  `HTTP_TRUSTED_PROXIES=none`.
 - **`server.WithRestrictedBrowserSessions` together with a middleware that strips
   or rewrites the header:** see
   [Middleware that rewrites the header](#middleware-that-rewrites-the-header).
-- **Lowered `RATELIMIT_GLOBALRPS`:** it now applies to a client address, not to a
-  connection.
+- **Lowered `RATELIMIT_GLOBALRPS`:** the limit counts per client address. Check
+  that the value fits all users behind one office NAT.
 
 In code:
 
-- `composables.UseIP` no longer carries a port when there is no proxy, and the
-  keys of `middleware.DefaultKeyFunc` have no port and end in `/64` for IPv6.
+- `composables.UseIP` returns a bare address, with or without a proxy. The keys of
+  `middleware.DefaultKeyFunc` are bare addresses too, or a `/64` network for IPv6.
 - Tests that set the client-IP header need a trusted peer.
   `httptest.NewRequest` uses the public peer `192.0.2.1`.
 - An application that calls `services.NewBrowserSessionService` itself and uses

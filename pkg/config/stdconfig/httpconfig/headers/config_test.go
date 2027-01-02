@@ -93,7 +93,7 @@ func TestTrustedProxies(t *testing.T) {
 	}
 }
 
-func TestTrustedProxies_RejectsEmptyListAndMisspelledKeys(t *testing.T) {
+func TestTrustedProxies_RejectsEmptyListMappingAndMisspelledKeys(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -141,7 +141,12 @@ func TestTrustedProxies_Providers(t *testing.T) {
 	if err != nil || !slices.Equal(cfg.TrustedProxies, []string{"10.1.0.0/16", "::1"}) {
 		t.Errorf("yaml list: got %v, %v", cfg, err)
 	}
-	if _, err = register("http:\n  trusted:\n    proxies: []\n", ""); err == nil {
-		t.Error("empty yaml list: expected an error")
+	for _, value := range []string{"[]", "['']", "[null]", "{}", "{none: true}", "{none: }", "{10.1.0.0/16: true}"} {
+		if cfg, err = register("http:\n  trusted:\n    proxies: "+value+"\n", ""); err == nil {
+			t.Errorf("yaml proxies: %s: got %q, want an error", value, cfg.TrustedProxies)
+		}
+	}
+	if _, err = register("http:\n  headers:\n    trustedproxies: {none: true}\n", ""); err == nil {
+		t.Error("yaml mapping under a misspelled key: expected an error")
 	}
 }
