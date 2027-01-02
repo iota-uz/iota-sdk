@@ -9,7 +9,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
@@ -534,7 +533,7 @@ func (s *AuthService) VerifyPassword(ctx context.Context, email, password string
 	u, err := s.usersService.GetByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, persistence.ErrUserNotFound) {
-			compareDecoyPassword(password)
+			spendPasswordCheck(user.PasswordHashCost)
 		}
 		return nil, err
 	}
@@ -549,11 +548,12 @@ func (s *AuthService) VerifyPassword(ctx context.Context, email, password string
 // guesses cannot exceed the limit.
 func (s *AuthService) checkPassword(ctx context.Context, u user.User, password string) error {
 	if u.Password() == "" {
-		compareDecoyPassword(password)
+		spendPasswordCheck(user.PasswordHashCost)
 		return composables.ErrInvalidPassword
 	}
 	if !u.HasTemporaryPassword() {
 		if !u.CheckPassword(password) {
+			evenPasswordCheck(u.Password())
 			return composables.ErrInvalidPassword
 		}
 		return nil
@@ -564,7 +564,7 @@ func (s *AuthService) checkPassword(ctx context.Context, u user.User, password s
 		return err
 	}
 	if !reserved {
-		compareDecoyPassword(password)
+		spendPasswordCheck(user.PasswordHashCost)
 		return user.ErrTemporaryPasswordExhausted
 	}
 	if !u.CheckPassword(password) {
@@ -579,16 +579,20 @@ func (s *AuthService) checkPassword(ctx context.Context, u user.User, password s
 	return nil
 }
 
-var decoyPasswordHash = sync.OnceValue(func() []byte {
-	hash, err := bcrypt.GenerateFromPassword([]byte("decoy"), bcrypt.DefaultCost)
-	if err != nil {
-		return nil
-	}
-	return hash
-})
+// spendPasswordCheck takes as long as checking a password against a hash with
+// this work factor.
+func spendPasswordCheck(cost int) {
+	_, _ = bcrypt.GenerateFromPassword([]byte("decoy"), cost)
+}
 
-func compareDecoyPassword(password string) {
-	_ = bcrypt.CompareHashAndPassword(decoyPasswordHash(), []byte(password))
+// evenPasswordCheck makes a check against an older, cheaper hash as long as one
+// against a new hash. Each factor doubles the work, so the factors from the old
+// one up to the one before the new add up to the difference.
+func evenPasswordCheck(hash string) {
+	cost, err := bcrypt.Cost([]byte(hash))
+	for ; err == nil && cost < user.PasswordHashCost; cost++ {
+		spendPasswordCheck(cost)
+	}
 }
 
 func (s *AuthService) generateStateOauthCookie() (*http.Cookie, error) {

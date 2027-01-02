@@ -675,13 +675,13 @@ func (u *user) SetLastIP(ip string) User {
 	return &result
 }
 
-// passwordHashCost is the bcrypt work factor of new password hashes, about a
+// PasswordHashCost is the bcrypt work factor of new password hashes, about a
 // quarter of a second on a server core. Hashes stored with another factor still
 // verify: bcrypt keeps the factor in the hash.
-const passwordHashCost = 12
+const PasswordHashCost = 12
 
 func (u *user) SetPassword(password string) (User, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordHashCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), PasswordHashCost)
 	if err != nil {
 		return nil, err
 	}
