@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Recalculate the previous money account's balance when ExpenseService.Update moves an expense to another account."}

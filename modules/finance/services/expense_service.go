@@ -2,6 +2,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 
@@ -125,7 +126,7 @@ func (s *ExpenseService) Update(ctx context.Context, entity expense.Expense) (ex
 		if err != nil {
 			return err
 		}
-		if err := s.accountService.RecalculateBalance(txCtx, entity.Account().ID()); err != nil {
+		if err := s.recalculateAccounts(txCtx, expenseAccountID(before), expenseAccountID(entity)); err != nil {
 			return err
 		}
 		return history.RecordMutation(txCtx, s.historyWriter, history.Mutation{
@@ -141,6 +142,30 @@ func (s *ExpenseService) Update(ctx context.Context, entity expense.Expense) (ex
 		return nil, err
 	}
 	return updated, nil
+}
+
+func expenseAccountID(e expense.Expense) uuid.UUID {
+	if e == nil || e.Account() == nil {
+		return uuid.Nil
+	}
+	return e.Account().ID()
+}
+
+func (s *ExpenseService) recalculateAccounts(ctx context.Context, first, second uuid.UUID) error {
+	if first != uuid.Nil && second != uuid.Nil && first != second && bytes.Compare(first[:], second[:]) > 0 {
+		first, second = second, first
+	}
+	if first != uuid.Nil {
+		if err := s.accountService.RecalculateBalance(ctx, first); err != nil {
+			return err
+		}
+	}
+	if second != uuid.Nil && second != first {
+		if err := s.accountService.RecalculateBalance(ctx, second); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *ExpenseService) Delete(ctx context.Context, id uuid.UUID) (expense.Expense, error) {
