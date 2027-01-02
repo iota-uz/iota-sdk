@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+import { createMemo } from 'solid-js';
 /**
  * Builds HttpDataSourceConfig from window.__APPLET_CONTEXT__.
  * For use with createHttpDataSource when the app is embedded via the applet framework.

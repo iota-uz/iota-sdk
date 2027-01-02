@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"A toast sent while a modal dialog is open is shown above the dialog and can be used there. A failed save answered with the SDK 403 page shows its reason in the toast."}

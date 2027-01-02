@@ -839,6 +839,8 @@ type NotificationLegacy struct {
 	Roles         []string `json:"roles"`
 	RecipientKeys []string `json:"recipient_keys"`
 	Channels      []string `json:"channels"`
+	// Params are the same recipients and channels as a delivery node takes them.
+	Params DeliverParams `json:"params"`
 }
 
 // RecipientKeyOption is a recipient an event declares.

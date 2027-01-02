@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -14,9 +15,11 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/pkg/bichat/agents"
 	"github.com/iota-uz/iota-sdk/pkg/bichat/types"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/language"
 )
 
 type actorLookup struct{ actor user.User }
@@ -28,6 +31,9 @@ type checkpointExecutor struct{ saved chan error }
 func (e checkpointExecutor) Execute(ctx context.Context, job services.RunJobPayload) error {
 	checkpoint := agents.NewCheckpoint("worker-thread", "test", []types.Message{}, agents.WithTenantID(job.TenantID), agents.WithSessionID(job.SessionID), agents.WithInterruptType(agents.ToolAskUserQuestion))
 	_, err := persistence.NewPostgresCheckpointer().Save(ctx, checkpoint)
+	if locale, _ := intl.UseLocale(ctx); err == nil && locale != language.MustParse("uz-Cyrl") {
+		err = fmt.Errorf("the job runs in %q, not in the reader's language", locale)
+	}
 	e.saved <- err
 	return err
 }
@@ -58,7 +64,7 @@ func TestRunJobWorkerHydratesActorForPostgresCheckpoint(t *testing.T) {
 	t.Cleanup(pool.Close)
 	_, err = pool.Exec(ctx, `CREATE SCHEMA bichat; CREATE TABLE bichat.checkpoints (id text PRIMARY KEY,thread_id text,tenant_id uuid,user_id bigint,agent_name text,messages jsonb,pending_tools jsonb,interrupt_type text,interrupt_data jsonb,session_id uuid,previous_response_id text,created_at timestamptz)`)
 	require.NoError(t, err)
-	actor := user.New("Actor", "Worker", internet.MustParseEmail("actor@example.com"), user.UILanguageEN, user.WithID(42), user.WithTenantID(uuid.New()))
+	actor := user.New("Actor", "Worker", internet.MustParseEmail("actor@example.com"), user.UILanguageUZCyrl, user.WithID(42), user.WithTenantID(uuid.New()))
 	for _, mode := range []string{"actor", "foreign_tenant", "missing_actor", "blocked_actor"} {
 		t.Run(mode, func(t *testing.T) {
 			mr := miniredis.RunT(t)

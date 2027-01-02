@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"A kanban card or column returns to its place when the server refuses the move, and the reason is shown. A failed BeforeCardChange shows an error, with its reason when it is a string. With a BeforeCardChange hook the card key is posted again. A card dropped where it was posts nothing."}

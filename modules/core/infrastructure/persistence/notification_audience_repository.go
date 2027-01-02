@@ -129,8 +129,8 @@ func (r *NotificationAudienceRepository) UserStates(ctx context.Context, ids []u
 	for i, id := range ids {
 		userIDs[i] = int64(id)
 	}
-	rows, err := db.Query(ctx, `SELECT id, (NOT is_blocked AND type = $3 AND status = $4) FROM users WHERE tenant_id = $1 AND id = ANY($2::bigint[])`,
-		tenant, userIDs, string(user.TypeUser), string(user.StatusActive))
+	rows, err := db.Query(ctx, `SELECT id, (NOT is_blocked AND type = ANY($3) AND status = $4) FROM users WHERE tenant_id = $1 AND id = ANY($2::bigint[])`,
+		tenant, userIDs, user.WorkerTypes(), string(user.StatusActive))
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}

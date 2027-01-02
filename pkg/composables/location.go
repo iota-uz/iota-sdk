@@ -40,12 +40,21 @@ func FormatDateTime(ctx context.Context, t time.Time) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	layout := "2006-01-02 15:04"
+	return t.In(loc).Format(dateLayout(ctx) + " 15:04"), true
+}
+
+// FormatDate formats the calendar day of t, as t carries it, using the request locale's conventional
+// layout. It never converts between zones: a stored date has none.
+func FormatDate(ctx context.Context, t time.Time) string {
+	return t.Format(dateLayout(ctx))
+}
+
+func dateLayout(ctx context.Context) string {
 	if locale, found := intl.UseLocale(ctx); found {
 		switch base, _ := locale.Base(); base.String() {
 		case "ru", "uz":
-			layout = "02.01.2006 15:04"
+			return "02.01.2006"
 		}
 	}
-	return t.In(loc).Format(layout), true
+	return time.DateOnly
 }

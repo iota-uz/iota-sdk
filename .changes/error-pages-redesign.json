@@ -1,0 +1,1 @@
+{"bump":"minor","summary":"The 403 and 404 pages share a new design with an illustration, a short reason and one main button; the 404 page gains Go back and an explanation. The locale key ErrorPages.Forbidden.RequestTitle is gone, ErrorPages.NotFound gains GoBack, Eyebrow and Reason."}

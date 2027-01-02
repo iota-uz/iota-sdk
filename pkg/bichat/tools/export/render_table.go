@@ -14,6 +14,7 @@ import (
 
 	"github.com/iota-uz/iota-sdk/pkg/bichat/agents"
 	"github.com/iota-uz/iota-sdk/pkg/bichat/domain"
+	"github.com/iota-uz/iota-sdk/pkg/bichat/records"
 	bichatsql "github.com/iota-uz/iota-sdk/pkg/bichat/sql"
 	"github.com/iota-uz/iota-sdk/pkg/bichat/types"
 	"github.com/iota-uz/iota-sdk/pkg/excel"
@@ -30,6 +31,7 @@ type RenderTableTool struct {
 	baseURL    string
 	exportOpts *excel.ExportOptions
 	styleOpts  *excel.StyleOptions
+	records    records.Resolver
 }
 
 // RenderTableToolOption configures RenderTableTool.
@@ -63,6 +65,13 @@ func WithRenderTableStyleOptions(opts *excel.StyleOptions) RenderTableToolOption
 	}
 }
 
+// WithRenderTableRecords lets the model link cells to the host's records.
+func WithRenderTableRecords(resolver records.Resolver) RenderTableToolOption {
+	return func(t *RenderTableTool) {
+		t.records = resolver
+	}
+}
+
 // NewRenderTableTool creates a new render_table tool.
 func NewRenderTableTool(executor bichatsql.QueryExecutor, opts ...RenderTableToolOption) agents.Tool {
 	tool := &RenderTableTool{
@@ -92,33 +101,63 @@ func (t *RenderTableTool) Description() string {
 
 // Parameters returns the JSON Schema for tool parameters.
 func (t *RenderTableTool) Parameters() map[string]any {
-	return map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"sql": map[string]any{
-				"type":        "string",
-				"description": "Read-only SQL query (SELECT or WITH...SELECT).",
-			},
-			"title": map[string]any{
-				"type":        "string",
-				"description": "Optional title displayed above the rendered table.",
-			},
-			"headers": map[string]any{
-				"type":        "array",
-				"description": "Optional ordered display headers aligned with selected columns.",
-				"items": map[string]any{
-					"type": "string",
-				},
+	properties := map[string]any{
+		"sql": map[string]any{
+			"type":        "string",
+			"description": "Read-only SQL query (SELECT or WITH...SELECT).",
+		},
+		"title": map[string]any{
+			"type":        "string",
+			"description": "Optional title displayed above the rendered table.",
+		},
+		"headers": map[string]any{
+			"type":        "array",
+			"description": "Optional ordered display headers aligned with selected columns.",
+			"items": map[string]any{
+				"type": "string",
 			},
 		},
-		"required": []string{"sql"},
 	}
+	if t.records != nil {
+		names, about := []string{}, []string{}
+		for _, kind := range t.records.Kinds() {
+			names = append(names, kind.Name)
+			about = append(about, kind.Name+": "+kind.Description)
+		}
+		properties[records.MetadataLinks] = map[string]any{
+			"type": "array",
+			"description": "Columns whose cells open a record. Select the record id as its own column; it is hidden from the table and from Excel. " +
+				"The server checks every id and builds the links, so never select or write a URL. Kinds: " + strings.Join(about, "; "),
+			"items": map[string]any{
+				"type":                 "object",
+				"additionalProperties": false,
+				"properties": map[string]any{
+					"column":    map[string]any{"type": "string", "description": "The visible column that becomes the link: a number or a name."},
+					"id_column": map[string]any{"type": "string", "description": "The column with the record id."},
+					"kind":      map[string]any{"type": "string", "enum": names},
+				},
+				"required": []string{"column", "id_column", "kind"},
+			},
+		}
+	}
+	return map[string]any{"type": "object", "properties": properties, "required": []string{"sql"}}
 }
 
 type renderTableInput struct {
 	SQL     string   `json:"sql"`
 	Title   string   `json:"title,omitempty"`
 	Headers []string `json:"headers,omitempty"`
+
+	RecordLinks []records.Column `json:"record_links,omitempty"`
+}
+
+// recordLinkCheck tells the model whether its id column really holds ids of the
+// kind. Records the user may not open count as not linked.
+type recordLinkCheck struct {
+	Column string `json:"column"`
+	Kind   string `json:"kind"`
+	Linked int    `json:"linked"`
+	Rows   int    `json:"rows"`
 }
 
 type renderTableExport struct {
@@ -140,6 +179,8 @@ type renderTableOutput struct {
 	TruncatedReason string             `json:"truncated_reason,omitempty"`
 	Export          *renderTableExport `json:"export,omitempty"`
 	ExportPrompt    string             `json:"export_prompt,omitempty"`
+	RecordLinks     []records.Column   `json:"record_links,omitempty"`
+	RecordLinkCheck []recordLinkCheck  `json:"record_link_check,omitempty"`
 }
 
 // CallStructured executes SQL and returns a render-table JSON payload.
@@ -203,6 +244,23 @@ func (t *RenderTableTool) CallStructured(ctx context.Context, input string) (*ty
 		truncatedReason = "executor_cap"
 	}
 
+	links := params.RecordLinks
+	if t.records == nil {
+		links = nil
+	}
+	if len(links) > 0 {
+		if err := records.Validate(result.Columns, links, t.records.Kinds()); err != nil {
+			return &types.ToolResult{ //nolint:nilerr // the model corrects the declaration from the structured error
+				CodecID: types.CodecToolError,
+				Payload: types.ToolErrorPayload{
+					Code:    string(tools.ErrCodeInvalidRequest),
+					Message: err.Error(),
+					Hints:   []string{tools.HintCheckFieldTypes},
+				},
+			}, nil
+		}
+	}
+
 	headers := resolveRenderTableHeaders(result.Columns, params.Headers)
 
 	output := renderTableOutput{
@@ -216,14 +274,12 @@ func (t *RenderTableTool) CallStructured(ctx context.Context, input string) (*ty
 		Truncated:       truncated,
 		TruncatedReason: truncatedReason,
 		ExportPrompt:    fmt.Sprintf("Export this SQL query to Excel and share the file: %s", normalizedQuery),
+		RecordLinks:     links,
+		RecordLinkCheck: t.checkRecordLinks(ctx, result.Columns, rows, links),
 	}
 
 	if t.outputDir != "" && len(rows) > 0 {
-		exportData := &bichatsql.QueryResult{
-			Columns:  append([]string(nil), result.Columns...),
-			Rows:     rows,
-			RowCount: len(rows),
-		}
+		exportData := withoutColumns(result.Columns, rows, records.IDColumns(links))
 
 		exporter := excel.NewExcelExporter(t.exportOpts, t.styleOpts)
 		bytes, exportErr := exporter.Export(ctx, NewQueryResultDataSource(exportData))
@@ -293,6 +349,10 @@ func (t *RenderTableTool) CallStructured(ctx context.Context, input string) (*ty
 		},
 	}}
 
+	if len(links) > 0 {
+		artifacts[0].Metadata[records.MetadataLinks] = links
+	}
+
 	return &types.ToolResult{
 		CodecID:   types.CodecJSON,
 		Payload:   types.JSONPayload{Output: output},
@@ -303,6 +363,60 @@ func (t *RenderTableTool) CallStructured(ctx context.Context, input string) (*ty
 // Call executes render_table and returns JSON output.
 func (t *RenderTableTool) Call(ctx context.Context, input string) (string, error) {
 	return tools.FormatStructuredResult(t.CallStructured(ctx, input))
+}
+
+// recordCheckRows bounds the check to the rows a preview shows.
+const recordCheckRows = 200
+
+func (t *RenderTableTool) checkRecordLinks(ctx context.Context, columns []string, rows [][]any, links []records.Column) []recordLinkCheck {
+	if len(links) == 0 {
+		return nil
+	}
+	if len(rows) > recordCheckRows {
+		rows = rows[:recordCheckRows]
+	}
+	// Links are resolved again for every reader, so a failure here costs only
+	// the hint and must not cost the user the table.
+	resolved, err := records.Resolve(ctx, t.records, records.Table{Columns: columns, Rows: rows, Links: links})
+	if err != nil {
+		return nil
+	}
+	out := make([]recordLinkCheck, 0, len(links))
+	for _, link := range links {
+		check := recordLinkCheck{Column: link.Column, Kind: link.Kind, Rows: len(rows)}
+		for _, url := range resolved[0][link.Column] {
+			if url != "" {
+				check.Linked++
+			}
+		}
+		out = append(out, check)
+	}
+	return out
+}
+
+// withoutColumns copies a result for export, leaving out the hidden columns.
+func withoutColumns(columns []string, rows [][]any, hidden map[string]bool) *bichatsql.QueryResult {
+	out := &bichatsql.QueryResult{Rows: rows, RowCount: len(rows)}
+	kept := []int{}
+	for i, column := range columns {
+		if !hidden[column] {
+			kept = append(kept, i)
+			out.Columns = append(out.Columns, column)
+		}
+	}
+	if len(kept) == len(columns) {
+		return out
+	}
+	out.Rows = make([][]any, len(rows))
+	for i, row := range rows {
+		out.Rows[i] = make([]any, len(kept))
+		for j, index := range kept {
+			if index < len(row) {
+				out.Rows[i][j] = row[index]
+			}
+		}
+	}
+	return out
 }
 
 func resolveRenderTableHeaders(columns []string, headers []string) []string {

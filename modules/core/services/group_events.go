@@ -175,9 +175,9 @@ func publishUserGroups(ctx context.Context, tenantID uuid.UUID, userID int64, na
 
 // groupName resolves the name of a group of the context's tenant.
 func (p *PrivilegeGrantPolicy) groupName(ctx context.Context, id uuid.UUID) (string, error) {
-	g, err := p.groups.GetByID(ctx, id)
+	g, err := p.groups.GetAccess(ctx, id)
 	if err != nil {
 		return "", err
 	}
-	return g.Name(), nil
+	return g.Name, nil
 }

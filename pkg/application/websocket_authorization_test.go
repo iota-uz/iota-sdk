@@ -24,6 +24,7 @@ func TestCanReceiveTenantUpdates(t *testing.T) {
 		want   bool
 	}{
 		{"matching tenant and permission", tenant, []permission.Permission{permissions.UserRead}, user.StatusActive, user.TypeUser, true},
+		{"employee", tenant, []permission.Permission{permissions.UserRead}, user.StatusActive, user.TypeStaff, true},
 		{"other tenant", uuid.New(), []permission.Permission{permissions.UserRead}, user.StatusActive, user.TypeUser, false},
 		{"missing permission", tenant, nil, user.StatusActive, user.TypeUser, false},
 		{"inactive account", tenant, []permission.Permission{permissions.UserRead}, user.StatusPendingOnboarding, user.TypeUser, false},
