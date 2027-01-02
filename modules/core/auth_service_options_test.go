@@ -51,6 +51,24 @@ func TestNewCoreBrowserSessionService_FollowsIPBinding(t *testing.T) {
 	require.Empty(t, offered)
 }
 
+func TestNewCoreBrowserSessionService_SecureCookies(t *testing.T) {
+	t.Parallel()
+	c := &component{options: &ModuleOptions{}}
+	for origin, want := range map[string]bool{"https://staging.example.com": true, "http://staging.example.com": false} {
+		httpCfg := &httpconfig.Config{OriginOverride: origin}
+		appCfg := &appconfig.Config{Environment: "staging"}
+		store := services.NewSessionService(storedSession{}, nil, nil)
+		auth := c.newCoreAuthService(nil, store, &googleoauthconfig.Config{}, httpCfg, &cookies.Config{}, &httpsession.Config{}, appCfg, logrus.New())
+		w := httptest.NewRecorder()
+		newCoreBrowserSessionService(store, unusedUsers{}, httpCfg, &cookies.Config{SID: "sid"}, appCfg, auth).Clear(w)
+
+		result := w.Result()
+		require.NoError(t, result.Body.Close())
+		require.Len(t, result.Cookies(), 1)
+		require.Equal(t, want, result.Cookies()[0].Secure, origin)
+	}
+}
+
 type unusedUsers struct{ user.Repository }
 
 func (unusedUsers) GetByID(context.Context, uint) (user.User, error) {
