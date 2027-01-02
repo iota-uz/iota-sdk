@@ -16,6 +16,12 @@ describe('columnUnit', () => {
     expect(plain(unit.format(3.12e8))).toBe('0,31')
   })
 
+  it('uses the document currency symbol in the column heading', () => {
+    const localized = { ...money, symbol: 'сум' }
+    expect(columnUnit([4.0e9, 3.12e8], localized, 'ru').note).toBe('млрд сум')
+    expect(columnUnit([4.21e9, 3116], localized, 'ru').note).toBe('сум')
+  })
+
   it('keeps per-row magnitudes when the column spans a long tail', () => {
     // 4.21 млрд next to 3 116: a shared scale would print the tail as 0,00.
     const unit = columnUnit([4.21e9, 3116], money, 'ru')

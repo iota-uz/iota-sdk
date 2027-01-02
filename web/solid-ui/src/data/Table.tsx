@@ -1,4 +1,4 @@
-import { createContext, splitProps, useContext, type JSX } from 'solid-js'
+import { createContext, Show, splitProps, useContext, type JSX } from 'solid-js'
 import { classes } from '../internal/classes'
 
 export type SortDirection = 'asc' | 'desc' | 'none'
@@ -78,8 +78,7 @@ export const TableRow = Row
 
 function SortIcon(props: { direction: SortDirection }) {
   const points = () => props.direction === 'asc' ? '80 96 128 144 176 96' : '80 160 128 112 176 160'
-  if (props.direction === 'none') return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" class="opacity-30"><polyline points="80 96 128 48 176 96" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" /><polyline points="80 160 128 208 176 160" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" /></svg>
-  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256"><polyline points={points()} fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" /></svg>
+  return <Show when={props.direction === 'none'} fallback={<svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256"><polyline points={points()} fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" /></svg>}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" class="opacity-30"><polyline points="80 96 128 48 176 96" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" /><polyline points="80 160 128 208 176 160" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" /></svg></Show>
 }
 
 export interface HeadProps extends JSX.ThHTMLAttributes<HTMLTableCellElement> {

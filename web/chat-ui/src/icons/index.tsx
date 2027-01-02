@@ -26,6 +26,7 @@ export const ArrowsClockwise = (props: IconProps) => <Icon {...props} name="Arro
 export const ArrowsCounterClockwise = (props: IconProps) => <Icon {...props} name="ArrowsCounterClockwise"/>;
 export const ArrowsIn = (props: IconProps) => <Icon {...props} name="ArrowsIn"/>;
 export const ArrowsOut = (props: IconProps) => <Icon {...props} name="ArrowsOut"/>;
+export const Bell = (props: IconProps) => <Icon {...props} name="Bell"/>;
 export const Bookmark = (props: IconProps) => <Icon {...props} name="Bookmark"/>;
 export const Brain = (props: IconProps) => <Icon {...props} name="Brain"/>;
 export const Bug = (props: IconProps) => <Icon {...props} name="Bug"/>;
@@ -81,6 +82,8 @@ export const Paperclip = (props: IconProps) => <Icon {...props} name="Paperclip"
 export const PencilSimple = (props: IconProps) => <Icon {...props} name="PencilSimple"/>;
 export const PencilSimpleLine = (props: IconProps) => <Icon {...props} name="PencilSimpleLine"/>;
 export const Plus = (props: IconProps) => <Icon {...props} name="Plus"/>;
+export const PushPin = (props: IconProps) => <Icon {...props} name="PushPin"/>;
+export const PushPinSlash = (props: IconProps) => <Icon {...props} name="PushPinSlash"/>;
 export const ShareNetwork = (props: IconProps) => <Icon {...props} name="ShareNetwork"/>;
 export const Sidebar = (props: IconProps) => <Icon {...props} name="Sidebar"/>;
 export const Spinner = (props: IconProps) => <Icon {...props} name="Spinner"/>;

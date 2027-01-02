@@ -19,12 +19,14 @@ const groups: SessionGroup[] = [
 function renderList(overrides: {
   onSelect?: (id: string) => void
   translations?: Record<string, string>
+  language?: string
+  groups?: SessionGroup[]
 } = {}) {
   const onSelect = overrides.onSelect ?? vi.fn()
   const utils = renderWithI18n(
     () => (
       <SessionList
-        groups={() => groups}
+        groups={() => overrides.groups ?? groups}
         onSelect={onSelect}
         onPin={vi.fn()}
         onRename={vi.fn()}
@@ -32,6 +34,7 @@ function renderList(overrides: {
       />
     ),
     overrides.translations,
+    overrides.language,
   )
   return { onSelect, ...utils }
 }
@@ -43,6 +46,20 @@ describe('SessionList', () => {
     expect(screen.getByText('Bugun')).toBeInTheDocument()
     expect(screen.getByText('Session A')).toBeInTheDocument()
     expect(screen.getByText('Session B')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['en', 'Untitled Session'],
+    ['ru', 'Сессия без названия'],
+    ['uz', 'Nomsiz seans'],
+    ['uz-Cyrl', 'Номсиз сеанс'],
+  ])('localizes the default session title in %s and keeps custom titles', (language, title) => {
+    renderList({
+      groups: [{ name: 'Today', sessions: [makeSession('s1', 'Untitled Session'), makeSession('s2', 'Custom title')] }],
+      language,
+    })
+    expect(screen.getByText(title)).toBeInTheDocument()
+    expect(screen.getByText('Custom title')).toBeInTheDocument()
   })
 
   it('clicking an item calls onSelect with its id', () => {

@@ -43,6 +43,24 @@ type SearchProvider interface {
 	StreamDocuments(ctx context.Context, scope ProviderScope, emit DocumentBatchEmitter) error
 }
 
+// StaticProvider supplies the ID and capabilities for a single-entity provider.
+type StaticProvider struct {
+	ID            string
+	EntityType    string
+	IndexPriority int
+}
+
+func (p StaticProvider) ProviderID() string {
+	return p.ID
+}
+
+func (p StaticProvider) Capabilities() ProviderCapabilities {
+	return ProviderCapabilities{
+		EntityTypes:   []string{p.EntityType},
+		IndexPriority: p.IndexPriority,
+	}
+}
+
 func CollectDocumentStream(_ context.Context, streamer func(DocumentBatchEmitter) error) ([]SearchDocument, error) {
 	var out []SearchDocument
 	if err := streamer(func(batch []SearchDocument) error {

@@ -54,6 +54,14 @@ func Pointer[T any](v T) *T {
 	return &v
 }
 
+// Ptr returns a pointer to a copy of v. Unlike Pointer, the zero value
+// gives a non-nil pointer to zero: Ptr(0), Ptr("") and Ptr(false) are all
+// non-nil. Use it wherever &v would be written for a value that is not
+// addressable, such as a constant or a function result.
+func Ptr[T any](v T) *T {
+	return &v
+}
+
 // BoolPointer returns a pointer to the given bool value, preserving false.
 func BoolPointer(v bool) *bool {
 	return &v

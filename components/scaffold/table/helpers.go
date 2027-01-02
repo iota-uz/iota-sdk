@@ -1291,8 +1291,33 @@ type TableConfig struct {
 	// it, and it stays pinned to the bottom when the head is sticky.
 	Footer []TableCell
 
+	// Empty is shown when the table has no rows. See WithEmptyState.
+	Empty EmptyState
+
+	// settingsInToolbar is set by Register, whose toolbar has the settings gear.
+	settingsInToolbar bool
+
 	// Optional: reference to definition for advanced usage
 	definition *TableDefinition
+}
+
+// EmptyState is what a table without rows shows.
+type EmptyState struct {
+	// Title and Description replace the "no data" text. A search or a filter
+	// that matches nothing keeps its own text.
+	Title, Description string
+	// Component replaces the whole empty state, also under a search or a filter.
+	Component templ.Component
+	// IgnoreParams are query parameters that do not narrow the list, such as
+	// "tab" or "lang". Any other parameter counts as a filter.
+	IgnoreParams []string
+}
+
+// WithEmptyState sets what the table shows when it has no rows.
+func WithEmptyState(empty EmptyState) TableConfigOpt {
+	return func(c *TableConfig) {
+		c.Empty = empty
+	}
 }
 
 func NewTableConfig(title, dataURL string, opts ...TableConfigOpt) *TableConfig {

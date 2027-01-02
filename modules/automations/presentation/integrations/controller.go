@@ -8,12 +8,15 @@ package integrations
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
 
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
@@ -264,8 +267,7 @@ func requireAny(next http.Handler, perms ...string) http.Handler {
 			return
 		}
 		if !holdsAny(sub, perms...) {
-			w.WriteHeader(http.StatusForbidden)
-			if err := error_pages.Forbidden().Render(r.Context(), w); err != nil {
+			if err := error_pages.WriteForbidden(w, r, deniedTarget(perms)); err != nil {
 				_, _ = w.Write([]byte("<h1>403 Forbidden</h1>"))
 			}
 			return
@@ -330,7 +332,19 @@ func (c *Controller) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	back := func(params url.Values) {
 		w.Header().Set("Cache-Control", "no-store")
-		http.Redirect(w, r, c.cfg.Path+"?"+params.Encode(), http.StatusFound)
+		receipt := ""
+		if state := q.Get("state"); state != "" {
+			receipt = hex.EncodeToString(services.StateHash(state))
+		}
+		if !c.PageMounted() {
+			c.serveOAuthReceipt(w, r, receipt, params)
+			return
+		}
+		target := url.URL{Path: c.cfg.Path, RawQuery: params.Encode()}
+		if receipt != "" {
+			target.Fragment = "oauth-receipt=" + receipt
+		}
+		http.Redirect(w, r, target.String(), http.StatusFound)
 	}
 	// failed sends the browser back to the form the sign-in started from: the connector, the names
 	// typed in it, or the connection being re-authorized. A state that is not this user's carries none.
@@ -427,4 +441,12 @@ func withRequest(next http.Handler) http.Handler {
 func requestFromContext(ctx context.Context) *http.Request {
 	r, _ := ctx.Value(requestKey{}).(*http.Request)
 	return r
+}
+
+// deniedTarget names the first of perms, any of which opens the route.
+func deniedTarget(perms []string) accessrequest.Target {
+	if len(perms) == 0 {
+		return accessrequest.Target{}
+	}
+	return accessrequest.Target{Action: perms[0]}
 }

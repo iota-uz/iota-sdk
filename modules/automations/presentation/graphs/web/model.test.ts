@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { EditorCatalog } from '@iota-uz/sdk/automation-editor'
 import {
-  counted, editorLocale, errorText, graphPath, graphStatus, graphStatusText, highlight, inputFields, inputValue, manualTriggers, readFilters,
-  readRunsView, relativeTime, runDataOf, runStatusKey, runSummaryOf, translator, writeFilters, writeRunsView,
+  absoluteTime, counted, editorLocale, errorText, graphPath, graphStatus, graphStatusText, highlight, inputFields, inputValue, intlTag, manualTriggers,
+  readFilters, readRunsView, runDataOf, runStatusKey, runSummaryOf, translator, writeFilters, writeRunsView,
+  type Translator,
 } from './model'
 
 const messages: Record<string, string> = {
@@ -94,17 +95,46 @@ describe('manual start input (AL9)', () => {
 })
 
 describe('small helpers', () => {
-  it('maps languages, paths, statuses and times', () => {
+  it('maps languages, paths and statuses', () => {
     expect(editorLocale('uz-Cyrl')).toBe('uz-Cyrl')
+    expect(intlTag('oz')).toBe('uz-Cyrl')
     expect(editorLocale('ru')).toBe('ru')
     expect(editorLocale('pt-BR')).toBe('en')
     expect(graphPath('/automations/', 'a b', { tab: 'runs' })).toBe('/automations/a%20b?tab=runs')
     expect(graphPath('/automations', 'id', { run: 'r' })).toBe('/automations/id/runs/r')
     expect(graphPath('/automations', 'id', { run: 'r', node: 'email', tab: 'runs' })).toBe('/automations/id/runs/r?node=email')
     expect(runStatusKey('filter_failed')).toBe('Run.FilterFailed')
-    const now = new Date('2026-11-24T10:00:00Z')
-    expect(relativeTime('2026-11-24T09:55:00Z', now, 'en')).toBe('5 minutes ago')
-    expect(relativeTime('2026-11-24T09:59:50Z', now, 'en')).toBe('now')
+  })
+})
+
+describe('absoluteTime', () => {
+  it.each(['en', 'ru', 'uz', 'oz'])('uses the same local 24-hour format for %s', (lang) => {
+    expect(absoluteTime('2026-01-05T00:04:00', lang)).toBe('05.01.2026 00:04')
+    expect(absoluteTime('2026-09-07T16:05:00', lang)).toBe('07.09.2026 16:05')
+  })
+
+  it.each(['', 'invalid', '0001-01-01', '0001-01-01T00:00:00Z'])('shows a dash for %j', (value) => {
+    expect(absoluteTime(value, 'en')).toBe('—')
+    expect(absoluteTime(value, 'en', 'Asia/Tashkent')).toBe('—')
+  })
+})
+
+// The host's display zone (props.timeZone) wins over the browser's: a browser in UTC shows Tashkent's
+// wall clock, past midnight on the next day.
+describe('absoluteTime in a display time zone', () => {
+  let tz: string | undefined
+  beforeAll(() => { tz = process.env.TZ; process.env.TZ = 'UTC' })
+  afterAll(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz })
+
+  it.each(['en', 'ru', 'uz', 'oz', 'uz-Cyrl'])('shows the configured zone for %s', (lang) => {
+    expect(new Date('2026-12-14T21:10:00Z').getTimezoneOffset()).toBe(0)
+    expect(absoluteTime('2026-12-14T21:10:00Z', lang, 'Asia/Tashkent')).toBe('15.12.2026 02:10')
+  })
+
+  it('keeps the browser zone without one, or with one the browser does not know', () => {
+    expect(absoluteTime('2026-12-14T21:10:00Z', 'ru')).toBe('14.12.2026 21:10')
+    expect(absoluteTime('2026-12-14T21:10:00Z', 'ru', '')).toBe('14.12.2026 21:10')
+    expect(absoluteTime('2026-12-14T21:10:00Z', 'ru', 'Mars/Olympus')).toBe('14.12.2026 21:10')
   })
 })
 
@@ -139,5 +169,74 @@ describe('runs wire', () => {
     expect(readRunsView(url.pathname, url.search)).toEqual({ run: '00000000-0000-4000-8000-0000000000f1', node: 'email', state: ['failed', 'done'], subject: 'c-' })
     expect(writeRunsView('/automations', 'a-1', { run: null, state: [], subject: '' }, 'https://x.test/automations/a-1')).toBe('/automations/a-1?tab=runs')
     expect(readRunsView('/automations/a-1', '?tab=runs&state=bogus,waiting')).toEqual({ run: null, node: null, state: ['waiting'], subject: '' })
+  })
+})
+
+describe('notifications (#1351)', () => {
+  const ev = (key: string, module: string, title: string, keys: string[] = []) => ({
+    key, module, title, description: '', native: true, graphs: [], recipient_keys: keys.map((k) => ({ key: k, name: k.toUpperCase() })),
+  })
+  const t: Translator = (key, vars) => `${key}${vars ? JSON.stringify(vars) : ''}`
+
+  it('groups the catalog by module and searches by the event title, not its key', async () => {
+    const { eventGroups } = await import('./model')
+    const events = [ev('crm.b', 'CRM', 'Deal won'), ev('kasko.a', 'KASKO', 'Policy signed'), ev('crm.a', 'CRM', 'Client assigned')]
+    expect(eventGroups(events, '', 'en').map((g) => [g.module, g.events.map((e) => e.title)])).toEqual([
+      ['CRM', ['Client assigned', 'Deal won']], ['KASKO', ['Policy signed']],
+    ])
+    expect(eventGroups(events, 'DEAL', 'en').flatMap((g) => g.events.map((e) => e.key))).toEqual(['crm.b'])
+    expect(eventGroups(events, 'crm.', 'en')).toEqual([])
+  })
+
+  it('a delivery step takes an event only when the event has every recipient key it names', async () => {
+    const { nodeChoice } = await import('./model')
+    const node = { id: 'd', events: ['a'], recipient_keys: ['operator'] }
+    expect(nodeChoice(ev('b', 'M', 'B', ['operator', 'buyer']), node)).toEqual({ ok: true })
+    expect(nodeChoice(ev('b', 'M', 'B', ['buyer']), node)).toEqual({ ok: false, reason: 'keys', keys: ['operator'] })
+    expect(nodeChoice(ev('a', 'M', 'A', ['operator']), node)).toEqual({ ok: false, reason: 'already' })
+  })
+
+  it('says the test result in words', async () => {
+    const { testResultText } = await import('./model')
+    expect(testResultText(t, { recipients: 3, to_self: false, skipped_keys: ['buyer'] }, 'en', (k) => `«${k}»`))
+      .toBe('Notifications.Test.Sent.Plural{"count":3} Notifications.Test.Skipped{"keys":"«buyer»"}')
+    expect(testResultText(t, { recipients: 1, to_self: true, skipped_keys: [] }, 'en', (k) => k)).toBe('Notifications.Test.ToSelf')
+  })
+
+  it('offers the recipient keys every trigger that reaches a step declares', async () => {
+    const { commonRecipientKeys } = await import('./model')
+    const graph = {
+      name: 'g', run_as: 'owner' as const,
+      triggers: [{ id: 's', event: 'signed' }, { id: 'p', event: 'paid' }, { id: 'x', event: 'other' }],
+      nodes: [{ id: 'b', type: 'branch', params: {} }, { id: 'd', type: 'notifications.deliver_rule', params: {} }, { id: 'lone', type: 'end', params: {} }],
+      edges: [{ from: { node: 's', outcome: 'fired' }, to: 'd' }, { from: { node: 'p', outcome: 'fired' }, to: 'b' }, { from: { node: 'b', outcome: 'true' }, to: 'd' }],
+    }
+    const catalog = { events: [{ key: 'signed', participants: ['buyer', 'operator'] }, { key: 'paid', participants: ['operator'] }] } as never
+    expect(commonRecipientKeys(graph, catalog, 'd')).toEqual(['operator'])
+    expect(commonRecipientKeys(graph, catalog, 'lone')).toEqual([])
+    const { reachingEvents } = await import('./model')
+    // The events whose names label the step's keys: those that reach it, straight or through a step.
+    expect([...reachingEvents(graph, 'd')].sort()).toEqual(['paid', 'signed'])
+    expect(reachingEvents(graph, 'lone').size).toBe(0)
+  })
+
+  it('reads and writes the step params as the node stores them', async () => {
+    const { readRecipients, writeRecipients, readChannels, writeChannels } = await import('./model')
+    const r = readRecipients({ users: [2, 5], groups: ['g-1'], recipient_keys: ['operator'], junk: 1 })
+    expect(r).toEqual({ users: ['2', '5'], groups: ['g-1'], roles: [], recipient_keys: ['operator'] })
+    expect(writeRecipients({ ...r, users: ['5'] })).toEqual({ users: [5], groups: ['g-1'], recipient_keys: ['operator'] })
+    expect(readRecipients(null)).toEqual({ users: [], groups: [], roles: [], recipient_keys: [] })
+    expect(readChannels(undefined)).toEqual(['in_app'])
+    expect(writeChannels(['in_app'])).toBeUndefined()
+    expect(writeChannels([])).toBeUndefined()
+    expect(writeChannels(['in_app', 'email', 'email'])).toEqual(['in_app', 'email'])
+  })
+
+  it('names why a graph needs attention and why a save was refused, never by code', async () => {
+    const { attentionText, saveErrorText } = await import('./model')
+    expect(attentionText(t, { reason: 'no_owner' })).toBe('Notifications.Attention.NoOwner')
+    expect(attentionText(t, { reason: 'owner_lost_access', owner: 'Aziz' })).toBe('Notifications.Attention.OwnerLostNamed{"name":"Aziz"}')
+    expect(saveErrorText(t, [{ code: 'recipient_key_not_declared' }])).toBe('Notifications.Errors.KeyNotDeclared')
+    expect(saveErrorText(t, [{ code: 'SOMETHING_NEW' }])).toBe('Notifications.Errors.Invalid')
   })
 })

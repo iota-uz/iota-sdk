@@ -37,8 +37,7 @@
 		"UnknownActor": "Not recorded",
 		"AllEvents": "All actions",
 		"OnlyAccessible": "Showing actions you have access to",
-		"Next": "Next events",
-		"First": "Back to newest",
+		"Next": "Show more",
 		"Meta": {
 			"Title": "Action log",
 			"Subtitle": "Business actions across the resources you can access"
@@ -71,7 +70,8 @@
 			"Loading": "Loading actions…",
 			"Empty": {
 				"Title": "No actions found",
-				"Text": "Nothing matches the selected scope and filters."
+				"Text": "Nothing matches the selected scope and filters.",
+				"ShowAll": "Show all events"
 			},
 			"Denied": {
 				"Title": "No access",
@@ -102,7 +102,20 @@
 			"Operation": "Operation",
 			"Request": "Request",
 			"Run": "Run",
-			"Event": "Event"
+			"Event": "Event",
+			"Technical": "Technical details"
+		},
+		"Search": "Object number or ID",
+		"Today": "Today",
+		"Yesterday": "Yesterday",
+		"Tabs": {
+			"people": "People",
+			"api": "Site and API",
+			"auto": "Automation",
+			"all": "All"
+		},
+		"Currencies": {
+			"UZS": "UZS"
 		}
 	},
 	"NavigationLinks": {

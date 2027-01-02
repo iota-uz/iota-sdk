@@ -338,5 +338,5 @@ func (h *huber) Counters() realtime.Counters {
 }
 
 func CanReceiveTenantUpdates(u user.User, tenant uuid.UUID, required permission.Permission) bool {
-	return u != nil && tenant != uuid.Nil && u.TenantID() == tenant && !u.IsBlocked() && u.Status() == user.StatusActive && u.Type() == user.TypeUser && required != nil && u.Can(required)
+	return u != nil && tenant != uuid.Nil && u.TenantID() == tenant && !u.IsBlocked() && u.Status() == user.StatusActive && u.Type().IsWorker() && required != nil && u.Can(required)
 }

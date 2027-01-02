@@ -170,7 +170,7 @@ export function FilterBar(props: FilterBarProps) {
   const translate = useTranslate()
   if (document.contextEditor?.readOnly) return null
   const globalFilters = filters.filter((filter) => !filter.placement && !filter.scope)
-  if (!document.contextEditor && globalFilters.length === 0 && (document.activeFilters?.length ?? 0) === 0 && !props.subtitle) return null
+  if (!document.contextEditor && globalFilters.length === 0 && (document.activeFilters?.length ?? 0) === 0 && !props.subtitle?.trim()) return null
   const intercept = (url: string) => (event: MouseEvent) => {
     if ('metaKey' in event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return
     event.preventDefault()
@@ -207,6 +207,36 @@ export function FilterBar(props: FilterBarProps) {
     ? resetURL()
     : !document.resetFiltersUrl ? clearURL() : undefined
   const [overflow, setOverflow] = createSignal<HTMLElement>()
+  const [subtitle, setSubtitle] = createSignal<HTMLParagraphElement>()
+  const subtitleText = () => props.subtitle?.trim()
+  createEffect(() => {
+    const item = subtitleText() && subtitle()
+    const scope = item && item.parentElement
+    if (!scope || !item || typeof ResizeObserver === 'undefined') return
+    const update = () => {
+      const bounds = item.getBoundingClientRect()
+      const hasNeighbor = Array.from(scope.children).some((sibling) => {
+        if (sibling === item) return false
+        const rect = sibling.getBoundingClientRect()
+        return rect.width > 0 && rect.top < bounds.bottom && rect.bottom > bounds.top
+      })
+      item.toggleAttribute('data-separated', hasNeighbor)
+    }
+    const resize = new ResizeObserver(update)
+    const observeItems = () => {
+      resize.disconnect()
+      resize.observe(scope)
+      for (const child of scope.children) resize.observe(child)
+      update()
+    }
+    const mutation = new MutationObserver(observeItems)
+    mutation.observe(scope, { childList: true })
+    observeItems()
+    onCleanup(() => {
+      mutation.disconnect()
+      resize.disconnect()
+    })
+  })
   const secondary = (filter: Filter) => Boolean(props.compact) && filter.kind === 'compare'
   const inlineFilters = (list: Filter[]) => list.filter((filter) => !secondary(filter))
   const overflowFilters = (list: Filter[]) => list.filter(secondary)
@@ -228,7 +258,9 @@ export function FilterBar(props: FilterBarProps) {
         {/* Not a heading and not a control: the part of the scope no control
             owns. It sits last so the editable segments stay together at the
             left edge, where the eye lands. */}
-        {props.subtitle && <p class="lens-dashboard-subtitle">{props.subtitle}</p>}
+        <Show when={subtitleText()}>
+          <p class="lens-dashboard-subtitle" ref={setSubtitle}>{subtitleText()}</p>
+        </Show>
       </div>
       <Show when={chips().length > 0 || clearAllURL()}>
         <div class="lens-filter-bar-chips">

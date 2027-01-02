@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Avoid PostgreSQL deadlocks in testkit ResetService.TruncateAllTables by issuing a single ordered TRUNCATE statement and retrying on SQLSTATE 40P01."}

@@ -193,6 +193,7 @@ func (a *BiChatApplet) getMiddleware() []mux.MiddlewareFunc {
 //	    "multiAgent": false
 //	  },
 //	  "debug": {
+//	    "allowed": false,
 //	    "limits": {
 //	      "policyMaxTokens": 180000,
 //	      "modelMaxTokens": 400000,
@@ -217,6 +218,7 @@ func (a *BiChatApplet) buildCustomContext(ctx context.Context) (map[string]inter
 				"reasoningEffortOptions": []string{},
 			},
 			"debug": map[string]interface{}{
+				"allowed": false,
 				"limits": map[string]int{
 					"policyMaxTokens":         0,
 					"modelMaxTokens":          0,
@@ -282,7 +284,9 @@ func (a *BiChatApplet) buildCustomContext(ctx context.Context) (map[string]inter
 			"reasoningEffortOptions": reasoningEffortOptions,
 		},
 		"debug": map[string]interface{}{
-			"limits": limits,
+			// The same rule the stream endpoint applies, so the chat offers only what the server accepts.
+			"allowed": a.config.StreamDebugModeAuthorizer != nil && a.config.StreamDebugModeAuthorizer(ctx),
+			"limits":  limits,
 		},
 	}, nil
 }

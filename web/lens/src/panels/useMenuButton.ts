@@ -23,8 +23,9 @@ const menuGap = 4
  * page-level menu wider than its trigger read as detached because neither edge
  * lined up with anything. The preferred alignment is the trigger's leading
  * edge, which is where the eye already is; it flips only when the menu would
- * leave the viewport, and the menu drops upward only when it does not fit
- * below and does fit above.
+ * leave the viewport, and the menu drops upward when it does not fit below and
+ * does fit above. A menu taller than both goes where there is more room and
+ * scrolls inside it (`menuRoom`).
  */
 export function menuPlacement(
   trigger: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>,
@@ -39,7 +40,27 @@ export function menuPlacement(
   const align = preferred === 'start'
     ? (startFits || !endFits ? 'start' : 'end')
     : (endFits || !startFits ? 'end' : 'start')
-  return { side: fitsBelow || !fitsAbove ? 'down' : 'up', align }
+  const roomier = menuRoom(trigger, viewport, 'up') > menuRoom(trigger, viewport, 'down') ? 'up' : 'down'
+  return { side: fitsBelow ? 'down' : fitsAbove ? 'up' : roomier, align }
+}
+
+/** The least a menu is given: a couple of its rows, whatever its trigger is up against. */
+const minimumMenuRoom = 120
+
+/**
+ * The height a menu may take on one side of its trigger.
+ *
+ * A menu is fixed to the viewport, so what runs past an edge cannot be scrolled
+ * to: a long column list opened mid-screen put its own «Show all» below the
+ * fold. The menu stops at the edge and scrolls inside itself instead.
+ */
+export function menuRoom(
+  trigger: Pick<DOMRect, 'top' | 'bottom'>,
+  viewport: { height: number },
+  side: MenuPlacement['side'],
+): number {
+  const room = side === 'down' ? viewport.height - trigger.bottom : trigger.top
+  return Math.max(minimumMenuRoom, Math.floor(room - menuGap - viewportGutter))
 }
 
 /**
@@ -106,6 +127,7 @@ export function useMenuButton(preferredAlign: MenuPlacement['align'] = 'end') {
   const menu: { current: HTMLDivElement | null } = { current: null }
   const [placement, setPlacement] = createSignal<MenuPlacement>({ side: 'down', align: preferredAlign })
   const [offset, setOffset] = createSignal<MenuOffset>()
+  const [room, setRoom] = createSignal<number>()
   const items = new Map<string, HTMLButtonElement>()
   // A menu anchored in the flow is clipped by the first ancestor that hides its
   // overflow, and every Lens panel does — a chart panel's own toolbar opened its
@@ -148,8 +170,11 @@ export function useMenuButton(preferredAlign: MenuPlacement['align'] = 'end') {
   // scrolls and resizes under a menu that is anchored in the flow.
   const place = () => {
     const anchor = trigger.current?.getBoundingClientRect()
-    const box = menu.current?.getBoundingClientRect()
-    if (!anchor || !box) return
+    const drawn = menu.current?.getBoundingClientRect()
+    if (!anchor || !drawn) return
+    // The menu scales in as it opens, and its rect is the scaled one: placed by
+    // that, a menu opening upward settles over its own trigger.
+    const box = { width: menu.current!.offsetWidth || drawn.width, height: menu.current!.offsetHeight || drawn.height }
     const viewport = { width: globalThis.innerWidth || 1024, height: globalThis.innerHeight || 768 }
     // The card the trigger belongs to, when it has one. A panel's toolbar is
     // not always on the right of its card — a chart inside a tab group carries
@@ -163,6 +188,7 @@ export function useMenuButton(preferredAlign: MenuPlacement['align'] = 'end') {
       : preferredAlign
     const next = menuPlacement(anchor, box, viewport, preferred)
     setPlacement((current) => current.side === next.side && current.align === next.align ? current : next)
+    setRoom(menuRoom(anchor, viewport, next.side))
     // Computed from the anchor and the box width, i.e. from where the menu
     // *would* sit unshifted: its own rect already carries the current offset.
     const nextOffset = menuOffset(anchor, box, next, menuShift(anchor, box, viewport, next.align))
@@ -176,7 +202,9 @@ export function useMenuButton(preferredAlign: MenuPlacement['align'] = 'end') {
   }))
 
   createEffect(() => {
-    if (!open()) setOffset(undefined)
+    if (open()) return
+    setOffset(undefined)
+    setRoom(undefined)
   })
 
   createEffect(() => {
@@ -223,6 +251,7 @@ export function useMenuButton(preferredAlign: MenuPlacement['align'] = 'end') {
       return {
         left: `${current?.left ?? 0}px`,
         top: `${current?.top ?? 0}px`,
+        '--lens-menu-room': room() === undefined ? undefined : `${room()}px`,
         // The first paint is the measurement pass: the menu has to have a box
         // before it can be told where its box goes. Hidden rather than
         // unmounted, so that measurement is of the real thing.

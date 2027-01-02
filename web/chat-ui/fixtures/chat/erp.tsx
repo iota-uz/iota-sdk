@@ -11,6 +11,8 @@ const flatten = (value: unknown, prefix: string, out: Record<string, string>): R
 const translations = flatten(ru, '', {});
 const params = new URLSearchParams(location.search);
 const hasSession = params.get('session') === '1';
+const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+document.documentElement.classList.toggle('dark', theme === 'dark');
 const nameless = params.get('nameless') === '1';
 const now = new Date().toISOString();
 const owner = nameless ? undefined : { id: '1', firstName: 'Малик', lastName: 'Фаттаев', initials: 'МФ' };
@@ -34,11 +36,11 @@ const context = { locale: { language: 'ru', translations }, config: { basePath: 
 function Fixture() {
  return <IotaContextProvider context={context}>
   <BiChatLayout renderSidebar={props => <Sidebar {...props} dataSource={source}/>}>
-   <ChatSession dataSource={source} sessionId={hasSession ? 's1' : undefined} showArtifactsPanel/>
+   <ChatSession dataSource={source} sessionId={hasSession ? 's1' : undefined} onBack={() => {}} showArtifactsPanel/>
   </BiChatLayout>
  </IotaContextProvider>;
 }
 mountSolidClientRoute({
  root: document.getElementById('app')!, portals: document.getElementById('portals')!, component: Fixture, props: {},
- context: { bootstrapVersion: CLIENT_BOOTSTRAP_VERSION, protocolVersion: SDK_IDENTITY.protocolVersion, sdkReleaseVersion: SDK_IDENTITY.releaseVersion, sdkCommit: SDK_IDENTITY.sourceCommit, initial: {}, theme: 'light' },
+ context: { bootstrapVersion: CLIENT_BOOTSTRAP_VERSION, protocolVersion: SDK_IDENTITY.protocolVersion, sdkReleaseVersion: SDK_IDENTITY.releaseVersion, sdkCommit: SDK_IDENTITY.sourceCommit, initial: {}, theme },
 });

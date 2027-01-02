@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Formula, Frame, Panel } from '../contract'
 import { FormulaView } from './FormulaView'
 import { PanelFormula } from './PanelFormula'
-import { formulaValueLine, resolveFormulaVariables } from './values'
+import { formulaMode, setFormulaMode } from './mode'
+import { formulaValueLine, latexText, parseLocalizedNumber, resolveFormulaVariables, substituteFormulaValues } from './values'
 
 const formula: Formula = {
   latex: String.raw`\frac{\htmlData{var=N}{N}}{E}`,
@@ -18,6 +19,13 @@ const panel = {
   encoding: { id: 'id', value: 'roe' }, format: {}, actions: [], formula,
 } as unknown as Panel
 const frame: Frame = { columns: [{ name: 'roe', type: 'number' }, { name: 'net', type: 'number' }], rows: [[12.5, 300]] }
+
+// jsdom has no PointerEvent, so the pointer's kind is set on a plain event.
+function pointer(target: Element, type: 'pointerenter' | 'pointerleave', pointerType: 'mouse' | 'touch', relatedTarget: Element | null = null) {
+  const event = new MouseEvent(type, { relatedTarget })
+  Object.defineProperty(event, 'pointerType', { value: pointerType })
+  fireEvent(target, event)
+}
 
 describe('formula values', () => {
   it('reads variables from the figure frame, same row', () => {
@@ -59,6 +67,43 @@ describe('formula values', () => {
     const [view] = resolveFormulaVariables(gated, panel, row, 'en')
     expect(view?.value).toBeUndefined()
     expect(view?.availability).toBe('config_required')
+  })
+})
+
+describe('substituted formula', () => {
+  const latex = String.raw`\htmlData{var=RP}{RP}-\htmlData{var=RC}{RC}-\frac{\htmlData{var=FE}{F_{\mathrm{e}}}}{2}`
+
+  it('swaps each tagged symbol that has a value and keeps the tag', () => {
+    const out = substituteFormulaValues(latex, [
+      { key: 'RP', label: 'Premium', value: '4,2 млрд сум' },
+      { key: 'RC', label: 'Ceded', value: '-1 100' },
+      { key: 'FE', label: 'Expense' },
+    ], '3,1 млрд сум')
+    expect(out).toBe(String.raw`\htmlData{var=RP,filled=true}{\text{4,2~млрд~сум}}-`
+      + String.raw`\htmlData{var=RC,filled=true}{\left(\text{-1~100}\right)}-`
+      + String.raw`\frac{\htmlData{var=FE}{F_{\mathrm{e}}}}{2}=\textbf{3,1~млрд~сум}`)
+  })
+
+  it('reads a server-formatted operand back into a number to abbreviate and copy it', () => {
+    expect(parseLocalizedNumber('3 457 697 705,10', 'ru')).toBe(3457697705.1)
+    expect(parseLocalizedNumber('-1,234.5', 'en')).toBe(-1234.5)
+    expect(parseLocalizedNumber('12,5 %', 'ru')).toBeUndefined()
+    expect(parseLocalizedNumber('нет данных', 'ru')).toBeUndefined()
+    const supplied: Formula = { latex: 'a', variables: [{ key: 'N', label: 'Net', value: '3 457 697 705,10' }] }
+    const [view] = resolveFormulaVariables(supplied, panel, undefined, 'ru')
+    expect(view?.raw).toBe('3457697705.1')
+    expect(view?.short).toMatch(/^3,46\s?млрд$/)
+    expect(view?.value).toBe('3 457 697 705,10')
+  })
+
+  it('escapes what TeX would read as markup', () => {
+    expect(latexText('12,5 %')).toBe(String.raw`\text{12,5~\%}`)
+    expect(latexText('a_b{c}$')).toBe(String.raw`\text{a\_b\{c\}\$}`)
+  })
+
+  it('leaves a source it cannot read safely untouched', () => {
+    const broken = String.raw`\htmlData{var=RP}{RP`
+    expect(substituteFormulaValues(broken, [{ key: 'RP', label: 'Premium', value: '1' }])).toBe(broken)
   })
 })
 
@@ -130,6 +175,68 @@ describe('FormulaView', () => {
   })
 })
 
+describe('formula view switch', () => {
+  it('re-typesets the formula with its values and remembers the choice', async () => {
+    setFormulaMode('symbols')
+    render(() => <PanelFormula frame={frame} panel={panel} />)
+    fireEvent.click(screen.getByTestId('lens-formula-button'))
+    const group = await screen.findByRole('group', { name: 'Formula view' })
+    const values = screen.getByRole('button', { name: 'Values' })
+    expect(screen.getByRole('button', { name: 'Formula' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(values)
+    expect(values).toHaveAttribute('aria-pressed', 'true')
+    expect(formulaMode()).toBe('values')
+    expect(globalThis.localStorage.getItem('lens.formula.mode')).toBe('values')
+    await waitFor(() => expect(document.querySelector('.lens-formula[data-mode="values"] [data-var="N"][data-filled]')).not.toBeNull())
+    expect(document.querySelector('[data-var="N"][data-filled]')).toHaveTextContent('300')
+    // The panel stays open: choosing a view is working with it.
+    expect(group.closest('[data-detailed]')).not.toBeNull()
+    setFormulaMode('symbols')
+  })
+
+  it('abbreviates large operands in the substituted line and copies the full value on click', async () => {
+    const big: Frame = { columns: [{ name: 'roe', type: 'number' }, { name: 'net', type: 'number' }], rows: [[12.5, 3457697705.1]] }
+    const vars = resolveFormulaVariables(formula, panel, big, 'en')
+    expect(vars[0]?.short).toBe('3.46B')
+    expect(vars[0]?.raw).toBe('3457697705.1')
+    expect(substituteFormulaValues(formula.latex, vars)).toContain(String.raw`\text{3.46B}`)
+
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { container } = render(() => <FormulaView formula={formula} mode="values" variables={vars} />)
+    await waitFor(() => expect(container.querySelector('[data-var="N"][data-copyable]')).not.toBeNull())
+    const operand = container.querySelector<HTMLElement>('[data-var="N"]')!
+    fireEvent.click(operand)
+    expect(writeText).toHaveBeenCalledWith('3457697705.1')
+    const tip = await waitFor(() => {
+      const element = container.querySelector('[role="tooltip"]')
+      expect(element).not.toBeNull()
+      return element!
+    })
+    expect(tip).toHaveTextContent('3,457,697,705.1')
+    expect(tip).toHaveTextContent('Copied')
+  })
+
+  it('offers no switch when nothing could be substituted', async () => {
+    render(() => <PanelFormula frame={undefined} panel={panel} />)
+    fireEvent.click(screen.getByTestId('lens-formula-button'))
+    await screen.findByRole('region', { name: 'How it is calculated' })
+    expect(screen.queryByTestId('lens-formula-mode')).toBeNull()
+  })
+
+  it('marks a symbol while its variable row is hovered', async () => {
+    render(() => <PanelFormula frame={frame} panel={panel} />)
+    fireEvent.click(screen.getByTestId('lens-formula-button'))
+    await waitFor(() => expect(document.querySelector('.lens-formula-var[data-var="N"]')).not.toBeNull())
+    const row = screen.getByText('Net profit').closest('.lens-formula-variable')!
+    fireEvent.mouseEnter(row)
+    expect(row).toHaveAttribute('data-active', 'true')
+    await waitFor(() => expect(document.querySelector('[data-var="N"]')).toHaveClass('lens-formula-var-active'))
+    fireEvent.mouseLeave(row)
+    await waitFor(() => expect(document.querySelector('[data-var="N"]')).not.toHaveClass('lens-formula-var-active'))
+  })
+})
+
 describe('PanelFormula', () => {
   it('renders no ƒ without a formula', () => {
     render(() => <PanelFormula frame={frame} panel={{ ...panel, formula: undefined } as Panel} />)
@@ -143,14 +250,75 @@ describe('PanelFormula', () => {
     expect(await screen.findByTestId('lens-formula-value')).toHaveTextContent('ROE = 12.5')
   })
 
-  it('tells a hover reader that a click lists the variables', async () => {
+  it('lists the variables as soon as hover opens it, with no second click', async () => {
+    render(() => <PanelFormula frame={frame} panel={{ ...panel, formula: { ...formula, version: '2', date: '2026-01-01' } } as Panel} />)
+    const button = screen.getByTestId('lens-formula-button')
+    pointer(button.parentElement!, 'pointerenter', 'mouse')
+    const bubble = await screen.findByRole('region', { name: 'How it is calculated' })
+    expect(bubble).not.toHaveAttribute('data-detailed')
+    expect(screen.getByText('Equity').nextElementSibling).toHaveTextContent('no data')
+    expect(screen.queryByText(/Methodology v/)).toBeNull()
+    expect(screen.queryByTestId('lens-formula-hint')).toBeNull()
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(button).toHaveAttribute('aria-controls', bubble.id)
+  })
+
+  it('pins on the first click over a hover and closes on the second', async () => {
+    const row = vi.fn()
+    render(() => (
+      // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a clickable row stand-in.
+      <div onClick={row}><PanelFormula frame={frame} panel={panel} /></div>
+    ))
+    const button = screen.getByTestId('lens-formula-button')
+    const wrapper = button.parentElement!
+    pointer(wrapper, 'pointerenter', 'mouse')
+    fireEvent.focus(button)
+    await screen.findByText('Equity')
+    fireEvent.click(button)
+    const bubble = screen.getByRole('region', { name: 'How it is calculated' })
+    expect(bubble).toHaveAttribute('data-detailed', 'true')
+    // Leaving with the panel pinned keeps it open.
+    pointer(wrapper, 'pointerleave', 'mouse', document.body)
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 200))
+    expect(screen.getByText('Equity')).toBeInTheDocument()
+    fireEvent.click(button)
+    await waitFor(() => expect(screen.queryByText('Equity')).toBeNull())
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    // The pointer that closed it does not reopen it until it leaves the ƒ.
+    pointer(wrapper, 'pointerenter', 'mouse')
+    expect(screen.queryByText('Equity')).toBeNull()
+    pointer(wrapper, 'pointerleave', 'mouse', document.body)
+    pointer(wrapper, 'pointerenter', 'mouse')
+    expect(await screen.findByText('Equity')).toBeInTheDocument()
+    expect(row).not.toHaveBeenCalled()
+  })
+
+  it('opens the full panel on a single tap without a hover', async () => {
     render(() => <PanelFormula frame={frame} panel={panel} />)
     const button = screen.getByTestId('lens-formula-button')
-    fireEvent.focus(button)
-    expect(await screen.findByTestId('lens-formula-hint')).toBeInTheDocument()
+    // A touch emits no hover that could open the panel ahead of the tap.
+    pointer(button.parentElement!, 'pointerenter', 'touch')
+    expect(screen.queryByText('Equity')).toBeNull()
     fireEvent.click(button)
-    await waitFor(() => expect(screen.queryByTestId('lens-formula-hint')).toBeNull())
-    expect(screen.getByText('Equity').nextElementSibling).toHaveTextContent('no data')
+    expect(await screen.findByText('Equity')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'How it is calculated' })).toHaveAttribute('data-detailed', 'true')
+    pointer(button.parentElement!, 'pointerleave', 'touch')
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 200))
+    expect(screen.getByText('Equity')).toBeInTheDocument()
+  })
+
+  it('closes on Escape and on a press outside', async () => {
+    render(() => <PanelFormula frame={frame} panel={panel} />)
+    const button = screen.getByTestId('lens-formula-button')
+    fireEvent.click(button)
+    await screen.findByText('Equity')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByText('Equity')).toBeNull())
+    expect(button).toHaveFocus()
+    fireEvent.click(button)
+    await screen.findByText('Equity')
+    fireEvent.pointerDown(document.body)
+    await waitFor(() => expect(screen.queryByText('Equity')).toBeNull())
   })
 
   it('says the panel note inside the formula', async () => {
@@ -163,6 +331,36 @@ describe('PanelFormula', () => {
     render(() => <PanelFormula frame={frame} note="Net of reinsurance." panel={panel} />)
     // The ⓘ named the note on focus; the ƒ must not make it silent.
     expect(screen.getByTestId('lens-formula-button')).toHaveAccessibleDescription('Net of reinsurance.')
+  })
+
+  it('closes the unpinned preview when focus leaves the portaled panel', async () => {
+    render(() => (
+      <div>
+        <PanelFormula frame={frame} panel={panel} />
+        <button data-testid="after-formula" type="button">After</button>
+      </div>
+    ))
+    const trigger = screen.getByTestId('lens-formula-button')
+    const after = screen.getByTestId('after-formula')
+    fireEvent.focus(trigger)
+    const bubble = screen.getByRole('region', { name: 'How it is calculated' })
+    await waitFor(() => expect(bubble.querySelector('[data-var="N"]')).not.toBeNull())
+    const symbol = bubble.querySelector<HTMLElement>('[data-var="N"]')!
+
+    // Tabbing from the trigger into a symbol inside the portal keeps the preview open.
+    fireEvent.blur(trigger, { relatedTarget: symbol })
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+
+    // Tabbing out of the portal to an outside control closes the unpinned preview.
+    fireEvent.focusOut(bubble, { relatedTarget: after })
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+
+    // A pinned panel stays open when focus leaves.
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    const pinnedBubble = screen.getByRole('region', { name: 'How it is calculated' })
+    fireEvent.focusOut(pinnedBubble, { relatedTarget: after })
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
   })
 })
 

@@ -2,6 +2,9 @@ package history
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -34,8 +37,13 @@ type Input struct {
 	Outcome businessevent.Outcome
 	// OccurredAt defaults to the time of recording.
 	OccurredAt time.Time
-	// Key tells apart events of one type about the same subjects within one operation.
-	Key      string
+	// Key tells apart events of one type about the same subjects within one operation. Readers see the
+	// event ID derived from it, so it must not hold a value they may not see.
+	Key string
+	// KeyByChanges uses the changes as the Key, without the values of redacted fields: changes of one
+	// operation that differ only in those are one event.
+	KeyByChanges bool
+
 	Subjects []businessevent.Subject
 	Changes  []businessevent.Change
 }
@@ -113,13 +121,19 @@ func (w *writer) build(ctx context.Context, in Input) (businessevent.Event, erro
 	if err != nil {
 		return businessevent.Event{}, err
 	}
+	key := in.Key
+	if in.KeyByChanges {
+		if key, err = changesKey(def, in.Changes); err != nil {
+			return businessevent.Event{}, err
+		}
+	}
 	now := w.now()
 	occurredAt := in.OccurredAt
 	if occurredAt.IsZero() {
 		occurredAt = now
 	}
 	return businessevent.Event{
-		ID:            eventID(exec.OperationID, in.Type, in.Key, subjects),
+		ID:            eventID(exec.OperationID, in.Type, key, subjects),
 		TenantID:      tenantID,
 		Type:          in.Type,
 		SchemaVersion: in.Version,
@@ -246,6 +260,34 @@ func fieldValue(field Field, v fielddiff.FieldValue) (fielddiff.FieldValue, erro
 	default:
 		return fielddiff.FieldValue{}, fmt.Errorf("unknown state %q", v.State)
 	}
+}
+
+// changesKey digests the changes as given. A redacted field takes part by its state only: a digest of a
+// short value, such as a phone, gives it away to anyone who can try them all.
+func changesKey(def Definition, changes []businessevent.Change) (string, error) {
+	parts := make([]string, 0, len(changes)*2)
+	for _, c := range changes {
+		resource, _ := def.resource(c.Resource)
+		fields := append([]fielddiff.Diff(nil), c.Fields...)
+		for i, d := range fields {
+			if field, _ := resource.field(d.Field); !field.Redact {
+				continue
+			}
+			if d.Before.State == fielddiff.StateValue {
+				fields[i].Before = fielddiff.Redacted()
+			}
+			if d.After.State == fielddiff.StateValue {
+				fields[i].After = fielddiff.Redacted()
+			}
+		}
+		data, err := json.Marshal(fields)
+		if err != nil {
+			return "", schemaInvalid("changes of %s/%s: %v", c.Resource, c.ID, err)
+		}
+		sum := sha256.Sum256(data)
+		parts = append(parts, subjectRef(c.Resource, c.ID), hex.EncodeToString(sum[:]))
+	}
+	return strings.Join(parts, "\n"), nil
 }
 
 func eventID(operationID, eventType, key string, subjects []businessevent.Subject) uuid.UUID {

@@ -6,6 +6,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
+	runtimesettingsui "github.com/iota-uz/iota-sdk/modules/core/presentation/runtimesettings"
 	"github.com/iota-uz/iota-sdk/pkg/settings"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 )
@@ -21,34 +22,55 @@ const (
 	SettingsPageGroups        = "core.groups"
 	SettingsPageDepartments   = "core.departments"
 	SettingsPagePositions     = "core.positions"
+	SettingsPageRuntime       = "core.runtime_settings"
 )
 
 func settingsIcon(icon func(icons.Props) templ.Component) templ.Component {
 	return icon(icons.Props{Size: "20"})
 }
 
-func coreSettingsSections(userBasePath string, generalPermissions []permission.Permission) []types.SettingsSection {
+// RuntimeSettingsSettingsPage is the hub card of the runtime settings page (/settings/runtime). It is
+// shown to holders of RuntimeSettings.Read or RuntimeSettings.Update; the page itself lists only the
+// settings whose own ReadPermission the user passes. Link to one group with ?group=<group>.
+func RuntimeSettingsSettingsPage() types.SettingsPage {
+	return types.SettingsPage{
+		Key:         SettingsPageRuntime,
+		Name:        "Settings.Hub.Pages.Runtime.Name",
+		Description: "Settings.Hub.Pages.Runtime.Summary",
+		Href:        runtimesettingsui.DefaultPath,
+		Icon:        settingsIcon(icons.SlidersHorizontal),
+		Order:       30,
+		Permissions: []permission.Permission{permissions.RuntimeSettingsRead, permissions.RuntimeSettingsUpdate},
+		Logic:       types.PermissionLogicAny,
+	}
+}
+
+func coreSettingsSections(userBasePath string, generalPermissions []permission.Permission, runtimeSettings bool) []types.SettingsSection {
+	general := []types.SettingsPage{
+		{
+			Key:         SettingsPageGeneral,
+			Name:        "Settings.Hub.Pages.General.Name",
+			Description: "Settings.Hub.Pages.General.Summary",
+			Href:        "/settings/logo",
+			Icon:        settingsIcon(icons.Buildings),
+			Order:       10,
+			Permissions: generalPermissions,
+		},
+		{
+			Key:         SettingsPageNotifications,
+			Name:        "NotificationSettings.Title",
+			Description: "Settings.Hub.Pages.Notifications.Summary",
+			Href:        "/settings/notifications",
+			Icon:        settingsIcon(icons.Bell),
+			Order:       20,
+			Permissions: []permission.Permission{permissions.NotificationRulesRead},
+		},
+	}
+	if runtimeSettings {
+		general = append(general, RuntimeSettingsSettingsPage())
+	}
 	return []types.SettingsSection{
-		settings.GeneralSection(
-			types.SettingsPage{
-				Key:         SettingsPageGeneral,
-				Name:        "Settings.Hub.Pages.General.Name",
-				Description: "Settings.Hub.Pages.General.Summary",
-				Href:        "/settings/logo",
-				Icon:        settingsIcon(icons.Buildings),
-				Order:       10,
-				Permissions: generalPermissions,
-			},
-			types.SettingsPage{
-				Key:         SettingsPageNotifications,
-				Name:        "NotificationSettings.Title",
-				Description: "Settings.Hub.Pages.Notifications.Summary",
-				Href:        "/settings/notifications",
-				Icon:        settingsIcon(icons.Bell),
-				Order:       20,
-				Permissions: []permission.Permission{permissions.NotificationRulesRead},
-			},
-		),
+		settings.GeneralSection(general...),
 		settings.AccessSection(
 			types.SettingsPage{
 				Key:         SettingsPageUsers,

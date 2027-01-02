@@ -281,3 +281,37 @@ func TestArtifactReaderTool_ReadByArtifactName(t *testing.T) {
 	assert.Contains(t, output, "- name: Q4 Notes")
 	assert.Contains(t, output, "revenue up 12%")
 }
+
+// A table of an answer has no file. It is not offered to the model, does not
+// hide a file of the same name, and says so when it is asked for by its id.
+//
+// Falsely green if the list were empty or every read failed: the file under the
+// same name has to be listed and read.
+func TestArtifactReaderTool_LeavesOutTablesOfTheAnswer(t *testing.T) {
+	t.Parallel()
+	sessionID := uuid.New()
+	table := domain.NewArtifact(domain.WithArtifactID(uuid.New()), domain.WithArtifactSessionID(sessionID), domain.WithArtifactType(domain.ArtifactTypeTable),
+		domain.WithArtifactName("premium.csv"), domain.WithArtifactMetadata(map[string]any{"rows": [][]any{{"hidden-row"}}}))
+	file := domain.NewArtifact(domain.WithArtifactID(uuid.New()), domain.WithArtifactSessionID(sessionID), domain.WithArtifactType(domain.ArtifactTypeAttachment),
+		domain.WithArtifactName("premium.csv"), domain.WithArtifactMimeType("text/csv"), domain.WithArtifactURL("/files/premium.csv"))
+	repo := &artifactReaderRepoStub{
+		artifactsByID: map[uuid.UUID]domain.Artifact{table.ID(): table, file.ID(): file},
+		bySession:     map[uuid.UUID][]domain.Artifact{sessionID: {table, file}},
+	}
+	tool := NewArtifactReaderTool(repo, &artifactReaderStorageStub{contents: map[string][]byte{"/files/premium.csv": []byte("a,b\n1,2\n")}})
+	ctx := agents.WithRuntimeSessionID(context.Background(), sessionID)
+
+	list, err := tool.Call(ctx, `{"action":"list"}`)
+	require.NoError(t, err)
+	assert.Contains(t, list, file.ID().String())
+	assert.NotContains(t, list, table.ID().String())
+
+	byName, err := tool.Call(ctx, `{"action":"read","artifact_name":"premium.csv"}`)
+	require.NoError(t, err)
+	assert.Contains(t, byName, "| 1 | 2 |")
+
+	byID, err := tool.Call(ctx, `{"action":"read","artifact_id":"`+table.ID().String()+`"}`)
+	require.NoError(t, err)
+	assert.Contains(t, byID, "has no file to read")
+	assert.NotContains(t, byID, "hidden-row")
+}

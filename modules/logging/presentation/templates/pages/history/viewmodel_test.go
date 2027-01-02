@@ -8,6 +8,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/logging/domain/aggregates/businessevent"
 	loghistory "github.com/iota-uz/iota-sdk/modules/logging/history"
 	historypage "github.com/iota-uz/iota-sdk/modules/logging/presentation/templates/pages/history"
+	"github.com/iota-uz/iota-sdk/pkg/fielddiff"
 	"github.com/iota-uz/iota-sdk/pkg/filterq"
 	"github.com/stretchr/testify/require"
 )
@@ -136,4 +137,76 @@ func mustQuery(t *testing.T, link string) url.Values {
 	parsed, err := url.Parse(link)
 	require.NoError(t, err)
 	return parsed.Query()
+}
+
+func TestDays_SplitsByTheZoneAndKeepsOperationsTogether(t *testing.T) {
+	t.Parallel()
+	bulk, other := "bulk", "other"
+	at := func(hour int) time.Time { return time.Date(2026, 10, 1, hour, 0, 0, 0, time.UTC) }
+	days := historypage.Days([]loghistory.Item{
+		{EventID: "a", OccurredAt: at(20), OperationID: &bulk},
+		{EventID: "b", OccurredAt: at(18), OperationID: &bulk},
+		{EventID: "c", OccurredAt: at(18), OperationID: &bulk},
+		{EventID: "d", OccurredAt: at(17), OperationID: &other},
+	}, tashkent(t))
+
+	require.Len(t, days, 2)
+	require.Equal(t, []string{"2026-10-02", "2026-10-01"}, []string{days[0].Key, days[1].Key})
+	require.Len(t, days[1].Groups, 2)
+	require.Len(t, days[1].Groups[0], 2, "an operation reads as one entry within its day")
+}
+
+func TestDays_HeadingKeepsADayWithoutMidnight(t *testing.T) {
+	t.Parallel()
+	santiago, err := time.LoadLocation("America/Santiago")
+	require.NoError(t, err)
+	// The clock jumps from 23:59 on September 5 to 01:00 on September 6.
+	days := historypage.Days([]loghistory.Item{{EventID: "a", OccurredAt: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)}}, santiago)
+	require.Len(t, days, 1)
+	require.Equal(t, "2026-09-06", days[0].Key)
+	require.Equal(t, days[0].Key, days[0].Date.Format(time.DateOnly))
+}
+
+func TestEvent_ShowsOnlyWhatChanged(t *testing.T) {
+	t.Parallel()
+	text := func(s string) loghistory.ValueDisplay {
+		return loghistory.ValueDisplay{State: fielddiff.StateValue, Text: s}
+	}
+	absent := loghistory.ValueDisplay{State: fielddiff.StateAbsent}
+	hidden := loghistory.ValueDisplay{State: fielddiff.StateRedacted}
+	event := func(fields ...loghistory.FieldDisplay) historypage.Event {
+		return historypage.Event{Item: loghistory.Item{Display: []loghistory.ChangeDisplay{{Fields: fields}}}}
+	}
+
+	created := event(
+		loghistory.FieldDisplay{Field: "number", Before: absent, After: text("A-1")},
+		loghistory.FieldDisplay{Field: "note", Before: absent, After: text("—")},
+	)
+	require.Empty(t, created.Highlights())
+	table := created.Tables()[0]
+	require.False(t, table.Before)
+	require.Len(t, table.Fields, 1, "an empty field of a new object says nothing")
+
+	updated := event(
+		loghistory.FieldDisplay{Field: "phone", Before: hidden, After: hidden},
+		loghistory.FieldDisplay{Field: "status", Before: text("Draft"), After: text("Issued")},
+		loghistory.FieldDisplay{Field: "sum", Before: text("—"), After: text("5")},
+		loghistory.FieldDisplay{Field: "date", Before: text("1"), After: text("2")},
+	)
+	highlights := updated.Highlights()
+	require.Len(t, highlights, 2)
+	require.Equal(t, "status", highlights[0].Field)
+	require.Equal(t, "sum", highlights[1].Field)
+	require.Len(t, updated.Tables()[0].Fields, 4)
+
+	filled := event(loghistory.FieldDisplay{Field: "sum", Before: text("—"), After: text("5")})
+	require.Len(t, filled.Highlights(), 1, "an edit that only fills an empty field is not a creation")
+	require.True(t, filled.Tables()[0].Before)
+
+	numbered := event(
+		loghistory.FieldDisplay{Field: "status", Before: text("Draft"), After: text("Issued")},
+		loghistory.FieldDisplay{Field: "number", Before: absent, After: text("A-1")},
+	)
+	numbered.Subjects = []loghistory.Subject{{Name: "A-1"}}
+	require.Len(t, numbered.Highlights(), 1, "the row already shows the number as the name of the object")
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/fielddiff"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	"github.com/stretchr/testify/require"
 )
 
@@ -330,7 +331,7 @@ func TestBusinessEventRepository_AppendOnly(t *testing.T) {
 	require.NoError(t, err)
 	otherCtx := composables.WithTenantID(f.Ctx, other)
 	_, err = newWriter(t, employeeV1()).Record(history.WithExecution(otherCtx, history.Execution{
-		Channel: businessevent.ChannelJob, OperationID: "op-tenant", Actor: ptr(businessevent.SystemActor("scheduler", "Scheduler")),
+		Channel: businessevent.ChannelJob, OperationID: "op-tenant", Actor: mapping.Ptr(businessevent.SystemActor("scheduler", "Scheduler")),
 	}), employeeUpdate("1", positionChange("A", "B")))
 	require.NoError(t, err)
 	_, err = f.Tx.Exec(f.Ctx, `DELETE FROM tenants WHERE id = $1`, other)
@@ -356,16 +357,12 @@ func TestBusinessEventRepository_AppendRejectsForeignTenant(t *testing.T) {
 	t.Parallel()
 	f := setupTest(t)
 	err := persistence.NewBusinessEventRepository().Append(f.Ctx, businessevent.Event{
-		ID: uuid.New(), TenantID: uuid.New(), Actor: ptr(businessevent.SystemActor("scheduler", "Scheduler")),
+		ID: uuid.New(), TenantID: uuid.New(), Actor: mapping.Ptr(businessevent.SystemActor("scheduler", "Scheduler")),
 	})
 	require.ErrorContains(t, err, "does not match the request tenant")
 	var count int
 	require.NoError(t, f.Tx.QueryRow(f.Ctx, `SELECT count(*) FROM action_logs WHERE event_type IS NOT NULL`).Scan(&count))
 	require.Zero(t, count)
-}
-
-func ptr[T any](v T) *T {
-	return &v
 }
 
 func TestLoggingComponent_ProvidesHistory(t *testing.T) {

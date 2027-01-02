@@ -36,18 +36,9 @@ export function isPermissionDeniedError(error: unknown): boolean {
         if (obj.code === 'forbidden' || obj.code === 403) {
             return true;
         }
-        if (obj.status === 403) {
+        // HTTP refusal, also before the RPC handler: { details: { status: 403 } }
+        if (extractStatus(error) === 403) {
             return true;
-        }
-        if (obj.statusCode === 403) {
-            return true;
-        }
-        // Nested response: { response: { status: 403 } }
-        if (typeof obj.response === 'object' && obj.response !== null) {
-            const resp = obj.response as Record<string, unknown>;
-            if (resp.status === 403) {
-                return true;
-            }
         }
     }
     if (typeof error === 'string') {
@@ -92,6 +83,10 @@ function isOfflineNow(): boolean {
 function inferErrorCode(error: unknown): string {
     if (isOfflineNow()) {
         return 'offline';
+    }
+    // A refusal before the RPC handler comes as code http_error with the status.
+    if (extractStatus(error) === 403) {
+        return 'forbidden';
     }
     if (error instanceof AppletRPCException) {
         const code = String(error.code || '').toLowerCase().trim();
@@ -269,4 +264,33 @@ export function toErrorDisplay(error: unknown, fallbackTitle: string): RPCErrorD
         description: normalized.description,
         isPermissionDenied: normalized.isPermissionDenied,
     };
+}
+type Translate = (key: string, params?: Record<string, string | number | boolean>) => string;
+const ERROR_TEXT_KEYS: Record<string, string> = {
+    offline: 'BiChat.Error.Offline',
+    timeout: 'BiChat.Error.Timeout',
+    aborted: 'BiChat.Error.Aborted',
+    forbidden: 'BiChat.Error.Forbidden',
+    not_found: 'BiChat.Error.NotFound',
+    payload_too_large: 'BiChat.Error.PayloadTooLarge',
+    invalid_request: 'BiChat.Error.InvalidRequest',
+    validation: 'BiChat.Error.InvalidRequest',
+    bad_request: 'BiChat.Error.InvalidRequest',
+    rate_limited: 'BiChat.Error.TooManyRequests',
+    http_error: 'BiChat.Error.Server',
+    server_error: 'BiChat.Error.Server',
+    network_error: 'BiChat.Error.Network',
+};
+/**
+ * Localized cause of an error, never the raw transport message.
+ * `fallback` is used by hosts whose locale has no text for the cause.
+ */
+export function errorCauseText(error: unknown, t: Translate, fallback?: string): string {
+    const key = ERROR_TEXT_KEYS[inferErrorCode(error)] ?? 'BiChat.Error.UnexpectedError';
+    const text = t(key);
+    return text === key ? fallback ?? normalizeRPCError(error, '').userMessage : text;
+}
+/** What failed (already localized by the caller) and why. */
+export function localizedErrorDisplay(error: unknown, t: Translate, title: string): RPCErrorDisplay {
+    return { title, description: errorCauseText(error, t), isPermissionDenied: isPermissionDeniedError(error) };
 }

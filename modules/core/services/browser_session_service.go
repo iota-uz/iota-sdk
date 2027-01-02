@@ -33,9 +33,10 @@ type browserSessionEntry struct {
 }
 
 type browserSessionState struct {
-	Version int                   `json:"version"`
-	Active  string                `json:"active"`
-	Entries []browserSessionEntry `json:"entries"`
+	Version    int                   `json:"version"`
+	Active     string                `json:"active"`
+	Entries    []browserSessionEntry `json:"entries"`
+	restricted bool
 }
 
 type BrowserSession struct {
@@ -154,6 +155,9 @@ func (s *BrowserSessionService) Active(w http.ResponseWriter, r *http.Request) (
 func (s *BrowserSessionService) Add(ctx context.Context, cookieValue string, sess session.Session) (*http.Cookie, error) {
 	const op serrors.Op = "core.BrowserSessionService.Add"
 
+	if _, guarded := restrictedBrowserSession(ctx); guarded || hasRestrictedBrowserToken(cookieValue) || session.IsRestrictedToken(sess.Token()) {
+		return nil, serrors.Wrap(op, session.ErrRestrictedSession)
+	}
 	state, sessions, _, err := s.resolveValue(ctx, cookieValue)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
@@ -206,6 +210,9 @@ func (s *BrowserSessionService) AddFromRequest(ctx context.Context, r *http.Requ
 func (s *BrowserSessionService) Activate(w http.ResponseWriter, r *http.Request, reference string) (BrowserSession, error) {
 	const op serrors.Op = "core.BrowserSessionService.Activate"
 
+	if cookie, err := r.Cookie(s.sidName()); err == nil && hasRestrictedBrowserToken(cookie.Value) {
+		return BrowserSession{}, serrors.Wrap(op, session.ErrRestrictedSession)
+	}
 	state, sessions, changed, err := s.resolveRequest(r)
 	if err != nil {
 		return BrowserSession{}, serrors.Wrap(op, err)
@@ -289,6 +296,12 @@ func (s *BrowserSessionService) resolveRequest(r *http.Request) (browserSessionS
 
 func (s *BrowserSessionService) resolveValue(ctx context.Context, value string) (browserSessionState, []BrowserSession, bool, error) {
 	state, migrated := decodeBrowserSessionState(value, s.now())
+	if state.restricted {
+		if browser, ok := restrictedBrowserSession(ctx); ok && browser.Session.Token() == value && browser.Session.IsActive() {
+			return state, []BrowserSession{browser}, false, nil
+		}
+		return browserSessionState{}, nil, false, serrors.Wrap("core.BrowserSessionService.resolveValue", session.ErrRestrictedSession)
+	}
 	changed := migrated
 	resolved := make([]BrowserSession, 0, len(state.Entries))
 	validEntries := make([]browserSessionEntry, 0, len(state.Entries))
@@ -424,6 +437,7 @@ func decodeBrowserSessionState(value string, now time.Time) (browserSessionState
 	}
 	if !strings.HasPrefix(value, "v1.") {
 		empty.Active = value
+		empty.restricted = session.IsRestrictedToken(value)
 		empty.Entries = []browserSessionEntry{{Token: value, LastActive: now.UnixNano()}}
 		return empty, true
 	}
@@ -435,10 +449,12 @@ func decodeBrowserSessionState(value string, now time.Time) (browserSessionState
 	if err := json.Unmarshal(payload, &state); err != nil || state.Version != browserSessionCookieVersion {
 		return empty, true
 	}
+	state.restricted = session.IsRestrictedToken(strings.TrimSpace(state.Active))
 	seen := make(map[string]struct{}, len(state.Entries))
 	entries := make([]browserSessionEntry, 0, len(state.Entries))
 	for _, entry := range state.Entries {
 		entry.Token = strings.TrimSpace(entry.Token)
+		state.restricted = state.restricted || session.IsRestrictedToken(entry.Token)
 		if entry.Token == "" {
 			continue
 		}

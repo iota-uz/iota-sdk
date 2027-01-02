@@ -203,7 +203,11 @@ test.describe('dry run and test node', () => {
     await page.keyboard.press('Escape')
     expect(await page.evaluate(() => window.__fixture.tests.length)).toBe(0)
     await page.getByTestId('test-start').click()
-    await page.getByTestId('test-confirm').getByRole('button', { name: 'Run for real' }).click()
+    // The reopened dialog slides in again: a click during that slide moves the button between press and
+    // release, so the press focuses «Run for real» and the click is lost. Wait for the dialog to settle.
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await settled(page)
+    await dialog.getByRole('button', { name: 'Run for real' }).click()
     await expect(page.getByTestId('test-error')).toHaveText('Secret crm.token is not set')
     await expect(card(page, 'send_email')).toHaveClass(/ae-card--failed/)
   })

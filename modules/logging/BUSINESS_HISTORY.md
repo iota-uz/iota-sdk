@@ -100,6 +100,20 @@ stored value).
   recorded captions. Finance captions counterparties and money accounts by name and records the name
   with their events. `history.WithResource(defs, name, configure)` attaches a provider (or a
   visibility) that needs dependencies to static definitions.
+- **Time zone.** The whole page uses the application time zone, or UTC when the application has none.
+- **Dates and amounts.** A `date`, `datetime`, `decimal` or `money` field reads in the reader's locale
+  and the application time zone (`05.12.2026`, `24 376 070,50 сум`), without going through a float. A
+  currency reads as `BusinessHistory.Currencies.<code>`, or as its code without a translation.
+- **Links and search.** `Resource.URLs` (`func(ctx, ids) (map[id]address, error)`, one call per
+  page like `Labels`) links objects to their pages.
+  `Resource.Search` (`func(ctx, query) ([]id, error)`) finds objects by what they are called, such as a
+  part of a number; at most `MaxSearchMatches` of them are used, and an error fails the read. An exact
+  ID finds its object without a provider. A resource with `Visible` should search only among the
+  objects the reader may see, so that hidden matches do not use up the limit. Permissions and `Visible` apply to what is found.
+- **People.** `Service.Actors` lists the users behind the events the reader may see, for a filter.
+- **Redaction.** `Field.Redact` also hides values stored before the field was redacted, and the event ID
+  does not depend on them. A user's phone is
+  redacted: the history says that it changed, never the number.
 - **Visibility by object.** `Resource.Visible` (`func(ctx) (history.Visibility, error)`) is evaluated
   once per read and returns `VisibleAll()`, `VisibleIDs(ids...)`, `VisibleWhere(sqlCondition, args...)`
   (a condition over `{id}`, the object ID as text, with its own `$1..$n` arguments, evaluated only for IDs of its own resource; `$n` and `{id}` inside quoted literals and comments are left as written, and an undeclared `$n` or a dollar-quoted string fails the read; e.g.
@@ -110,12 +124,19 @@ stored value).
   is empty for a hidden object. A visibility error fails the read. `Resource.ReadPermission` still
   applies first; without `Visible` every object of a readable resource is visible.
 
-A resource's `Labels` and `Visible` apply to every event type naming it; the first registered
+The page opens on people's work (`ui`, `mcp`, `chat`, `import`); the other tabs show `api`, `job` and
+everything, the former action log included. A channel filter, one object, one actor or a search shows
+every channel unless the reader picks a tab.
+
+A resource's `Labels`, `URLs`, `Search` and `Visible` apply to every event type naming it; the first registered
 definition that sets one provides it.
 
 Tests: `TestHistoryService_TranslatesDeclaredValueCodes`, `TestHistoryService_CaptionsSubjectsWithOneBatchedCallPerPage`,
 `TestHistoryService_VisibleHidesEventsBeforePagination`, `TestHistoryService_VisibilityErrorFailsTheRead`
 (`infrastructure/persistence`), `TestHistoryController_ShowsTranslatedValuesAndObjectCaptions`,
+`TestDisplayValue_FollowsTheReadersLocale`, `TestHistoryService_SearchAndActorsRespectVisibility`,
+`TestHistoryController_TabsSplitPeopleFromMachines`, `TestHistoryController_FindsAnObjectByNameAndLinksToIt`,
+`TestHistoryController_AppendsTheNextPageUnderTheSameDay`,
 `TestRegistry_ValueTranslationOnlyForCodes`, `TestWithResource_ConfiguresOneResourceOfEveryDefinition`.
 
 ## Coverage boundary
@@ -142,18 +163,22 @@ fails on a missing, untranslated or duplicate label.
 | event_type | Business name | Resource | Fields | Service.Method | Test |
 |---|---|---|---|---|---|
 | `import.item` | Import item rejected | `import.item` | — (outcome `failed` / `denied`) | `history.ImportItem; warehouse/PositionRowHandler` | `TestPositionRowHandler_PartialImport`, `TestPositionRowHandler_RecordRejectedRows` |
-| `core.user.created` | User created | `core.user` | first_name, last_name, middle_name, email\*, phone\*, ui_language, status | `core/UserService.Create`, `core/UserService.CreateWithTemporaryPassword` | `TestCoreHistory_RecordsServiceMutations` |
+| `core.user.created` | User created | `core.user` | first_name, last_name, middle_name, email\*, phone (redacted), ui_language, status | `core/UserService.Create`, `core/UserService.CreateWithTemporaryPassword` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.user.updated` | User changed | `core.user` | same | `core/UserService.Update`, `core/UserService.UpdateSelf` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.user.deleted` | User deleted | `core.user` | same | `core/UserService.Delete` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.user.blocked` | User blocked | `core.user` | blocked, block_reason | `core/UserService.BlockUser` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.user.unblocked` | User unblocked | `core.user` | blocked, block_reason | `core/UserService.UnblockUser` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.user.password_changed` | Password changed | `core.user` | — (the fact only, never a value) | `core/UserService.ChangePassword` | `TestCoreHistory_PasswordChangeRecordsNoSecret` |
 | `core.user.temporary_password_issued` | Temporary password issued | `core.user` | status, password_expires_at | `core/UserService.IssueTemporaryPassword` | `TestCoreHistory_RecordsServiceMutations` |
-| `core.user.onboarding_completed` | Account set up | `core.user` | first_name, last_name, middle_name, phone\*, ui_language, status | `core/UserService.CompleteOnboarding` | `TestCoreHistory_OnboardingWithoutUserInContext` |
+| `core.user.onboarding_completed` | Account set up | `core.user` | first_name, last_name, middle_name, phone (redacted), ui_language, status | `core/UserService.CompleteOnboarding` | `TestCoreHistory_OnboardingWithoutUserInContext` |
 | `core.user.role_assigned` | Role assigned to user | `core.user` + `core.role` | — (link) | `core/UserService.Create`, `core/UserService.Update` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.user.role_unassigned` | Role taken from user | `core.user` + `core.role` | — (link) | `core/UserService.Update` | `TestCoreHistory_RecordsServiceMutations` |
-| `core.user.permission_granted` | Permission granted to user | `core.user` + `core.permission` | — (link) | `core/UserService.Create`, `core/UserService.Update` | `TestCoreHistory_RecordsServiceMutations (shared link code)` |
+| `core.user.permission_granted` | Permission granted to user | `core.user` + `core.permission` | — (link) | `core/UserService.Create`, `core/UserService.Update`, `core/UserService.GrantApprovedPermissions` | `TestCoreHistory_RecordsServiceMutations (shared link code)` |
 | `core.user.permission_revoked` | Permission revoked from user | `core.user` + `core.permission` | — (link) | `core/UserService.Update` | `TestCoreHistory_RecordsServiceMutations (shared link code)` |
+| `core.user.two_factor_enabled` | Two-factor sign-in turned on | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.ConfirmSetup`, `core/TwoFactorService.ConfirmSetupAndActivate` | `TestAccountSecurity_Lifecycle` |
+| `core.user.two_factor_changed` | Two-factor method replaced | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.ConfirmSetup`, `core/TwoFactorService.ConfirmSetupAndActivate` | `TestAccountSecurity_Lifecycle` |
+| `core.user.two_factor_disabled` | Two-factor sign-in turned off | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.Disable`, `core/TwoFactorService.Manage` | `TestAccountSecurity_Lifecycle` |
+| `core.user.recovery_codes_reissued` | Recovery codes reissued | `core.user` | — (the fact only, never a method or a secret) | `core/TwoFactorService.RegenerateRecoveryCodes`, `core/TwoFactorService.Manage`, `core/TwoFactorService.VerifyRecoveryLogin` | `TestAccountSecurity_Lifecycle` |
 | `core.role.created` | Role created | `core.role` | name, description | `core/RoleService.Create` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.role.updated` | Role changed | `core.role` | name, description | `core/RoleService.Update` | `TestCoreHistory_RecordsServiceMutations` |
 | `core.role.deleted` | Role deleted | `core.role` | name, description | `core/RoleService.Delete` | `TestCoreHistory_RecordsServiceMutations` |
@@ -257,12 +282,12 @@ the deleted parent.
 
 | Service.Method | Reason |
 |---|---|
-| `core/AuthFlowService.SetTwoFactorPolicy` | Wires the authentication policy at startup; no data changes |
+| `core/AuthFlowService.SetTwoFactorPolicy`, `core/AuthFlowService.SetEnrollmentMethods`, `core/AuthFlowService.SetEnrollmentContactEligibility` | Wires the authentication policy at startup; no data changes |
 | `core/AuthLogService.Create`, `core/AuthLogService.Update`, `core/AuthLogService.Delete` | Authentication log, a technical table |
 | `core/AuthService.CreateSession`, `core/AuthService.CreateAgentSession`, `core/AuthService.CreateOnboardingSession` | Sessions, technical |
 | `core/BrowserSessionService.Activate`, `core/BrowserSessionService.Add`, `core/BrowserSessionService.AddFromRequest`, `core/BrowserSessionService.RemoveAll`, `core/BrowserSessionService.RemoveCurrent`, `core/BrowserSessionService.SetAuthorizationRequestValidator` | Browser sessions, technical |
-| `core/SessionService.Create`, `core/SessionService.Update`, `core/SessionService.Delete`, `core/SessionService.DeleteByUserID` | Sessions, technical |
-| `core/TwoFactorService.ConfirmSetup`, `core/TwoFactorService.Disable`, `core/RecoveryCodeService.DeleteAll` | Authentication factors and their secrets; covered by the authentication log, not business history |
+| `core/SessionService.Create`, `core/SessionService.Update`, `core/SessionService.Delete`, `core/SessionService.DeleteByUserID`, `core/SessionService.DeleteByReference`, `core/SessionService.UpdateByReference`, `core/SessionService.RecordActivity` | Sessions, technical |
+| `core/RecoveryCodeService.DeleteAll` | Recovery code hashes; the event is recorded by the `core/TwoFactorService` action that replaces them |
 | `core/CurrencyService.Create`, `core/CurrencyService.Update`, `core/CurrencyService.Delete` | Shared currency catalogue without a tenant |
 | `core/PermissionService.Save`, `core/PermissionService.Delete` | Permission catalogue synchronised from code |
 | `core/NotificationRoutingService.SaveRule`, `core/NotificationService.MarkRead`, `core/NotificationService.MarkAllRead` | Notification settings and inbox state, technical |

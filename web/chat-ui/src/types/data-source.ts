@@ -7,7 +7,7 @@
  * and admin methods) for backwards compatibility — it is NOT a strict
  * intersection of these interfaces.
  */
-import type { Session, SessionMember, SessionListResult, SessionUser, ConversationTurn, PendingQuestion, Attachment, StreamChunk, QuestionAnswers, SendMessageOptions, SessionArtifact, AsyncRunAccepted, } from './index';
+import type { Session, SessionMember, SessionListResult, SessionUser, ConversationTurn, PendingQuestion, Attachment, StreamChunk, QuestionAnswers, SendMessageOptions, FigureRecords, SessionArtifact, AsyncRunAccepted, } from './index';
 // ---------------------------------------------------------------------------
 // SessionStore — session lifecycle CRUD
 // ---------------------------------------------------------------------------
@@ -70,6 +70,7 @@ export interface ArtifactStore {
     }>;
     renameSessionArtifact(artifactId: string, name: string, description?: string): Promise<SessionArtifact>;
     deleteSessionArtifact(artifactId: string): Promise<void>;
+    fetchFigureRecords(artifactId: string, row: number, measure: string): Promise<FigureRecords>;
 }
 // ---------------------------------------------------------------------------
 // AdminStore — org-wide features (optional)

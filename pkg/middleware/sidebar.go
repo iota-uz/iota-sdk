@@ -215,7 +215,7 @@ func NavItemsWithInitialState(initialState sidebar.SidebarState) mux.MiddlewareF
 					// Without any permission only the pages about the user's own work stay.
 					filtered = forEveryone(filtered)
 				}
-				pinnedItems, unpinnedItems := splitPinnedItems(filtered)
+				pinnedItems, unpinnedItems := splitPinnedItems(withLockedItems(r.Context(), items, filtered, u))
 				enabledPinnedItems := getEnabledNavItems(pinnedItems)
 				enabledNavItems := getEnabledNavItems(unpinnedItems)
 
@@ -236,9 +236,10 @@ func NavItemsWithInitialState(initialState sidebar.SidebarState) mux.MiddlewareF
 				sidebarProps = sidebarPropsDecorator(r.Context(), r, sidebarProps)
 
 				ctx := context.WithValue(r.Context(), constants.AllNavItemsKey, filtered)
-				// Fresh allocation to avoid mutating enabledPinnedItems' backing
-				// array (used above for PinnedItems sidebar props).
-				allNavItems := append(append([]types.NavigationItem(nil), enabledPinnedItems...), enabledNavItems...)
+				// Locked items belong to the sidebar only: quick links and the
+				// shell context keep the items the user can open.
+				openPinned, openUnpinned := splitPinnedItems(filtered)
+				allNavItems := append(getEnabledNavItems(openPinned), getEnabledNavItems(openUnpinned)...)
 				ctx = context.WithValue(ctx, constants.NavItemsKey, allNavItems)
 				ctx = context.WithValue(ctx, constants.SidebarPropsKey, sidebarProps)
 				next.ServeHTTP(w, r.WithContext(ctx))

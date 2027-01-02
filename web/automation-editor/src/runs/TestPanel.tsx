@@ -6,7 +6,7 @@
 // connection's name and «The effect is irreversible» when the call is not idempotent.
 import { ConfirmationDialog } from '@iota-uz/sdk/solid-ui'
 import { createEffect, createMemo, createSignal, For, on, Show, type JSX } from 'solid-js'
-import { catalogEvent, catalogNode, findItem } from '../graph'
+import { catalogEvent, catalogNode, findItem, outcomeLabel } from '../graph'
 import { Icon } from '../icons'
 import { describeItem } from '../names'
 import { SchemaForm } from '../SchemaForm'
@@ -294,7 +294,7 @@ export function TestPanel(props: TestPanelProps): JSX.Element {
               <>
                 <h3 class="ae-panel__h3">{t().result}</h3>
                 <p class="ae-facts">
-                  <span>{t().outcome}: <span class="ae-outcome">{r().outcome}</span></span>
+                  <span>{t().outcome}: <span class="ae-outcome">{outcomeLabel(r().outcome, props.catalog.outcome_labels)}</span></span>
                   <Show when={r().duration_ms !== undefined}><span class="ae-muted ae-tabular">{t().duration(r().duration_ms!)}</span></Show>
                 </p>
                 <Show when={r().error}>

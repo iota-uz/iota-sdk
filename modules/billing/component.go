@@ -7,6 +7,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/notifications"
 
 	billingdom "github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/billing"
+	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
 	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/providers"
 	"github.com/iota-uz/iota-sdk/modules/billing/ports"
@@ -22,6 +23,16 @@ import (
 )
 
 type ComponentOption func(*component)
+
+// WithEnvCredentials serves the one merchant account of PAYMENTS_* to every company: the single-account
+// mode of an application that has no per-company credentials. Without it, and without an application's
+// own billing.CredentialsSource, no company has Payme, Click or Octo credentials
+// (billing.ErrCredentialsNotConfigured): the environment's account is never substituted on its own.
+func WithEnvCredentials() ComponentOption {
+	return func(c *component) {
+		c.envCredentials = true
+	}
+}
 
 func WithStripeEventHooks(hooks ...ports.StripeEventHook) ComponentOption {
 	return func(c *component) {
@@ -48,7 +59,8 @@ func NewComponent(opts ...ComponentOption) composition.Component {
 }
 
 type component struct {
-	stripeHooks []ports.StripeEventHook
+	stripeHooks    []ports.StripeEventHook
+	envCredentials bool
 }
 
 func (c *component) Descriptor() composition.Descriptor {
@@ -65,6 +77,22 @@ func (c *component) LocaleFS() []*embed.FS {
 func (c *component) Build(builder *composition.Builder) error {
 	notifications.ContributeDefinitions(builder, eventNotifications()...)
 	composition.ProvideFuncAs[billingdom.Repository](builder, persistence.NewBillingRepository)
+	// No company has merchant credentials unless the application says where they are: its own
+	// billing.CredentialsSource (credentials.NewSecretsSource over OpenBao, say), which replaces this
+	// default, or WithEnvCredentials for the single PAYMENTS_* account.
+	if c.envCredentials {
+		composition.ProvideDefault[billingdom.CredentialsSource](builder, func(c *composition.Container) (billingdom.CredentialsSource, error) {
+			cfg, err := composition.Resolve[*paymentsconfig.Config](c)
+			if err != nil && !composition.IsNotProvided(err) {
+				return nil, err
+			}
+			return credentials.NewEnvSource(cfg), nil
+		})
+	} else {
+		composition.ProvideDefault[billingdom.CredentialsSource](builder, func(*composition.Container) (billingdom.CredentialsSource, error) {
+			return credentials.None(), nil
+		})
+	}
 	composition.ProvideFunc(builder, newBillingService)
 
 	if builder.Context().HasCapability(composition.CapabilityAPI) {
@@ -91,25 +119,21 @@ func newBillingService(
 	paymentsCfg *paymentsconfig.Config,
 	httpCfg *headers.Config,
 	logger *logrus.Logger,
+	source billingdom.CredentialsSource,
 ) *services.BillingService {
-	logTransport := middleware.NewLogTransport(logger, httpCfg, true, true, "octo")
+	resolver := billingdom.NewCredentialsResolver(source)
+	logTransport := newOctoLogTransport(logger, httpCfg)
 	clickProvider := providers.NewClickProvider(providers.ClickConfig{
-		URL:            paymentsCfg.Click.URL,
-		ServiceID:      paymentsCfg.Click.ServiceID,
-		SecretKey:      paymentsCfg.Click.SecretKey,
-		MerchantID:     paymentsCfg.Click.MerchantID,
-		MerchantUserID: paymentsCfg.Click.MerchantUserID,
+		URL:         paymentsCfg.Click.URL,
+		Credentials: resolver,
 	})
 	paymeProvider := providers.NewPaymeProvider(providers.PaymeConfig{
-		URL:        paymentsCfg.Payme.URL,
-		SecretKey:  paymentsCfg.Payme.SecretKey,
-		MerchantID: paymentsCfg.Payme.MerchantID,
-		User:       paymentsCfg.Payme.User,
+		URL:         paymentsCfg.Payme.URL,
+		Credentials: resolver,
 	})
 	octoProvider := providers.NewOctoProvider(providers.OctoConfig{
-		OctoShopID: paymentsCfg.Octo.ShopID,
-		OctoSecret: paymentsCfg.Octo.Secret,
-		NotifyURL:  paymentsCfg.Octo.NotifyURL,
+		NotifyURL:   paymentsCfg.Octo.NotifyURL,
+		Credentials: resolver,
 	}, logTransport)
 	stripeProvider := providers.NewStripeProvider(providers.StripeConfig{
 		SecretKey: paymentsCfg.Stripe.SecretKey,
@@ -118,6 +142,7 @@ func newBillingService(
 		repo,
 		[]billingdom.Provider{clickProvider, paymeProvider, octoProvider, stripeProvider},
 		bus,
+		services.WithCredentials(resolver),
 	)
 }
 
@@ -128,11 +153,16 @@ func newBillingControllers(
 	stripeHooks []ports.StripeEventHook,
 ) []application.Controller {
 	basePath := "/billing"
-	logTransport := middleware.NewLogTransport(logrus.StandardLogger(), httpCfg, true, true, "octo")
+	logTransport := newOctoLogTransport(logrus.StandardLogger(), httpCfg)
 	return []application.Controller{
 		controllers.NewClickController(billingSvc, paymentsCfg.Click, basePath+"/click"),
 		controllers.NewPaymeController(billingSvc, paymentsCfg.Payme, basePath+"/payme"),
 		controllers.NewOctoController(billingSvc, paymentsCfg.Octo, basePath+"/octo", logTransport),
 		controllers.NewStripeController(billingSvc, paymentsCfg.Stripe, basePath+"/stripe", stripeHooks...),
 	}
+}
+
+// newOctoLogTransport logs Octo calls without their request bodies: those carry the company's octo_secret.
+func newOctoLogTransport(logger *logrus.Logger, httpCfg *headers.Config) *middleware.LogTransport {
+	return middleware.NewLogTransport(logger, httpCfg, false, true, "octo")
 }

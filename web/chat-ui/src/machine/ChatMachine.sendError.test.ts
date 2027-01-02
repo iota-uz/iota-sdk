@@ -184,12 +184,20 @@ describe("ChatMachine send error handling", () => {
           });
         },
       } as unknown as ChatDataSource;
+      const phases: string[] = [];
+      window.dispatchEvent = (event) => {
+        if (event.type === "bichat:run") {
+          phases.push((event as CustomEvent<{ phase: string }>).detail.phase);
+        }
+        return true;
+      };
       const machine = new ChatMachine({ dataSource, rateLimiter });
       try {
         machine.setSessionId(SESSION_ID);
         await vi.waitFor(() =>
           expect(machine.getMessagingSnapshot().turns).toHaveLength(1),
         );
+        expect(phases).toEqual([]);
         await (
           machine as unknown as {
             _resumeAcceptedRunOrPoll(
@@ -207,6 +215,8 @@ describe("ChatMachine send error handling", () => {
         expect(
           machine.getMessagingSnapshot().turns.at(-1)?.assistantTurn?.content,
         ).toBe("Saved answer");
+        // The reader has seen the end of this run. Without the event its answer would be marked unread later.
+        await vi.waitFor(() => expect(phases[0]).toBe(transport ? "ended" : "failed"));
       } finally {
         machine.dispose();
       }

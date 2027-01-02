@@ -17,6 +17,8 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
+	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest/accessrequesttest"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 	"github.com/stretchr/testify/assert"
@@ -64,7 +66,7 @@ func parseTableFragment(t *testing.T, fragment string) *goquery.Document {
 	return doc
 }
 
-// TestUserTableRow_RowID verifies userTableRow (used by BuildTableConfig's
+// TestUserTableRow_RowID verifies userTableRow (used by BuildRegister's
 // full list render) sets the "user-<id>" row id the realtime OOB path relies
 // on to match rows for update/delete swaps.
 func TestUserTableRow_RowID(t *testing.T) {
@@ -105,7 +107,7 @@ func TestUserRow_RendersUserContent(t *testing.T) {
 	user := testUser()
 
 	var b strings.Builder
-	err := UserRow(user, &base.TableRowProps{Attrs: map[string]any{}}).Render(usersTestCtx(), &b)
+	err := UserRow(user, &base.TableRowProps{Attrs: map[string]any{}}).Render(viewerCtx(permissions.UserRead, permissions.UserUpdate), &b)
 	require.NoError(t, err)
 
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(b.String()))
@@ -152,7 +154,7 @@ func TestUsersTable_BodyMatchesCreatedEventTarget(t *testing.T) {
 	require.NoError(t, err)
 	ctx := composables.WithUser(usersTestCtx(), user.New("Jane", "Doe", email, user.UILanguageEN))
 	req := httptest.NewRequest(http.MethodGet, "/users", nil)
-	cfg := BuildTableConfig(ctx, &IndexPageProps{Users: []*viewmodels.User{testUser()}}, req)
+	cfg := BuildRegister(ctx, &IndexPageProps{Users: []*viewmodels.User{testUser()}}, req).Table
 
 	var b strings.Builder
 	require.NoError(t, table.Table(cfg).Render(ctx, &b))
@@ -182,33 +184,71 @@ func TestUsersTable_BodyMatchesCreatedEventTarget(t *testing.T) {
 	assert.Equal(t, 0, doc.Find(UsersTableBodySelector).Length())
 }
 
-// TestBuildTableConfig_ActionGating verifies the "New user" action (folded
-// into a single cfg.AddActions call site after the sidebar removal) is
-// omitted entirely for a context with a user lacking UserCreate permission,
-// and present when permission is granted. composables.CanUser treats an
-// absent user as permitted (fail-open for internal/system callers), so this
-// deliberately exercises both branches with an explicit user in context
-// rather than relying on an empty context to mean "no permission".
-func TestBuildTableConfig_ActionGating(t *testing.T) {
+// TestBuildRegister_AddGating verifies the "Add" button is omitted for a user
+// without UserCreate and present with it. composables.CanUser treats an absent
+// user as permitted (fail-open for internal/system callers), so both branches
+// use an explicit user.
+func TestBuildRegister_AddGating(t *testing.T) {
 	t.Parallel()
 
-	props := &IndexPageProps{
-		Users:   []*viewmodels.User{testUser()},
-		Page:    1,
-		PerPage: 25,
-	}
+	props := &IndexPageProps{Users: []*viewmodels.User{testUser()}, Page: 1, PerPage: 25}
 	req := httptest.NewRequest(http.MethodGet, "/users", nil)
 
-	email, err := internet.NewEmail("action-gating@example.com")
-	require.NoError(t, err)
-	noPermUser := user.New("No", "Perm", email, user.UILanguageEN)
-	cfgNoPerm := BuildTableConfig(composables.WithUser(usersTestCtx(), noPermUser), props, req)
-	require.Len(t, cfgNoPerm.Rows, 1)
-	// Only the help link action is present without UserCreate.
-	assert.Len(t, cfgNoPerm.Actions, 1)
+	register := BuildRegister(viewerCtx(), props, req)
+	require.Len(t, register.Table.Rows, 1)
+	assert.Nil(t, register.Add)
 
-	permUser := user.New("Has", "Perm", email, user.UILanguageEN, user.WithPermissions([]permission.Permission{permissions.UserCreate}))
-	cfgWithPerm := BuildTableConfig(composables.WithUser(usersTestCtx(), permUser), props, req)
-	// Help link + "New user" button are both present with UserCreate.
-	assert.Len(t, cfgWithPerm.Actions, 2)
+	ctx := viewerCtx(permissions.UserCreate)
+	register = BuildRegister(ctx, props, req)
+	require.NotNil(t, register.Add)
+	var b strings.Builder
+	require.NoError(t, register.Add.Render(ctx, &b))
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(b.String()))
+	require.NoError(t, err)
+	assert.Equal(t, "Add", strings.TrimSpace(doc.Find(`a[href="/users/new"]`).Text()))
+}
+
+// viewerCtx is usersTestCtx for a signed-in viewer holding perms.
+func viewerCtx(perms ...permission.Permission) context.Context {
+	viewer := user.New("Test", "Viewer", internet.MustParseEmail("viewer@example.com"), user.UILanguageEN, user.WithPermissions(perms))
+	return composables.WithUser(usersTestCtx(), viewer)
+}
+
+// TestUserRow_EditLinkNeedsUserUpdate: a viewer who may only read users keeps
+// the view link but gets no edit link; without a host offering access
+// requests nothing replaces it.
+func TestUserRow_EditLinkNeedsUserUpdate(t *testing.T) {
+	t.Parallel()
+
+	var b strings.Builder
+	err := UserRow(testUser(), &base.TableRowProps{Attrs: map[string]any{}}).Render(viewerCtx(permissions.UserRead), &b)
+	require.NoError(t, err)
+
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(b.String()))
+	require.NoError(t, err)
+	assert.Equal(t, 1, doc.Find(`a[href="/users/user-42"]`).Length(), "the view link stays")
+	assert.NotContains(t, b.String(), "/users/user-42/edit", "no edit link without User.Update")
+}
+
+// TestUserRow_UnchangeableUserOffersNoEdit: a row of a user that cannot be
+// changed (a system user, or one the viewer may not manage) offers neither
+// the Edit link nor a request for it, with or without User.Update.
+func TestUserRow_UnchangeableUserOffersNoEdit(t *testing.T) {
+	t.Parallel()
+
+	system := testUser()
+	system.CanUpdate = false
+	for name, perms := range map[string][]permission.Permission{
+		"without User.Update": {permissions.UserRead},
+		"with User.Update":    {permissions.UserRead, permissions.UserUpdate},
+	} {
+		ctx := pkgaccess.WithHandler(viewerCtx(perms...), accessrequesttest.New().Allow(pkgaccess.ForPermission(permissions.UserUpdate)))
+		var b strings.Builder
+		require.NoError(t, UserRow(system, &base.TableRowProps{Attrs: map[string]any{}}).Render(ctx, &b), name)
+		html := b.String()
+		assert.Contains(t, html, `href="/users/user-42"`, name, "the view link stays")
+		assert.NotContains(t, html, "/users/user-42/edit", name)
+		assert.NotContains(t, html, "data-access-locked", name)
+		assert.NotContains(t, html, "/access-requests", name)
+	}
 }

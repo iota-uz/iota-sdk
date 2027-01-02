@@ -13,35 +13,41 @@ import (
 )
 
 // EditorCatalog is EditorCatalog of @iota-uz/sdk/automation-editor (#1331): the catalog an author sees,
-// with only the node types and events the author may use with the tenant's connections.
+// with the node types and events the author may use or connect.
 type EditorCatalog struct {
-	Revision      string         `json:"revision"`
-	Events        []CatalogEvent `json:"events"`
-	Nodes         []CatalogNode  `json:"nodes"`
-	ContextSchema map[string]any `json:"context_schema"`
+	OutcomeLabels map[string]string `json:"outcome_labels,omitempty"`
+	Revision      string            `json:"revision"`
+	Events        []CatalogEvent    `json:"events"`
+	Nodes         []CatalogNode     `json:"nodes"`
+	ContextSchema map[string]any    `json:"context_schema"`
 	// Subjects are the entities a run may be about (a manual start picks one, or none).
 	Subjects []string `json:"subjects"`
 }
 
 // CatalogEvent is an event a trigger may start on.
 type CatalogEvent struct {
-	Key           string          `json:"key"`
-	Title         string          `json:"title"`
-	Group         string          `json:"group"`
-	Subject       string          `json:"subject"`
-	Payload       map[string]any  `json:"payload"`
-	TriggerParams *map[string]any `json:"trigger_params"`
-	Manual        bool            `json:"manual,omitempty"`
-	Schedule      bool            `json:"schedule,omitempty"`
-	Connected     bool            `json:"connected"`
+	Key                  string          `json:"key"`
+	Title                string          `json:"title"`
+	Group                string          `json:"group"`
+	Subject              string          `json:"subject"`
+	Payload              map[string]any  `json:"payload"`
+	TriggerParams        *map[string]any `json:"trigger_params"`
+	Manual               bool            `json:"manual,omitempty"`
+	Schedule             bool            `json:"schedule,omitempty"`
+	Connected            bool            `json:"connected"`
+	TenantConnectionOnly bool            `json:"tenant_connection_only,omitempty"`
 	// Requires are the connector kinds an inbound event comes from (its trigger picks a connection).
 	Requires []string `json:"requires,omitempty"`
+	// Participants are the recipient keys of the event's notification definition: what a notify or
+	// notifications.deliver_rule node may name for it.
+	Participants []string `json:"participants,omitempty"`
 }
 
 // ParamRef names a param (and a field of its items).
 type ParamRef struct {
-	Param string `json:"param"`
-	Field string `json:"field,omitempty"`
+	Param string            `json:"param"`
+	Field string            `json:"field,omitempty"`
+	Map   map[string]string `json:"map,omitempty"`
 }
 
 // OptionalOutcome is an outcome that exists while a param is set.
@@ -88,9 +94,10 @@ type CatalogNode struct {
 	Templates   []string          `json:"templates"`
 	Output      *map[string]any   `json:"output"`
 	// Connector is the first connector kind the node works with; Requires lists them all.
-	Connector string   `json:"connector,omitempty"`
-	Requires  []string `json:"requires,omitempty"`
-	Connected bool     `json:"connected"`
+	Connector            string   `json:"connector,omitempty"`
+	Requires             []string `json:"requires,omitempty"`
+	Connected            bool     `json:"connected"`
+	TenantConnectionOnly bool     `json:"tenant_connection_only,omitempty"`
 	// Idempotent is set for a call node: whether repeating the call is safe. A Test node of a call that is
 	// not idempotent is confirmed as irreversible.
 	Idempotent *bool `json:"idempotent,omitempty"`
@@ -188,9 +195,9 @@ func optionalSchema(raw json.RawMessage) *map[string]any {
 
 // editorCatalog converts an author's catalog view (catalog.Registry.ForTenant with AsAuthor and the
 // user's locale) into the editor's catalog. Events that only wake waits are left out of the trigger
-// list; node types and events the view left out (no permission, no connection) are not in it.
+// list, as are entries the author lacks permission to use.
 func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, reg catalog.Registry) EditorCatalog {
-	cv := view.JSON(b)
+	cv := view.AuthoringJSON(b)
 	out := EditorCatalog{Revision: cv.Revision, Events: []CatalogEvent{}, Nodes: []CatalogNode{}}
 	for _, e := range cv.Events {
 		if e.NoTrigger {
@@ -198,10 +205,12 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 		}
 		ev := CatalogEvent{
 			Key: e.Key, Title: e.Title, Group: groupTitle(ctx, eventGroup(e.Group)), Subject: e.Subject,
-			Payload: schemaMap(e.Payload), TriggerParams: optionalSchema(e.TriggerParams), Connected: true,
+			Payload: schemaMap(e.Payload), TriggerParams: optionalSchema(e.TriggerParams),
+			Connected: view.UnavailableEvents[e.Key] == "", TenantConnectionOnly: view.TenantOnlyEvents[e.Key],
 			Manual: e.Key == engine.EventManual, Schedule: e.Key == engine.EventSchedule,
+			Participants: e.Participants,
 		}
-		for _, k := range view.EventRequires[e.Key] {
+		for _, k := range view.AuthoringEventRequires(e.Key) {
 			ev.Requires = append(ev.Requires, string(k))
 		}
 		if ev.Manual {
@@ -214,11 +223,12 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 	}
 	for _, n := range cv.Nodes {
 		node := CatalogNode{
-			Type: n.Type, Title: n.Title, Description: n.Description, Group: groupTitle(ctx, nodeGroup(n)),
+			Type: n.Type, Title: intl.TWithDefault(ctx, "Automations.NodeTitles."+n.Type, n.Title), Description: n.Description, Group: groupTitle(ctx, nodeGroup(n)),
 			Behavior: string(n.Behavior), Params: schemaMap(n.Params), Outcomes: append([]string{}, n.OutcomeRule.Fixed...),
 			OutcomeRule: OutcomeRule{Fixed: append([]string{}, n.OutcomeRule.Fixed...)},
 			Expressions: []ExpressionParam{}, Templates: append([]string{}, n.Templates...), Output: optionalSchema(n.Output),
-			Requires: n.Requires, Connected: true, DryRun: string(n.DryRun),
+			Requires: n.Requires, Connected: view.UnavailableNodes[n.Type] == "", DryRun: string(n.DryRun),
+			TenantConnectionOnly: view.TenantOnlyNodes[n.Type],
 		}
 		if reg != nil {
 			if nt, ok := reg.Node(n.Type); ok {
@@ -229,10 +239,16 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 			}
 		}
 		if n.OutcomeRule.From != nil {
-			node.OutcomeRule.From = &ParamRef{Param: n.OutcomeRule.From.Param, Field: n.OutcomeRule.From.Field}
+			node.OutcomeRule.From = &ParamRef{Param: n.OutcomeRule.From.Param, Field: n.OutcomeRule.From.Field, Map: n.OutcomeRule.From.Map}
 		}
 		if n.OutcomeRule.Optional != nil {
 			node.OutcomeRule.Optional = &OptionalOutcome{Param: n.OutcomeRule.Optional.Param, Outcome: n.OutcomeRule.Optional.Outcome}
+		}
+		for _, code := range node.Outcomes {
+			out.addOutcomeLabel(ctx, code)
+		}
+		if node.OutcomeRule.Optional != nil {
+			out.addOutcomeLabel(ctx, node.OutcomeRule.Optional.Outcome)
 		}
 		for _, x := range n.Expressions {
 			node.Expressions = append(node.Expressions, ExpressionParam{Param: x.Param, Type: exprType(string(x.Type))})
@@ -249,6 +265,8 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 		}
 		out.Nodes = append(out.Nodes, node)
 	}
+	// Delivery graphs also use not_sent as the ID of the terminal step.
+	out.addOutcomeLabel(ctx, "not_sent")
 	out.ContextSchema = contextSchema(cv.Subjects)
 	out.Subjects = make([]string, 0, len(cv.Subjects))
 	for entity := range cv.Subjects {
@@ -256,6 +274,18 @@ func editorCatalog(ctx context.Context, view catalog.View, b *graph.Behaviors, r
 	}
 	sort.Strings(out.Subjects)
 	return out
+}
+
+func (c *EditorCatalog) addOutcomeLabel(ctx context.Context, code string) {
+	if _, exists := c.OutcomeLabels[code]; exists {
+		return
+	}
+	if label, ok := intl.T(ctx, "Automations.OutcomeLabels."+code); ok {
+		if c.OutcomeLabels == nil {
+			c.OutcomeLabels = make(map[string]string)
+		}
+		c.OutcomeLabels[code] = label
+	}
 }
 
 func exprType(t string) ExpressionType {

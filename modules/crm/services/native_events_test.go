@@ -34,6 +34,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/native"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 )
 
 // recordingProvider is a chat transport that sends nothing.
@@ -341,7 +342,7 @@ func TestClientServiceEvents_ConcurrentSavesOfOneChangePublishOnce(t *testing.T)
 			return e.clients.Update(detached, c.SetName("Concurrent", "", "").SetComments("same change"))
 		}},
 		{"native upsert", func() error {
-			_, err := dispatch[services.SaveClientOutput](t, nativeCtx, d, services.SaveClient.ID(), services.SaveClientInput{Client: &ref, FirstName: &name, Address: ptr("same address")})
+			_, err := dispatch[services.SaveClientOutput](t, nativeCtx, d, services.SaveClient.ID(), services.SaveClientInput{Client: &ref, FirstName: &name, Address: mapping.Ptr("same address")})
 			return err
 		}},
 	} {
@@ -369,8 +370,6 @@ func TestClientServiceEvents_ConcurrentSavesOfOneChangePublishOnce(t *testing.T)
 		})
 	}
 }
-
-func ptr[T any](v T) *T { return &v }
 
 // A transaction nobody owns is refused before SendMessage hands the message to
 // the provider, not after it was sent.

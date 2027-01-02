@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+import { createSignal, createMemo } from 'solid-js';
 /**
  * useImageGallery Hook
  * Manages image modal/gallery state and navigation

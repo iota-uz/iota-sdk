@@ -56,6 +56,8 @@ export interface Extensions {
         }>;
     };
     debug?: {
+        /** Whether this reader may turn debug mode on. Without it the chat does not know the command. */
+        allowed?: boolean;
         limits?: {
             policyMaxTokens: number;
             modelMaxTokens: number;

@@ -1,20 +1,25 @@
 
 import { createContext, createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, useContext, type JSX } from 'solid-js'
-import type { Column, FieldFormat, Frame, Level, Panel, TableColumn } from '../contract'
+import type { Column, FieldFormat, Formula, Frame, Level, Panel, TableActionIcon, TableColumn, TableColumnSecondaryAction } from '../contract'
 import { actionForRow, resolveColumnActionURL, resolveRowLeafActionURL } from '../explore/actions'
 import { useReturnLink } from '../explore/drillHost'
-import { ArrowUpRight, ArrowsLeftRight, CaretDown, CaretRight } from '../icons'
-import { clampedDeltaPercent, compactReference, levelForPath, useDashboard, useFormat, useFormatAtReference, usePanelFrame, usePanelPagination, useTranslate } from '../runtime'
+import { FormulaTip } from '../formula/FormulaTip'
+import { formulaDefinitionVariables, resolveFormulaVariables } from '../formula/values'
+import { ArrowSquareOut, ArrowUpRight, ArrowsLeftRight, Briefcase, CaretDown, CaretRight, Eye, Files, Folder, ListBullets, MagnifyingGlass, type IconProps } from '../icons'
+import { clampedDeltaPercent, compactReference, levelForPath, useDashboard, useFormat, useFormatAtReference, useLocale, usePanelFrame, usePanelPagination, useTranslate } from '../runtime'
 import { PanelFrame } from './PanelFrame'
 import { useActionActivation } from './actions'
 import { InfoTip } from './InfoTip'
+import { TableColumnPicker } from './TableColumnPicker'
+import { cellClamp, columnMinWidth, headingText, offersColumnChoice, readColumnOverrides, shownColumns, writeColumnOverrides, type ColumnOverrides } from './tableColumns'
 
 type SortDirection = 'ascending' | 'descending'
 
 const defaultMinimumSampleSize = 5
 const heatMinimumMixPercent = 7
 const heatMixRangePercent = 21
-const rowCountDisclosureThreshold = 10
+/** Rows a reader still counts at a glance; past it an unpaged table states the number. */
+const rowCountDisclosureThreshold = 20
 
 interface SortState {
   column: string
@@ -147,32 +152,66 @@ function TableCell(props: { column: Column; format?: FieldFormat; value: unknown
   if (props.column.type === 'time' && text !== '—') {
     return <time datetime={typeof props.value === 'string' ? props.value : undefined}>{text}</time>
   }
-  return <>{text}</>
+  return numericValue(props.value) === undefined ? <>{text}</> : <FigureText text={text} />
 }
 
-function BarCell(props: { field?: string; format?: FieldFormat; value: unknown; max: number }) {
+/**
+ * A long amount with its fraction set apart, so the sheet can quieten the
+ * kopecks. Only a grouped number is split: in «87,6%» or «11,3 bn» the
+ * fraction is the part being read.
+ */
+function FigureText(props: { text: string }) {
+  const parts = () => /^(\D*\d{1,3}(?:[^\d]\d{3})+)([.,]\d{1,2})([^\d%]*)$/u.exec(props.text)
+  return (
+    <Show when={parts()} fallback={<>{props.text}</>}>
+      {(match) => <>{match()[1]}<span class="lens-number-fraction">{match()[2]}</span>{match()[3]}</>}
+    </Show>
+  )
+}
+
+/** The span a column's bars share. Zero is always inside it. */
+interface BarScale {
+  min: number
+  max: number
+}
+
+/**
+ * A figure over its bar. The bar is a tint across the whole cell and the figure
+ * ends at the cell's right edge, so both line up down the column whatever the
+ * length of the number.
+ *
+ * Zero sits where the column's own values put it: at the left edge when none
+ * is negative, so a bar uses the whole track, and in between when some are, so
+ * a refund grows the other way and cannot look like its positive twin.
+ *
+ * A single row is compared with nothing, so its column gets no scale at all.
+ *
+ * A row outside the scale (a pinned total, a group's aggregate) draws no bar:
+ * a total is the sum of the bars above it, and drawn among them it would
+ * flatten every one to a sliver.
+ */
+function BarCell(props: { field?: string; format?: FieldFormat; value: unknown; scale?: BarScale }) {
   const display = useCellFormat(props.field, props.format)
   const number = numericValue(props.value)
-  const ratio = props.max > 0 && number !== undefined ? Math.max(0, Math.min(1, Math.abs(number) / props.max)) : 0
+  const span = props.scale ? props.scale.max - props.scale.min : 0
+  // A zero has no magnitude to draw. An empty rail would read as a bar that is
+  // still loading, so the numeral carries the row alone.
+  const drawn = number !== undefined && number !== 0 && span > 0
   const negative = number !== undefined && number < 0
-  // An empty track is a bar that is loading, not a bar that is zero: five rows
-  // of «0 / 0.0%» drew five full-width grey rails with nothing in them, which is
-  // the runtime's own skeleton shape. A zero has no magnitude to draw, so it
-  // draws none and the numeral carries the row.
-  const drawn = number !== undefined && number !== 0
+  const zero = drawn ? (-props.scale!.min / span) * 100 : 0
+  const length = drawn ? Math.min(100, (Math.abs(number) / span) * 100) : 0
   return (
     <div class="lens-table-bar">
       {drawn && (
         <span class="lens-table-bar-track" aria-hidden="true">
-          {/* The magnitude is drawn from the track's midpoint outwards so a
-              negative value cannot look identical to its positive twin. */}
           <span
             class={`lens-table-bar-fill${negative ? ' lens-table-bar-fill-negative' : ''}`}
-            style={{ width: `${ratio * 50}%`, [negative ? 'right' : 'left']: '50%' }}
+            style={{ width: `${length}%`, [negative ? 'right' : 'left']: `${negative ? 100 - zero : zero}%` }}
           />
+          {zero > 0 && <span class="lens-table-bar-zero" style={{ left: `${zero}%` }} />}
         </span>
       )}
-      <span class="lens-table-bar-value">{display(props.value)}</span>
+      <span class="lens-table-bar-value"><FigureText text={display(props.value)} /></span>
     </div>
   )
 }
@@ -190,7 +229,7 @@ function UnderlineCell(props: { field?: string; format?: FieldFormat; value: unk
   const blank = number === undefined
   return (
     <span class="lens-table-underline">
-      <span class="lens-table-underline-value">{display(props.value)}</span>
+      <span class="lens-table-underline-value"><FigureText text={display(props.value)} /></span>
       {!blank && (
         <span
           aria-hidden="true"
@@ -233,13 +272,13 @@ function DeltaCell(props: {
     return (
       <span class="lens-table-delta lens-table-delta-stacked">
         {percent}
-        <span class="lens-table-delta-value">{displayValue(props.value)}</span>
+        <span class="lens-table-delta-value"><FigureText text={displayValue(props.value)} /></span>
       </span>
     )
   }
   return (
     <span class="lens-table-delta">
-      <span class="lens-table-delta-value">{displayValue(props.value)}</span>
+      <span class="lens-table-delta-value"><FigureText text={displayValue(props.value)} /></span>
       {percent}
     </span>
   )
@@ -256,13 +295,145 @@ function rowFieldString(frame: Frame, row: Array<unknown>, field?: string): stri
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * A cell's ƒ and secondary link are its own controls, never part of the cell's
+ * primary target: a click on either must not reach a row, sort or drill
+ * handler above it.
+ */
+function stopBubble(event: Event) {
+  event.stopPropagation()
+}
+
+const secondaryActionIcons: Record<TableActionIcon, (props: IconProps) => JSX.Element> = {
+  briefcase: Briefcase,
+  external: ArrowSquareOut,
+  files: Files,
+  folder: Folder,
+  list: ListBullets,
+}
+
+/**
+ * The column's ƒ in its header: the definition the column applies, with each
+ * variable named and sourced but bound to no row — the cells below carry the
+ * values.
+ */
+function HeaderFormula(props: { label: string; formula: Formula }) {
+  return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- contains the ƒ's own button; this wrapper only keeps its events from reaching the sort and row handlers.
+    <span class="lens-table-heading-formula" onClick={stopBubble} onKeyDown={stopBubble}>
+      <FormulaTip
+        definitionOnly
+        formula={props.formula}
+        inline
+        subject={props.label}
+        variables={formulaDefinitionVariables(props.formula)}
+      />
+    </span>
+  )
+}
+
+/**
+ * A column heading: its name, the ƒ that defines it and the sort mark, set as
+ * one run of text.
+ *
+ * The ƒ is glued to a word of the name (the first in a right-aligned column,
+ * the last in a left-aligned one), so it wraps with the name instead of
+ * floating beside a two-line block, and the name still ends over the digits.
+ * The sort control is laid over the whole heading rather than wrapped around
+ * it: a control nested in a control has no accessible name of its own, and
+ * opening the formula must not reorder the table.
+ */
+function ColumnHeading(props: { label: string; formula?: Formula; right: boolean; onSort?: () => void; direction?: SortDirection }) {
+  const words = () => headingText(props.label).split(/[ \t\n]+/u)
+  const text = () => {
+    if (!props.formula) return headingText(props.label)
+    const formula = <HeaderFormula formula={props.formula} label={props.label} />
+    const rest = words()
+    return props.right
+      ? <><span class="lens-table-heading-glue">{formula}{rest[0]}</span>{rest.length > 1 && ` ${rest.slice(1).join(' ')}`}</>
+      : <>{rest.length > 1 && `${rest.slice(0, -1).join(' ')} `}<span class="lens-table-heading-glue">{rest.at(-1)}{formula}</span></>
+  }
+  return (
+    <div class="lens-table-heading">
+      {props.onSort && <button aria-label={props.label} class="lens-table-heading-sort" onClick={() => props.onSort?.()} type="button" />}
+      <span class="lens-table-heading-label">{text()}</span>
+      {props.onSort && <SortIndicator direction={props.direction} />}
+    </div>
+  )
+}
+
+/**
+ * A data cell's ƒ: the column's formula bound to this row's operands, so every
+ * symbol and the pinned variable list state the figures behind this cell — not
+ * the first row's.
+ */
+function CellFormula(props: { formula: Formula; frame: Frame; panel: Panel; rowIndex: number; subject: string; value: string }) {
+  const locale = useLocale()
+  const variables = createMemo(() => resolveFormulaVariables(props.formula, props.panel, props.frame, locale(), props.rowIndex))
+  return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- contains the ƒ's own button; this wrapper only keeps its events from reaching the cell's drill target and row handlers.
+    <span class="lens-table-cell-formula" onClick={stopBubble} onKeyDown={stopBubble}>
+      <FormulaTip
+        formula={props.formula}
+        inline
+        subject={props.subject}
+        value={props.value}
+        variables={variables()}
+      />
+    </span>
+  )
+}
+
+/**
+ * The quiet icon link beside a cell's primary content. A row that resolves no
+ * destination (a total or a group row) gets no control at all, never a dead one.
+ */
+function SecondaryActionLink(props: { secondary: TableColumnSecondaryAction; frame: Frame; row: Array<unknown>; location: URL }) {
+  const activation = useActionActivation(props.secondary.action)
+  const returnLink = useReturnLink()
+  const href = () => {
+    if (!untrack(activation.available)) return undefined
+    const resolved = resolveColumnActionURL(props.secondary.action, props.frame, props.row, props.location)
+    return props.secondary.action.kind === 'navigate_to_leaf' ? returnLink(resolved) : resolved
+  }
+  const Icon = secondaryActionIcons[props.secondary.icon] ?? ArrowSquareOut
+  return (
+    <Show when={href()}>
+      {(target) => (
+        <a
+          aria-label={props.secondary.label}
+          class="lens-table-cell-secondary"
+          data-icon={props.secondary.icon}
+          href={target()}
+          onClick={(event) => {
+            stopBubble(event)
+            activation.onClick(target())?.(event)
+          }}
+          title={props.secondary.label}
+        >
+          <Icon />
+        </a>
+      )}
+    </Show>
+  )
+}
+
 function ColumnCell(props: {
   column: TableColumn
   frame: Frame
   row: Array<unknown>
   panel: Panel
   location: URL
-  max: number
+  /** The scale of the column's bars; absent for a row that is not one of them. */
+  scale?: BarScale
+  /**
+   * The row's index in the frame. Only a data row carries one: a group's
+   * toggle row is an aggregate whose operands are not a row's, so it shows no
+   * per-row formula.
+   */
+  rowIndex?: number
+  /** The row's name, to say which figure a cell's ƒ explains. */
+  rowLabel?: string
 }) {
   const activation = useActionActivation(props.column.action)
   const returnLink = useReturnLink()
@@ -271,6 +442,7 @@ function ColumnCell(props: {
   const type = props.frame.columns[index]?.type ?? 'string'
   const value = index >= 0 ? props.row[index] : undefined
   const format = props.panel.format[props.column.field]
+  const displayValue = useCellFormat(props.column.field, format ?? inferredFormat({ name: props.column.field, type }))
 
   let content: JSX.Element
   if (!props.column.field.trim() && props.column.text) {
@@ -278,7 +450,7 @@ function ColumnCell(props: {
     // to read and no value to format.
     content = <span class="lens-table-cell-text">{props.column.text}</span>
   } else if (props.column.cell.kind === 'bar') {
-    content = <BarCell field={props.column.field} format={format} value={value} max={props.max} />
+    content = <BarCell field={props.column.field} format={format} value={value} scale={props.scale} />
   } else if (props.column.cell.kind === 'underline') {
     content = <UnderlineCell field={props.column.field} format={format} value={value} />
   } else if (props.column.cell.kind === 'delta') {
@@ -304,13 +476,18 @@ function ColumnCell(props: {
     content = <span class={`lens-table-tone lens-table-tone-${tone}`}>{content}</span>
   }
 
+  // Beside twelve-digit amounts a nought carries nothing to compare, so it
+  // steps back and the figures that do carry something are found first.
+  if (numericValue(value) === 0 && !tone) content = <span class="lens-table-zero">{content}</span>
+
   const columnHref = props.column.action && untrack(activation.available)
     ? resolveColumnActionURL(props.column.action, props.frame, props.row, props.location)
     : undefined
   // A record opened from a drill level carries the way back to it.
   const href = props.column.action?.kind === 'navigate_to_leaf' ? returnLink(columnHref) : columnHref
 
-  if (props.column.clamp) {
+  const clamp = cellClamp(props.column, value)
+  if (clamp) {
     const fullText = typeof value === 'string' ? value : undefined
     // A clamp with no way to see what it cut is the defect, not the clamp. Two
     // lines of a 160px column hold about 21 of the 92 characters of «ОБ-10-1.
@@ -325,7 +502,8 @@ function ColumnCell(props: {
       <>
         <span
           class="lens-table-clamp"
-          style={{ '-webkit-line-clamp': props.column.clamp } as JSX.CSSProperties}
+          data-lines={clamp}
+          style={{ '-webkit-line-clamp': clamp } as JSX.CSSProperties}
           title={fullText}
         >
           {content}
@@ -399,13 +577,37 @@ function ColumnCell(props: {
       </span>
     )
   }
-  if (!badge) return rendered
-  return (
-    <span class="lens-table-cell-badged">
-      {rendered}
-      <span class="lens-table-cell-badge" title={badge}><InfoTip inline text={badge} /></span>
-    </span>
-  )
+  if (badge) {
+    rendered = (
+      <span class="lens-table-cell-badged">
+        {rendered}
+        <span class="lens-table-cell-badge" title={badge}><InfoTip inline text={badge} /></span>
+      </span>
+    )
+  }
+
+  const formula = props.column.formula && props.rowIndex !== undefined
+    ? (
+      <CellFormula
+        formula={props.column.formula}
+        frame={props.frame}
+        panel={props.panel}
+        rowIndex={props.rowIndex}
+        subject={props.rowLabel ? `${props.rowLabel} · ${props.column.label}` : props.column.label}
+        value={props.column.field.trim() ? displayValue(value) : ''}
+      />
+    )
+    : undefined
+  const secondary = props.column.secondaryAction
+    ? <SecondaryActionLink frame={props.frame} location={props.location} row={props.row} secondary={props.column.secondaryAction} />
+    : undefined
+  if (!formula && !secondary) return rendered
+  // In a right-aligned column the digits' right edge is what lines up down the
+  // column, so the controls lead the value instead of trailing it; a row
+  // without them (a group or total row) then still ends where the others do.
+  return isRightAligned(props.column, props.frame)
+    ? <span class="lens-table-cell-inline lens-table-cell-inline-end">{formula}{secondary}{rendered}</span>
+    : <span class="lens-table-cell-inline">{rendered}{secondary}{formula}</span>
 }
 
 interface NumericRange {
@@ -459,13 +661,22 @@ function sortedRows(frame: Frame, sort: SortState | undefined): Array<{ row: Arr
   })
 }
 
+/** The row's name: its first column's text, when that column holds text. */
+function rowLabel(columns: ReadonlyArray<TableColumn>, frame: Frame, row: Array<unknown>): string | undefined {
+  const lead = columns[0]
+  if (!lead?.field.trim()) return undefined
+  const index = frame.columns.findIndex((candidate) => candidate.name === lead.field)
+  const value = index >= 0 ? row[index] : undefined
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
 export interface TablePanelProps {
   panel: Panel
 }
 
 function TableSummaryCell(props: { panel: Panel; field: string; value: unknown }) {
   const display = useFormat(props.panel.format[props.field])
-  return <>{props.value === undefined ? <SummaryVoid /> : display(props.value)}</>
+  return <>{props.value === undefined ? <SummaryVoid /> : <FigureText text={display(props.value)} />}</>
 }
 
 /**
@@ -509,7 +720,7 @@ function SummaryVoid() {
 }
 
 type RenderRow =
-  | { row: Array<unknown>; index: number; kind: 'normal' | 'member' }
+  | { row: Array<unknown>; index: number; kind: 'normal' | 'member' | 'pinned' }
   | { row: Array<unknown>; index: number; kind: 'toggle'; group: string; expanded: boolean }
 
 export function TablePanel(props: TablePanelProps) {
@@ -549,17 +760,50 @@ export function TablePanel(props: TablePanelProps) {
     onCleanup(() => globalThis.removeEventListener('popstate', syncLocation))
   })
   const location = createMemo(() => new URL(locationHref()))
-  const columns = panel.columns?.length ? panel.columns : undefined
-  // Column maxima scale bar cells. Computing them per cell is quadratic in
+  const allColumns = panel.columns?.length ? panel.columns : undefined
+  // The reader's own choice of columns, kept between visits. It only decides
+  // what this table draws: the frame, its totals and every export stay whole.
+  const choosesColumns = allColumns ? offersColumnChoice(allColumns) : false
+  const [columnOverrides, setColumnOverrides] = createSignal<ColumnOverrides>(
+    choosesColumns ? readColumnOverrides(document.meta.dashboardId, panel.id) : {},
+  )
+  const chooseColumns = (next: ColumnOverrides) => {
+    setColumnOverrides(next)
+    writeColumnOverrides(document.meta.dashboardId, panel.id, next)
+  }
+  const columns = createMemo(() => allColumns && shownColumns(allColumns, columnOverrides()))
+  // Row grouping tags its members in a companion frame column.
+  const rowGroupField = panel.presentation?.rowGroupField
+  const groupIndex = () => allColumns && frame.data && rowGroupField
+    ? frame.data.columns.findIndex((candidate) => candidate.name === rowGroupField)
+    : -1
+  // Summary rows named by presentation.pinnedBottomIds close the ordinary rows
+  // whatever the sort, in the order the producer listed them, and stay above
+  // any collapsed group tail.
+  const pinnedOrder = new Map((panel.presentation?.pinnedBottomIds ?? []).map((id, order) => [id, order]))
+  const pinnedIdIndex = () => pinnedOrder.size > 0 && frame.data && panel.encoding.id
+    ? frame.data.columns.findIndex((candidate) => candidate.name === panel.encoding.id)
+    : -1
+  const pinnedRank = (row: Array<unknown>): number | undefined => {
+    const index = pinnedIdIndex()
+    if (index < 0) return undefined
+    const id = row[index]
+    return typeof id === 'string' || typeof id === 'number' ? pinnedOrder.get(String(id)) : undefined
+  }
+  const isAggregateRow = (row: Array<unknown>): boolean => {
+    const tag = groupIndex() >= 0 ? row[groupIndex()] : undefined
+    return pinnedRank(row) !== undefined || (typeof tag === 'string' && tag.endsWith(':toggle'))
+  }
+  // Column scales size the bar cells. Computing them per cell is quadratic in
   // row count, so they are derived once per frame.
   const columnStats = createMemo(() => {
-    const maxima = new Map<string, number>()
+    const scales = new Map<string, BarScale>()
     const ranges = new Map<string, NumericRange>()
     // References are keyed off the frame, not the column specs: a table
     // rendered straight from its frame has no specs at all and its columns
     // read downwards just the same.
     const references = new Map<string, number>()
-    if (!frame.data) return { maxima, ranges, references }
+    if (!frame.data) return { scales, ranges, references }
     for (const [index, dataColumn] of frame.data.columns.entries()) {
       const values = frame.data.rows
         .map((row) => numericValue(row[index]))
@@ -567,47 +811,49 @@ export function TablePanel(props: TablePanelProps) {
       const reference = compactReference(values, panel.format[dataColumn.name])
       if (reference !== undefined) references.set(dataColumn.name, reference)
     }
-    if (!columns) return { maxima, ranges, references }
-    for (const column of columns) {
+    if (!allColumns) return { scales, ranges, references }
+    // A total and a group's aggregate restate the rows beside them; measured
+    // together with those rows they would set a scale nothing else reaches.
+    const ownRows = frame.data.rows.filter((row) => !isAggregateRow(row))
+    for (const column of allColumns) {
       if (column.cell.kind !== 'bar' && !column.heat) continue
       const index = frame.data.columns.findIndex((candidate) => candidate.name === column.field)
       if (index < 0) continue
-      const values = frame.data.rows.map((row) => numericValue(row[index])).filter((value): value is number => value !== undefined)
-      if (column.cell.kind === 'bar') maxima.set(column.field, values.reduce((maximum, value) => Math.max(maximum, Math.abs(value)), 0))
-      if (column.heat && values.length > 0) {
-        ranges.set(column.field, {
-          min: Math.min(...values),
-          max: Math.max(...values),
-          sorted: [...values].sort((left, right) => left - right),
-        })
-      }
+      const values = ownRows.map((row) => numericValue(row[index])).filter((value): value is number => value !== undefined)
+      if (values.length === 0) continue
+      const min = values.reduce((lowest, value) => Math.min(lowest, value), Infinity)
+      const max = values.reduce((highest, value) => Math.max(highest, value), -Infinity)
+      if (column.cell.kind === 'bar' && values.length > 1) scales.set(column.field, { min: Math.min(0, min), max: Math.max(0, max) })
+      if (column.heat) ranges.set(column.field, { min, max, sorted: [...values].sort((left, right) => left - right) })
     }
-    return { maxima, ranges, references }
+    return { scales, ranges, references }
   })
   // A panel-level leaf action applies to whole rows. In columns mode it has
   // no column of its own, so the table appends one; otherwise the action the
   // document declares would never reach the DOM.
-  const rowLeafAction = Boolean(columns) && panel.actions.some((action) => (
+  const rowLeafAction = Boolean(allColumns) && panel.actions.some((action) => (
     action.kind === 'navigate_to_leaf' || action.kind === 'open_drawer'
   ))
 
   // Row grouping collapses tagged member rows behind a synthetic toggle row.
   // The tag lives in a companion frame column named by presentation.rowGroupField.
   const [expandedGroups, setExpandedGroups] = createSignal<Record<string, boolean>>({})
-  const rowGroupField = panel.presentation?.rowGroupField
-  const groupIndex = () => columns && frame.data && rowGroupField
-    ? frame.data.columns.findIndex((candidate) => candidate.name === rowGroupField)
-    : -1
   const toggleGroup = (group: string) => setExpandedGroups((current) => ({ ...current, [group]: !current[group] }))
   const renderRows = createMemo<Array<RenderRow>>(() => {
-    if (groupIndex() < 0) return rows().map((entry) => ({ ...entry, kind: 'normal' as const }))
     const normal: Array<RenderRow> = []
+    const pinned: Array<{ entry: { row: Array<unknown>; index: number }; rank: number }> = []
     const toggles: Array<{ entry: { row: Array<unknown>; index: number }; group: string }> = []
     const members = new Map<string, Array<{ row: Array<unknown>; index: number }>>()
+    const grouped = groupIndex() >= 0
     for (const entry of rows()) {
-      const raw = entry.row[groupIndex()]
+      const raw = grouped ? entry.row[groupIndex()] : undefined
       const tag = typeof raw === 'string' ? raw : ''
-      if (!tag) { normal.push({ ...entry, kind: 'normal' }); continue }
+      if (!tag) {
+        const rank = pinnedRank(entry.row)
+        if (rank === undefined) normal.push({ ...entry, kind: 'normal' })
+        else pinned.push({ entry, rank })
+        continue
+      }
       if (tag.endsWith(':toggle')) { toggles.push({ entry, group: tag.slice(0, -':toggle'.length) }); continue }
       const bucket = members.get(tag)
       if (bucket) bucket.push(entry)
@@ -615,7 +861,8 @@ export function TablePanel(props: TablePanelProps) {
     }
     // Normal rows keep their sorted order; group rows pin to the end so a column
     // sort never scatters the collapsed tail through the live rows.
-    const out: Array<RenderRow> = [...normal]
+    pinned.sort((left, right) => left.rank - right.rank || left.entry.index - right.entry.index)
+    const out: Array<RenderRow> = [...normal, ...pinned.map(({ entry }) => ({ ...entry, kind: 'pinned' as const }))]
     for (const { entry, group } of toggles) {
       const expanded = Boolean(expandedGroups()[group])
       out.push({ ...entry, kind: 'toggle', group, expanded })
@@ -623,18 +870,16 @@ export function TablePanel(props: TablePanelProps) {
     }
     return out
   })
-  // The footer's "N rows" counts real data rows, never the synthetic toggle.
-  const dataRowCount = () => groupIndex() < 0
-    ? (frame.data?.rows.length ?? 0)
-    : (frame.data?.rows.reduce((count, row) => {
-      const raw = row[groupIndex()]
-      return typeof raw === 'string' && raw.endsWith(':toggle') ? count : count + 1
-    }, 0) ?? 0)
+  // The footer's "N rows" counts real data rows, never a total or a toggle.
+  const dataRowCount = () => frame.data?.rows.filter((row) => !isAggregateRow(row)).length ?? 0
   // A short, unpaginated table has nothing to put in the footer, and the footer
   // is a bordered inset band — on a three-row explanatory table it reads as an
   // empty row the producer forgot to fill. Decide here whether it has anything
   // to say, so the band and its only two occupants appear and vanish together.
-  const showsRowCount = () => (frame.summary?.filteredRows ?? dataRowCount()) > rowCountDisclosureThreshold
+  // A page or a filter hides rows, so there the count is always worth stating.
+  const showsRowCount = () => Boolean(frame.page)
+    || (frame.summary !== undefined && frame.summary.totalRows > frame.summary.filteredRows)
+    || (frame.summary?.filteredRows ?? dataRowCount()) > rowCountDisclosureThreshold
 
   createEffect(() => {
     if (requestedSnapshotId !== document.snapshotId) {
@@ -674,7 +919,8 @@ export function TablePanel(props: TablePanelProps) {
   }
 
   const sortDirection = (name: string) => sortEnabled() && sort()?.column === name ? sort()!.direction : undefined
-  const columnCount = () => columns ? columns.length + (rowLeafAction ? 1 : 0) : (frame.data?.columns.length ?? 0) + 1
+  const barColumns = () => columns()?.filter((column) => column.cell.kind === 'bar').length ?? 0
+  const columnCount = () => columns() ? columns()!.length + (rowLeafAction ? 1 : 0) : (frame.data?.columns.length ?? 0) + 1
 
   createEffect(() => {
     const data = frame.data
@@ -766,22 +1012,35 @@ export function TablePanel(props: TablePanelProps) {
   }
 
   return (
-    <PanelFrame panel={panel} frame={frame} allowEmptyContent={Boolean(frame.page)}>
+    <PanelFrame
+      allowEmptyContent={Boolean(frame.page)}
+      frame={frame}
+      headerActions={(
+        <>
+          {/* Mounted once: a search that finds nothing must keep its field. */}
+          {panel.table?.searchable && (
+            <label class="lens-table-search">
+              <MagnifyingGlass />
+              <input
+                aria-label={translate('table.search', 'Search table')}
+                onInput={(event) => setSearch(event.currentTarget.value)}
+                placeholder={translate('table.searchPlaceholder', 'Search all rows…')}
+                type="search"
+                value={search()}
+              />
+            </label>
+          )}
+          <Show when={choosesColumns && Boolean(frame.data?.rows.length)}>
+            <TableColumnPicker columns={allColumns!} onChange={chooseColumns} overrides={columnOverrides()} />
+          </Show>
+        </>
+      )}
+      hasHeaderActions={Boolean(panel.table?.searchable || choosesColumns)}
+      panel={panel}
+    >
       <Show when={frame.data}>
         <ColumnReferences.Provider value={columnStats().references}>
           <div class="lens-table-view">
-            {panel.table?.searchable && (
-              <label class="lens-table-search">
-                <span class="lens:sr-only">{translate('table.search', 'Search table')}</span>
-                <input
-                  aria-label={translate('table.search', 'Search table')}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder={translate('table.searchPlaceholder', 'Search all rows…')}
-                  type="search"
-                  value={search()}
-                />
-              </label>
-            )}
             <div
               class="lens-table-scroll-frame"
               data-overflow-left={scrollEdges().left}
@@ -796,32 +1055,32 @@ export function TablePanel(props: TablePanelProps) {
                 tabIndex={scrollEdges().left || scrollEdges().right ? 0 : undefined}
               >
                 {/* eslint-enable jsx-a11y/no-noninteractive-tabindex */}
-                <table class={`lens-table${columnCount() >= 4 ? ' lens-table-wide' : ''}`}>
+                <table class={`lens-table${columnCount() >= 4 ? ' lens-table-wide' : ''}${barColumns() >= 3 || (barColumns() > 0 && columnCount() >= 7) ? ' lens-table-bars' : ''}`}>
                   <thead>
                     <tr>
-                      {columns ? (
+                      {columns() ? (
                         <>
-                          <For each={columns}>
-                            {(column) => {
+                          <For each={columns()}>
+                            {(column, index) => {
                               // An action-only column has no field to sort by, and a
                               // static table offers no sort at all; either way the
                               // heading is a plain label, not a control.
                               const sortable = sortEnabled() && Boolean(column.field.trim())
+                              const right = isRightAligned(column, frame.data!)
                               return (
                                 <th
                                   aria-sort={sortable ? (sort()?.column === column.field ? sort()!.direction : 'none') : undefined}
-                                  class={frame.data && isRightAligned(column, frame.data) ? 'lens-table-col-right' : undefined}
+                                  class={right ? 'lens-table-col-right' : undefined}
                                   scope="col"
-                                  style={column.widthPx ? { 'min-width': `${column.widthPx}px` } : undefined}
+                                  style={{ 'min-width': columnMinWidth(column, index(), frame.data!, right) }}
                                 >
-                                  {sortable ? (
-                                    <button type="button" onClick={() => changeSort(column.field)}>
-                                      <span>{column.label}</span>
-                                      <SortIndicator direction={sortDirection(column.field)} />
-                                    </button>
-                                  ) : (
-                                    <span class="lens-table-heading-static">{column.label}</span>
-                                  )}
+                                  <ColumnHeading
+                                    direction={sortDirection(column.field)}
+                                    formula={column.formula}
+                                    label={column.label}
+                                    onSort={sortable ? () => changeSort(column.field) : undefined}
+                                    right={right}
+                                  />
                                 </th>
                               )
                             }}
@@ -844,14 +1103,12 @@ export function TablePanel(props: TablePanelProps) {
                                 class={column.type === 'number' || column.type === 'time' ? 'lens-table-col-right' : undefined}
                                 scope="col"
                               >
-                                {sortEnabled() ? (
-                                  <button type="button" onClick={() => changeSort(column.name)}>
-                                    <span>{column.name}</span>
-                                    <SortIndicator direction={sortDirection(column.name)} />
-                                  </button>
-                                ) : (
-                                  <span class="lens-table-heading-static">{column.name}</span>
-                                )}
+                                <ColumnHeading
+                                  direction={sortDirection(column.name)}
+                                  label={column.name}
+                                  onSort={sortEnabled() ? () => changeSort(column.name) : undefined}
+                                  right={column.type === 'number' || column.type === 'time'}
+                                />
                               </th>
                             )}
                           </For>
@@ -873,8 +1130,9 @@ export function TablePanel(props: TablePanelProps) {
                       </tr>
                     ) : (
                       <For each={renderRows()}>
-                        {(entry) => !columns ? (
+                        {(entry) => !columns() ? (
                           <FrameRow
+                            pinned={entry.kind === 'pinned'}
                             frame={frame.data!}
                             index={entry.index}
                             level={level()}
@@ -886,9 +1144,8 @@ export function TablePanel(props: TablePanelProps) {
                           />
                         ) : entry.kind === 'toggle' ? (
                           <GroupToggleRow
-                            columnMaxima={columnStats().maxima}
                             columnRanges={columnStats().ranges}
-                            columns={columns}
+                            columns={columns()!}
                             expanded={entry.expanded}
                             frame={frame.data!}
                             location={location()}
@@ -898,13 +1155,12 @@ export function TablePanel(props: TablePanelProps) {
                             trailingSpacer={hasHorizontalOverflow()}
                           />
                         ) : (
-                          <tr class={entry.kind === 'member' ? 'lens-table-group-member' : undefined}>
-                            <For each={columns}>
-                              {(column) => (
+                          <tr class={entry.kind === 'member' ? 'lens-table-group-member' : entry.kind === 'pinned' ? 'lens-table-row-pinned' : undefined}>
+                            <For each={columns()}>
+                              {(column, index) => (
                                 <td
                                   class={`lens-table-cell${frame.data && isRightAligned(column, frame.data) ? ' lens-table-col-right' : ''}`}
                                   style={{
-                                    ...(column.widthPx ? { 'min-width': `${column.widthPx}px` } : {}),
                                     ...(frame.data ? heatCellStyle(column, frame.data, entry.row, columnStats().ranges) : {}),
                                   }}
                                 >
@@ -912,9 +1168,11 @@ export function TablePanel(props: TablePanelProps) {
                                     column={column}
                                     frame={frame.data!}
                                     location={location()}
-                                    max={columnStats().maxima.get(column.field) ?? 0}
                                     panel={panel}
                                     row={entry.row}
+                                    rowIndex={entry.index}
+                                    rowLabel={index() === 0 ? undefined : rowLabel(allColumns!, frame.data!, entry.row)}
+                                    scale={entry.kind === 'pinned' ? undefined : columnStats().scales.get(column.field)}
                                   />
                                 </td>
                               )}
@@ -937,10 +1195,10 @@ export function TablePanel(props: TablePanelProps) {
                       </For>
                     )}
                   </tbody>
-                  {columns && frame.summary && Object.keys(frame.summary.values).length > 0 && (
+                  {columns() && frame.summary && Object.keys(frame.summary.values).length > 0 && (
                     <tfoot>
                       <tr>
-                        <For each={columns}>
+                        <For each={columns()}>
                           {(column, index) => (
                             <td
                               class={`lens-table-cell${frame.data && isRightAligned(column, frame.data) ? ' lens-table-col-right' : ''}`}
@@ -960,7 +1218,7 @@ export function TablePanel(props: TablePanelProps) {
                       </tr>
                       {frame.summary.fullValues && (
                         <tr class="lens-table-summary-all">
-                          <For each={columns}>
+                          <For each={columns()}>
                             {(column, index) => (
                               <td class={`lens-table-cell${frame.data && isRightAligned(column, frame.data) ? ' lens-table-col-right' : ''}`}>
                                 {index() === 0
@@ -1046,7 +1304,6 @@ function GroupToggleRow(props: {
   row: Array<unknown>
   panel: Panel
   location: URL
-  columnMaxima: Map<string, number>
   columnRanges: Map<string, NumericRange>
   expanded: boolean
   onToggle: () => void
@@ -1062,10 +1319,7 @@ function GroupToggleRow(props: {
           return (
             <td
               class={`lens-table-cell${isRightAligned(column, props.frame) ? ' lens-table-col-right' : ''}`}
-              style={{
-                ...(column.widthPx ? { 'min-width': `${column.widthPx}px` } : {}),
-                ...heatCellStyle(column, props.frame, props.row, props.columnRanges),
-              }}
+              style={heatCellStyle(column, props.frame, props.row, props.columnRanges)}
             >
               {columnIndex() === 0 ? (
                 <button aria-expanded={props.expanded} class="lens-table-group-toggle-btn" onClick={props.onToggle} type="button">
@@ -1079,7 +1333,6 @@ function GroupToggleRow(props: {
                   column={column}
                   frame={props.frame}
                   location={props.location}
-                  max={props.columnMaxima.get(column.field) ?? 0}
                   panel={props.panel}
                   row={props.row}
                 />
@@ -1090,6 +1343,19 @@ function GroupToggleRow(props: {
       </For>
       {props.trailingSpacer && <td aria-hidden="true" class="lens-table-scroll-spacer" />}
     </tr>
+  )
+}
+
+/**
+ * The way from a row to its record. An eye rather than words: the same words
+ * down every row outweighed the figures beside them and cost the table a
+ * column's width. The name stays for a screen reader and on hover.
+ */
+function OpenRecordLink(props: { href: string; label: string; onClick: (event: MouseEvent) => void }) {
+  return (
+    <a aria-label={props.label} class="lens-leaf-action" href={props.href} onClick={(event) => props.onClick(event)} title={props.label}>
+      <Eye />
+    </a>
   )
 }
 
@@ -1112,12 +1378,13 @@ function RowLeafAction(props: {
   })
   return (
     <Show when={href()}>
-      {(value) => <a class="lens-leaf-action" href={value()} onClick={(event) => activation.onClick(value())?.(event)}>{props.label}</a>}
+      {(value) => <OpenRecordLink href={value()} label={props.label} onClick={(event) => activation.onClick(value())?.(event)} />}
     </Show>
   )
 }
 
 function FrameRow(props: {
+  pinned?: boolean
   frame: Frame
   row: Array<unknown>
   index: number
@@ -1137,7 +1404,7 @@ function FrameRow(props: {
     return action()?.kind === 'navigate_to_leaf' ? returnLink(resolved) : resolved
   })
   return (
-    <tr>
+    <tr class={props.pinned ? 'lens-table-row-pinned' : undefined}>
       <For each={props.frame.columns}>
         {(column, columnIndex) => (
           <td class={`lens-table-cell-${column.type}`}>
@@ -1147,7 +1414,7 @@ function FrameRow(props: {
       </For>
       <td class="lens-table-action-cell">
         <Show when={href()}>
-          {(value) => <a class="lens-leaf-action" href={value()} onClick={(event) => activation.onClick(value())?.(event)}>{props.openRecordLabel}</a>}
+          {(value) => <OpenRecordLink href={value()} label={props.openRecordLabel} onClick={(event) => activation.onClick(value())?.(event)} />}
         </Show>
       </td>
       {props.trailingSpacer && <td aria-hidden="true" class="lens-table-scroll-spacer" />}

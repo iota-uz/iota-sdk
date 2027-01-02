@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iota-uz/iota-sdk/pkg/entitlements"
 	"github.com/stretchr/testify/require"
 )
 
@@ -173,6 +174,105 @@ var Screen = solid.Import[Props]("./Screen.tsx")
 	require.NoError(t, err)
 	require.NoFileExists(t, filepath.Join(root, "feature", "Old.solid.generated.ts"))
 	require.FileExists(t, filepath.Join(root, "feature", "Keep.solid.generated.ts"))
+}
+
+func TestRunPrunesProfileCatalogAndPreservesBindings(t *testing.T) {
+	t.Parallel()
+	root := fixtureModule(t, `package feature
+import (
+	ui "github.com/iota-uz/iota-sdk/pkg/clienthost/solid"
+	"github.com/iota-uz/iota-sdk/pkg/entitlements"
+)
+type Props struct{}
+const claims entitlements.FeatureKey = "claims"
+var Enabled, Disabled = ui.Import[Props]("./Screen.tsx", ui.WithFeature(claims)), ui.Import[Props]("./Disabled.tsx", ui.WithFeature("documents"))
+var Shared = ui.Import[Props]("./Shared.tsx")
+`, `export default function Screen() { return null }
+`)
+	for _, name := range []string{"Disabled.tsx", "Shared.tsx"} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "feature", name), []byte("export default function Screen() { return null }\n"), 0o644))
+	}
+	full, err := Run(Config{ModuleRoot: root})
+	require.NoError(t, err)
+	require.Equal(t, 3, full.Features)
+	fullCatalog := readFixture(t, root, "web/src/solid-features.generated.ts")
+	require.Contains(t, fullCatalog, `import("../../feature/Disabled.solid.generated")`)
+	disabledBindings := readFixture(t, root, "feature/Disabled.solid.generated.ts")
+
+	profile, err := entitlements.NewBuildProfile("starter", map[entitlements.FeatureKey]bool{
+		"claims": true, "documents": false,
+	})
+	require.NoError(t, err)
+	cfg := Config{ModuleRoot: root, Catalog: "web/src/starter.generated.ts", Profile: profile}
+	result, err := Run(cfg)
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Features)
+	catalog := readFixture(t, root, cfg.Catalog)
+	require.Contains(t, catalog, `import("../../feature/Screen.solid.generated")`)
+	require.Contains(t, catalog, `import("../../feature/Shared.solid.generated")`)
+	require.NotContains(t, catalog, "Disabled")
+	require.Equal(t, fullCatalog, readFixture(t, root, "web/src/solid-features.generated.ts"))
+	require.Equal(t, disabledBindings, readFixture(t, root, "feature/Disabled.solid.generated.ts"))
+
+	cfg.Check = true
+	_, err = Run(cfg)
+	require.NoError(t, err)
+	cfg.Profile, err = entitlements.NewBuildProfile("starter", map[entitlements.FeatureKey]bool{
+		"claims": false, "documents": false,
+	})
+	require.NoError(t, err)
+	_, err = Run(cfg)
+	require.ErrorContains(t, err, "web/src/starter.generated.ts")
+}
+
+func TestRunRejectsUnresolvableProfileFeatures(t *testing.T) {
+	t.Parallel()
+	profile, err := entitlements.NewBuildProfile("starter", map[entitlements.FeatureKey]bool{"claims": true})
+	require.NoError(t, err)
+	tests := []struct {
+		name     string
+		goSource string
+		want     string
+	}{
+		{
+			name:     "undeclared",
+			goSource: `var Screen = solid.Import[Props]("./Screen.tsx", solid.WithFeature("documents"))`,
+			want:     `feature "documents" is missing from build profile "starter"`,
+		},
+		{
+			name: "dynamic",
+			goSource: `var key = "claims"
+var Screen = solid.Import[Props]("./Screen.tsx", solid.WithFeature(entitlements.FeatureKey(key)))`,
+			want: "requires a constant feature key",
+		},
+		{
+			name: "opaque",
+			goSource: `var option = solid.WithFeature("claims")
+var Screen = solid.Import[Props]("./Screen.tsx", option)`,
+			want: "requires direct solid.WithFeature or solid.WithRPC options",
+		},
+		{
+			name:     "duplicate",
+			goSource: `var Screen = solid.Import[Props]("./Screen.tsx", solid.WithFeature("claims"), solid.WithFeature("documents"))`,
+			want:     "can declare WithFeature only once",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := fixtureModule(t, `package feature
+import (
+	"github.com/iota-uz/iota-sdk/pkg/clienthost/solid"
+	"github.com/iota-uz/iota-sdk/pkg/entitlements"
+)
+type Props struct{}
+var _ entitlements.FeatureKey
+`+tc.goSource, "export default function Screen() { return null }\n")
+			_, err := Run(Config{ModuleRoot: root, Profile: profile})
+			require.ErrorContains(t, err, tc.want)
+			require.NoFileExists(t, filepath.Join(root, "web", "src", "solid-features.generated.ts"))
+		})
+	}
 }
 
 func TestRunRejectsMissingSourceUnsupportedWireTypeAndDuplicateFeature(t *testing.T) {
