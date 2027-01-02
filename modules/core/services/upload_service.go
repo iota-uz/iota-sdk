@@ -2,6 +2,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"crypto/md5"
 	"encoding/hex"
@@ -431,7 +432,9 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 		return nil, serrors.Wrap(op, ErrPrivateUploadPathInvalid)
 	}
 
-	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, prefix, deduplicateByHash, false)
+	targets, err := s.reuseOrFreePath(ctx, entity, func() (reuseTargets, error) {
+		return s.findReuseTargets(ctx, s.repo, profile, data, entity, prefix, deduplicateByHash, false)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -452,9 +455,6 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 			deferRemoveLocalFile(ctx, localPath)
 		}
 		return up, nil
-	}
-	if err := s.requireFreePath(ctx, entity.Path()); err != nil {
-		return nil, serrors.Wrap(op, err)
 	}
 
 	_, txErr := composables.UseTx(ctx)
@@ -578,7 +578,9 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 		return nil, serrors.Wrap(op, ErrPrivateUploadPathInvalid)
 	}
 
-	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, bytes, deduplicateByHash, replaceSlug)
+	targets, err := s.reuseOrFreePath(ctx, entity, func() (reuseTargets, error) {
+		return s.findReuseTargets(ctx, s.repo, profile, data, entity, bytes, deduplicateByHash, replaceSlug)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -622,9 +624,6 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 			up = rooted
 		}
 		return up, nil
-	}
-	if err := s.requireFreePath(ctx, entity.Path()); err != nil {
-		return nil, serrors.Wrap(op, err)
 	}
 	if err := s.storage.Save(ctx, entity.Path(), bytes); err != nil {
 		return nil, err
@@ -751,6 +750,50 @@ type reuseTargets struct {
 	up, existing upload.Upload
 }
 
+// reuseOrFreePath finds the reuse targets of entity. Without one the path of
+// entity has to be free. If it is not, another call may have stored the same
+// upload in the meantime, so it looks once more.
+func (s *UploadService) reuseOrFreePath(ctx context.Context, entity upload.Upload, find func() (reuseTargets, error)) (reuseTargets, error) {
+	const op serrors.Op = "UploadService.reuseOrFreePath"
+	targets, err := find()
+	if err != nil || targets.up != nil {
+		return targets, err
+	}
+	pathErr := s.requireFreePath(ctx, entity.Path())
+	if pathErr == nil {
+		return targets, nil
+	}
+	if errors.Is(pathErr, ErrUploadPathInUse) {
+		if targets, err = find(); err != nil || targets.up != nil {
+			return targets, err
+		}
+	}
+	return reuseTargets{}, serrors.Wrap(op, pathErr)
+}
+
+// publicRoot tells public uploads from private ones for a call that stores a
+// public file.
+type publicRoot struct {
+	service, call string // the uploads roots of the service and of the call
+}
+
+func (s *UploadService) publicRoot(data *upload.CreateDTO) *publicRoot {
+	service := cmp.Or(s.uploadsPath, data.UploadsPath, "static")
+	return &publicRoot{service: service, call: cmp.Or(data.UploadsPath, service)}
+}
+
+// serves reports whether u is a public upload.
+func (r *publicRoot) serves(u upload.Upload) bool {
+	return PublicUploadPath(r.service, u.Path()) || PublicUploadPath(r.call, u.Path())
+}
+
+// hides reports whether u is in the private namespace of an uploads root. An
+// upload outside the roots is neither served nor hidden, and create stores it
+// in the root.
+func (r *publicRoot) hides(u upload.Upload) bool {
+	return !r.serves(u) && (pathWithin(r.service, u.Path()) || pathWithin(r.call, u.Path()))
+}
+
 // findReuseTargets finds the reuse targets of entity. Each one create would
 // serve for entity must pass profile under its own stored path; the incoming
 // name is checked separately.
@@ -782,6 +825,10 @@ func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLook
 	}
 	if targets.existing, err = found(uploads.GetByHash(ctx, entity.Hash())); err != nil || targets.existing == nil {
 		return targets, err
+	}
+	// The address of a public file must not lead to a private one.
+	if s.publicRoot(data).hides(targets.existing) {
+		return reuseTargets{}, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug())
 	}
 	return targets, served(targets.existing)
 }

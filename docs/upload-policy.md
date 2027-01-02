@@ -103,6 +103,17 @@ Replacing the content of an upload keeps its path, unless the extension or the
 directory changes or another upload has the same path. When an upload takes the
 slug of another one, both files stay in the directories they are in.
 
+A tenant has one upload per content. When it has the content only as a private
+upload, a call that stores a public file returns that upload: it stays private,
+and its address is not served publicly. Check the result with
+`UploadService.DownloadableByRoute(upload.Path())` before publishing its
+address. Such a call never gives the slug of another upload to a private one: it
+fails with `ErrUploadSlugConflict`, and nothing changes.
+
+Private files have to be stored below `uploadsconfig.Config.PrivatePath()`, and
+the uploads root has to be written the same way, relative or absolute, as in the
+stored paths. A file kept elsewhere is not recognized as private.
+
 Take the path of a file from `Upload.Path()` and its address from
 `Upload.URL()`; do not build them from the slug.
 
