@@ -200,8 +200,16 @@ func (p *PaymentUpdateDTO) Apply(existing payment.Payment, category paymentcateg
 		return nil, errors.New("id cannot be nil")
 	}
 
-	var counterpartyID uuid.UUID
+	var accountID uuid.UUID
 	var err error
+	if p.AccountID != "" {
+		accountID, err = uuid.Parse(p.AccountID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid account ID: %w", err)
+		}
+	}
+
+	var counterpartyID uuid.UUID
 	if p.CounterpartyID != "" {
 		counterpartyID, err = uuid.Parse(p.CounterpartyID)
 		if err != nil {
@@ -224,6 +232,11 @@ func (p *PaymentUpdateDTO) Apply(existing payment.Payment, category paymentcateg
 		UpdateComment(p.Comment).
 		UpdateTransactionDate(time.Time(p.TransactionDate)).
 		UpdateAccountingPeriod(time.Time(p.AccountingPeriod))
+
+	if accountID != uuid.Nil && (existing.Account() == nil || existing.Account().ID() != accountID) {
+		defaultBalance := money.New(0, "USD")
+		existing = existing.UpdateAccount(moneyaccount.New("", defaultBalance, moneyaccount.WithID(accountID)))
+	}
 
 	return existing, nil
 }

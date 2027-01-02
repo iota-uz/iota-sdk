@@ -213,6 +213,13 @@ func (p *payment) Account() moneyaccount.Account {
 	return p.account
 }
 
+func (p *payment) UpdateAccount(account moneyaccount.Account) Payment {
+	result := *p
+	result.account = account
+	result.updatedAt = time.Now()
+	return &result
+}
+
 func (p *payment) User() user.User {
 	return p.user
 }
