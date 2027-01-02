@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"sdkctl promote moves the companion Go modules of the SDK, such as mcpgateway, to the release version and runs go mod tidy before go vet."}
