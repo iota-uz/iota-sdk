@@ -139,8 +139,17 @@ revoked, and a token without a row is not accepted as an access token.
 | Password change, by the user or an administrator | all of the user's tokens |
 
 "The user's tokens for that client" includes other devices signed in through
-the same client. Their refresh tokens stay valid, so they obtain a new access
-token on the next refresh.
+the same client:
+
+- After a refresh token is revoked or reused, their own refresh tokens stay
+  valid, so they obtain a new access token on the next refresh.
+- After `/oidc/end_session` or an MCP connection revocation, their refresh
+  tokens are removed too, so they sign in again.
+
+The revocation after a password change runs once the change is committed. If it
+fails, for example because the database is unavailable, the error is logged and
+the revocation is not retried: the password stays changed, and the tokens stay
+valid until they expire or are revoked another way.
 
 ### Resource servers
 

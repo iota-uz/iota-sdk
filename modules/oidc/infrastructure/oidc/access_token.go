@@ -157,10 +157,12 @@ func (s *Storage) RevokeToken(ctx context.Context, tokenOrTokenID string, userID
 		return s.revokeAccessToken(ctx, record, clientID)
 	}
 
-	// Otherwise it is the ID GetRefreshTokenInfo returned for this client.
+	// Otherwise it is the ID GetRefreshTokenInfo returned for this client, or
+	// a signed token that is neither an access nor a refresh token, such as an
+	// ID token.
 	refreshID, err := uuid.Parse(tokenOrTokenID)
 	if err != nil {
-		return oidc.ErrInvalidRequest().WithDescription("token cannot be revoked")
+		return nil //nolint:nilerr // RFC 7009 2.2: revoking an invalid token succeeds
 	}
 	uid, err := parseUserID(userID)
 	if err != nil {

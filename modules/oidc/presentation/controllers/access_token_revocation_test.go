@@ -328,6 +328,19 @@ func TestRevokeEndpoint_ExpiredAndUnknownTokensSucceed(t *testing.T) {
 	}
 }
 
+// Falsely green if the ID token is refused or ends the grant it came with.
+func TestRevokeEndpoint_IDTokenChangesNothing(t *testing.T) {
+	t.Parallel()
+	p := newProvider(t, "client-a")
+	issued := p.signIn("client-a")
+	for _, hint := range []string{"", "access_token", "refresh_token"} {
+		recorder := p.revoke("client-a", issued.ID, hint)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	}
+	p.requireAccepted(issued.Access)
+	p.refresh("client-a", issued.Refresh)
+}
+
 func TestRevokeEndpoint_RefreshToken(t *testing.T) {
 	t.Parallel()
 	for _, hint := range []string{"", "access_token", "refresh_token"} {
