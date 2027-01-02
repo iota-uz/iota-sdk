@@ -163,8 +163,8 @@ func newEnvWith(t *testing.T, avail func(db *pgxpool.Pool) catalog.Availability)
 	}
 	reg := catalog.NewRegistry(av)
 	require.NoError(t, reg.RegisterTriggers(engine.Triggers()))
-	require.NoError(t, reg.RegisterTriggers(catalog.FromNativeEvents(nativeEvents{orderCreated, orderPaid})))
-	for _, spec := range append(graph.BuiltinNodes(nil, []string{evPaid, evCreated, engine.EventRunFinished}), graph.FlowNodes(nil)...) {
+	require.NoError(t, reg.RegisterTriggers(catalog.FromNativeEvents(nativeEvents{orderCreated, orderPaid, acceptanceSigned, acceptanceClosed})))
+	for _, spec := range append(graph.BuiltinNodes(nil, []string{evPaid, evCreated, acceptanceSigned.ID(), engine.EventRunFinished}), graph.FlowNodes(nil)...) {
 		require.NoError(t, reg.RegisterNode(specNode{spec}))
 	}
 	noteSpec := graph.NodeSpec{Type: "acme.note", Title: "Note", Behavior: graph.BehaviorEffect, DryRun: graph.DryRunCapture, FailedOutcome: "failed", Outcomes: []string{"done", "failed"},

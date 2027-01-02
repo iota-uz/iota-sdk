@@ -25,6 +25,12 @@ type EventMeta interface {
 	Category() string
 }
 
+// EventNames is the optional part of a native event whose catalog view names payload fields otherwise
+// (payload field → name in the catalog): a field called kind cannot keep its name.
+type EventNames interface {
+	CatalogNames() map[string]string
+}
+
 // nativeEntities is the optional part of a NativeEvents that knows the native entities (*native.Set):
 // an event without its own read permission takes its subject entity's.
 type nativeEntities interface {
@@ -78,13 +84,21 @@ func FromNativeEvents(set NativeEvents) TriggerSource {
 			}
 			spec.Payload = expr.Fields(f.Props)
 		}
+		if n, ok := def.(EventNames); ok {
+			spec.Rename = n.CatalogNames()
+			for i, p := range spec.Payload {
+				if to, ok := spec.Rename[p.Name]; ok {
+					spec.Payload[i].Name = to
+				}
+			}
+		}
 		access := EventAccess{ReadPermission: entityRead[res.Subject]}
 		spec.Group, _, _ = strings.Cut(def.ID(), ".")
 		if m, ok := def.(EventMeta); ok {
 			if p := m.ReadPermission(); p != "" {
 				access.ReadPermission = p
 			}
-			access.Sensitive = m.Sensitive()
+			access.Sensitive = renamedPaths(m.Sensitive(), spec.Rename)
 			if c := m.Category(); c != "" {
 				spec.Group = c
 			}
@@ -122,6 +136,24 @@ func (s *nativeSource) Localize(spec graph.EventSpec, locale string) graph.Event
 	spec.Title = labelIn(s.labels[spec.Key], locale, spec.Title)
 	spec.Description = labelIn(s.descriptions[spec.Key], locale, spec.Description)
 	return spec
+}
+
+// renamedPaths are dotted payload paths under the names of the catalog.
+func renamedPaths(paths map[string][]string, names map[string]string) map[string][]string {
+	if len(names) == 0 {
+		return paths
+	}
+	out := make(map[string][]string, len(paths))
+	for path, perms := range paths {
+		first, rest, nested := strings.Cut(path, ".")
+		if to, ok := names[first]; ok {
+			if path = to; nested {
+				path += "." + rest
+			}
+		}
+		out[path] = perms
+	}
+	return out
 }
 
 // labelIn is the label in a locale, else in English, else fallback.

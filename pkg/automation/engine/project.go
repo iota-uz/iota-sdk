@@ -51,12 +51,8 @@ func (p *projector) hiddenPaths(ctx context.Context, event string, as *spi.Subje
 	if h, ok := p.hidden[key]; ok {
 		return h, nil
 	}
-	if p.system == nil {
-		v, err := p.r.cfg.Catalog.ForTenant(ctx, p.tenant)
-		if err != nil {
-			return nil, err
-		}
-		p.system = &v
+	if _, err := p.known(ctx, event); err != nil {
+		return nil, err
 	}
 	view, ok := p.views[rights]
 	if !ok {
@@ -90,6 +86,15 @@ func (p *projector) hiddenPaths(ctx context.Context, event string, as *spi.Subje
 	}
 	p.hidden[key] = hidden
 	return hidden, nil
+}
+
+// published is a payload as its source published it, under the catalog's names and without the fields as
+// may not read.
+func (p *projector) published(ctx context.Context, event string, payload map[string]any, as *spi.Subject) (map[string]any, error) {
+	if _, err := p.known(ctx, event); err != nil {
+		return nil, err
+	}
+	return p.project(ctx, event, p.system.Catalog.Events[event].Exposed(payload), as)
 }
 
 // project removes the hidden fields from a payload in place; for an event the subject may not read at

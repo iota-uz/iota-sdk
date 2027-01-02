@@ -433,7 +433,7 @@ func (au *authoring) DryRun(ctx context.Context, a Actor, in DryRunInput) (DryRu
 	}
 	opts.Preview = func(node graph.Node, effects []graph.Effect, started graph.Event) (graph.ExecAnswer, bool) {
 		// The event that started the dry run, as the interpreter chose it, and the author as its initiator.
-		trigger := triggerOfEvent(started, "dry-run")
+		trigger := triggerOfEvent(interp.View(), started, "dry-run")
 		if trigger != nil {
 			trigger.ActorUserID = a.UserID
 		}
@@ -776,7 +776,7 @@ func (au *authoring) testNode(ctx context.Context, a Actor, in TestNodeInput, ke
 			}
 		}
 		if len(st.Effects) > 0 {
-			applied, serr, err := au.r.effectRolledBack(ctx, a.TenantID, in.AutomationID, sub, subject, authorTrigger(event, a), node, interp.View().Catalog().Nodes[node.Type], st.Effects)
+			applied, serr, err := au.r.effectRolledBack(ctx, a.TenantID, in.AutomationID, sub, subject, authorTrigger(interp.View(), event, a), node, interp.View().Catalog().Nodes[node.Type], st.Effects)
 			if err != nil {
 				return TestNodeResult{}, err
 			}
@@ -815,17 +815,17 @@ func (au *authoring) testNode(ctx context.Context, a Actor, in TestNodeInput, ke
 }
 
 // authorTrigger is the event a node test runs on, with the author as its initiator.
-func authorTrigger(event map[string]any, a Actor) *TriggerEvent {
-	t := triggerOfEvent(event, "test-node")
+func authorTrigger(g *graph.GraphView, event map[string]any, a Actor) *TriggerEvent {
+	t := triggerOfEvent(g, event, "test-node")
 	if t != nil {
 		t.ActorUserID = a.UserID
 	}
 	return t
 }
 
-// triggerOfEvent is the trigger event of an event as the context shows it (payload, and its kind); nil for
-// an event that names no kind.
-func triggerOfEvent(ev map[string]any, id string) *TriggerEvent {
+// triggerOfEvent is the trigger event of an event as the context shows it (payload, and its kind), its
+// payload under the names of its source; nil for an event that names no kind.
+func triggerOfEvent(g *graph.GraphView, ev map[string]any, id string) *TriggerEvent {
 	kind, _ := ev["kind"].(string)
 	if kind == "" {
 		return nil
@@ -836,7 +836,7 @@ func triggerOfEvent(ev map[string]any, id string) *TriggerEvent {
 			payload[k] = v
 		}
 	}
-	raw, err := json.Marshal(payload)
+	raw, err := json.Marshal(g.Published(kind, payload))
 	if err != nil {
 		return nil
 	}

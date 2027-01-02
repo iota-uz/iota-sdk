@@ -349,7 +349,10 @@ func (r *registry) checkTriggers(s TriggerSource, seen map[string]bool) error {
 			return fmt.Errorf("event %s: payload: %w", e.Key, err)
 		}
 		if _, ok := e.Payload.Get("kind"); ok {
-			return fmt.Errorf("event %s: payload: kind is the event's own field", e.Key)
+			return fmt.Errorf("event %s: payload: kind is the event's own field; expose the payload's kind under another name (native.EventSpec.CatalogNames of a native event, graph.EventSpec.Rename of another source)", e.Key)
+		}
+		if err := checkRename(e); err != nil {
+			return fmt.Errorf("event %s: payload: %w", e.Key, err)
 		}
 		// by_self is the engine's own field of inbound events (an optional bool it sets): a source may
 		// declare it only as that.
@@ -372,6 +375,25 @@ func (r *registry) checkTriggers(s TriggerSource, seen map[string]bool) error {
 			}
 		}
 		seen[e.Key] = true
+	}
+	return nil
+}
+
+// checkRename checks that every renamed field has one name of its own in the payload.
+func checkRename(e graph.EventSpec) error {
+	taken := map[string]bool{}
+	for _, from := range slices.Sorted(maps.Keys(e.Rename)) {
+		to := e.Rename[from]
+		if _, ok := e.Payload.Get(from); ok {
+			return fmt.Errorf("%s is renamed to %s and is a field too", from, to)
+		}
+		if _, ok := e.Payload.Get(to); !ok {
+			return fmt.Errorf("%s is renamed to %q, which is not a field", from, to)
+		}
+		if to == BySelfField || taken[to] {
+			return fmt.Errorf("%s is renamed to %s, which is taken", from, to)
+		}
+		taken[to] = true
 	}
 	return nil
 }
@@ -618,6 +640,7 @@ func (r *registry) ForTenant(ctx context.Context, tenantID uuid.UUID, opts ...Vi
 func copyEvent(e graph.EventSpec) graph.EventSpec {
 	e.Payload = e.Payload.Clone()
 	e.Participants = append([]string(nil), e.Participants...)
+	e.Rename = maps.Clone(e.Rename)
 	if e.Match != nil {
 		m := make(map[string]graph.MatchField, len(e.Match))
 		for k, f := range e.Match {

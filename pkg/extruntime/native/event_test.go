@@ -49,6 +49,16 @@ func TestNewEvent_SensitivePathsExistInThePayload(t *testing.T) {
 	require.Error(t, err, "a sensitive field names the permissions that reveal it")
 }
 
+func TestNewEvent_CatalogNames(t *testing.T) {
+	ev, err := native.NewEvent[contactAdded]("acme.contact.added.v1", native.EventSpec{CatalogNames: map[string]string{"contact": "person"}})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"contact": "person"}, ev.CatalogNames())
+	for _, names := range []map[string]string{{"contact.phone": "phone"}, {"absent": "x"}, {"contact": ""}, {"contact": "kind"}, {"contact": "tags"}, {"contact": "x", "tags": "x"}} {
+		_, err := native.NewEvent[contactAdded]("acme.contact.added.v1", native.EventSpec{CatalogNames: names})
+		require.Error(t, err, names)
+	}
+}
+
 // Texts and access metadata are not part of the contract.
 func TestNewEvent_MetadataDoesNotChangeTheContract(t *testing.T) {
 	plain, err := native.NewEvent[contactAdded]("acme.contact.added.v1", native.EventSpec{Subject: "acme.contact"})
@@ -60,6 +70,7 @@ func TestNewEvent_MetadataDoesNotChangeTheContract(t *testing.T) {
 		ReadPermission: "Contact.Read",
 		Sensitive:      map[string][]string{"contact.phone": {"Contact.Read"}},
 		Category:       "acme.contacts",
+		CatalogNames:   map[string]string{"contact": "person"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, plain.Resource().ContractHash, described.Resource().ContractHash)

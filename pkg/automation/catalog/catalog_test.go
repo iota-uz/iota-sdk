@@ -416,6 +416,80 @@ func TestNativeSetIsASource(t *testing.T) {
 	assert.Contains(t, v.Catalog.Subjects, "crm.client")
 }
 
+type actSigned struct {
+	Kind  string `json:"kind"`
+	Buyer struct {
+		Kind  string `json:"kind"`
+		Phone string `json:"phone"`
+	} `json:"buyer"`
+}
+
+func TestNativePayloadKindNeedsACatalogName(t *testing.T) {
+	const key = "acme.act.signed.v1"
+	err := catalog.NewRegistry(nil).RegisterTriggers(catalog.FromNativeEvents(fakeNative{native.Event[actSigned](key, native.EventSpec{})}))
+	require.ErrorContains(t, err, key+": payload: kind is the event's own field")
+	require.ErrorContains(t, err, "CatalogNames")
+
+	reg := catalog.NewRegistry(nil)
+	require.NoError(t, reg.RegisterTriggers(catalog.FromNativeEvents(fakeNative{native.Event[actSigned](key, native.EventSpec{
+		CatalogNames: map[string]string{"kind": "act_kind", "buyer": "customer"},
+		Sensitive:    map[string][]string{"kind": {"Act.Read"}, "buyer.phone": {"Buyer.Read"}},
+	})})))
+	v, err := reg.ForTenant(context.Background(), uuid.New())
+	require.NoError(t, err)
+	spec := v.Catalog.Events[key]
+	_, ok := spec.Payload.Get("kind")
+	assert.False(t, ok)
+	_, ok = spec.Payload.Get("act_kind")
+	assert.True(t, ok)
+	published := map[string]any{"kind": "final", "buyer": map[string]any{"kind": "person"}}
+	exposed := map[string]any{"act_kind": "final", "customer": map[string]any{"kind": "person"}}
+	assert.Equal(t, exposed, spec.Exposed(published))
+	assert.Equal(t, published, spec.Published(exposed))
+
+	v, err = reg.ForTenant(context.Background(), uuid.New(), catalog.AsAuthor(spi.Subject{Permissions: []string{"Act.Read"}}))
+	require.NoError(t, err)
+	_, ok = v.Catalog.Events[key].Payload.Get("act_kind")
+	assert.True(t, ok)
+	customer, ok := v.Catalog.Events[key].Payload.Get("customer")
+	require.True(t, ok)
+	_, ok = customer.Prop("phone")
+	assert.False(t, ok, "the access rule of a nested field follows its parent's name")
+	v, err = reg.ForTenant(context.Background(), uuid.New(), catalog.AsAuthor(spi.Subject{}))
+	require.NoError(t, err)
+	_, ok = v.Catalog.Events[key].Payload.Get("act_kind")
+	assert.False(t, ok)
+}
+
+type specSource []graph.EventSpec
+
+func (s specSource) Events() []graph.EventSpec         { return s }
+func (s specSource) Requires() []catalog.ConnectorKind { return nil }
+
+func TestRenameNamesAFieldOfThePayload(t *testing.T) {
+	payload := expr.Fields{{Name: "doc_kind", Field: expr.StringField}, {Name: "title", Field: expr.StringField},
+		{Name: catalog.BySelfField, Field: expr.OptionalOf(expr.BoolField)}}
+	for name, tc := range map[string]struct {
+		rename map[string]string
+		ok     bool
+	}{
+		"renamed":             {map[string]string{"kind": "doc_kind"}, true},
+		"target not declared": {map[string]string{"kind": "other"}, false},
+		"source declared too": {map[string]string{"title": "doc_kind"}, false},
+		"two to one name":     {map[string]string{"kind": "doc_kind", "type": "doc_kind"}, false},
+		"the engine's field":  {map[string]string{"kind": catalog.BySelfField}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := catalog.NewRegistry(nil).RegisterTriggers(specSource{{Key: "acme.doc.v1", Subject: graph.SubjectNone, Payload: payload, Rename: tc.rename}})
+			if tc.ok {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, "is renamed to")
+		})
+	}
+}
+
 func TestFieldFromManifest(t *testing.T) {
 	f, err := catalog.FieldFromManifest(manifest.Type{Kind: manifest.KindObject, Properties: []manifest.Property{
 		{Name: "at", Type: manifest.Type{Kind: manifest.KindDateTime}},

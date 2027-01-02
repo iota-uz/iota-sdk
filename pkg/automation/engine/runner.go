@@ -899,7 +899,7 @@ func (x *execution) catchUp(ctx context.Context, w waitRow) (bool, error) {
 			if err != nil {
 				continue
 			}
-			if payload, err = proj.project(ctx, *w.EventKind, payload, &x.subject); err != nil {
+			if payload, err = proj.published(ctx, *w.EventKind, payload, &x.subject); err != nil {
 				return &host.InfraError{Err: err}
 			}
 			if f.inbound != nil {

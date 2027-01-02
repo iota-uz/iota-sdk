@@ -203,7 +203,7 @@ func (im *importer) add(ev Event) error {
 		im.unreadable++
 		return nil //nolint:nilerr // an event that does not encode is counted, the import goes on
 	}
-	payload = engine.KeepDeclared(payload, spec.Payload)
+	payload = engine.KeepDeclared(spec.Exposed(payload), spec.Payload)
 	payload["kind"] = ev.Kind
 	if ev.BySelf {
 		payload[catalog.BySelfField] = true

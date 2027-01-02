@@ -1,0 +1,1 @@
+{"bump":"minor","summary":"An event whose payload has a field called kind can be used in automations: native.EventSpec.CatalogNames (graph.EventSpec.Rename for other trigger sources) gives the field another name in the catalog; the published event does not change."}

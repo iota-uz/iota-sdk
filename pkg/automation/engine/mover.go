@@ -362,12 +362,12 @@ func (m *mover) stepContext(tok *tokenRow, seq int) StepContext {
 		TenantID: m.x.tenant, RunID: m.x.run.ID, TokenID: tok.ID, Seq: seq,
 		AutomationID: m.x.run.AutomationID, Version: m.x.run.Version,
 		RunAs: m.x.subject, Subject: m.x.run.Subject, Depth: m.x.run.Depth, Native: m.x.nr,
-		NodeID: tok.NodeID, Trigger: triggerEventOf(m.x.run), Prepared: m.preparedFor(tok, seq),
+		NodeID: tok.NodeID, Trigger: triggerEventOf(m.in().View(), m.x.run), Prepared: m.preparedFor(tok, seq),
 	}
 }
 
 // triggerEventOf is the event a run started on: nil when the run has none (its input has no kind).
-func triggerEventOf(run runRow) *TriggerEvent {
+func triggerEventOf(g *graph.GraphView, run runRow) *TriggerEvent {
 	input, err := decodeMap(run.Input)
 	if err != nil {
 		return nil
@@ -376,7 +376,7 @@ func triggerEventOf(run runRow) *TriggerEvent {
 	if run.TriggerEventID != nil {
 		id = *run.TriggerEventID
 	}
-	t := triggerOfEvent(input, id)
+	t := triggerOfEvent(g, input, id)
 	if t != nil && run.InitiatorID != nil {
 		t.ActorUserID = *run.InitiatorID
 	}

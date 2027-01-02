@@ -666,6 +666,12 @@ anything out and reports what the graph would have done for each of them.
   One engine-wide consumer reads each event once and fans it out to the enabled graphs
   whose triggers match. A subscription per graph is rejected: it multiplies queries and
   retention-window scans by the number of graphs of all tenants.
+  `event.kind` is the key of the event, so a payload field called `kind` needs another name in
+  the catalog: `native.EventSpec.CatalogNames` maps it (`{"kind": "document_kind"}`), a source
+  that builds `graph.EventSpec` itself sets `Rename`. Graphs, access rules and backtests use the
+  catalog name; the published payload and `StepContext.Trigger` keep the source's. An event
+  whose `kind` has no such name is refused (a native one is left out of the catalog with a
+  warning that names the field).
 - **Schedule** triggers use the engine scheduler.
 - **Manual** triggers start a run on request.
 - **Connector inbound** (messages, polling) are trigger sources contributed by connectors.

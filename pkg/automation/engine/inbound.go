@@ -167,7 +167,13 @@ func (in *inbound) publish(ctx context.Context, tx pgx.Tx, ev InboundEvent) (boo
 	if err != nil {
 		return false, serrors.Wrap(opInbound, err)
 	}
-	if err := p.Validate(body); err != nil {
+	checked := body
+	if len(spec.Rename) > 0 {
+		if checked, err = json.Marshal(spec.Exposed(payload)); err != nil {
+			return false, err
+		}
+	}
+	if err := p.Validate(checked); err != nil {
 		return false, fmt.Errorf("%w: payload of %s: %s", ErrInboundInvalid, ev.Event, err.Error())
 	}
 	subject := normSubject(ev.Subject)
