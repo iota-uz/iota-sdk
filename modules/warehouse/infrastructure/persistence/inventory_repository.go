@@ -61,7 +61,7 @@ func (g *GormInventoryRepository) GetPaginated(
 		where, args = append(where, fmt.Sprintf("ic.created_at BETWEEN $%d and $%d", len(args)+1, len(args)+2)), append(args, params.CreatedAt.From, params.CreatedAt.To)
 	}
 
-	if params.Query != "" && params.Field != "" {
+	if params.Query != "" && allowedSearchField(inventorySearchColumns, params.Field) {
 		where, args = append(where, fmt.Sprintf("ic.%s::VARCHAR ILIKE $%d", params.Field, len(args)+1)), append(args, "%"+params.Query+"%")
 	}
 

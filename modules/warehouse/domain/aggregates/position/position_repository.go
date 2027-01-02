@@ -12,7 +12,7 @@ type FindParams struct {
 	Limit     int
 	Offset    int
 	SortBy    []string
-	Query     string
+	Query     string `form:"Search"`
 	Field     string
 	Fields    []string
 	UnitID    string
