@@ -2,7 +2,9 @@ package handlers_test
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -61,4 +63,40 @@ func TestSessionCreated_WritesTheAuthenticationLog(t *testing.T) {
 	require.Len(t, logs, 1)
 	require.Equal(t, account.ID(), logs[0].UserID())
 	require.Equal(t, "192.0.2.7", logs[0].IP())
+}
+
+// The first sign-in with a temporary password creates the session in the
+// transaction that locks the user row, and the log entry references that row.
+func TestSessionCreated_InsideATransaction(t *testing.T) {
+	t.Parallel()
+	env := itf.Setup(t, itf.WithComponents(modules.Components()...))
+	tenantID := env.TenantID()
+	ctx := composables.WithTenantID(composables.WithPool(context.Background(), env.Pool), tenantID)
+	pending, err := user.New("Log", "User", internet.MustParseEmail("onboarding@example.com"), user.UILanguageEN, user.WithTenantID(tenantID)).
+		IssueTemporaryPassword("Temporary123!", time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	account, err := persistence.NewUserRepository(persistence.NewUploadRepository()).Create(ctx, pending)
+	require.NoError(t, err)
+
+	repo := persistence.NewAuthLogRepository()
+	bus := env.App.EventPublisher()
+	handlers.RegisterSessionEventHandlers(env.Pool, bus, services.NewAuthLogService(repo, bus))
+	auth := itf.GetService[services.AuthService](env)
+	entries := func() int {
+		logs, err := repo.GetPaginated(ctx, &authlog.FindParams{Limit: 10})
+		require.NoError(t, err)
+		return len(logs)
+	}
+
+	rolledBack := errors.New("rolled back")
+	require.ErrorIs(t, composables.InTx(ctx, func(txCtx context.Context) error {
+		_, err := auth.CreateOnboardingSession(txCtx, account)
+		require.NoError(t, err)
+		return rolledBack
+	}), rolledBack)
+	require.Zero(t, entries())
+
+	_, err = auth.CreateOnboardingSession(ctx, account)
+	require.NoError(t, err)
+	require.Equal(t, 1, entries())
 }
