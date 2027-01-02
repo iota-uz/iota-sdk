@@ -68,12 +68,48 @@ display name, which the record keeps: other references show that name. An
 existing upload whose stored extension the profile refuses (for example an
 extensionless file for a raster-image field) is still refused.
 
+"The same content" means the same bytes, see [Content identity](#content-identity).
+
 Refused on public uploads: active markup, by extension and by content (HTML,
 XHTML, SVG, XML and every XML dialect, JavaScript).
 
 A file named as a raster image (`png jpg jpeg gif webp bmp tiff heic avif ico`)
 must contain a raster image. One raster type under another raster extension
 (PNG bytes in `photo.jpg`) is accepted.
+
+## Content identity
+
+`Upload.Hash()` of a new upload is the lower-case hex SHA-256 of its content
+(`upload.ContentHash`), and so are its default slug and file name. A tenant has
+one upload per hash.
+
+Uploads stored by releases that used MD5 keep their hash, slug and path, and
+stay readable; there is no migration. When their content is uploaded again,
+`Create`, `CreateKeeping`, `CreateMany` and `AdoptLocalFile` return the existing
+upload, as for a new one, and a private upload under the same slug resolves to
+it too. The MD5 only finds the candidate: the stored file is read and compared
+with SHA-256. If the bytes differ, or the file is gone, the candidate is not
+used: the content gets an upload of its own, or `ErrUploadSlugConflict` when a
+call that does not replace slugs names the candidate's slug.
+
+To look for a stored upload by content, call
+`UploadService.GetByContent(ctx, reader)`. It finds uploads of both kinds with
+the same comparison and returns `persistence.ErrUploadNotFound` otherwise.
+
+Code that computes an MD5 itself has to change:
+
+```go
+// before: finds nothing for uploads stored from this release on
+sum := md5.Sum(content)
+existing, err := uploads.GetByHash(ctx, hex.EncodeToString(sum[:]))
+
+// after
+existing, err := uploads.GetByContent(ctx, bytes.NewReader(content))
+```
+
+The same goes for code that compares `Upload.Hash()` with its own MD5, or
+expects a hash or a default slug of 32 characters: use `upload.ContentHash`, and
+allow 64.
 
 ## Profiles
 

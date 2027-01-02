@@ -3,7 +3,6 @@ package services
 import (
 	"bytes"
 	"context"
-	"crypto/md5" //nolint:gosec // the upload table keys content by md5
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -169,8 +168,7 @@ func (u PrivateAttachments) Save(ctx context.Context, tenantID uuid.UUID, name s
 		// 404 is not given), and the event says so.
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23505" /* unique_violation */ {
-			md := md5.Sum(data)
-			if existing, gerr := u.svc.GetByHash(ctx, hex.EncodeToString(md[:])); gerr == nil && existing.TenantID() == tenantID {
+			if existing, gerr := u.svc.GetByHash(ctx, upload.ContentHash(data)); gerr == nil && existing.TenantID() == tenantID {
 				if u.requireDidoxNamespace && !IsDidoxAttachment(existing.Path()) {
 					return "", ErrPrivateAttachmentConflict
 				}

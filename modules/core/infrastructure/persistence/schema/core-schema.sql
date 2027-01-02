@@ -15,7 +15,7 @@ CREATE TABLE uploads (
     id serial PRIMARY KEY,
     tenant_id uuid REFERENCES tenants (id) ON DELETE CASCADE,
     name varchar(255) NOT NULL, -- original file name
-    hash VARCHAR(255) NOT NULL, -- md5 hash of the file
+    hash VARCHAR(255) NOT NULL, -- hex sha-256 of the content; md5 for uploads of earlier releases
     path varchar(1024) NOT NULL DEFAULT '', -- relative path to the file
     slug varchar(255) NOT NULL,
     size int NOT NULL DEFAULT 0, -- in bytes

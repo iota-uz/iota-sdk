@@ -4,7 +4,7 @@ package services
 import (
 	"bytes"
 	"context"
-	"crypto/md5"
+	"crypto/sha256"
 	"encoding/gob"
 	"encoding/hex"
 	"errors"
@@ -519,7 +519,7 @@ func (s *WebsiteChatService) getCacheKey(config aichatconfig.AIConfig, messages 
 	if _, err := hashBuffer.Write(messageBuffer.Bytes()); err != nil {
 		return "", err
 	}
-	hash := md5.Sum(hashBuffer.Bytes())
+	hash := sha256.Sum256(hashBuffer.Bytes())
 	return hex.EncodeToString(hash[:]), nil
 }
 

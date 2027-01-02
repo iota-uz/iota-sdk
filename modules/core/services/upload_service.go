@@ -4,10 +4,12 @@ package services
 import (
 	"context"
 	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -232,6 +234,35 @@ func (s *UploadService) GetByHash(ctx context.Context, hash string) (upload.Uplo
 	return s.repo.GetByHash(ctx, hash)
 }
 
+// GetByContent returns the tenant's upload of this content, or
+// persistence.ErrUploadNotFound. It reads content from the start and rewinds
+// it. An upload that still carries the MD5 of an earlier release is returned
+// only when its stored file is byte for byte the same content.
+func (s *UploadService) GetByContent(ctx context.Context, content io.ReadSeeker) (upload.Upload, error) {
+	const op serrors.Op = "UploadService.GetByContent"
+	if _, err := content.Seek(0, io.SeekStart); err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	hasher, legacyHasher := sha256.New(), md5.New()
+	if _, err := io.Copy(io.MultiWriter(hasher, legacyHasher), content); err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	if _, err := content.Seek(0, io.SeekStart); err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	entity, err := s.findByContent(ctx, s.repo, contentHashes{
+		hash:   hex.EncodeToString(hasher.Sum(nil)),
+		legacy: hex.EncodeToString(legacyHasher.Sum(nil)),
+	})
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	if entity == nil {
+		return nil, serrors.Wrap(op, persistence.ErrUploadNotFound)
+	}
+	return entity, nil
+}
+
 func (s *UploadService) GetBySlug(ctx context.Context, slug string) (upload.Upload, error) {
 	return s.repo.GetBySlug(ctx, slug)
 }
@@ -365,14 +396,14 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 		return nil, err
 	}
 
-	// Stream the file once to compute its MD5 hash, size and sniff prefix.
+	// Stream the file once to compute its hashes, size and sniff prefix.
 	const sniffLimit = 3072
 	prefixLimit := sniffLimit
 	if strings.EqualFold(filepath.Ext(data.Name), ".svg") && profile == upload.ProfileImageOrSVG {
 		prefixLimit = upload.SVGMaxBytes + 1
 	}
 	var prefix []byte
-	hasher := md5.New()
+	hasher, legacyHasher := sha256.New(), md5.New()
 	buf := make([]byte, 32*1024)
 	var totalSize int64
 	for {
@@ -381,6 +412,7 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 			chunk := buf[:n]
 			totalSize += int64(n)
 			_, _ = hasher.Write(chunk)
+			_, _ = legacyHasher.Write(chunk)
 			if len(prefix) < prefixLimit {
 				rem := prefixLimit - len(prefix)
 				if rem > len(chunk) {
@@ -430,7 +462,7 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 		return nil, serrors.Wrap(op, ErrPrivateUploadPathInvalid)
 	}
 
-	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, prefix, deduplicateByHash, false)
+	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, hex.EncodeToString(legacyHasher.Sum(nil)), prefix, deduplicateByHash, false)
 	if err != nil {
 		return nil, err
 	}
@@ -438,7 +470,7 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 		if len(requiredPath) > 0 && !pathWithin(requiredPath[0], up.Path()) {
 			return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
 		}
-		if up.Hash() != entity.Hash() {
+		if !targets.same {
 			return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
 		}
 		closeFile()
@@ -573,7 +605,7 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 		return nil, serrors.Wrap(op, ErrPrivateUploadPathInvalid)
 	}
 
-	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, bytes, deduplicateByHash, replaceSlug)
+	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, legacyContentHash(bytes), bytes, deduplicateByHash, replaceSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -581,7 +613,7 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 		if len(requiredPath) > 0 && !pathWithin(requiredPath[0], up.Path()) {
 			return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
 		}
-		if up.Hash() != entity.Hash() {
+		if !targets.same {
 			if !replaceSlug {
 				return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
 			}
@@ -632,42 +664,107 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 
 // reuseTargets are the uploads create would reuse instead of storing a new
 // one: up, the upload holding the slug or (with hash deduplication) the
-// content, and existing, the upload of the same content that takes the slug
-// over from an up of other content (with slug replacement).
+// content, same, whether up has the same content, and existing, the upload of
+// the same content that takes the slug over from an up of other content (with
+// slug replacement).
 type reuseTargets struct {
 	up, existing upload.Upload
+	same         bool
+}
+
+// contentHashes are the hashes the uploads of one content may be stored with.
+type contentHashes struct {
+	hash   string // upload.ContentHash
+	legacy string // the MD5 earlier releases stored
+}
+
+// legacyContentHash is the MD5 earlier releases stored as the hash. It only
+// finds a candidate whose stored bytes are then compared (hasContent).
+func legacyContentHash(content []byte) string {
+	sum := md5.Sum(content)
+	return hex.EncodeToString(sum[:])
+}
+
+// foundUpload turns "not found" into no upload.
+func foundUpload(u upload.Upload, err error) (upload.Upload, error) {
+	if errors.Is(err, persistence.ErrUploadNotFound) {
+		return nil, nil //nolint:nilnil // not found is no upload
+	}
+	return u, err
+}
+
+// findByContent finds the upload of the content, or nil.
+func (s *UploadService) findByContent(ctx context.Context, uploads uploadLookup, content contentHashes) (upload.Upload, error) {
+	u, err := foundUpload(uploads.GetByHash(ctx, content.hash))
+	if err != nil || u != nil {
+		return u, err
+	}
+	u, err = foundUpload(uploads.GetByHash(ctx, content.legacy))
+	if err != nil || u == nil {
+		return nil, err
+	}
+	same, err := s.hasContent(ctx, uploads, u, content)
+	if err != nil || !same {
+		return nil, err
+	}
+	return u, nil
+}
+
+// hasContent reports whether u has the content. A legacy hash proves nothing:
+// the stored file is read and compared, and one that is gone does not match.
+func (s *UploadService) hasContent(ctx context.Context, uploads uploadLookup, u upload.Upload, content contentHashes) (bool, error) {
+	if u.Hash() != content.legacy {
+		return u.Hash() == content.hash, nil
+	}
+	storedPath := u.Path()
+	if plan, ok := uploads.(*batchPlan); ok {
+		storedPath = plan.storedPath(u)
+	}
+	stored, _, err := persistence.OpenUploadReader(ctx, s.storage, storedPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = stored.Close() }()
+	hasher := sha256.New()
+	if _, err := io.Copy(hasher, stored); err != nil {
+		return false, err
+	}
+	return hex.EncodeToString(hasher.Sum(nil)) == content.hash, nil
 }
 
 // findReuseTargets finds the reuse targets of entity. Each one create would
 // serve for entity must pass profile under its own stored path; the incoming
 // name is checked separately.
-func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLookup, profile upload.Profile, data *upload.CreateDTO, entity upload.Upload, content []byte, deduplicateByHash, replaceSlug bool) (reuseTargets, error) {
-	found := func(u upload.Upload, err error) (upload.Upload, error) {
-		if errors.Is(err, persistence.ErrUploadNotFound) {
-			return nil, nil //nolint:nilnil // not found is no target
-		}
-		return u, err
-	}
+func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLookup, profile upload.Profile, data *upload.CreateDTO, entity upload.Upload, legacyHash string, content []byte, deduplicateByHash, replaceSlug bool) (reuseTargets, error) {
+	hashes := contentHashes{hash: entity.Hash(), legacy: legacyHash}
 	served := func(u upload.Upload) error { return s.checkServedTarget(ctx, profile, data, u, content) }
 	var targets reuseTargets
 	var err error
-	if targets.up, err = found(uploads.GetBySlug(ctx, entity.Slug())); err != nil {
+	if targets.up, err = foundUpload(uploads.GetBySlug(ctx, entity.Slug())); err != nil {
 		return reuseTargets{}, err
 	}
-	if targets.up == nil && deduplicateByHash {
-		if targets.up, err = found(uploads.GetByHash(ctx, entity.Hash())); err != nil {
+	if targets.up != nil {
+		if targets.same, err = s.hasContent(ctx, uploads, targets.up, hashes); err != nil {
 			return reuseTargets{}, err
 		}
+	} else if deduplicateByHash {
+		if targets.up, err = s.findByContent(ctx, uploads, hashes); err != nil {
+			return reuseTargets{}, err
+		}
+		targets.same = targets.up != nil
 	}
 	switch {
 	case targets.up == nil:
 		return targets, nil
-	case targets.up.Hash() == entity.Hash():
+	case targets.same:
 		return targets, served(targets.up)
 	case !replaceSlug:
 		return targets, nil
 	}
-	if targets.existing, err = found(uploads.GetByHash(ctx, entity.Hash())); err != nil || targets.existing == nil {
+	if targets.existing, err = s.findByContent(ctx, uploads, hashes); err != nil || targets.existing == nil {
 		return targets, err
 	}
 	return targets, served(targets.existing)
@@ -698,11 +795,12 @@ type uploadLookup interface {
 type batchPlan struct {
 	repo     upload.Repository
 	planned  []upload.Upload
-	replaced map[uint]bool // repository uploads the batch has changed
+	replaced map[uint]bool   // repository uploads the batch has changed
+	paths    map[uint]string // where the changed uploads are stored until then
 }
 
 func newBatchPlan(repo upload.Repository) *batchPlan {
-	return &batchPlan{repo: repo, replaced: map[uint]bool{}}
+	return &batchPlan{repo: repo, replaced: map[uint]bool{}, paths: map[uint]string{}}
 }
 
 func (p *batchPlan) find(ctx context.Context, match func(upload.Upload) bool, fromRepo func(context.Context) (upload.Upload, error)) (upload.Upload, error) {
@@ -742,6 +840,9 @@ func (p *batchPlan) GetByHash(ctx context.Context, hash string) (upload.Upload, 
 // replace puts next in the place of old.
 func (p *batchPlan) replace(old, next upload.Upload) {
 	if old.ID() != 0 {
+		if !p.replaced[old.ID()] {
+			p.paths[old.ID()] = old.Path()
+		}
 		p.replaced[old.ID()] = true
 	}
 	kept := p.planned[:0]
@@ -751,6 +852,14 @@ func (p *batchPlan) replace(old, next upload.Upload) {
 		}
 	}
 	p.planned = append(kept, next)
+}
+
+// storedPath is where the file of u is while the batch is only planned.
+func (p *batchPlan) storedPath(u upload.Upload) string {
+	if stored, ok := p.paths[u.ID()]; ok {
+		return stored
+	}
+	return u.Path()
 }
 
 // withSlug is a copy of u under slug, stored where Upload.SetSlug would move it.
@@ -785,14 +894,14 @@ func (s *UploadService) checkCreate(ctx context.Context, data *upload.CreateDTO,
 	if _, err := data.File.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	targets, err := s.findReuseTargets(ctx, plan, publicProfile(data.Profile), data, entity, content, true, true)
+	targets, err := s.findReuseTargets(ctx, plan, publicProfile(data.Profile), data, entity, legacyContentHash(content), content, true, true)
 	if err != nil {
 		return err
 	}
 	switch up, existing := targets.up, targets.existing; {
 	case up == nil:
 		plan.planned = append(plan.planned, entity)
-	case up.Hash() == entity.Hash():
+	case targets.same:
 	case existing != nil:
 		plan.replace(up, withSlug(up, up.Hash()))
 		plan.replace(existing, withSlug(existing, entity.Slug()))

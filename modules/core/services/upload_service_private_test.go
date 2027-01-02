@@ -76,7 +76,7 @@ func TestUploadServiceCreatePrivate_RejectsInvalidRequests(t *testing.T) {
 				content := []byte("%PDF-same")
 				privatePath := filepath.Join(t.TempDir(), ".private")
 				slug := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-				public := upload.New("635b3969c08c7cac341c01f017ab0e0a", filepath.Join(t.TempDir(), slug+".pdf"), "public.pdf", slug, len(content), mimetype.Detect(content))
+				public := upload.New(upload.ContentHash(content), filepath.Join(t.TempDir(), slug+".pdf"), "public.pdf", slug, len(content), mimetype.Detect(content))
 				repo.On("GetBySlug", mock.Anything, slug).Return(public, nil).Once()
 				return &upload.CreateDTO{File: bytes.NewReader(content), Name: "private.pdf", Size: len(content), Slug: slug}, privatePath
 			},

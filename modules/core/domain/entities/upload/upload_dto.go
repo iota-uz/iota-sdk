@@ -1,8 +1,6 @@
 package upload
 
 import (
-	"crypto/md5"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -117,8 +115,7 @@ func (d *CreateDTO) ToEntity() (Upload, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	mdsum := md5.Sum(raw)
-	hash := hex.EncodeToString(mdsum[:])
+	hash := ContentHash(raw)
 	ext := filepath.Ext(d.Name)
 	if d.Slug == "" {
 		d.Slug = hash
