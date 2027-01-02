@@ -291,13 +291,10 @@ func (l *QueryExecutorSchemaLister) getViewCounts(ctx context.Context, schema st
 		}
 	}
 
-	counts := l.fetchViewCounts(ctx, schema, views)
-	if counts == nil {
-		return nil
-	}
+	counts, complete := l.fetchViewCounts(ctx, schema, views)
 
-	// Store in cache
-	if cacheEnabled {
+	// An incomplete result is not cached: the next listing counts again.
+	if cacheEnabled && complete {
 		l.mu.Lock()
 		l.cache[cacheKey] = &cachedCounts{counts: counts, fetchedAt: time.Now()}
 		l.mu.Unlock()
@@ -322,12 +319,13 @@ const viewCountBatch = 40
 // viewCountTimeout bounds all the count queries of one listing together.
 const viewCountTimeout = 30 * time.Second
 
-// fetchViewCounts runs batched count(*) queries for the given views.
-func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema string, views []string) map[string]int64 {
+// fetchViewCounts runs batched count(*) queries for the given views. A batch
+// that fails leaves its views without a count; complete is then false.
+func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema string, views []string) (counts map[string]int64, complete bool) {
 	const limit = 1_000_001
 
 	if !validIdentifier.MatchString(schema) {
-		return nil
+		return nil, false
 	}
 
 	parts := make([]string, 0, len(views))
@@ -347,17 +345,22 @@ func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema 
 		))
 	}
 	if len(parts) == 0 {
-		return nil
+		return nil, false
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, viewCountTimeout)
 	defer cancel()
-	counts := make(map[string]int64, len(parts))
+	complete = true
+	counts = make(map[string]int64, len(parts))
 	for batch := range slices.Chunk(parts, viewCountBatch) {
 		batchSQL := strings.Join(batch, " UNION ALL ")
 		result, err := l.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, batchSQL), batchSQL, nil, viewCountTimeout)
 		if err != nil {
-			break // graceful degradation: the views counted so far keep their counts
+			complete = false
+			if ctx.Err() != nil {
+				break
+			}
+			continue
 		}
 		for _, row := range result.Rows {
 			if len(row) < 2 {
@@ -367,10 +370,7 @@ func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema 
 			counts[name] = parseIntColumn(row[1])
 		}
 	}
-	if len(counts) == 0 {
-		return nil
-	}
-	return counts
+	return counts, complete
 }
 
 // resolveSchemaAllowlist applies the precedence allowlist func > all schemas >

@@ -313,3 +313,59 @@ func TestSchemaLister_ListsEveryRelationPastTheExecutorRowCap(t *testing.T) {
 		})
 	}
 }
+
+// countingExecutor lists views and fails the count query that reads failOn
+// while failing is set.
+type countingExecutor struct {
+	views   []string
+	failOn  string
+	failing bool
+}
+
+func (e *countingExecutor) ExecuteQuery(_ context.Context, query string, _ []any, _ time.Duration) (*bichatsql.QueryResult, error) {
+	result := &bichatsql.QueryResult{}
+	if !strings.Contains(query, "count(*)::bigint AS cnt") {
+		for _, name := range e.views {
+			result.Rows = append(result.Rows, []any{"analytics", name, int64(0), "", "v"})
+		}
+		return result, nil
+	}
+	if e.failing && strings.Contains(query, "'"+e.failOn+"'") {
+		return nil, errors.New("view failed")
+	}
+	for _, name := range e.views {
+		if strings.Contains(query, "'"+name+"'") {
+			result.Rows = append(result.Rows, []any{name, int64(7)})
+		}
+	}
+	return result, nil
+}
+
+func TestSchemaLister_FailedCountBatchKeepsTheOthersAndIsRetried(t *testing.T) {
+	t.Parallel()
+
+	exec := &countingExecutor{failOn: "v000", failing: true}
+	for i := range 90 {
+		exec.views = append(exec.views, fmt.Sprintf("v%03d", i))
+	}
+	lister := bichatsql.NewQueryExecutorSchemaLister(exec,
+		bichatsql.WithSchemaAllowlist([]string{"analytics"}),
+		bichatsql.WithCacheKeyFunc(func(context.Context) (string, error) { return "tenant", nil }),
+	)
+	counted := func() int {
+		tables, err := lister.SchemaList(context.Background())
+		require.NoError(t, err)
+		require.Len(t, tables, len(exec.views))
+		n := 0
+		for _, ti := range tables {
+			if ti.RowCount == 7 {
+				n++
+			}
+		}
+		return n
+	}
+
+	require.Equal(t, 50, counted())
+	exec.failing = false
+	require.Equal(t, 90, counted())
+}
