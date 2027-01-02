@@ -40,7 +40,8 @@ type SignIn struct {
 	// AccessCheck runs for a verified user before a session is created.
 	AccessCheck services.LoginAccessChecker
 	// AttemptLimit runs once per attempt: an operation or a WebSocket connection
-	// can carry many of them. An attempt it does not pass on is refused.
+	// can carry many of them. It gets the HTTP request with the context of the
+	// operation. An attempt it does not pass on is refused.
 	AttemptLimit mux.MiddlewareFunc
 }
 
@@ -88,9 +89,10 @@ func (r *Resolver) signInRules(ctx context.Context) (*SignIn, error) {
 	return signIn, nil
 }
 
-// authenticate returns an active session and its cookie. For a session that
-// still needs a second factor or onboarding it sets the cookie and returns an
-// error instead, so the token never reaches the response.
+// authenticate returns an active session and sets its cookie. For a session
+// that still needs a second factor or onboarding it returns an error instead,
+// so the token never reaches the response. Over a WebSocket there is no cookie
+// and the sessions of the browser stay as they are.
 func (r *Resolver) authenticate(ctx context.Context, email, password string) (session.Session, error) {
 	writer, ok := composables.UseWriter(ctx)
 	if !ok {
@@ -104,7 +106,7 @@ func (r *Resolver) authenticate(ctx context.Context, email, password string) (se
 	if err != nil {
 		return nil, err
 	}
-	if !signIn.allowAttempt(request) {
+	if !signIn.allowAttempt(request.WithContext(ctx)) {
 		return nil, newSignInError(serrors.RateLimited, SignInCodeRateLimited, serrors.Message{}, nil)
 	}
 
@@ -112,14 +114,20 @@ func (r *Resolver) authenticate(ctx context.Context, email, password string) (se
 	if err != nil {
 		return nil, signInFailure(err)
 	}
+	// The response headers of an upgraded request are sent, and its operations
+	// run at the same time.
+	upgraded := request.Header.Get("Upgrade") != ""
 	result, err := signIn.Flow.FinalizeAuthentication(ctx, auth, services.FinalizeAuthenticationOptions{
 		SessionCookieValue: r.sessionCookieValue(request),
+		WithoutCookie:      upgraded,
 		AccessCheck:        signIn.AccessCheck,
 	})
 	if err != nil {
 		return nil, signInFailure(err)
 	}
-	http.SetCookie(writer, result.Cookie)
+	if !upgraded {
+		http.SetCookie(writer, result.Cookie)
+	}
 
 	switch sess := result.Session; {
 	case sess.IsActive():
@@ -151,8 +159,8 @@ func signInFailure(err error) error {
 		return refused(serrors.Message{ID: "Login.Errors.OnboardingRequired"})
 	case errors.Is(err, user.ErrTemporaryPasswordExpired):
 		return newSignInError(serrors.PermissionDenied, SignInCodeTemporaryPasswordExpired, serrors.Message{ID: "Login.Errors.TemporaryPasswordExpired"}, err)
-	// An exhausted temporary password is reported before the password is
-	// compared, so naming it would confirm the email.
+	// An exhausted temporary password is reported whatever password was sent,
+	// so naming it would confirm the email.
 	case errors.Is(err, composables.ErrInvalidPassword),
 		errors.Is(err, persistence.ErrUserNotFound),
 		errors.Is(err, user.ErrTemporaryPasswordExhausted):

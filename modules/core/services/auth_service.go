@@ -573,6 +573,7 @@ func (s *AuthService) checkPassword(ctx context.Context, u user.User, password s
 		return err
 	}
 	if !reserved {
+		compareDecoyPassword(password)
 		return user.ErrTemporaryPasswordExhausted
 	}
 	if !u.CheckPassword(password) {

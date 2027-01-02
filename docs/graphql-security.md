@@ -76,8 +76,9 @@ returns an error without a token:
 | `RATE_LIMITED` | the attempt limit is used up |
 | `SIGN_IN_UNAVAILABLE` | the resolver has no sign-in rules |
 
-A WebSocket response cannot set a cookie, so a client that has to continue at
-`redirectUrl` must sign in over HTTP.
+Over a WebSocket the mutation sets no cookie and leaves the sessions the browser
+already has as they are; a complete sign-in returns its token. A client that has
+to continue at `redirectUrl` must sign in over HTTP.
 
 Nothing has to be wired when the application uses the core component: the
 resolver takes the rules (`*graph.SignIn`) from the composition container. An
@@ -88,6 +89,14 @@ application that
   `controllers.WithResolverOptions(graph.WithSignIn(...))`;
 - changes the limit in `CustomizePostMiddlewares` must set
   `PasswordAttemptLimit` for the mutation to follow;
+- adds other middleware there, such as a captcha or an allow list, must know that
+  it does not run for the mutation. Put a rule about the user into
+  `LoginAccessCheck` and a rule about the request into `PasswordAttemptLimit`,
+  which refuses an attempt by not calling the next handler;
+- signs its users in from a frontend server presents one address for all of them,
+  so they share 10 attempts per minute. Forward the client address in the header
+  that `headers.Config` names as the real IP, or set a `PasswordAttemptLimit`
+  with another key;
 - builds `graph.NewResolver` without the core component must pass
   `graph.WithSignIn`, otherwise the mutation refuses every sign-in.
 
