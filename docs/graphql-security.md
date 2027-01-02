@@ -87,9 +87,12 @@ to continue at `redirectUrl` must sign in over HTTP.
 
 The pending session and the session that replaces it exist only in the cookie,
 and `redirectUrl` is a path on the host of the SDK. A client that keeps the
-returned token instead of cookies, such as a mobile app, has to open that page
-in a web view or a browser and use the cookie from it. A separate frontend server
-must pass `Set-Cookie` on to the browser. Without this, users with a second
+returned token instead of cookies, such as a mobile app, has to put the cookie of
+the response into a web view, open that page there and read the new cookie from
+it; a system browser cannot receive the cookie. A separate frontend server must
+pass `Set-Cookie` on to the browser. When it runs on another host than the SDK,
+it also needs `HTTP_COOKIES_DOMAIN` to cover both hosts, or must serve the pages
+of the SDK under its own host. Without this, users with a second
 factor, a required second factor or a temporary password cannot sign in there.
 
 Nothing has to be wired when the application uses the core component: the
