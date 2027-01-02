@@ -45,16 +45,12 @@ func NewEmployeeController(employeeService *services.EmployeeService) applicatio
 }
 
 func (c *EmployeeController) Descriptor() application.ControllerDescriptor {
-	return application.Descriptor("hrm.employee", 0, application.Route("", c.basePath)).
+	return application.Descriptor("hrm.employee", 0, application.Route("", c.basePath, application.RequireAll(permissions.EmployeeRead))).
 		WithNav(application.NavNode{
 			ID:       "hrm.employee",
 			Parent:   "hrm",
 			TitleKey: "NavigationLinks.Employees",
 			Path:     c.basePath,
-			Visibility: &application.AuthPolicy{
-				Permissions: []permission.Permission{permissions.EmployeeRead},
-				Logic:       application.PermissionLogicAll,
-			},
 		})
 }
 
