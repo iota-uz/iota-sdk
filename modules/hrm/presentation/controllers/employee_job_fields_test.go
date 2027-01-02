@@ -129,6 +129,37 @@ func TestEmployeeController_JobFields_KeepsSeveralPositions(t *testing.T) {
 	assert.Equal(t, []string{"Courier", "Driver"}, storedPositions(t, suite, alice.ID()), "the submitted positions replace the stored ones")
 }
 
+// Names that differ only in spaces are different positions, and names typed
+// before the form existed may hold any space or no timestamps.
+func TestEmployeeController_JobFields_UnusualPositionNames(t *testing.T) {
+	t.Parallel()
+	suite, service := setupEmployees(t)
+	alice := createEmployee(t, suite, service, "Alice", "")
+	_, err := suite.Env().Tx.Exec(suite.Env().Ctx, `
+		WITH p AS (INSERT INTO positions (tenant_id, name, created_at, updated_at) SELECT $1::uuid, unnest($2::text[]), NULL, NULL RETURNING id)
+		INSERT INTO employee_positions (employee_id, position_id) SELECT $3, id FROM p`,
+		suite.Env().TenantID(), []string{" Cashier", "Cashier", "Senior\nDriver", "  "}, alice.ID())
+	require.NoError(t, err)
+	_, err = suite.Env().Tx.Exec(suite.Env().Ctx, `INSERT INTO positions (tenant_id, name) SELECT $1::uuid, unnest($2::text[])`,
+		suite.Env().TenantID(), []string{"Clerk\t", "Courier\u00a0"})
+	require.NoError(t, err)
+	path := fmt.Sprintf("%s/%d", employeesPath, alice.ID())
+	suite.GET(employeesPath).Expect(t).Status(200)
+
+	shown := jobFields(t, suite.GET(path).Expect(t).Status(200).HTML())
+	for i, name := range shown["Position"] {
+		shown["Position"][i] = strings.ReplaceAll(name, "\n", "") // as a browser does
+	}
+	suite.POST(path).Form(employeeForm("Alice", shown)).Expect(t).Status(302)
+	assert.ElementsMatch(t, []string{" Cashier", "Cashier", "Senior\nDriver", "  "}, storedPositions(t, suite, alice.ID()))
+
+	suite.POST(path).Form(employeeForm("Alice", url.Values{"Position": {"", "Cashier"}})).Expect(t).Status(302)
+	assert.Equal(t, []string{"Cashier"}, storedPositions(t, suite, alice.ID()), "a cleared input removes its position")
+
+	suite.POST(path).Form(employeeForm("Alice", url.Values{"Position": {"Clerk", "Courier"}})).Expect(t).Status(302)
+	assert.ElementsMatch(t, []string{"Clerk\t", "Courier\u00a0"}, storedPositions(t, suite, alice.ID()), "a suggested name uses the stored position")
+}
+
 func TestEmployeeController_JobFields_NeverUsesPositionOfAnotherTenant(t *testing.T) {
 	t.Parallel()
 	suite, service := setupEmployees(t)

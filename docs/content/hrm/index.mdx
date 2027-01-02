@@ -43,7 +43,8 @@ Job role definitions:
 The employee form takes the position as a name and suggests the positions of the
 tenant. A name the tenant does not have yet creates the position in the same
 transaction. An employee with several positions has one input for each of them,
-so saving the form unchanged keeps them all.
+so saving the form unchanged keeps them all. The form does not add a second
+position; an API caller can send several.
 
 A form or an API caller sets the fields through `employee.CreateDTO` and
 `employee.UpdateDTO`:
@@ -54,7 +55,10 @@ A form or an API caller sets the fields through `employee.CreateDTO` and
 | `Level` | Kept | Cleared | Not one of the codes |
 | `EmploymentStatus` | Kept | Cleared | Not one of the codes |
 
-The submitted positions replace the stored ones. `employee.Repository` refuses a
+The submitted positions replace the stored ones. `EmployeeService` completes the
+fields that are not sent: code that calls `UpdateDTO.ToEntity` and saves the
+entity itself has to set the stored level and employment status. The view
+`analytics.employees` does not have the two new columns. `employee.Repository` refuses a
 position of another tenant with `employee.ErrInvalidPosition`.
 
 ## Architecture

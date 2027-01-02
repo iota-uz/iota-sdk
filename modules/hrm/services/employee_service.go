@@ -3,6 +3,7 @@ package services
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -55,18 +56,28 @@ func (s *EmployeeService) PositionNames(ctx context.Context) ([]string, error) {
 	return employee.PositionNames(names), nil
 }
 
-// resolvePositions maps submitted names to positions. Every held position with
-// a submitted name is kept; any other name is found or created.
+// resolvePositions maps submitted names to positions. A name that is exactly the
+// one of a held position keeps that position, so names that differ only in
+// spaces stay apart; any other name is trimmed, then kept, found or created.
 func (s *EmployeeService) resolvePositions(ctx context.Context, held []*position.Position, submitted []string) ([]*position.Position, error) {
 	resolved := make([]*position.Position, 0, len(submitted))
-	for _, name := range employee.PositionNames(submitted) {
-		known := len(resolved)
+	keep := func(same func(held string) bool) bool {
 		for _, p := range held {
-			if strings.TrimSpace(p.Name) == name {
+			if !slices.Contains(resolved, p) && same(p.Name) {
 				resolved = append(resolved, p)
+				return true
 			}
 		}
-		if len(resolved) > known {
+		return false
+	}
+	var rest []string
+	for _, name := range submitted {
+		if !keep(func(held string) bool { return held == name || inputValue.Replace(held) == name }) {
+			rest = append(rest, name)
+		}
+	}
+	for _, name := range employee.PositionNames(rest) {
+		if keep(func(held string) bool { return strings.TrimSpace(held) == name }) {
 			continue
 		}
 		if s.positions == nil {
@@ -76,10 +87,15 @@ func (s *EmployeeService) resolvePositions(ctx context.Context, held []*position
 		if err != nil {
 			return nil, err
 		}
-		resolved = append(resolved, p)
+		if !slices.ContainsFunc(resolved, func(r *position.Position) bool { return r.ID == p.ID }) {
+			resolved = append(resolved, p)
+		}
 	}
 	return resolved, nil
 }
+
+// inputValue gives a name as a text input submits it: browsers drop line breaks.
+var inputValue = strings.NewReplacer("\r", "", "\n", "")
 
 func (s *EmployeeService) Count(ctx context.Context) (int64, error) {
 	return s.repo.Count(ctx)

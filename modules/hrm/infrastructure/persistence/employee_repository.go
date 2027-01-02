@@ -83,7 +83,8 @@ const (
 		WHERE employee_id = $8`
 
 	employeePositionsQuery = `
-		SELECT ep.employee_id, p.id, p.tenant_id, p.name, p.description, p.created_at, p.updated_at
+		SELECT ep.employee_id, p.id, p.tenant_id, p.name, p.description,
+		       coalesce(p.created_at, to_timestamp(0)), coalesce(p.updated_at, to_timestamp(0))
 		  FROM employee_positions ep
 		       JOIN employees e ON e.id = ep.employee_id
 		       JOIN positions p ON p.id = ep.position_id AND p.tenant_id = e.tenant_id

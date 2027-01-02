@@ -124,7 +124,8 @@ func (d *UpdateDTO) Ok(ctx context.Context) (map[string]string, bool) {
 }
 
 // ToEntity maps the submitted fields. EmployeeService completes the job fields
-// that were not submitted.
+// that were not submitted; a caller that saves the entity itself has to, or the
+// stored level and employment status are cleared.
 func (d *UpdateDTO) ToEntity(id uint) (Employee, error) {
 	mail, err := internet.NewEmail(d.Email)
 	if err != nil {
