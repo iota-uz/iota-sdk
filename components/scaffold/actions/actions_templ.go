@@ -327,7 +327,7 @@ func mergeAttrs(attrs1, attrs2 templ.Attributes) templ.Attributes {
 	return merged
 }
 
-// Helper function to merge onClick attribute
+// Keep native semantics for callers that explicitly opt into the legacy API.
 func mergeOnClick(props ActionProps) templ.Attributes {
 	if props.OnClick != "" {
 		return mergeAttrs(props.Attrs, templ.Attributes{

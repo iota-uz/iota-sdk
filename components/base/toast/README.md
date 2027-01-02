@@ -91,6 +91,9 @@ ancestor (writes are still reported). A screen that shows every failure itself,
 reads and writes, in its own banner with Retry sets `data-htmx-error-toast="banner"`
 on its root, so the toast does not repeat it (and cover its buttons on a phone).
 
+A toast sent while a modal `<dialog>` is open is shown inside that dialog, above its
+content, and returns to the page when the dialog closes. Nothing to configure.
+
 ### 5. Refreshing only the changed region
 
 ```go

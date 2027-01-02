@@ -73,11 +73,11 @@ templ Context(props ContextProps) {
 			aria-haspopup="dialog"
 			x-bind:aria-expanded="String(open)"
 			:aria-controls="$id('help-panel')"
-			aria-label={ contextLabel(props) }
+			aria-label={ contextLabel(ctx, props) }
 			@click="toggle()"
 		>
 			@icons.Question(icons.Props{Size: "18", Class: "pointer-events-none"})
-			<span class="sr-only">{ contextLabel(props) }</span>
+			<span class="sr-only">{ contextLabel(ctx, props) }</span>
 		</button>
 		<template x-teleport="body">
 			<div

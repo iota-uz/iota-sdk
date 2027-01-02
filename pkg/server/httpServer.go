@@ -67,6 +67,7 @@ type HTTPServer struct {
 	// runDefaults are applied by Run before the caller's options. server.New
 	// fills them from the runtime (stop hooks, shutdown configuration).
 	runDefaults []RunOption
+	preRouter   mux.MiddlewareFunc
 }
 
 // Start serves on socketAddress until Shutdown is called. It does not handle
@@ -197,5 +198,9 @@ func (s *HTTPServer) handler() http.Handler {
 	}
 	r.NotFoundHandler = notFoundHandler
 	r.MethodNotAllowedHandler = notAllowedHandler
-	return gziphandler.GzipHandler(r)
+	var handler http.Handler = r
+	if s.preRouter != nil {
+		handler = s.preRouter(handler)
+	}
+	return gziphandler.GzipHandler(handler)
 }

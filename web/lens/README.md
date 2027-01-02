@@ -10,6 +10,18 @@ import { LensDashboard } from '@iota-uz/sdk/lens'
 import '@iota-uz/sdk/lens/styles.css'
 ```
 
+A host that needs taller KPI cells sets `--lens-metric-cell-min-height` on a
+`.lens-metric-cell` or any ancestor of it. A plain `min-height` has no effect on
+the compact stat cells of a column strip: they are subgrids, and CSS ignores
+minimum sizes there. Cells holding a full panel (a custom renderer, a drill root,
+a non-stat kind) are not subgrids, and the variable works for them too.
+
+```css
+.claims-report .lens-metric-row-columns > .lens-metric-cell {
+  --lens-metric-cell-min-height: 168px;
+}
+```
+
 `pkg/lens/render/solid` remains a Solid custom-element adapter. `just lens
 build` creates its self-contained Vite bundle under the ignored
 `pkg/lens/render/solid/dist`; generated chunks are not committed. Its Tailwind

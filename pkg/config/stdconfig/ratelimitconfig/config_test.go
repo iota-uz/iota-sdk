@@ -6,6 +6,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/config"
 	"github.com/iota-uz/iota-sdk/pkg/config/providers/static"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/ratelimitconfig"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 )
 
 func buildSource(t *testing.T, values map[string]any) config.Source {
@@ -16,8 +17,6 @@ func buildSource(t *testing.T, values map[string]any) config.Source {
 	}
 	return src
 }
-
-func boolPtr(b bool) *bool { return &b }
 
 func TestUnmarshalRoundTrip(t *testing.T) {
 	t.Parallel()
@@ -48,7 +47,7 @@ func TestUnmarshalRoundTrip(t *testing.T) {
 func TestValidate_HappyPath_Memory(t *testing.T) {
 	t.Parallel()
 
-	cfg := ratelimitconfig.Config{Enabled: boolPtr(true), GlobalRPS: 1000, Storage: "memory"}
+	cfg := ratelimitconfig.Config{Enabled: mapping.Ptr(true), GlobalRPS: 1000, Storage: "memory"}
 	if err := cfg.Validate(); err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}
@@ -57,7 +56,7 @@ func TestValidate_HappyPath_Memory(t *testing.T) {
 func TestValidate_HappyPath_Redis(t *testing.T) {
 	t.Parallel()
 
-	cfg := ratelimitconfig.Config{Enabled: boolPtr(true), GlobalRPS: 500, Storage: "redis", RedisURL: "redis://localhost:6379"}
+	cfg := ratelimitconfig.Config{Enabled: mapping.Ptr(true), GlobalRPS: 500, Storage: "redis", RedisURL: "redis://localhost:6379"}
 	if err := cfg.Validate(); err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}
@@ -66,7 +65,7 @@ func TestValidate_HappyPath_Redis(t *testing.T) {
 func TestValidate_NegativeRPS(t *testing.T) {
 	t.Parallel()
 
-	cfg := ratelimitconfig.Config{Enabled: boolPtr(true), GlobalRPS: -1, Storage: "memory"}
+	cfg := ratelimitconfig.Config{Enabled: mapping.Ptr(true), GlobalRPS: -1, Storage: "memory"}
 	if err := cfg.Validate(); err == nil {
 		t.Error("expected error for negative GlobalRPS, got nil")
 	}
@@ -75,7 +74,7 @@ func TestValidate_NegativeRPS(t *testing.T) {
 func TestValidate_RPSTooHigh(t *testing.T) {
 	t.Parallel()
 
-	cfg := ratelimitconfig.Config{Enabled: boolPtr(true), GlobalRPS: 2000000, Storage: "memory"}
+	cfg := ratelimitconfig.Config{Enabled: mapping.Ptr(true), GlobalRPS: 2000000, Storage: "memory"}
 	if err := cfg.Validate(); err == nil {
 		t.Error("expected error for GlobalRPS > 1000000, got nil")
 	}
@@ -84,7 +83,7 @@ func TestValidate_RPSTooHigh(t *testing.T) {
 func TestValidate_InvalidStorage(t *testing.T) {
 	t.Parallel()
 
-	cfg := ratelimitconfig.Config{Enabled: boolPtr(true), GlobalRPS: 100, Storage: "invalid"}
+	cfg := ratelimitconfig.Config{Enabled: mapping.Ptr(true), GlobalRPS: 100, Storage: "invalid"}
 	if err := cfg.Validate(); err == nil {
 		t.Error("expected error for invalid storage, got nil")
 	}
@@ -93,7 +92,7 @@ func TestValidate_InvalidStorage(t *testing.T) {
 func TestValidate_RedisWithoutURL(t *testing.T) {
 	t.Parallel()
 
-	cfg := ratelimitconfig.Config{Enabled: boolPtr(true), GlobalRPS: 100, Storage: "redis", RedisURL: ""}
+	cfg := ratelimitconfig.Config{Enabled: mapping.Ptr(true), GlobalRPS: 100, Storage: "redis", RedisURL: ""}
 	if err := cfg.Validate(); err == nil {
 		t.Error("expected error for redis storage without RedisURL, got nil")
 	}

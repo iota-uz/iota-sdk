@@ -1,4 +1,4 @@
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+import { createMemo, mergeProps, Show, type JSX } from 'solid-js';
 /**
  * TurnBubble component (Layer 4 - Backward Compatible)
  * Container for a conversation turn (user message + assistant response)
@@ -48,29 +48,29 @@ export interface TurnBubbleProps {
     isStreaming?: boolean;
 }
 const defaultClassNames: Required<TurnBubbleClassNames> = {
-    root: 'space-y-4 min-w-0',
+    root: 'min-w-0 space-y-6',
     userTurn: '',
     assistantTurn: '',
 };
-export function TurnBubble(solidProps1Input: TurnBubbleProps) {
-    const solidProps1 = mergeProps({ isLastTurn: false, isStreaming: false } as const, solidProps1Input);
+export function TurnBubble(input: TurnBubbleProps) {
+    const props = mergeProps({ isLastTurn: false, isStreaming: false } as const, input);
     const classes = createMemo(() => ({
-        root: solidProps1.classNames?.root ?? defaultClassNames.root,
-        userTurn: solidProps1.classNames?.userTurn ?? defaultClassNames.userTurn,
-        assistantTurn: solidProps1.classNames?.assistantTurn ?? defaultClassNames.assistantTurn,
+        root: props.classNames?.root ?? defaultClassNames.root,
+        userTurn: props.classNames?.userTurn ?? defaultClassNames.userTurn,
+        assistantTurn: props.classNames?.assistantTurn ?? defaultClassNames.assistantTurn,
     }));
-    const userContent = createMemo(() => typeof solidProps1.turn.userTurn?.content === 'string' ? solidProps1.turn.userTurn.content : '');
-    const isSystemSummaryTurn = createMemo(() => userContent().trim() === '' && solidProps1.turn.assistantTurn?.role === 'system');
-    return (<div class={classes().root} data-turn-id={solidProps1.turn.id}>
-      {/* User message */}
-      {!isSystemSummaryTurn() && (<div class={classes().userTurn}>
-          {solidProps1.renderUserTurn ? (solidProps1.renderUserTurn(solidProps1.turn)) : (<UserTurnView turn={solidProps1.turn} slots={solidProps1.userMessageSlots} classNames={solidProps1.userMessageClassNames} {...solidProps1.userTurnProps}/>)}
-        </div>)}
-
-      {/* Assistant response (if available) */}
-      {solidProps1.turn.assistantTurn && (<div class={classes().assistantTurn}>
-          {solidProps1.renderAssistantTurn ? (solidProps1.renderAssistantTurn(solidProps1.turn)) : (<AssistantTurnView turn={solidProps1.turn} isLastTurn={solidProps1.isLastTurn} isStreaming={solidProps1.isStreaming} slots={solidProps1.assistantMessageSlots} classNames={solidProps1.assistantMessageClassNames} {...solidProps1.assistantTurnProps}/>)}
-        </div>)}
+    const isSummary = () => !(props.turn.userTurn?.content ?? '').trim() && !props.turn.userTurn?.attachments?.length && props.turn.assistantTurn?.role === 'system';
+    return (<div class={classes().root} data-turn-id={props.turn.id}>
+      <Show when={!isSummary()}>
+        <div class={classes().userTurn}>
+          <Show when={props.renderUserTurn} fallback={<UserTurnView turn={props.turn} slots={props.userMessageSlots} classNames={props.userMessageClassNames} {...props.userTurnProps}/>}>{props.renderUserTurn!(props.turn)}</Show>
+        </div>
+      </Show>
+      <Show when={props.turn.assistantTurn}>
+        <div class={classes().assistantTurn}>
+          <Show when={props.renderAssistantTurn} fallback={<AssistantTurnView turn={props.turn} isLastTurn={props.isLastTurn} isStreaming={props.isStreaming} slots={props.assistantMessageSlots} classNames={props.assistantMessageClassNames} {...props.assistantTurnProps}/>}>{props.renderAssistantTurn!(props.turn)}</Show>
+        </div>
+      </Show>
     </div>);
 }
 export default TurnBubble;

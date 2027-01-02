@@ -194,13 +194,14 @@ func (c *MoneyAccountController) List(w http.ResponseWriter, r *http.Request) {
 	registry := c.filterRegistry(r)
 	// Links made by the former created-at drawer filter still work.
 	conditions := registry.Decode(filterq.LegacyDateRange(r.URL.Query(), "CreatedAt.From", "CreatedAt.To", accountFilterCreatedAt))
+	now := composables.Now(ctx)
 	params.Filters = append(params.Filters, filterq.RepoFilters(conditions, registry.Schema(), map[string]filterq.RepoField[moneyAccount.Field]{
 		accountFilterCurrency:   {Column: moneyAccount.CurrencyCode},
 		accountFilterHasBalance: {Column: moneyAccount.Balance, Expr: func(col string) string { return col + " <> 0" }},
 		accountFilterBalance:    {Column: moneyAccount.Balance, Expr: func(col string) string { return col + " / 100.0" }},
-		accountFilterCreatedAt:  {Column: moneyAccount.CreatedAt},
-	}, time.Now())...)
-	barProps := filterbuilder.Props{Registry: registry, Filters: conditions, ID: "money-account-filters", ShowResetAlways: true}
+		accountFilterCreatedAt:  {Column: moneyAccount.CreatedAt, Timestamp: true},
+	}, now)...)
+	barProps := filterbuilder.Props{Registry: registry, Filters: conditions, ID: "money-account-filters", ShowResetAlways: true, Now: now}
 
 	accountEntities, err := c.moneyAccountService.GetPaginated(ctx, params)
 	if err != nil {

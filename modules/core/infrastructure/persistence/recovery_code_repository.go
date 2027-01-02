@@ -29,7 +29,7 @@ const (
 	markRecoveryCodeUsedQuery = `
         UPDATE recovery_codes
         SET used_at = NOW()
-        WHERE id = $1 AND tenant_id = $2`
+        WHERE id = $1 AND tenant_id = $2 AND used_at IS NULL`
 
 	deleteRecoveryCodesQuery = `
         DELETE FROM recovery_codes
@@ -116,11 +116,14 @@ func (r *RecoveryCodeRepository) MarkUsed(ctx context.Context, id uint) error {
 		return errors.Wrap(err, "failed to get transaction")
 	}
 
-	_, err = tx.Exec(ctx, markRecoveryCodeUsedQuery, id, tenantID.String())
+	tag, err := tx.Exec(ctx, markRecoveryCodeUsedQuery, id, tenantID.String())
 	if err != nil {
 		return errors.Wrap(err, fmt.Sprintf("failed to mark recovery code %d as used", id))
 	}
 
+	if tag.RowsAffected() != 1 {
+		return ErrRecoveryCodeNotFound
+	}
 	return nil
 }
 

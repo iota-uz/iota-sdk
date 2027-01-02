@@ -158,11 +158,30 @@ func (s *AuthService) CookieGoogleAuthenticate(ctx context.Context, code string)
 }
 
 func (s *AuthService) Authorize(ctx context.Context, token string) (session.Session, error) {
+	sess, err := s.authorize(ctx, token)
+	if err == nil {
+		s.recordSessionActivity(ctx, sess)
+	}
+	return sess, err
+}
+
+func (s *AuthService) authorize(ctx context.Context, token string) (session.Session, error) {
+	restricted, guarded := restrictedBrowserSession(ctx)
+	if guarded {
+		if restricted.Session.Token() != token || !restricted.Session.IsActive() {
+			return nil, ErrAudienceMismatch
+		}
+	} else if session.IsRestrictedToken(token) {
+		return nil, ErrAudienceMismatch
+	}
 	sess, err := s.sessionService.GetByToken(ctx, token)
 	if err != nil {
 		return nil, err
 	}
 
+	if guarded && (!sess.IsActive() || sess.Audience() != restricted.Session.Audience()) {
+		return nil, ErrAudienceMismatch
+	}
 	if sess.IsExpired() {
 		if deleteErr := s.sessionService.Delete(ctx, token); deleteErr != nil {
 			s.logger.WithError(deleteErr).Warn("failed to cleanup expired session")
@@ -189,7 +208,7 @@ func (s *AuthService) Authorize(ctx context.Context, token string) (session.Sess
 
 // AuthorizeWithAudience validates a token and ensures the session audience matches the expected audience
 func (s *AuthService) AuthorizeWithAudience(ctx context.Context, token string, expectedAudience session.SessionAudience) (session.Session, error) {
-	sess, err := s.Authorize(ctx, token)
+	sess, err := s.authorize(ctx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +219,17 @@ func (s *AuthService) AuthorizeWithAudience(ctx context.Context, token string, e
 		return nil, ErrAudienceMismatch
 	}
 
+	s.recordSessionActivity(ctx, sess)
 	return sess, nil
+}
+
+func (s *AuthService) recordSessionActivity(ctx context.Context, sess session.Session) {
+	if _, guarded := restrictedBrowserSession(ctx); guarded || !sess.IsActive() {
+		return
+	}
+	if err := s.sessionService.RecordActivity(ctx, sess, time.Now()); err != nil {
+		s.logger.WithError(err).Warn("failed to record session activity")
+	}
 }
 
 // validateIPBinding checks if the request IP matches the session IP
@@ -292,6 +321,9 @@ func (s *AuthService) createSession(
 	status session.SessionStatus,
 	expiresAt time.Time,
 ) (session.Session, error) {
+	if _, guarded := restrictedBrowserSession(ctx); guarded {
+		return nil, session.ErrRestrictedSession
+	}
 	s.logger.Infof("Creating session for user ID: %d, tenant ID: %d, audience: %s", u.ID(), u.TenantID(), audience)
 	ctx = composables.WithTenantID(ctx, u.TenantID())
 
@@ -340,7 +372,7 @@ func (s *AuthService) createSession(
 	}
 
 	// Create the session
-	s.logger.Infof("Creating session in DB for user ID: %d, token: %s (partial)", u.ID(), token[:5])
+	s.logger.Infof("Creating session in DB for user ID: %d", u.ID())
 	if err := s.sessionService.Create(ctx, sess); err != nil {
 		s.logger.Errorf("Failed to create session in DB: %v", err)
 		return nil, err
@@ -415,7 +447,7 @@ func (s *AuthService) Authenticate(ctx context.Context, email, password string) 
 		return nil, nil, err
 	}
 
-	s.logger.Infof("Session created successfully with token: %s (partial)", sess.Token()[:5])
+	s.logger.Info("Session created successfully")
 	return u, sess, nil
 }
 

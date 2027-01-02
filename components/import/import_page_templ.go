@@ -357,8 +357,8 @@ func ImportContent(props *ImportPageProps) templ.Component {
 		templ_7745c5c3_Err = button.Secondary(button.Props{
 			Size: button.SizeMD,
 			Attrs: templ.Attributes{
-				"type":    "button",
-				"onclick": "history.back()",
+				"type":                   "button",
+				"data-iota-history-back": true,
 			},
 		}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var15), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {

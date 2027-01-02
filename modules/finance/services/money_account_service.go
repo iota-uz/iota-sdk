@@ -66,8 +66,10 @@ func (s *MoneyAccountService) Create(ctx context.Context, entity moneyaccount.Ac
 		if err != nil {
 			return errors.Wrap(err, "accountRepo.Create")
 		}
-		if _, err := s.transactionRepo.Create(txCtx, createdEntity.InitialTransaction()); err != nil {
-			return errors.Wrap(err, "transactionRepo.Create")
+		if createdEntity.Balance() != nil && createdEntity.Balance().Amount() != 0 {
+			if _, err := s.transactionRepo.Create(txCtx, createdEntity.InitialTransaction()); err != nil {
+				return errors.Wrap(err, "transactionRepo.Create")
+			}
 		}
 		return history.RecordMutation(txCtx, s.historyWriter, history.Mutation{
 			Type: MoneyAccountCreated, Version: 1, Resource: MoneyAccountResource, ID: createdEntity.ID().String(),

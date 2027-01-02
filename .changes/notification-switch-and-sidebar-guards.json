@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Show unlinked notification channels as off and disabled, and guard collapsed sidebar menus against missing state."
+}

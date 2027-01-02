@@ -58,7 +58,10 @@ func TestRenderRouteForbiddenFallsBackWhenPageContextMissing(t *testing.T) {
 
 	require.Equal(t, http.StatusForbidden, recorder.Code)
 	require.Equal(t, "text/html; charset=utf-8", recorder.Header().Get("Content-Type"))
-	require.Contains(t, recorder.Body.String(), "403 Forbidden")
+	// Without a layout head the screen renders without the layout, not the
+	// bare-text fallback of a render panic.
+	require.Contains(t, recorder.Body.String(), `data-access-denied=`)
+	require.NotContains(t, recorder.Body.String(), "<html")
 }
 
 func forbiddenPageTestContext(t *testing.T) context.Context {

@@ -1,5 +1,8 @@
-import { For, splitProps, type JSX } from 'solid-js'
+import { createSignal, For, splitProps, type JSX } from 'solid-js'
 import { Button, type ButtonSize, type ButtonVariant } from '../forms/Button'
+import { classes } from '../internal/classes'
+import { CaretDownIcon, DotsThreeVerticalIcon } from '../internal/icons'
+import { createMessages } from '../internal/messages'
 import { Dropdown, DropdownItem } from '../navigation/Dropdown'
 
 export type ActionType = 'create' | 'export' | 'import' | 'custom'
@@ -40,21 +43,55 @@ export function RowActions(props: RowActionsProps) {
   return <div class={['flex gap-2', props.class].filter(Boolean).join(' ')}><Actions actions={props.actions}>{props.children}</Actions></div>
 }
 
+/** One item of an ActionMenu. */
+export interface MenuAction extends ScaffoldAction {
+  testID?: string
+  /** Replaces the item, for example with a locked action. */
+  render?: () => JSX.Element
+}
+
 export interface ActionMenuProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, 'onChange'> {
-  label: string
-  trigger: JSX.Element
-  actions: readonly ScaffoldAction[]
+  /** Names the menu; "More actions" by default. */
+  label?: string
+  /** Without it the button shows the label, or the "More actions" icon when there is none. */
+  trigger?: JSX.Element
+  /** The icon of the default button. */
+  icon?: JSX.Element
+  primary?: boolean
+  actions: readonly MenuAction[]
   open?: boolean
   defaultOpen?: boolean
   onOpenChange?: (open: boolean) => void
+  lang?: string
 }
 
+/** A button that opens a list of actions, as the templ ActionMenu. */
 export function ActionMenu(props: ActionMenuProps) {
-  const [local, native] = splitProps(props, ['label', 'trigger', 'actions', 'open', 'defaultOpen', 'onOpenChange'])
-  return <Dropdown {...native} label={local.label} trigger={local.trigger} open={local.open} defaultOpen={local.defaultOpen} onOpenChange={local.onOpenChange}>
-    <For each={local.actions}>{(action) => action.href
-      ? <DropdownItem href={action.href} aria-disabled={action.disabled || undefined} onClick={(event) => { if (action.disabled) event.preventDefault(); else action.onSelect?.(event) }}>{action.icon}{action.label}</DropdownItem>
-      : <DropdownItem disabled={action.disabled} onClick={(event) => action.onSelect?.(event)}>{action.icon}{action.label}</DropdownItem>}
+  const [local, native] = splitProps(props, ['label', 'trigger', 'icon', 'primary', 'actions', 'open', 'defaultOpen', 'onOpenChange', 'lang', 'class'])
+  const [internal, setInternal] = createSignal(local.defaultOpen ?? false)
+  let root!: HTMLDivElement
+  const messages = createMessages(() => local.lang, () => root)
+  const label = () => local.label ?? messages.t().moreActions
+  const standard = () => local.trigger === undefined
+  const setOpen = (open: boolean) => {
+    if (local.open === undefined) setInternal(open)
+    local.onOpenChange?.(open)
+  }
+  const select = (action: MenuAction, event: Event) => {
+    if (action.disabled) { event.preventDefault(); return }
+    setOpen(false)
+    action.onSelect?.(event)
+  }
+  const trigger = () => local.trigger ?? (local.label
+    ? <Button size="sm" variant={local.primary ? 'primary' : 'secondary'} icon={local.icon}>{local.label}<CaretDownIcon size={14} /></Button>
+    : <Button size="sm" variant="secondary" fixed icon={<DotsThreeVerticalIcon size={20} />} title={label()} />)
+  const itemClass = (action: MenuAction) => classes(standard() && 'flex min-h-9 w-full items-center gap-2 text-left', action.class)
+  return <Dropdown {...native} ref={root} class={classes(standard() && 'shrink-0 [&_summary]:list-none', local.class)} menuClass={standard() ? '!w-56' : undefined} label={label()} trigger={trigger()} open={local.open ?? internal()} onOpenChange={setOpen}>
+    <For each={local.actions}>{(action) => action.render
+      ? <li role="none">{action.render()}</li>
+      : action.href
+        ? <DropdownItem id={action.id} href={action.href} class={itemClass(action)} aria-label={action.ariaLabel} aria-disabled={action.disabled || undefined} data-testid={action.testID} onClick={(event) => select(action, event)}>{action.icon}{action.label}</DropdownItem>
+        : <DropdownItem id={action.id} class={itemClass(action)} aria-label={action.ariaLabel} disabled={action.disabled} data-testid={action.testID} onClick={(event) => select(action, event)}>{action.icon}{action.label}</DropdownItem>}
     </For>
   </Dropdown>
 }

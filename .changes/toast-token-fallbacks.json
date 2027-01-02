@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Solid UI toasts stay opaque and themed on host stylesheets without the --clr-toast-* tokens: every toast colour falls back to the general surface, text and border tokens, and the action colour adapts to dark theme."}

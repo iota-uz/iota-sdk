@@ -1,6 +1,7 @@
 // Maps the paths of graph errors (`nodes[2].params.expression`, `triggers[0].filter`, `edges[3]`) to
 // the canvas item and the field they are about.
-import type { AutomationGraph, GraphError } from './types'
+import { catalogEvent, catalogNode } from './graph'
+import type { AutomationGraph, CatalogEvent, CatalogNode, EditorCatalog, GraphError } from './types'
 
 export type ErrorTarget = { id: string | null; field: string | null }
 
@@ -43,15 +44,22 @@ export const CONNECTION_UNAVAILABLE = 'connection_unavailable'
 /** Errors the editor finds itself before the server answers: unknown types and types without a connection. */
 export function localErrors(
   graph: AutomationGraph,
-  lookup: (type: string) => { connected?: boolean; title: string } | undefined,
-  messages: { unknown(type: string): string; noConnection(title: string): string },
+  catalog: EditorCatalog,
+  messages: { unavailable(type: string): string; noConnection(title: string): string },
 ): GraphError[] {
   const out: GraphError[] = []
-  graph.nodes.forEach((node, index) => {
-    const spec = lookup(node.type)
-    if (!spec) out.push({ path: `nodes[${index}]`, message: messages.unknown(node.type), code: 'unavailable_type' })
-    else if (spec.connected === false) out.push({ path: `nodes[${index}].params.connection`, message: messages.noConnection(spec.title), code: CONNECTION_UNAVAILABLE })
-  })
+  const checkConnection = (path: string, spec: CatalogNode | CatalogEvent | undefined) => {
+    if (spec?.connected === false) out.push({ path: path + '.params.connection', message: messages.noConnection(spec.title), code: CONNECTION_UNAVAILABLE })
+  }
+  for (const [index, node] of graph.nodes.entries()) {
+    const spec = catalogNode(catalog, node.type)
+    const path = `nodes[${index}]`
+    if (spec) checkConnection(path, spec)
+    else out.push({ path, message: messages.unavailable(node.type), code: 'unavailable_type' })
+  }
+  for (const [index, trigger] of graph.triggers.entries()) {
+    checkConnection(`triggers[${index}]`, catalogEvent(catalog, trigger.event))
+  }
   return out
 }
 

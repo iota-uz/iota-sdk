@@ -243,7 +243,7 @@ func (r *Runner) Tool() mcp.Tool {
 		"Pass an argument named after a Python keyword with **, e.g. **{\"from\": \"2026-01-01\"}."
 	if r.cfg.Runtime != nil {
 		desc = "Run JavaScript/TypeScript in an isolated WASM sandbox with a `tools` namespace generated from the tools you can call directly. " +
-			"Top-level await is supported: `const r = await tools.<name>(input)` (and dotted namespaces like `tools.automation.list(input)` when unambiguous) returns {ok, data} or {ok: false, error}. " +
+			"Top-level await is supported; pass a single JS object argument (not Python keyword args), e.g. `await tools.<name>({ ... })` (dotted namespaces like `tools.automation.list(input)` also work when unambiguous); each call returns {ok, data} or {ok: false, error}. " +
 			"Only values passed to emit(value) reach you as data; console.log/console.error output is returned truncated. " +
 			"Imports and require are disabled; use tools.* instead. Writes inside the script are separate operations, not one transaction."
 	}

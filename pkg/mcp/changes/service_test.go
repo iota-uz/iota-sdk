@@ -509,7 +509,7 @@ func TestService_ExpiredPlan(t *testing.T) {
 	_, engine := w.service(t)
 	plan, f := call[preparedView](t, engine, w.ctx, changes.ToolPrepare, map[string]any{"changes": []any{createChange("late")}})
 	require.Nil(t, f)
-	w.now = w.now.Add(time.Hour)
+	w.now = w.now.Add(25 * time.Hour)
 	_, f = call[operationView](t, engine, w.ctx, changes.ToolApply,
 		map[string]any{"plan_id": plan.PlanID, "plan_hash": plan.PlanHash, "idempotency_key": "k-late"})
 	require.NotNil(t, f)

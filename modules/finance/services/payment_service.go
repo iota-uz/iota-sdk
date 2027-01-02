@@ -185,8 +185,10 @@ func (s *PaymentService) Delete(ctx context.Context, id uuid.UUID) (payment.Paym
 		if err := s.repo.Delete(txCtx, id); err != nil {
 			return err
 		}
-		if err := s.accountService.RecalculateBalance(txCtx, entity.Account().ID()); err != nil {
-			return err
+		if entity.Account() != nil && entity.Account().ID() != uuid.Nil {
+			if err := s.accountService.RecalculateBalance(txCtx, entity.Account().ID()); err != nil {
+				return err
+			}
 		}
 		return history.RecordMutation(txCtx, s.historyWriter, history.Mutation{
 			Type: PaymentDeleted, Version: 1, Resource: PaymentResource, ID: id.String(),

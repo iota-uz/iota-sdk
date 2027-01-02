@@ -115,8 +115,8 @@ func (r *NotificationRecipientDirectory) scope(ctx context.Context) ([]string, [
 	if err != nil {
 		return nil, nil, err
 	}
-	where := []string{"u.tenant_id = $1", "NOT u.is_blocked", "u.type = $2", "u.status = $3"}
-	args := []any{tenant, string(user.TypeUser), string(user.StatusActive)}
+	where := []string{"u.tenant_id = $1", "NOT u.is_blocked", "u.type = ANY($2)", "u.status = $3"}
+	args := []any{tenant, user.WorkerTypes(), string(user.StatusActive)}
 	if len(r.groupIDs) > 0 {
 		args = append(args, r.groupIDs)
 		where = append(where, fmt.Sprintf("EXISTS (SELECT 1 FROM group_users gu WHERE gu.user_id = u.id AND gu.group_id = ANY($%d))", len(args)))

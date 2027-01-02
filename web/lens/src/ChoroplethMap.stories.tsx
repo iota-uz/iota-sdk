@@ -1,5 +1,6 @@
 import type { DashboardDocument, Frame, GeoJSONFeatureCollection, Panel } from './contract'
 import { DashboardPanels } from './DashboardPanels'
+import { LensDashboard } from './LensDashboard'
 import { MapPanel } from './panels/MapPanel'
 import type { PanelRegistry } from './panels/registry'
 import { DashboardRuntimeProvider, DocumentProvider } from './runtime'
@@ -142,10 +143,8 @@ const denseDocument: DashboardDocument = {
 }
 
 export const DenseRegionLabels = () => (
-  <div class="lens-root" style={{ width: '500px' }}>
-    <DocumentProvider initialDocument={denseDocument} fetcher={fetcher}>
-      <DashboardRuntimeProvider locale="ru" fetcher={fetcher}>{() => (<DashboardPanels registry={registry} />)}</DashboardRuntimeProvider>
-    </DocumentProvider>
+  <div style={{ width: '500px', 'max-width': '100%' }}>
+    <LensDashboard initialDocument={denseDocument} locale="ru" theme="auto" />
   </div>
 )
 DenseRegionLabels.storyName = 'Dense region labels'

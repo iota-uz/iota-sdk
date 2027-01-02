@@ -10,12 +10,15 @@
 package filterbuilder
 
 import (
+	"context"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/a-h/templ"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/filterq"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 )
@@ -60,7 +63,9 @@ type FieldDef struct {
 	Nullable bool
 	// Options for reference fields.
 	Options []Option
-	// Presets for date fields; nil → filterq.AllPresets().
+	// Presets are the ready periods of a date field, in display order; nil →
+	// filterq.AllPresets(), an empty list shows only the calendar. List
+	// filterq.PresetAllTime to offer "all time", which removes the condition.
 	Presets []filterq.DatePreset
 }
 
@@ -150,6 +155,17 @@ type Props struct {
 	// ShowResetAlways renders the "Clear all" button whenever at least one
 	// filter is active (default: only shown with more than one active filter).
 	ShowResetAlways bool
+	// Now is the clock ready periods show their dates for. Pass the same value
+	// the conditions are resolved with (filterq.RepoFilters, AppendSQL...) when
+	// it is not composables.Now, the default.
+	Now time.Time
+}
+
+func (p Props) now(ctx context.Context) time.Time {
+	if !p.Now.IsZero() {
+		return p.Now
+	}
+	return composables.Now(ctx)
 }
 
 func (p Props) id() string {
@@ -207,6 +223,18 @@ func operatorKey(op filterq.Operator) string {
 // presetKey maps a preset to its SDK locale key.
 func presetKey(p filterq.DatePreset) string {
 	switch p {
+	case filterq.PresetToday:
+		return "Scaffold.FilterBuilder.Presets.Today"
+	case filterq.PresetYesterday:
+		return "Scaffold.FilterBuilder.Presets.Yesterday"
+	case filterq.PresetThisWeek:
+		return "Scaffold.FilterBuilder.Presets.ThisWeek"
+	case filterq.PresetLastWeek:
+		return "Scaffold.FilterBuilder.Presets.LastWeek"
+	case filterq.PresetYearToDate:
+		return "Scaffold.FilterBuilder.Presets.YearToDate"
+	case filterq.PresetAllTime:
+		return "Scaffold.FilterBuilder.Presets.AllTime"
 	case filterq.PresetThisMonth:
 		return "Scaffold.FilterBuilder.Presets.ThisMonth"
 	case filterq.PresetLastMonth:

@@ -26,10 +26,11 @@ export type JsonSchema = Record<string, unknown>
 export type ExpressionType = 'bool' | 'string' | 'map' | 'list' | 'dyn'
 export type OutcomeRule =
   | { fixed: string[]; optional?: { param: string; outcome: string } }
-  | { from: { param: string; field?: string }; fixed?: string[]; optional?: { param: string; outcome: string } }
+  | { from: { param: string; field?: string; map?: Record<string, string> }; fixed?: string[]; optional?: { param: string; outcome: string } }
 
-/** Catalog view of #1322 for one tenant and author (already filtered by connections and permissions). */
+/** Catalog view of #1322 for one tenant and author (filtered by permissions). */
 export type EditorCatalog = {
+  outcome_labels?: Record<string, string>
   revision: string
   events: CatalogEvent[]
   nodes: CatalogNode[]
@@ -52,8 +53,10 @@ export type CatalogEvent = {
   /** Manual trigger with an input form. */
   manual?: boolean
   schedule?: boolean
-  /** false → the palette marks the event "no connection" and does not offer it. */
+  /** false → the palette marks the event "no connection" until a connection is available. */
   connected?: boolean
+  requires?: string[]
+  tenant_connection_only?: boolean
   /** Recipient keys of the event's notification definition: what a notify node may name as participants. */
   participants?: string[]
 }
@@ -75,8 +78,10 @@ export type CatalogNode = {
   output: JsonSchema | null
   /** ConnectorKind; the host fills the connection picker through fieldSlot. */
   connector?: string
-  /** false → the palette marks the type "no connection" and does not offer it. */
+  /** false → the palette marks the type "no connection" until a connection is available. */
   connected?: boolean
+  requires?: string[]
+  tenant_connection_only?: boolean
   /** Set for a call node: false → a Test node is confirmed as an irreversible effect. */
   idempotent?: boolean
   /** What a dry run does with the node. */
@@ -90,8 +95,24 @@ export type CatalogNode = {
 
 export type GraphError = {
   path: string; message: string; line?: number; column?: number; code?: string
-  /** An action that resolves the issue: remove the value at `remove` (a later save fills it anew). */
-  fix?: { remove: string; label: string }
+  /**
+   * An action that resolves the issue: remove the value at `remove` (a later save fills it anew), or, with
+   * `split`, give a trigger its own copy of a node (`remove` is then empty).
+   */
+  fix?: { remove: string; label: string; split?: SplitFix }
+}
+/**
+ * Moves `trigger` off `node` onto a copy of it: the copy takes the node's type, its params as they are when the
+ * fix is applied and its outgoing edges, and the trigger's edges to the node go to the copy (a delivery node
+ * whose recipient key one event lacks). `drop` names, by the dotted path of a list param
+ * ("recipients.recipient_keys"), the values the copy leaves out; edits made after the check are kept.
+ */
+export type SplitFix = {
+  trigger: string; node: string; drop: Record<string, string[]>
+  /** The trigger's event the check judged: the split does not apply once the trigger's event has changed. */
+  event?: string
+  /** List params of which the copy keeps at least one non-empty once `drop` is applied; else the split resolves nothing. */
+  require?: string[]
 }
 /** url: the subject's page, when the host knows it (a run's «Open <subject>»). */
 export type Subject = { entity: string; key: string; label?: string; url?: string }
@@ -184,7 +205,7 @@ export interface EditorApi {
   testNode(input: { graph: AutomationGraph; node_id: string; subject?: Subject; context?: Record<string, unknown>; idempotency_key?: string }): Promise<TestNodeResult>
   searchSubjects?(entity: string, query: string): Promise<{ subject: Subject; label: string; note?: string }[]>
   /** Choices for a field with `x-options-source`; `params` are the step's params (its `connection`). */
-  searchOptions?(source: string, query: string, ctx: { nodeType: string; params: Record<string, unknown> }): Promise<EditorOption[]>
+  searchOptions?(source: string, query: string, ctx: { nodeType: string; itemKind?: 'trigger'; params: Record<string, unknown> }): Promise<EditorOption[]>
   /** The runs of a graph, newest first (limit ≤ 50). Both runs and run → the Runs tab. */
   runs?(input: RunsQuery): Promise<{ items: RunSummary[]; next_cursor: string | null }>
   /**
@@ -208,7 +229,7 @@ export type ItemState = 'passed' | 'running' | 'waiting' | 'failed' | 'skipped' 
 export type Overlay = { states: Map<string, ItemState>; badges: Map<string, string>; taken: Set<string>; notes?: Map<string, string> }
 
 export type FieldSlot = (field: {
-  nodeType: string; nodeId: string; param: string
+  nodeType: string; nodeId: string; param: string; itemKind?: 'trigger'
   value: unknown; onChange(value: unknown): void
   params: Record<string, unknown>; onParamsChange(params: Record<string, unknown>): void
   readOnly: boolean; graph: AutomationGraph
@@ -267,6 +288,8 @@ export interface EditorProps {
   settingsSlot?: JSX.Element
   crumb?: JSX.Element; actions?: JSX.Element; banner?: JSX.Element
   locale: EditorLocale
+  /** The IANA zone (Asia/Tashkent) run timestamps are shown in; absent → the browser's own. */
+  timeZone?: string
   /** The selected step, for a host that keeps it in the URL (D1); omitted → the editor's own state. */
   selected?: string | null
   onSelect?(id: string | null): void

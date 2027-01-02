@@ -78,6 +78,20 @@ describe('SchemaForm', () => {
     expect(screen.getByText('Subject')).toBeInTheDocument()
   })
 
+  it('keeps a slot mounted while its value changes, and the slot reads the value reactively', () => {
+    let mounts = 0
+    const slot = (field: { param: string; value: unknown; onChange(v: unknown): void }) => {
+      if (field.param !== 'recipients') return undefined
+      mounts++
+      return <button type="button" onClick={() => field.onChange([...(field.value as string[] ?? []), 'x'])}>Chosen {String((field.value as string[] | undefined)?.length ?? 0)}</button>
+    }
+    mount({ type: 'object', properties: { recipients: { type: 'array' } } }, {}, { fieldSlot: slot })
+    fireEvent.click(screen.getByRole('button', { name: 'Chosen 0' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Chosen 1' }))
+    expect(screen.getByRole('button', { name: 'Chosen 2' })).toBeInTheDocument()
+    expect(mounts).toBe(1)
+  })
+
   it('notes the host picker for connection without a slot', () => {
     mount({ type: 'object', properties: { connection: { type: 'string' } } }, {})
     expect(screen.getByText(/connection picker comes from the host/)).toBeInTheDocument()

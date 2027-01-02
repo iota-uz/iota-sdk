@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strconv"
 
@@ -13,8 +14,10 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/userposition"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
+	"github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
 	"github.com/iota-uz/iota-sdk/modules/logging/domain/aggregates/businessevent"
 	"github.com/iota-uz/iota-sdk/modules/logging/history"
+	tf "github.com/iota-uz/iota-sdk/pkg/twofactor"
 )
 
 const (
@@ -66,7 +69,7 @@ func HistoryDefinitions() []history.Definition {
 		{Name: "last_name", LabelKey: "Users.Single.LastName", Type: history.ValueString},
 		{Name: "middle_name", LabelKey: "Users.Single.MiddleName", Type: history.ValueString},
 		{Name: "email", LabelKey: "Users.Single.Email", Type: history.ValueString, ReadPermission: &userRead},
-		{Name: "phone", LabelKey: "Users.Single.Phone", Type: history.ValueString, ReadPermission: &userRead},
+		{Name: "phone", LabelKey: "Users.Single.Phone", Type: history.ValueString, Redact: true},
 		{Name: "ui_language", LabelKey: "Users.Single.Language", Type: history.ValueString},
 		{Name: "status", LabelKey: "Users.List.FilterStatus", Type: history.ValueString},
 		{Name: "blocked", LabelKey: "Users.Blocked", Type: history.ValueBoolean},
@@ -93,6 +96,10 @@ func HistoryDefinitions() []history.Definition {
 	defs = append(defs,
 		securityDefinition(UserBlocked, "Users.History.Blocked", userResource),
 		securityDefinition(UserUnblocked, "Users.History.Unblocked", userResource),
+		securityDefinition(twofactor.Enabled, "Users.History.TwoFactorEnabled", userRef),
+		securityDefinition(twofactor.Changed, "Users.History.TwoFactorChanged", userRef),
+		securityDefinition(twofactor.Disabled, "Users.History.TwoFactorDisabled", userRef),
+		securityDefinition(twofactor.CodesReissued, "Users.History.TwoFactorCodesReissued", userRef),
 		securityDefinition(UserPasswordChanged, "Users.History.PasswordChanged", userRef),
 		securityDefinition(UserTemporaryPasswordIssued, "Users.History.TemporaryPasswordIssued", userResource),
 		securityDefinition(UserOnboardingCompleted, "Users.History.OnboardingCompleted", userResource),
@@ -381,4 +388,32 @@ func sortedKeys(m map[string]bool) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+func NewTwoFactorManagement(locks *PrivilegeGrantPolicy, flow *AuthFlowService, w history.Writer) twofactor.Management {
+	return twofactor.Management{
+		Lock: locks.LockUser,
+		Required: func(ctx context.Context, u user.User) (bool, error) {
+			if flow.twoFactorPolicy == nil {
+				return false, nil
+			}
+			policy, ok := flow.twoFactorPolicy.(tf.EnrollmentRetentionPolicy)
+			if !ok {
+				return true, nil
+			}
+			return policy.RequiresEnrollment(ctx, userIDToNamespacedUUID(u.TenantID(), u.ID()))
+		},
+		Record: func(ctx context.Context, id uint, event string) error {
+			eventID, err := w.Record(ctx, history.Input{Type: event, Version: 1, Outcome: businessevent.OutcomeSucceeded,
+				Subjects: []businessevent.Subject{{Resource: UserResource, ID: userKey(id)}},
+			})
+			if err != nil {
+				return err
+			}
+			if eventID == uuid.Nil {
+				return errors.New("two-factor changes require an active history writer")
+			}
+			return nil
+		},
+	}
 }

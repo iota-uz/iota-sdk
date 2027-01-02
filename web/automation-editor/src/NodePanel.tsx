@@ -60,7 +60,6 @@ export function NodePanel(props: NodePanelProps): JSX.Element {
       list.push({
         value: event.key,
         label: event.connected === false ? `${event.title} · ${t().palette.noConnection}` : event.title,
-        disabled: event.connected === false,
       })
       groups.set(event.group, list)
     }
@@ -142,7 +141,7 @@ export function NodePanel(props: NodePanelProps): JSX.Element {
                     if (n === own() || !n.type.startsWith(rule.prefix)) continue
                     const key = n.type.slice(rule.prefix.length)
                     const list = groups.get(n.group) ?? []
-                    list.push({ value: key, label: `${n.title} · ${key}`, disabled: n.connected === false })
+                    list.push({ value: key, label: `${n.title} · ${key}${n.connected === false ? ` · ${t().palette.noConnection}` : ''}` })
                     groups.set(n.group, list)
                   }
                   const out: ComboboxOption[] = []
@@ -283,11 +282,12 @@ export function NodePanel(props: NodePanelProps): JSX.Element {
                                     onChange={(params) => props.onChange(updateTrigger(props.graph, props.id, { params }), `params:${props.id}`)}
                                     readOnly={props.readOnly}
                                     locale={props.locale}
+                                    itemKind="trigger"
                                     nodeType={trigger().event}
                                     nodeId={props.id}
                                     graph={props.graph}
                                     fieldSlot={props.fieldSlot}
-                        searchOptions={props.searchOptions}
+                                    searchOptions={props.searchOptions}
                                     expressions={[]}
                                     templates={[]}
                                     completions={completions}

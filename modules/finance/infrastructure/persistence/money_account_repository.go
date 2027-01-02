@@ -60,7 +60,7 @@ const (
 		UPDATE money_accounts
 		SET name = $1, account_number = $2, description = $3, balance = $4, balance_currency_id = $5, updated_at = $6
 		WHERE id = $7 AND tenant_id = $8`
-	deleteRelatedQuery = `DELETE FROM transactions WHERE origin_account_id = $1 OR destination_account_id = $1 AND tenant_id = $2;`
+	deleteRelatedQuery = `DELETE FROM transactions WHERE (origin_account_id = $1 OR destination_account_id = $1) AND tenant_id = $2;`
 	deleteQuery        = `DELETE FROM money_accounts WHERE id = $1 AND tenant_id = $2;`
 )
 

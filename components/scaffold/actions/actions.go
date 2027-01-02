@@ -25,6 +25,7 @@ type ActionProps struct {
 	Variant button.Variant
 	Size    button.Size
 	Attrs   templ.Attributes
+	// Deprecated: use Attrs with HTMX or a selector for an external listener.
 	OnClick string
 }
 
@@ -91,7 +92,8 @@ func WithHref(href string) ActionOption {
 	}
 }
 
-// WithOnClick sets the onclick handler for the action
+// WithOnClick sets a legacy native click handler.
+// Deprecated: use WithAttrs for HTMX or a selector for an external listener.
 func WithOnClick(onClick string) ActionOption {
 	return func(a *ActionProps) {
 		a.OnClick = onClick

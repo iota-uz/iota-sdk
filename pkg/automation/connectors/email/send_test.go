@@ -66,7 +66,8 @@ func TestSendDeliversWithItsMessageIDBothModes(t *testing.T) {
 			assert.Contains(t, raw, "Message-Id: "+id, "the header carries the id the node reported")
 			assert.Contains(t, raw, "Subject: Invoice 42")
 			assert.Contains(t, raw, "Reply-To: <help@example.com>")
-			assert.NotContains(t, strings.ToLower(raw), "bcc", "a blind copy is in the envelope only")
+			// The header, not the letters: the random hex message id can spell "bcc".
+			assert.NotRegexp(t, `(?im)^bcc:`, raw, "a blind copy is in the envelope only")
 
 			// the same call (a repeat of its attempt) has the same id; another call has another.
 			res2, err := n.Execute(context.Background(), in)

@@ -285,37 +285,71 @@ func TestExplorationPathStepsPreservePointSelections(t *testing.T) {
 
 func TestExecuteLevelUsesGenericExplorationRuntime(t *testing.T) {
 	t.Parallel()
-	spec, frames := testDashboard(t)
-	runtime := lensruntime.New(lensruntime.Options{})
-	var loaded lensruntime.ExplorationLoadRequest
-	computed := panel.Pie("computed-end", "Computed", "computed-data").IDField("id").Terminal().Build()
-	handlers, err := New(Config{
-		Spec: spec, Engine: runtime, Snapshots: document.NewMemoryStore(time.Minute, 8),
-		Exploration: runtime,
-		ResolveLoader: func(_ context.Context, request lensruntime.ExplorationLoadRequest, _ lensruntime.Request) (lensruntime.ExplorationLoader, error) {
-			return explorationLoaderFunc(func(_ context.Context, request lensruntime.ExplorationLoadRequest) (lensruntime.ExplorationDefinition, error) {
-				loaded = request
-				return lensruntime.ExplorationDefinition{
-					Dashboard: lens.DashboardSpec{
-						ID: "computed", Title: "Computed", Rows: []lens.RowSpec{{Panels: []panel.Spec{computed}}},
-						Datasets: []lens.DatasetSpec{staticDataset("computed-data", frames["end-panel"])},
-					},
-					PanelID: computed.ID,
-				}, nil
-			}), nil
-		},
-	})
-	require.NoError(t, err)
-	target, err := resolveTarget(spec, document.NodePath{"root", "a", "detail", "b", "end"}, "composition")
-	require.NoError(t, err)
-	result, err := handlers.executeLevel(context.Background(), lensruntime.Request{DataScope: "tenant:one"}, nil, target, 0)
-	require.NoError(t, err)
-	require.Equal(t, "end-panel", result.Panel.ID)
-	require.Equal(t, []explore.PathStep{
-		{NodeKey: "root"},
-		{NodeKey: "detail", PointKey: "a"},
-		{NodeKey: "end", PointKey: "b"},
-	}, loaded.Steps)
+
+	for _, tc := range []struct {
+		name        string
+		description string
+		want        string
+	}{
+		{name: "loader description", description: "Breakdown totals 40, parent totals 100.", want: "Breakdown totals 40, parent totals 100."},
+		{name: "declared fallback", want: "Declared caption"},
+		{name: "whitespace fallback", description: " \t\n", want: "Declared caption"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			spec, frames := testDashboard(t)
+			runtime := lensruntime.New(lensruntime.Options{})
+			var loaded lensruntime.ExplorationLoadRequest
+			spec.Explorers[0].Branches[0].Perspectives[0].Nodes[0].Panel.Description = "Declared caption"
+			spec.Explorers[0].Branches[0].Perspectives[0].Nodes[2].Panel.Description = "Declared caption"
+			computed := panel.Pie("computed-end", "Computed", "computed-data").
+				IDField("id").Description(tc.description).Terminal().Build()
+			rootFrames := testFrames(t, "a", 80)
+			handlers, err := New(Config{
+				Spec: spec, Engine: runtime, Snapshots: document.NewMemoryStore(time.Minute, 8),
+				Exploration: runtime,
+				Request: func(*http.Request) lensruntime.Request {
+					return lensruntime.Request{DataScope: "tenant:one"}
+				},
+				ResolveLoader: func(_ context.Context, request lensruntime.ExplorationLoadRequest, _ lensruntime.Request) (lensruntime.ExplorationLoader, error) {
+					return explorationLoaderFunc(func(_ context.Context, request lensruntime.ExplorationLoadRequest) (lensruntime.ExplorationDefinition, error) {
+						loaded = request
+						data := frames["end-panel"]
+						if len(request.Path) == 1 {
+							data = rootFrames
+						}
+						return lensruntime.ExplorationDefinition{
+							Dashboard: lens.DashboardSpec{
+								ID: "computed", Title: "Computed", Rows: []lens.RowSpec{{Panels: []panel.Spec{computed}}},
+								Datasets: []lens.DatasetSpec{staticDataset("computed-data", data)},
+							},
+							PanelID: computed.ID,
+						}, nil
+					}), nil
+				},
+			})
+			require.NoError(t, err)
+			target, err := resolveTarget(spec, document.NodePath{"root", "a", "detail", "b", "end"}, "composition")
+			require.NoError(t, err)
+			result, err := handlers.executeLevel(context.Background(), lensruntime.Request{DataScope: "tenant:one"}, nil, target, 0)
+			require.NoError(t, err)
+			require.Equal(t, "end-panel", result.Panel.ID)
+			require.Equal(t, tc.want, result.Panel.Description)
+			require.Equal(t, []explore.PathStep{
+				{NodeKey: "root"},
+				{NodeKey: "detail", PointKey: "a"},
+				{NodeKey: "end", PointKey: "b"},
+			}, loaded.Steps)
+
+			doc, err := handlers.BuildDocument(t.Context(), lensruntime.Request{DataScope: "tenant:one"}, document.BuildOptions{})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, doc.Frames["explore:metric/focus/composition:root"].Caption)
+			response := queryLevel(t, handlers, QueryRequest{
+				SnapshotID: doc.SnapshotID, Path: document.NodePath{"root", "a", "detail", "b", "end"}, Perspective: "composition",
+			})
+			require.Equal(t, tc.want, response.Frames[target.ref].Caption)
+		})
+	}
 }
 
 func TestHandlers_PanelBatchPreservesPerPanelResultsAndRejectsForeignScope(t *testing.T) {
@@ -345,7 +379,7 @@ func TestHandlers_PanelBatchPreservesPerPanelResultsAndRejectsForeignScope(t *te
 	require.Equal(t, http.StatusGone, foreign.Code)
 }
 
-func TestHandlers_ProgressivePanelUsesExecutedTotalInsteadOfShellPlaceholder(t *testing.T) {
+func TestHandlers_ProgressivePanelUsesExecutedFrameMetadata(t *testing.T) {
 	t.Parallel()
 
 	const total = 45_561_778_243.57
@@ -360,8 +394,9 @@ func TestHandlers_ProgressivePanelUsesExecutedTotalInsteadOfShellPlaceholder(t *
 	require.NoError(t, err)
 	shellPanel := panel.Donut("expenses", "Expenses", "expenses").
 		IDField("category_id").LabelField("category").ValueField("amount").
-		TotalBadgeValue(3).Terminal().Build()
+		Description("Expense breakdown").TotalBadgeValue(3).Terminal().Build()
 	actualPanel := shellPanel
+	actualPanel.Description = "Breakdown and parent use different sources."
 	actualTotal := float64(total)
 	actualPanel.TotalBadgeValue = &actualTotal
 	actualPanel.Colors = []string{"#123456", "#abcdef", "#fedcba"}
@@ -389,6 +424,7 @@ func TestHandlers_ProgressivePanelUsesExecutedTotalInsteadOfShellPlaceholder(t *
 	wire := response.Frames[document.FrameRef("panel:expenses")]
 	require.NotNil(t, wire.Total)
 	require.InDelta(t, total, *wire.Total, 0.01)
+	require.Equal(t, actualPanel.Description, wire.Caption)
 	// Falsely green if the second request executes again instead of reading the snapshot.
 	cached := requestPanel(t, handlers, doc.SnapshotID, PanelRequest{PanelID: "expenses"}, "")
 	require.Equal(t, http.StatusOK, cached.Code, cached.Body.String())

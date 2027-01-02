@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "BiChat reports show an interactive table whose figures open the records behind them: reporting.Dataset.Records declares the record view, Catalog.CompileRecords narrows the stored plan to the group, and bichat.artifact.records returns the rows, count and total with a notice when the data has changed (bichatrpc.WithReportRecords). A report grouped by week, month, quarter or year names the period instead of its first day. A queued answer is prepared in the language of its reader."
+}

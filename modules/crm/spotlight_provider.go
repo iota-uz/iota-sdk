@@ -9,9 +9,11 @@ import (
 
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/iota-uz/iota-sdk/pkg/spotlight"
+	"github.com/jackc/pgx/v5"
 )
 
 type spotlightProvider struct {
+	spotlight.StaticProvider
 	db spotlight.Queryer
 }
 
@@ -19,16 +21,12 @@ var _ spotlight.SearchProvider = &spotlightProvider{}
 
 func newSpotlightProvider(db spotlight.Queryer) *spotlightProvider {
 	return &spotlightProvider{
+		StaticProvider: spotlight.StaticProvider{
+			ID:         "crm.clients",
+			EntityType: "client",
+		},
 		db: db,
 	}
-}
-
-func (p *spotlightProvider) ProviderID() string {
-	return "crm.clients"
-}
-
-func (p *spotlightProvider) Capabilities() spotlight.ProviderCapabilities {
-	return spotlight.ProviderCapabilities{EntityTypes: []string{"client"}}
 }
 
 func (p *spotlightProvider) StreamDocuments(ctx context.Context, scope spotlight.ProviderScope, emit spotlight.DocumentBatchEmitter) error {
@@ -40,68 +38,48 @@ FROM clients
 WHERE tenant_id = $1
 ORDER BY id ASC`
 
-	rows, err := p.db.Query(ctx, query, scope.TenantID)
-	if err != nil {
-		return serrors.Wrap(op, err)
-	}
-	defer rows.Close()
+	return spotlight.StreamRows(ctx, p.db, op, scope, spotlight.ProviderStreamBatchSize, emit, p.mapRow, query, scope.TenantID)
+}
 
-	out := make([]spotlight.SearchDocument, 0, spotlight.ProviderStreamBatchSize)
-	for rows.Next() {
-		var id int64
-		var firstName string
-		var lastName *string
-		var middleName *string
-		var updatedAt time.Time
-		if err := rows.Scan(&id, &firstName, &lastName, &middleName, &updatedAt); err != nil {
-			return serrors.Wrap(op, err)
-		}
-		nameParts := []string{firstName}
-		if middleName != nil {
-			nameParts = append(nameParts, *middleName)
-		}
-		if lastName != nil {
-			nameParts = append(nameParts, *lastName)
-		}
-		title := strings.TrimSpace(strings.Join(nameParts, " "))
-		if title == "" {
-			title = fmt.Sprintf("Client %d", id)
-		}
-		out = append(out, spotlight.SearchDocument{
-			ID:          fmt.Sprintf("crm:client:%d", id),
-			TenantID:    scope.TenantID,
-			Provider:    p.ProviderID(),
-			EntityType:  "client",
-			Domain:      spotlight.ResultDomainLookup,
-			Title:       title,
-			Description: title,
-			Body:        title,
-			SearchText:  title,
-			ExactTerms:  spotlight.ExpandExactTerms(fmt.Sprintf("%d", id), title),
-			URL:         fmt.Sprintf("/crm/clients?tab=profile&view=%d", id),
-			Language:    scope.Language,
-			Metadata: map[string]string{
-				"source":          "crm.clients",
-				"group_key":       "people",
-				"group_title_key": "Spotlight.Group.People",
-			},
-			Access:    spotlight.AccessPolicy{Visibility: spotlight.VisibilityPublic},
-			UpdatedAt: updatedAt,
-		})
-		if len(out) == spotlight.ProviderStreamBatchSize {
-			if err := emit(out); err != nil {
-				return serrors.Wrap(op, err)
-			}
-			out = make([]spotlight.SearchDocument, 0, spotlight.ProviderStreamBatchSize)
-		}
+func (p *spotlightProvider) mapRow(rows pgx.Rows, scope spotlight.ProviderScope) (spotlight.SearchDocument, error) {
+	var id int64
+	var firstName string
+	var lastName *string
+	var middleName *string
+	var updatedAt time.Time
+	if err := rows.Scan(&id, &firstName, &lastName, &middleName, &updatedAt); err != nil {
+		return spotlight.SearchDocument{}, err
 	}
-	if err := rows.Err(); err != nil {
-		return serrors.Wrap(op, err)
+	nameParts := []string{firstName}
+	if middleName != nil {
+		nameParts = append(nameParts, *middleName)
 	}
-	if len(out) > 0 {
-		if err := emit(out); err != nil {
-			return serrors.Wrap(op, err)
-		}
+	if lastName != nil {
+		nameParts = append(nameParts, *lastName)
 	}
-	return nil
+	title := strings.TrimSpace(strings.Join(nameParts, " "))
+	if title == "" {
+		title = fmt.Sprintf("Client %d", id)
+	}
+	return spotlight.SearchDocument{
+		ID:          fmt.Sprintf("crm:client:%d", id),
+		TenantID:    scope.TenantID,
+		Provider:    p.ProviderID(),
+		EntityType:  p.EntityType,
+		Domain:      spotlight.ResultDomainLookup,
+		Title:       title,
+		Description: title,
+		Body:        title,
+		SearchText:  title,
+		ExactTerms:  spotlight.ExpandExactTerms(fmt.Sprintf("%d", id), title),
+		URL:         fmt.Sprintf("/crm/clients?tab=profile&view=%d", id),
+		Language:    scope.Language,
+		Metadata: map[string]string{
+			"source":          "crm.clients",
+			"group_key":       "people",
+			"group_title_key": "Spotlight.Group.People",
+		},
+		Access:    spotlight.AccessPolicy{Visibility: spotlight.VisibilityPublic},
+		UpdatedAt: updatedAt,
+	}, nil
 }

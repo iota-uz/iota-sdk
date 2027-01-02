@@ -8,6 +8,7 @@ import (
 
 	"github.com/iota-uz/applets"
 	internalassets "github.com/iota-uz/iota-sdk/internal/assets"
+	"github.com/iota-uz/iota-sdk/internal/devshowcase"
 	"github.com/iota-uz/iota-sdk/modules"
 	"github.com/iota-uz/iota-sdk/modules/bichat"
 	"github.com/iota-uz/iota-sdk/modules/testkit"
@@ -30,8 +31,10 @@ func main() {
 
 // serverComponents is the component set of the server: the SDK modules, BiChat
 // and the extension runtime, which stays off until EXTRUNTIME_ENABLED is set.
+// A development build (-tags dev) adds its showcase components.
 func serverComponents() []composition.Component {
-	return append(modules.Components(), bichat.NewComponent(), wiring.NewComponent(wiring.Options{Natives: modules.Natives()}))
+	components := append(modules.Components(), bichat.NewComponent(), wiring.NewComponent(wiring.Options{Natives: modules.Natives()}))
+	return append(components, devshowcase.Components()...)
 }
 
 func run() error {

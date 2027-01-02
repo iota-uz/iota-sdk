@@ -23,6 +23,9 @@ type Field struct {
 	Description       string `json:"description"`
 	Type              string `json:"type"`                         // string, number, date
 	CurrencyDimension string `json:"currency_dimension,omitempty"` // number dimensions only
+	// Labels are column titles for people by locale ("ru", "uz-Cyrl"). They are
+	// not part of the definition a plan is compiled and fingerprinted against.
+	Labels map[string]string `json:"-"`
 }
 
 // Measure supports additive sums and population counts. Ratios, distinct
@@ -49,6 +52,24 @@ type Dataset struct {
 	// SQL is supplied by the canonical source owner, with $1/$2 half-open
 	// period bounds and its own tenant/population constraints. Never discovered.
 	SourceSQL string `json:"-"`
+	// Records describes the rows behind an aggregate figure. Without it the
+	// figures of the dataset cannot be opened.
+	Records RecordView `json:"-"`
+}
+
+// RecordView is presentation, not semantics: changing it does not change what a
+// stored plan means, so it is not a part of the version or the fingerprint.
+type RecordView struct {
+	Columns []string // dimensions shown for a record, in order
+	Links   []RecordLink
+}
+
+// RecordLink says that a dimension names the host record identified by another
+// dimension.
+type RecordLink struct {
+	Column   string `json:"column"`
+	IDColumn string `json:"id_column"`
+	Kind     string `json:"kind"`
 }
 
 type Catalog struct {
@@ -110,11 +131,37 @@ func NewCatalog(definitions ...Dataset) (*Catalog, error) {
 		if len(d.Measures) == 0 {
 			return nil, ErrDefinition
 		}
+		if err := validRecordView(d); err != nil {
+			return nil, err
+		}
 		c.datasets[d.ID] = cloneDataset(d)
 		c.ids = append(c.ids, d.ID)
 	}
 	sort.Strings(c.ids)
 	return c, nil
+}
+
+// validRecordView keeps the view to registered dimensions. Money columns are
+// refused: a record's amount is the measure of the opened figure.
+func validRecordView(d Dataset) error {
+	dimensions := map[string]Field{}
+	for _, f := range d.Dimensions {
+		dimensions[f.Name] = f
+	}
+	shown := map[string]bool{}
+	for _, name := range d.Records.Columns {
+		f, ok := dimensions[name]
+		if !ok || shown[name] || f.CurrencyDimension != "" {
+			return fmt.Errorf("%w: record column %s.%s", ErrDefinition, d.ID, name)
+		}
+		shown[name] = true
+	}
+	for _, link := range d.Records.Links {
+		if _, ok := dimensions[link.IDColumn]; !ok || !shown[link.Column] || shown[link.IDColumn] || link.Kind == "" {
+			return fmt.Errorf("%w: record link %s.%s", ErrDefinition, d.ID, link.Column)
+		}
+	}
+	return nil
 }
 
 func validField(f Field) bool {
@@ -124,6 +171,8 @@ func cloneDataset(d Dataset) Dataset {
 	d.Dimensions = append([]Field(nil), d.Dimensions...)
 	d.Measures = append([]Measure(nil), d.Measures...)
 	d.Limitations = append([]string(nil), d.Limitations...)
+	d.Records.Columns = append([]string(nil), d.Records.Columns...)
+	d.Records.Links = append([]RecordLink(nil), d.Records.Links...)
 	return d
 }
 

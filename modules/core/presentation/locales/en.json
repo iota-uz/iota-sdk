@@ -43,11 +43,55 @@
       "InvalidSelection": "One of the selected access options is invalid or unavailable. Changes were not saved."
     },
     "Notices": {
+      "ReadOnly": "You can view this item, but you don't have permission to change it.",
       "ReadOnlyTarget": "This item has a higher access level. You can view it, but you cannot modify it."
     }
   },
   "Account": {
-    "Tabs": {"Label": "Account sections", "Profile": "Profile", "Notifications": "Notifications", "Password": "Password", "Sessions": "Sessions"}, "Profile": {"Photo": {"Title": "Profile photo", "DescText": "Shown next to your name across the app."}, "Personal": {"Title": "Personal information", "DescText": "Your name as colleagues see it."}, "Contact": {"Title": "Contact details", "DescText": "Where you can be reached.", "Locked": "Ask an administrator to change your email or phone."}, "Preferences": {"Title": "Preferences", "DescText": "The language of the interface."}, "Unsaved": "You have unsaved changes.", "FixErrors": "Fix the highlighted fields and save again.", "Saved": "Profile saved"},
+    "Security": {
+      "Title": "Security",
+      "Off": "Only a password protects your account",
+      "On": "Your account is protected by a password and a code",
+      "Intro": "With two-factor authentication, a password alone is not enough to sign in.",
+      "LoginCode": "Sign-in code",
+      "Options": "Use an authenticator app, SMS or email.",
+      "Later": "Available after setup.",
+      "Since": "Two-factor authentication enabled on",
+      "Offline": "Works without a network connection.",
+      "Remaining": "Unused codes",
+      "Required": "Your organization requires two-factor authentication. You cannot turn it off.",
+      "Then": "then",
+      "Or": "or",
+      "SignOut": "Sign in again after changing your password.",
+      "change": "Change method",
+      "Connect": "Set up",
+      "Unavailable": "Unavailable for this account",
+      "Codes": "Recovery codes",
+      "DisableTitle": "Turn off two-factor authentication",
+      "DisableHint": "You will need only a password to sign in. Confirm with your current code.",
+      "disable": "Turn off",
+      "Method": "Method",
+      "Code": "Code",
+      "Current": "Currently in use",
+      "Manual": "Enter a setup key instead",
+      "NewCodes": "New recovery codes",
+      "Download": "Download",
+      "Exit": "Sign out",
+      "ReplaceHint": "Once confirmed, the previous recovery codes will stop working.",
+      "totp": "Authenticator app",
+      "sms": "SMS",
+      "email": "Email",
+      "Copied": "Codes copied",
+      "Reissue": "Generate new codes"
+    },
+    "Tabs": {
+      "Label": "Account sections",
+      "Profile": "Personal details",
+      "Notifications": "Notifications",
+      "Password": "Password",
+      "Sessions": "Devices and sessions"
+    },
+    "Profile": {"Photo": {"Title": "Profile photo", "DescText": "Shown next to your name across the app."}, "Personal": {"Title": "Personal information", "DescText": "Your name as colleagues see it."}, "Contact": {"Title": "Contact details", "DescText": "Where you can be reached.", "Locked": "Ask an administrator to change your email or phone."}, "Preferences": {"Title": "Preferences", "DescText": "The language of the interface."}, "Unsaved": "You have unsaved changes.", "FixErrors": "Fix the highlighted fields and save again.", "Saved": "Profile saved"},
       "Notifications": {"NoChannels": "No notification channels are available.", "Accounts": {"Title": "Connected accounts", "DescText": "Accounts that deliver notifications outside the app."},
         "Retry": "Retry",
         "Title": "Notifications",
@@ -146,7 +190,9 @@
       "Email": "Email Address",
       "EmailPlaceholder": "Enter email address"
     },
-    "Sessions": {"SignedIn": "Signed in",
+    "Sessions": {
+      "LoadMore": "Load more sessions",
+      "SignedIn": "Signed in",
       "Title": "Active Sessions",
       "DescText": "Manage your active sessions across devices",
       "CurrentDevice": "Current",
@@ -234,7 +280,8 @@
     "SaveFailed": "Could not save changes",
     "NetworkError": "No connection to the server",
     "NetworkErrorHint": "Check your connection and try again.",
-    "TogglePassword": "Show password"
+    "TogglePassword": "Show password",
+    "OpenHelpArticle": "Open help article"
   },
   "ConfirmDelete": "Are you sure you want to delete this item?",
   "Countries": {
@@ -465,18 +512,47 @@
   },
   "Delete": "Delete",
   "Edit": "Edit",
+  "AccessRequest": {
+    "Locked": "No access",
+    "Request": "Request access",
+    "RequestAgain": "Request again",
+    "Retry": "Try again",
+    "Pending": "Request sent",
+    "PendingTitle": "Request pending",
+    "PendingHint": "Your request is waiting for a decision.",
+    "Approved": "Access granted",
+    "ApprovedHint": "Reload the page to continue.",
+    "Reload": "Reload",
+    "Rejected": "Request declined",
+    "RejectedHint": "The access was not granted.",
+    "Failed": "Could not send the request",
+    "FailedHint": "Check your connection and try again.",
+    "Reason": "Why do you need this access?",
+    "ReasonPlaceholder": "For example: I settle motor claims and need to open the payout",
+    "ReasonMissing": "Say why you need this access."
+  },
   "ErrorPages": {
     "NotFound": {
       "Title": "404",
       "Message": "Page not found",
-      "Home": "Home"
+      "Home": "Home",
+      "GoBack": "Go back",
+      "Eyebrow": "Error 404",
+      "Reason": "It may have been deleted, or the link is out of date."
     },
     "Forbidden": {
       "Title": "403",
       "Message": "Access Denied",
       "_Description": "You don't have permission to access this resource.",
       "Home": "Home",
-      "GoBack": "Go back"
+      "GoBack": "Go back",
+      "Eyebrow": "Error 403",
+      "Heading": "You don't have access to this page",
+      "FragmentHeading": "You don't have access to this section",
+      "Reason": "Your account lacks the permission needed to open it.",
+      "RequestHint": "Your request goes to the people who can grant this permission.",
+      "NoRequestHint": "If you need this access for your work, contact your administrator.",
+      "Permission": "Permission"
     }
   },
   "Errors": {
@@ -501,7 +577,31 @@
     "ToCSV": "Export to CSV",
     "ToJSON": "Export to JSON",
     "ToTXT": "Export to TXT",
-    "Preparing": "Preparing your file…"
+    "Preparing": "Preparing your file…",
+    "Dialog": {
+      "Format": "File format",
+      "Columns": "Columns",
+      "SelectAll": "Select all",
+      "ClearAll": "Clear all",
+      "NoColumns": "Choose at least one column.",
+      "Counting": "Counting rows…",
+      "RowCount": "Rows in the file:",
+      "CountFailed": "Could not count the rows.",
+      "NoRows": "No rows match the current filters.",
+      "Failed": "Export failed. Try again.",
+      "Jobs": "My exports",
+      "JobsFailed": "Could not load your exports.",
+      "Back": "Back"
+    },
+    "Jobs": {
+      "Empty": "You have no exports yet.",
+      "Pending": "Queued",
+      "Running": "In progress",
+      "Failed": "Failed",
+      "Rows": "Rows:",
+      "Hint": "You can leave this page: the file will be in My exports.",
+      "Download": "Download"
+    }
   },
   "Filters": {
     "CreatedAt": {
@@ -660,6 +760,9 @@
     "Warehouse": "Warehouse",
     "Website": "Website"
   },
+  "SystemInfo": {
+    "DiskQuotaUnavailable": "Disk quota unavailable"
+  },
   "NavigationLinks": {
     "QuickLinks": "Quick links",
     "Dashboard": "Dashboard",
@@ -790,6 +893,14 @@
       "ExtensionsView": {
         "Label": "View Extensions",
         "_Description": "View installed extension packages and versions"
+      },
+      "RuntimeSettingsView": {
+        "Label": "View Runtime Settings",
+        "_Description": "View runtime settings values and change history"
+      },
+      "RuntimeSettingsManage": {
+        "Label": "Manage Runtime Settings",
+        "_Description": "Update and reset runtime settings overrides"
       },
       "ExtensionsAuthor": {
         "Label": "Author Extensions",
@@ -1004,12 +1115,22 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "Create departments",
+      "Read": "View departments",
+      "Update": "Update departments",
+      "Delete": "Delete departments"
+    },
     "Extensions": {
       "Read": "View extensions",
       "Author": "Edit extension drafts",
       "Review": "Review extension versions",
       "Publish": "Publish and activate extensions",
       "Operate": "Run and terminate extension work"
+    },
+    "RuntimeSettings": {
+      "Read": "View runtime settings",
+      "Update": "Update runtime settings"
     },
     "NotificationRules": {
       "Read": "Read notification settings",
@@ -1023,12 +1144,14 @@
       "UpdateBlockStatus": "Block/unblock users"
     },
     "Role": {
+      "AssignSystem": "Assign system roles",
       "Create": "Create roles",
       "Read": "View roles",
       "Update": "Update roles",
       "Delete": "Delete roles"
     },
     "Group": {
+      "AssignSystem": "Assign system groups",
       "Create": "Create groups",
       "Read": "View groups",
       "Update": "Update groups",
@@ -1099,6 +1222,7 @@
   "Remove": "Remove",
   "Resources": {
     "extension": "Extensions",
+    "runtime_settings": "Runtime settings",
     "department": "Department",
     "notification_rules": "Notification settings",
     "bichat": "BI-Chat",
@@ -1112,6 +1236,18 @@
     "session": "Sessions"
   },
   "Roles": {
+    "Access": {
+      "None": "None",
+      "View": "View",
+      "Manage": "Manage",
+      "Partial": "Partial access",
+      "Composition": "Permissions",
+      "OpensInNewTab": "(opens in a new tab)",
+      "OpensExternal": "(external site, opens in a new tab)",
+      "Kept": "This role also holds permissions that are not on this page. Saving keeps them:",
+      "OtherSets": "Some of these permissions are also granted by:",
+      "Hidden": "Permissions of this section you cannot grant: {{.Count}}. You do not have them yourself."
+    },
     "Meta": {
       "List": {
         "Title": "Roles"
@@ -1167,6 +1303,9 @@
   "Save": "Save",
   "Scaffold": {
     "Table": {
+      "ClearSearch": "Clear search",
+      "Add": "Add",
+      "LoadMoreFailed": "Could not load more rows.",
       "NoDataTitle": "No data available",
       "NoDataDescription": "There is no data available for this table.",
       "NothingFound": "Nothing found",
@@ -1198,6 +1337,15 @@
       "SelectValues": "Select values...",
       "NothingFound": "Nothing found",
       "Remove": "Remove filter",
+      "ReadyPeriods": "Ready periods",
+      "NoFilter": "no filter",
+      "DateFrom": "From date",
+      "DateTo": "To date",
+      "DatePlaceholder": "yyyy-mm-dd",
+      "PreviousMonth": "Previous month",
+      "NextMonth": "Next month",
+      "AppliesAtOnce": "Your choice applies at once.",
+      "AllTimeHint": "“All time” removes the filter.",
       "Operators": {
         "Is": "is",
         "IsNot": "is not",
@@ -1211,6 +1359,12 @@
         "Empty": "is empty"
       },
       "Presets": {
+        "Today": "Today",
+        "Yesterday": "Yesterday",
+        "ThisWeek": "This week",
+        "LastWeek": "Last week",
+        "YearToDate": "Year to date",
+        "AllTime": "All time",
         "ThisMonth": "This month",
         "LastMonth": "Last month",
         "Last30Days": "Last 30 days",
@@ -1339,6 +1493,14 @@
   "System": "System",
   "UpdatedAt": "Updated at",
   "Users": {
+		"EditDenial": {
+		"Title": "Editing is not available",
+		"Self": "This is your own account. Change it in your account settings.",
+		"System": "This is a system account. It cannot be changed.",
+		"Unavailable": "You cannot manage this user.",
+		"Missing": "This user holds permissions you do not have:",
+		"More": "{{.Count}} more"
+		},
 		"PendingOnboarding": {
 			"Notice": "The user has not finished onboarding yet: access opens after they set their own password."
 		},
@@ -1489,6 +1651,22 @@
       "Unblocked": {
         "Title": "User unblocked",
         "Summary": "The user was unblocked"
+      },
+      "TwoFactorEnabled": {
+        "Title": "Two-factor authentication enabled",
+        "Summary": "Two-factor authentication enabled"
+      },
+      "TwoFactorChanged": {
+        "Title": "Sign-in method changed",
+        "Summary": "Sign-in method changed"
+      },
+      "TwoFactorDisabled": {
+        "Title": "Two-factor authentication disabled",
+        "Summary": "Two-factor authentication disabled"
+      },
+      "TwoFactorCodesReissued": {
+        "Title": "Recovery codes regenerated",
+        "Summary": "Recovery codes regenerated"
       },
       "PasswordChanged": {
         "Title": "Password changed",
@@ -1678,6 +1856,10 @@
         "Organization": "Organization"
       },
       "Pages": {
+        "Runtime": {
+          "Name": "Runtime settings",
+          "Summary": "Operational switches and limits with change history"
+        },
         "General": {
           "Name": "General",
           "Summary": "Company logo, phone and email"
@@ -1810,21 +1992,24 @@
   "Notifications": {
     "Title": "Notifications",
     "All": "All",
-    "Unread": "Unread",
-    "MarkAllRead": "Mark all read",
-    "MarkRead": "Mark read",
+    "Unread": "New",
     "Empty": "No notifications",
-    "Open": "Open",
     "Pagination": "Pagination",
     "Previous": "Previous",
     "Next": "Next",
     "Intro": "Everything the system has told you.",
     "EmptyHint": "When something happens, you will see it here.",
-    "NewCount": "{{.Count}} new",
     "ViewAll": "All notifications",
-    "Configure": "Settings"
+    "Configure": "Settings",
+    "ClearNew": "Clear new",
+    "MarkedRead": "Marked read: {{.Count}}",
+    "Undo": "Undo",
+    "EmptyNew": "No new notifications",
+    "EmptyNewHint": "The ones you have read are under “All”."
   },
   "NotificationSettings": {
+      "ChannelsIntro": "Channels the notifications are sent through, their connections and the delivery queue.",
+      "EventsInAutomations": "Which events notify whom is configured in Automations → Notifications",
       "Connection": {
         "Choose": "Choose a bot",
         "Title": "{{.Channel}} bot",
@@ -2065,5 +2250,111 @@
 		"SVGMalformed": "This file is not a valid SVG image.",
 		"SVGTooLarge": "This SVG is too large or too complex.",
 		"InvalidSlug": "The slug may contain only Latin letters, digits, '-' and '_' (at most 128)."
+	},
+	"RuntimeSettings": {
+		"Title": "Runtime settings",
+		"Screen": {
+			"Subtitle": "Operational switches and limits that take effect without a redeploy. Every change is recorded in the history.",
+			"Back": "Settings",
+			"Breadcrumb": "Breadcrumb",
+			"Search": {
+				"Placeholder": "Search by key, name or description",
+				"Label": "Search settings"
+			},
+			"Group": {
+				"All": "All groups",
+				"Label": "Setting groups"
+			},
+			"Filter": {
+				"Label": "Show settings",
+				"All": "All",
+				"Overridden": "Overridden only"
+			},
+			"Summary": "{shown} of {total} settings · {overridden} overridden",
+			"GroupCount": "{count} settings · {overridden} overridden",
+			"UnknownGroup": "Group “{group}” was not found. All settings are shown.",
+			"Source": {
+				"Default": "Default",
+				"Overridden": "Overridden"
+			},
+			"Changed": "Changed {when}",
+			"ChangedBy": "Changed {when} by {who}",
+			"DefaultValue": "Default: {value}",
+			"ReadOnly": "Read only",
+			"ReadOnlyHint": "You can view this setting but not change it.",
+			"EmptyString": "(empty)",
+			"Bool": {
+				"On": "On",
+				"Off": "Off"
+			},
+			"DurationHint": "Duration such as 500ms, 30s, 5m or 1h30m",
+			"DurationPlaceholder": "e.g. 30s",
+			"Validation": {
+				"Required": "Enter a value.",
+				"Integer": "Enter a whole number.",
+				"Range": "The number is too large.",
+				"Number": "Enter a number.",
+				"Duration": "Enter a duration such as 30s, 5m or 2h.",
+				"Option": "Choose one of the options.",
+				"Nul": "The value contains an invalid character.",
+				"Bool": "Choose on or off."
+			},
+			"Actions": {
+				"Save": "Save",
+				"Cancel": "Cancel",
+				"Reset": "Reset to default",
+				"ResetFor": "Reset to default: {label}",
+				"History": "History",
+				"HistoryFor": "History: {label}",
+				"Retry": "Retry",
+				"Close": "Close"
+			},
+			"Reason": {
+				"Title": "Confirm the change to {label}",
+				"Label": "Reason",
+				"LabelOptional": "Reason (optional)",
+				"Placeholder": "Why is this change needed?",
+				"Hint": "The reason is saved in the change history.",
+				"Required": "Enter a reason: this setting requires one for every change."
+			},
+			"Reset": {
+				"Title": "Reset {label} to default?"
+			},
+			"Toast": {
+				"Saved": "{label} saved",
+				"Reset": "{label} reset to default ({value})"
+			},
+			"Errors": {
+				"Load": "The settings could not be loaded.",
+				"Network": "No connection to the server. Try again.",
+				"Conflict": "Someone changed this setting meanwhile. The latest value is shown: review it and try again.",
+				"Forbidden": "You do not have permission to change this setting.",
+				"NotFound": "This setting no longer exists.",
+				"Invalid": "The value is not valid.",
+				"Save": "The change was not saved. Try again."
+			},
+			"Empty": {
+				"Title": "No runtime settings",
+				"Text": "There are no runtime settings you have access to."
+			},
+			"NoMatch": {
+				"Title": "Nothing matches",
+				"Text": "No settings match the search or the filter.",
+				"Clear": "Clear filters"
+			},
+			"History": {
+				"Title": "History · {label}",
+				"Current": "Current value",
+				"Count": "Changes: {count}",
+				"Empty": "No changes yet: the setting has always had its default value.",
+				"LoadFailed": "The history could not be loaded.",
+				"More": "Show earlier changes",
+				"ActionSet": "Changed",
+				"ActionReset": "Reset",
+				"System": "System",
+				"NoReason": "No reason given",
+				"To": "changed to"
+			}
+		}
 	}
 }

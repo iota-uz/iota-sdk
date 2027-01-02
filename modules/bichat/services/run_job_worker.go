@@ -14,9 +14,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/text/language"
 )
 
 const (
@@ -365,6 +367,10 @@ func (w *RunJobWorker) processMessage(ctx context.Context, msg redis.XMessage) e
 				execErr = fmt.Errorf("run job actor is blocked")
 			} else {
 				jobCtx = composables.WithUser(jobCtx, actor)
+				// Tools name columns and statuses in the reader's language.
+				if tag, err := language.Parse(string(actor.UILanguage())); err == nil {
+					jobCtx = intl.WithLocale(jobCtx, tag)
+				}
 			}
 		}
 	}

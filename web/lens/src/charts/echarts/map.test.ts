@@ -142,6 +142,31 @@ describe('choropleth chrome', () => {
     }
   }
 
+  it('keeps small polygons and multipart regions in tooltips without an inline label', () => {
+    const large = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]
+    const small = [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]
+    const input = mapInput()
+    input.map!.geoJSON.features = [
+      { type: 'Feature', properties: { code: 'north', name: 'North' }, geometry: { type: 'Polygon', coordinates: [large] } },
+      { type: 'Feature', properties: { code: 'city', name: 'City' }, geometry: { type: 'Polygon', coordinates: [small] } },
+      { type: 'Feature', properties: { code: 'islands', name: 'Islands' }, geometry: { type: 'MultiPolygon', coordinates: [[small], [small]] } },
+    ]
+    const option = buildMapOption(input, theme) as {
+      tooltip: { formatter: (params: unknown) => string }
+      series: Array<{
+        label: { formatter: (params: { name: string }) => string }
+        emphasis: { label: { formatter: (params: { name: string }) => string } }
+      }>
+    }
+    const [series] = option.series
+    expect(series!.label.formatter({ name: 'north' })).not.toBe('')
+    for (const [name, label] of [['city', 'City'], ['islands', 'Islands']] as const) {
+      expect(series!.label.formatter({ name })).toBe('')
+      expect(series!.emphasis.label.formatter({ name })).toBe('')
+      expect(option.tooltip.formatter({ name })).toContain(label)
+    }
+  })
+
   it('paints hover in the accent instead of ECharts’ amber default', () => {
     const option = buildMapOption(mapInput(), theme) as {
       series: Array<{ emphasis: { itemStyle: { areaColor?: string; borderColor?: string; borderWidth?: number } } }>

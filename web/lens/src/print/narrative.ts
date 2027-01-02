@@ -1,6 +1,7 @@
 import type { Frame, Panel } from '../contract'
 import { formatFieldValue } from '../runtime'
 import { indexOf, numeric, text } from './values'
+import { numberFormat } from '../runtime/intl'
 
 /**
  * A sentence the report can print under a figure, expressed as a translation
@@ -49,7 +50,7 @@ function readings(panel: Panel, frame: Frame, locale: string): Array<Reading> {
 }
 
 function percent(locale: string, ratio: number): string {
-  return new Intl.NumberFormat(locale, {
+  return numberFormat(locale, {
     style: 'percent',
     minimumFractionDigits: ratio >= 0.1 ? 0 : 1,
     maximumFractionDigits: 1,
