@@ -1461,9 +1461,10 @@
       "SearchComplete": "Поиск завершен"
     },
     "AI": {
-      "Button": "Искать с AI",
-      "Placeholder": "Спросите у ИИ...",
-      "EmptyHint": "Введите вопрос и нажмите Enter для поиска с ИИ",
+      "ModeLabel": "ИИ",
+      "Button": "Поиск с помощником",
+      "Placeholder": "Задайте вопрос...",
+      "EmptyHint": "Введите вопрос и нажмите Enter для поиска",
       "Searching": "Поиск",
       "Candidates": "Вероятные совпадения",
       "FollowUpPlaceholder": "Уточните поиск или дайте еще одну зацепку",
@@ -1473,15 +1474,15 @@
         "Checking": "Проверка базы данных...",
         "Building": "Формирование результатов..."
       },
-      "TabHint": "Tab для ИИ",
+      "TabHint": "Tab — перейти к помощнику",
       "FollowUpHint": "Задайте уточняющий вопрос...",
-      "EscHint": "Esc — выйти из ИИ",
+      "EscHint": "Esc — выйти из режима помощника",
       "Status": {
-        "Complete": "AI поиск завершен"
+        "Complete": "Поиск завершён"
       },
       "Error": {
-        "StartFailed": "Не удалось запустить AI-поиск",
-        "MessageFailed": "Не удалось отправить сообщение AI"
+        "StartFailed": "Не удалось начать поиск",
+        "MessageFailed": "Не удалось отправить сообщение"
       }
     },
     "MoreResults": {

@@ -1465,9 +1465,10 @@
       "SearchComplete": "搜索完成"
     },
     "AI": {
-      "Button": "使用 AI 搜索",
-      "Placeholder": "问 AI 任何问题...",
-      "EmptyHint": "输入问题并按 Enter 使用 AI 搜索",
+      "ModeLabel": "AI",
+      "Button": "使用助手搜索",
+      "Placeholder": "请输入问题...",
+      "EmptyHint": "输入问题并按 Enter 搜索",
       "Searching": "搜索中",
       "Candidates": "可能匹配",
       "FollowUpPlaceholder": "继续补充线索或提出后续问题",
@@ -1477,15 +1478,15 @@
         "Checking": "正在检查数据库...",
         "Building": "正在生成结果..."
       },
-      "TabHint": "Tab 使用 AI",
+      "TabHint": "Tab 切换到助手",
       "FollowUpHint": "追问...",
-      "EscHint": "Esc 退出 AI",
+      "EscHint": "Esc 退出助手模式",
       "Status": {
-        "Complete": "AI 搜索完成"
+        "Complete": "搜索完成"
       },
       "Error": {
-        "StartFailed": "无法启动 AI 搜索",
-        "MessageFailed": "无法发送 AI 消息"
+        "StartFailed": "无法启动搜索",
+        "MessageFailed": "无法发送消息"
       }
     },
     "MoreResults": {

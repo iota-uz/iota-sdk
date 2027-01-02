@@ -1461,9 +1461,10 @@
       "SearchComplete": "Қидирув якунланди"
     },
     "AI": {
-      "Button": "AI билан қидириш",
-      "Placeholder": "AI дан сўранг...",
-      "EmptyHint": "Савол ёзинг ва AI билан қидириш учун Enter босинг",
+      "ModeLabel": "AI",
+      "Button": "Ёрдамчи билан қидириш",
+      "Placeholder": "Савол беринг...",
+      "EmptyHint": "Савол ёзинг ва қидириш учун Enter босинг",
       "Searching": "Қидирилмоқда",
       "Candidates": "Эҳтимолий мосликлар",
       "FollowUpPlaceholder": "Қўшимча изоҳ ёки яна бир белги киритинг",
@@ -1473,15 +1474,15 @@
         "Checking": "Маълумотлар базаси текширилмоқда...",
         "Building": "Натижалар шакллантирилмоқда..."
       },
-      "TabHint": "Tab — AI қидирув",
+      "TabHint": "Tab — ёрдамчига ўтиш",
       "FollowUpHint": "Қўшимча савол беринг...",
-      "EscHint": "Esc — AI дан чиқиш",
+      "EscHint": "Esc — ёрдамчи режимидан чиқиш",
       "Status": {
-        "Complete": "AI қидируви якунланди"
+        "Complete": "Қидирув якунланди"
       },
       "Error": {
-        "StartFailed": "AI қидирувни ишга тушириб бўлмади",
-        "MessageFailed": "AI га хабар юбориб бўлмади"
+        "StartFailed": "Қидирувни бошлаб бўлмади",
+        "MessageFailed": "Хабарни юбориб бўлмади"
       }
     },
     "MoreResults": {

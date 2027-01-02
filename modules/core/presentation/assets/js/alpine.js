@@ -871,7 +871,7 @@ let spotlight = () => ({
       console.error('spotlight ai search failed', error);
       this.aiLoading = false;
       this.stopVerbRotation();
-      this.aiError = this.localizedText('aiStartFailed', 'Could not start AI search');
+      this.aiError = this.localizedText('aiStartFailed', 'Could not start search');
     }
   },
 
@@ -1026,7 +1026,7 @@ let spotlight = () => ({
       console.error('spotlight ai message failed', error);
       this.aiLoading = false;
       this.stopVerbRotation();
-      this.aiError = this.localizedText('aiMessageFailed', 'Could not send AI message');
+      this.aiError = this.localizedText('aiMessageFailed', 'Could not send message');
     }
   },
 

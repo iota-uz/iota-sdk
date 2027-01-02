@@ -1461,9 +1461,10 @@
       "SearchComplete": "Search complete"
     },
     "AI": {
-      "Button": "Search with AI",
-      "Placeholder": "Ask AI anything...",
-      "EmptyHint": "Type a question and press Enter to search with AI",
+      "ModeLabel": "AI",
+      "Button": "Search with the assistant",
+      "Placeholder": "Ask a question...",
+      "EmptyHint": "Type a question and press Enter to search",
       "Searching": "Searching",
       "Candidates": "Likely matches",
       "FollowUpPlaceholder": "Ask a follow-up or give another clue",
@@ -1473,15 +1474,15 @@
         "Checking": "Checking database...",
         "Building": "Building results..."
       },
-      "TabHint": "Tab for AI",
+      "TabHint": "Tab for assistant",
       "FollowUpHint": "Ask a follow-up...",
-      "EscHint": "Esc to exit AI",
+      "EscHint": "Esc to exit assistant mode",
       "Status": {
-        "Complete": "AI search complete"
+        "Complete": "Search complete"
       },
       "Error": {
-        "StartFailed": "Could not start AI search",
-        "MessageFailed": "Could not send AI message"
+        "StartFailed": "Could not start search",
+        "MessageFailed": "Could not send message"
       }
     },
     "MoreResults": {
