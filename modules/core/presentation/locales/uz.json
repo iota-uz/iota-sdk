@@ -1060,6 +1060,14 @@
         "Label": "Mijozlarni boshqarish",
         "_Description": "Mijozlarni to'liq boshqarish"
       },
+      "MessageTemplateView": {
+        "Label": "Xabar shablonlarini ko'rish",
+        "_Description": "Xabar shablonlarini faqat ko'rish"
+      },
+      "MessageTemplateManage": {
+        "Label": "Xabar shablonlarini boshqarish",
+        "_Description": "Xabar shablonlarini to'liq boshqarish"
+      },
       "PayoutView": {
         "Label": "To'lovlarni ko'rish",
         "_Description": "To'lov ma'lumotlarini ko'rish"

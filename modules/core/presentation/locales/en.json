@@ -1060,6 +1060,14 @@
         "Label": "Manage Clients",
         "_Description": "Full client management capabilities"
       },
+      "MessageTemplateView": {
+        "Label": "View Message Templates",
+        "_Description": "View message templates only"
+      },
+      "MessageTemplateManage": {
+        "Label": "Manage Message Templates",
+        "_Description": "Full message template management capabilities"
+      },
       "PayoutView": {
         "Label": "View Payouts",
         "_Description": "View payout information"

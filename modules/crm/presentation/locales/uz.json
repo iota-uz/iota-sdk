@@ -5,7 +5,8 @@
     "Chats": "Chatlar"
   },
   "Resources": {
-    "client": "Mijozlar"
+    "client": "Mijozlar",
+    "message_template": "Xabar shablonlari"
   },
   "Permissions": {
     "Client": {
@@ -13,6 +14,12 @@
       "Read": "Mijozni ko'rish",
       "Update": "Mijozni tahrirlash",
       "Delete": "Mijozni o'chirish"
+    },
+    "MessageTemplate": {
+      "Create": "Xabar shablonini yaratish",
+      "Read": "Xabar shablonini ko'rish",
+      "Update": "Xabar shablonini tahrirlash",
+      "Delete": "Xabar shablonini o'chirish"
     }
   },
   "Clients": {

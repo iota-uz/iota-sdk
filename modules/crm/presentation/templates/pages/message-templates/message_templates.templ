@@ -8,6 +8,7 @@ import (
 	"github.com/iota-uz/iota-sdk/components/filters"
 	sdkhelp "github.com/iota-uz/iota-sdk/components/help"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
+	"github.com/iota-uz/iota-sdk/modules/crm/permissions"
 	"github.com/iota-uz/iota-sdk/modules/crm/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
@@ -78,12 +79,14 @@ templ TemplatesContent(props *IndexPageProps) {
 						Key:   "Template",
 					},
 				})
-				@button.Primary(button.Props{
-					Size: button.SizeNormal,
-					Href: props.NewURL,
-					Icon: icons.PlusCircle(icons.Props{Size: "18"}),
-				}) {
-					{ pageCtx.T("MessageTemplates.List.New") }
+				if composables.CanUser(ctx, permissions.MessageTemplateCreate) == nil {
+					@button.Primary(button.Props{
+						Size: button.SizeNormal,
+						Href: props.NewURL,
+						Icon: icons.PlusCircle(icons.Props{Size: "18"}),
+					}) {
+						{ pageCtx.T("MessageTemplates.List.New") }
+					}
 				}
 			</form>
 			@TemplatesTable(props)
