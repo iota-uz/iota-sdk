@@ -20,6 +20,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/clientip"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/headers"
+	"github.com/iota-uz/iota-sdk/pkg/constants"
 )
 
 // RateLimitConfig holds configuration for rate limiting
@@ -106,8 +107,15 @@ func NewRedisStore(redisURL string) (limiter.Store, error) {
 		return nil, fmt.Errorf("redis URL cannot be empty")
 	}
 
+	// Every limited request waits for this answer, so an unreachable Redis must
+	// fail fast and leave the count to RateLimit's fallback.
 	client := redisClient.NewClient(&redisClient.Options{
-		Addr: redisURL,
+		Addr:         redisURL,
+		DialTimeout:  time.Second,
+		ReadTimeout:  500 * time.Millisecond,
+		WriteTimeout: 500 * time.Millisecond,
+		PoolTimeout:  time.Second,
+		MaxRetries:   1,
 	})
 
 	return redis.NewStoreWithOptions(client, limiter.StoreOptions{
@@ -115,29 +123,62 @@ func NewRedisStore(redisURL string) (limiter.Store, error) {
 	})
 }
 
-// storeOutageLogInterval keeps an outage from writing a log line per request.
-const storeOutageLogInterval = time.Minute
+const (
+	// storeOutageLogInterval keeps an outage from writing a log line per request.
+	storeOutageLogInterval = time.Minute
+	// storeRetryInterval is how long a failed store is left alone, so that only
+	// one request per interval waits for its timeouts.
+	storeRetryInterval = 5 * time.Second
+)
 
-// storeOutage counts requests in memory while the configured store fails.
-type storeOutage struct {
+// sharedLimiter counts requests in the configured store, and in the memory of
+// this process while that store fails.
+type sharedLimiter struct {
+	shared   *limiter.Limiter
 	local    *limiter.Limiter
+	retry    time.Duration
+	retryAt  atomic.Int64 // unix nanoseconds; zero while the store answers
 	reported atomic.Int64 // unix nanoseconds of the last log line
 }
 
-func (o *storeOutage) report(err error) {
-	if errors.Is(err, context.Canceled) {
-		return // the client went away, the store did not fail
+func (l *sharedLimiter) Get(ctx context.Context, key string) (limiter.Context, error) {
+	retryAt, now := l.retryAt.Load(), time.Now()
+	// The first request after the interval tries the store for all others.
+	if retryAt == 0 || now.UnixNano() >= retryAt && l.retryAt.CompareAndSwap(retryAt, now.Add(l.retry).UnixNano()) {
+		quota, err := l.shared.Get(ctx, key)
+		if err == nil {
+			if retryAt != 0 {
+				l.retryAt.Store(0)
+			}
+			return quota, nil
+		}
+		if !errors.Is(err, context.Canceled) { // the client went away, the store did not fail
+			l.retryAt.Store(time.Now().Add(l.retry).UnixNano())
+			l.report(ctx, err)
+		}
 	}
-	now, last := time.Now().UnixNano(), o.reported.Load()
-	if now-last < int64(storeOutageLogInterval) || !o.reported.CompareAndSwap(last, now) {
+	return l.local.Get(ctx, key)
+}
+
+func (l *sharedLimiter) report(ctx context.Context, err error) {
+	now, last := time.Now().UnixNano(), l.reported.Load()
+	if now-last < int64(storeOutageLogInterval) || !l.reported.CompareAndSwap(last, now) {
 		return
 	}
-	logrus.WithError(err).Warn("rate limit store unavailable: this process counts requests in its own memory")
+	logger, ok := ctx.Value(constants.LoggerKey).(*logrus.Entry)
+	if !ok { // the limiter may be mounted outside of WithLogger
+		logger = logrus.NewEntry(logrus.StandardLogger())
+	}
+	logger.WithError(err).Warn("rate limit store unavailable: this process counts requests in its own memory")
 }
 
 // RateLimit creates a rate limiting middleware with custom configuration. While
-// the store fails, each process applies the same limits on its own.
+// a configured store fails, each process applies the same limits on its own.
 func RateLimit(config RateLimitConfig) mux.MiddlewareFunc {
+	return rateLimit(config, storeRetryInterval)
+}
+
+func rateLimit(config RateLimitConfig, storeRetry time.Duration) mux.MiddlewareFunc {
 	// Set defaults
 	if config.BurstSize == 0 {
 		config.BurstSize = config.RequestsPerPeriod
@@ -147,9 +188,6 @@ func RateLimit(config RateLimitConfig) mux.MiddlewareFunc {
 	}
 	if config.KeyFunc == nil {
 		config.KeyFunc = requestIPKey()
-	}
-	if config.Store == nil {
-		config.Store = NewMemoryStore()
 	}
 	if config.OnLimitReached == nil {
 		config.OnLimitReached = DefaultOnLimitReached
@@ -161,22 +199,19 @@ func RateLimit(config RateLimitConfig) mux.MiddlewareFunc {
 		Limit:  int64(config.RequestsPerPeriod),
 	}
 
-	instance := limiter.New(config.Store, rate)
-	outage := &storeOutage{local: limiter.New(NewMemoryStore(), rate)}
+	local := limiter.New(NewMemoryStore(), rate)
+	count := local.Get
+	if config.Store != nil {
+		count = (&sharedLimiter{shared: limiter.New(config.Store, rate), local: local, retry: storeRetry}).Get
+	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Get the rate limit context
-			key := config.KeyFunc(r)
-			quota, err := instance.Get(r.Context(), key)
+			quota, err := count(r.Context(), config.KeyFunc(r))
 			if err != nil {
-				// The store is unavailable: this process counts on its own, so the
-				// limit still holds and nobody is locked out by the outage.
-				outage.report(err)
-				if quota, err = outage.local.Get(r.Context(), key); err != nil {
-					next.ServeHTTP(w, r)
-					return
-				}
+				next.ServeHTTP(w, r)
+				return
 			}
 
 			// Set rate limit headers
