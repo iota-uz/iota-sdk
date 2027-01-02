@@ -37,6 +37,7 @@ func writeProxyModule(t *testing.T, proxy, path, version string, files map[strin
 func TestFinalize_MovesCompanionModulesAndCompletesGoSum(t *testing.T) {
 	const companion = GoModulePath + "/mcpgateway"
 	proxy := t.TempDir()
+	t.Setenv("GOENV", "off")
 	t.Setenv("GOPROXY", "file://"+filepath.ToSlash(proxy))
 	t.Setenv("GOSUMDB", "off")
 	t.Setenv("GONOSUMDB", "")
