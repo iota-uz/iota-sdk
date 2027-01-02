@@ -268,8 +268,9 @@ Configure during registration via **`core.ModuleOptions`** (passed to `core.NewC
 - **Permission Schema** - Define available permissions (e.g. for Roles UI).
 - **LoginControllerOptions** - Customize middleware or access checks for login routes (e.g. custom "login gate").
 - **DashboardLinkPermissions** - Permissions required to see the Dashboard link in the sidebar; if empty, default visibility applies.
-- **SettingsLinkPermissions** - Permissions required to see the Settings link in the sidebar.
-- **UploadsAuthorizer** / **DefaultTenantID** - For upload API when using API-based uploads.
+- **SettingsLinkPermissions** - Permissions required to see the Settings link in the sidebar and to open or save `/settings/logo`. Set them: if empty, every signed-in user can change the logo and contacts of the tenant.
+- **UploadsAuthorizer** - Decides who may upload through `POST /uploads` and `POST /api/uploads`. Without it every signed-in user may use the form.
+- **DefaultTenantID** - Tenant of anonymous uploads to `POST /api/uploads`.
 
 The sidebar shows navigation items only to users who have at least one role; users with no roles see no sidebar nav items. The Settings link defaults to `/settings/logo`.
 
