@@ -526,7 +526,10 @@
     "Rejected": "So'rov rad etildi",
     "RejectedHint": "Ruxsat berilmadi.",
     "Failed": "So'rovni yuborib bo'lmadi",
-    "FailedHint": "Ulanishni tekshirib, qayta urinib ko'ring."
+    "FailedHint": "Ulanishni tekshirib, qayta urinib ko'ring.",
+    "Reason": "Bu kirish sizga nima uchun kerak?",
+    "ReasonPlaceholder": "Masalan: KASKO da'volarini yuritaman, to'lovni ochishim kerak",
+    "ReasonMissing": "Bu kirish nima uchun kerakligini yozing."
   },
   "ErrorPages": {
     "NotFound": {
@@ -548,7 +551,8 @@
       "FragmentHeading": "Bu bo'limga ruxsatingiz yo'q",
       "Reason": "Hisobingizda buning uchun zarur huquq yo'q.",
       "RequestHint": "So'rov bu huquqni bera oladigan xodimlarga yuboriladi.",
-      "NoRequestHint": "Agar ruxsat ishingiz uchun kerak bo'lsa, administratorga murojaat qiling."
+      "NoRequestHint": "Agar ruxsat ishingiz uchun kerak bo'lsa, administratorga murojaat qiling.",
+      "Permission": "Huquq"
     }
   },
   "Errors": {
@@ -1987,19 +1991,20 @@
   "Notifications": {
     "Title": "Bildirishnomalar",
     "All": "Barchasi",
-    "Unread": "O‘qilmagan",
-    "MarkAllRead": "Barchasini o‘qilgan deb belgilash",
-    "MarkRead": "O‘qilgan deb belgilash",
+    "Unread": "Yangi",
     "Empty": "Bildirishnomalar yo‘q",
-    "Open": "Ochish",
     "Pagination": "Sahifalar",
     "Previous": "Oldingi",
     "Next": "Keyingi",
     "Intro": "Tizim sizga xabar bergan hamma narsa.",
     "EmptyHint": "Biror narsa yuz bersa, uni shu yerda ko‘rasiz.",
-    "NewCount": "{{.Count}} ta yangi",
     "ViewAll": "Barcha bildirishnomalar",
-    "Configure": "Sozlash"
+    "Configure": "Sozlash",
+    "ClearNew": "Yangilarni tozalash",
+    "MarkedRead": "O‘qilgan deb belgilandi: {{.Count}}",
+    "Undo": "Bekor qilish",
+    "EmptyNew": "Yangi bildirishnomalar yo‘q",
+    "EmptyNewHint": "O‘qilganlari «Barchasi» bo‘limida qoldi."
   },
   "NotificationSettings": {
       "ChannelsIntro": "Bildirishnomalar yuboriladigan kanallar, ularning ulanishlari va yetkazish navbati.",

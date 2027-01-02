@@ -36,3 +36,21 @@ templ inlineSubmit(props ControlProps) {
 		<div class="btn-loading-indicator"></div>
 	</button>
 }
+
+// inlineLink opens the request page, where the user says why they need the
+// access; it replaces inlineSubmit when the host asks for a reason.
+templ inlineLink(props ControlProps) {
+	<a
+		href={ templ.SafeURL(props.Target.PageURLReturning(props.Next)) }
+		hx-boost="false"
+		class="btn btn-primary-outline btn-xs shrink-0 gap-2"
+		data-access-request-open
+	>
+		@icons.PaperPlaneTilt(icons.Props{Size: "16", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		if props.State.Status == pkgaccess.StatusRejected {
+			{ Text(ctx, "AccessRequest.RequestAgain") }
+		} else {
+			{ Text(ctx, "AccessRequest.Request") }
+		}
+	</a>
+}

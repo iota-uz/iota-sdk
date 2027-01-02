@@ -37,6 +37,11 @@ const (
 	// form was rendered for; a submission made against another state (an old
 	// form after a decision) is not sent to the host.
 	FieldSeen = "seen"
+	// FieldReason is the form field carrying why the user needs the access; it
+	// is asked for only when the host implements ReasonRequester.
+	FieldReason = "reason"
+	// MaxReasonLength bounds the reason in characters.
+	MaxReasonLength = 1000
 	// ChangedEvent is the HX-Trigger event a request control emits after a
 	// submission; its detail carries the Key of the Target.
 	ChangedEvent = "iota:access-request-changed"
@@ -231,6 +236,27 @@ type BatchHandler interface {
 // can still pass.
 type SeenRequester interface {
 	RequestSeen(ctx context.Context, target Target, seen string) (State, error)
+}
+
+// ReasonRequester is an optional Handler extension for a host that wants to
+// know why the user needs the access. With it the SDK asks for a reason: the
+// request page shows a required field, every other locked control leads to that
+// page instead of sending a request at once, and a submission without a reason
+// never reaches the host. RequestWithReason replaces RequestSeen and Request;
+// it checks seen the way RequestSeen does. reason is trimmed, not empty and at
+// most MaxReasonLength characters.
+type ReasonRequester interface {
+	RequestWithReason(ctx context.Context, target Target, seen, reason string) (State, error)
+}
+
+// AsksReason reports whether the host of ctx wants a reason with a request.
+func AsksReason(ctx context.Context) bool {
+	handler, ok := HandlerFrom(ctx)
+	if !ok {
+		return false
+	}
+	_, ok = handler.(ReasonRequester)
+	return ok
 }
 
 var errBatchLength = errors.New("accessrequest: BatchHandler returned a different number of states")

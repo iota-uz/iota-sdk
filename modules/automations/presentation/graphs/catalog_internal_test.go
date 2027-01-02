@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/text/language"
 
+	"github.com/iota-uz/iota-sdk/modules/core/notifications"
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/sms"
@@ -212,4 +213,20 @@ func TestEditorCatalogLocalizesNodeTitlesAndPreservesOutcomeCodes(t *testing.T) 
 			}, out.OutcomeLabels)
 		})
 	}
+}
+
+// The dialog starts a new graph from the current rule, so the params carry
+// identifiers where the shown rule carries names.
+func TestLegacyParamsKeepEveryRecipientAndChannel(t *testing.T) {
+	group := uuid.New()
+	rule := notifications.Rule{Enabled: true, UserIDs: []uint{7}, GroupIDs: []uuid.UUID{group}, RoleIDs: []uint{3}, RecipientKeys: []string{"approvers"}}
+	got := legacyParams(rule, []string{"in_app", "email"})
+	assert.Equal(t, DeliverParams{Users: []int64{7}, Groups: []string{group.String()}, Roles: []int64{3}, RecipientKeys: []string{"approvers"}, Channels: []string{"in_app", "email"}}, got)
+
+	back, err := deliverParams(got)
+	require.NoError(t, err)
+	assert.Equal(t, rule.UserIDs, back.UserIDs)
+	assert.Equal(t, rule.GroupIDs, back.GroupIDs)
+	assert.Equal(t, rule.RoleIDs, back.RoleIDs)
+	assert.Equal(t, rule.RecipientKeys, back.RecipientKeys)
 }

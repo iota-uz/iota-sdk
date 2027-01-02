@@ -17,6 +17,7 @@ const SIGNED = 'kasko.policy.signed.v1'
 const PAID = 'kasko.policy.paid.v1'
 const CLAIM = 'kasko.claim.opened.v1'
 const ASSIGNED = 'crm.client.assigned.v1'
+const ACCESS = 'access.request.submitted.v1'
 const WON = 'crm.deal.won.v1'
 const buyer = { key: 'buyer', name: 'Buyer' }
 const operator = { key: 'operator', name: 'Operator on duty' }
@@ -101,10 +102,15 @@ export function seedNotifications(can: Result['can'], empty: boolean): Result {
       { key: PAID, module: 'KASKO', title: 'KASKO policy paid', description: 'The first payment of a policy arrived.', native: true, graphs: [kasko], recipient_keys: [operator] },
       { key: CLAIM, module: 'KASKO', title: 'KASKO claim opened', description: 'A client reported an insured event.', native: true, graphs: [], recipient_keys: [buyer, operator] },
       { key: ASSIGNED, module: 'CRM', title: 'Client assigned to a manager', description: '', native: true, graphs: [], recipient_keys: [{ key: 'assignee', name: 'Assigned manager' }] },
+      {
+        key: ACCESS, module: 'Users', title: 'Access requested', description: 'An employee asked for a permission.', native: true, graphs: [],
+        recipient_keys: [{ key: 'approvers', name: 'Approvers of the request' }],
+        legacy: { enabled: true, users: [], groups: [], roles: [], recipient_keys: ['Approvers of the request'], channels: ['in_app', 'email'], params: { users: [], groups: [], roles: [], recipient_keys: ['approvers'], channels: ['in_app', 'email'], level: '' } },
+      },
       { key: WON, module: 'CRM', title: 'Deal won', description: 'A deal moved to «Won».', native: true, graphs: [{ id: CRM_GRAPH, name: 'Notifications: CRM', enabled: false, delivers: true }], recipient_keys: [] },
       {
         key: 'core.password.reset', module: 'Users', title: 'Password reset requested', description: '', native: false, graphs: [], recipient_keys: [],
-        legacy: { enabled: true, users: ['Dilnoza Karimova'], groups: ['Support'], roles: [], recipient_keys: [], channels: ['in_app', 'email'] },
+        legacy: { enabled: true, users: ['Dilnoza Karimova'], groups: ['Support'], roles: [], recipient_keys: [], channels: ['in_app', 'email'], params: { users: [], groups: [], roles: [], recipient_keys: [], channels: ['in_app', 'email'], level: '' } },
       },
     ],
     graphs: [

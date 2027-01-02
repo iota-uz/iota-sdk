@@ -23,6 +23,7 @@ templ ForbiddenBody() {
 		Attrs:        templ.Attributes{"data-access-denied": "page"},
 	}) {
 		<div class="flex w-full flex-col items-center gap-4">
+			@forbiddenPermission(model)
 			@actions() {
 				@backButton(accessrequest.Text(ctx, "ErrorPages.Forbidden.GoBack"))
 				@forbiddenRequest(model)
@@ -65,6 +66,7 @@ templ ForbiddenFragment() {
 				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Reason") }
 			</p>
 		</div>
+		@forbiddenPermission(model)
 		if model.Visible() {
 			@actions() {
 				@forbiddenRequest(model)
@@ -72,6 +74,17 @@ templ ForbiddenFragment() {
 		}
 		@forbiddenNextStep(model)
 	</div>
+}
+
+// forbiddenPermission names the permission the screen was denied for.
+templ forbiddenPermission(model forbiddenModel) {
+	if model.HasTarget {
+		if name := accessrequest.PermissionName(ctx, model.Target); name != "" {
+			<p class="max-w-md text-balance text-sm leading-6 text-100" data-access-denied-permission>
+				{ accessrequest.Text(ctx, "ErrorPages.Forbidden.Permission") }: <span class="font-medium">{ name }</span>
+			</p>
+		}
+	}
 }
 
 templ forbiddenRequest(model forbiddenModel) {

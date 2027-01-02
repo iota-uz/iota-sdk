@@ -195,6 +195,7 @@ func (c *Controller) notifications(ctx context.Context, _ NotificationsRequest) 
 			for _, ch := range e.Legacy.Channels {
 				l.Channels = append(l.Channels, string(ch))
 			}
+			l.Params = legacyParams(e.Legacy.Rule, l.Channels)
 			ev.Legacy = &l
 		}
 		out.Events = append(out.Events, ev)
@@ -281,6 +282,21 @@ func (c *Controller) notificationsCreate(ctx context.Context, req NotificationsC
 		out.EnableFailed = true
 	}
 	return out, nil
+}
+
+// legacyParams is the rule as the params of a delivery node.
+func legacyParams(rule notifications.Rule, channels []string) DeliverParams {
+	p := DeliverParams{Users: []int64{}, Groups: []string{}, Roles: []int64{}, RecipientKeys: append([]string{}, rule.RecipientKeys...), Channels: channels}
+	for _, id := range rule.UserIDs {
+		p.Users = append(p.Users, int64(id))
+	}
+	for _, id := range rule.GroupIDs {
+		p.Groups = append(p.Groups, id.String())
+	}
+	for _, id := range rule.RoleIDs {
+		p.Roles = append(p.Roles, int64(id))
+	}
+	return p
 }
 
 func deliverParams(in DeliverParams) (notify.DeliverRuleParams, error) {

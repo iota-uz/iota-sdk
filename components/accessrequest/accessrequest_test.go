@@ -361,3 +361,23 @@ func TestActionAnyChoiceAfterAFailureMatchesLaterChoices(t *testing.T) {
 	assert.Equal(t, sign, again)
 	assert.Equal(t, calls, handler.StateCalls(), "the host is not asked again in the same request")
 }
+
+// A host that asks for a reason gets it on the request page only: the control
+// of a locked action leads there instead of sending a request at once.
+func TestActionLeadsToTheRequestPageWhenTheHostAsksForAReason(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.NewWithReason()
+	handler.Allow(createTarget)
+	ctx := pkgaccess.WithHandler(testContext(t, "en"), handler)
+	html := render(t, ctx, action(false), protected)
+	assertNoLeak(t, html)
+	assert.Contains(t, html, `href="/access-requests?action=Doc.Create"`)
+	assert.NotContains(t, html, "hx-post")
+
+	page := render(t, ctx, accessrequest.Control(accessrequest.ControlProps{
+		Target: createTarget, State: pkgaccess.State{Requestable: true}, Variant: accessrequest.VariantPage,
+	}), nil)
+	assert.Contains(t, page, `name="reason" form="access-request-Doc.Create"`)
+	assert.Contains(t, page, `<form id="access-request-Doc.Create"`)
+	assert.Contains(t, page, "required")
+}
