@@ -7,6 +7,7 @@ import (
 	"github.com/iota-uz/iota-sdk/components/base/dialog"
 	"github.com/iota-uz/iota-sdk/components/base/input"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
+	"github.com/iota-uz/iota-sdk/modules/crm/permissions"
 	"github.com/iota-uz/iota-sdk/modules/crm/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
@@ -39,47 +40,51 @@ templ EditForm(props *EditPageProps) {
 			x-data
 			class="h-16 md:h-20 shadow-t-lg border-t w-full flex items-center justify-end px-4 md:px-8 bg-surface-300 border-t-primary mt-auto gap-4"
 		>
-			<form
-				id="delete-form"
-				hx-delete={ props.DeleteURL }
-				hx-trigger="submit"
-				hx-target="closest .content"
-				hx-swap="innerHTML"
-				hx-indicator="#delete-template-btn"
-				hx-disabled-elt="find button"
-			>
-				@button.Danger(button.Props{
-					Size: button.SizeMD,
-					Attrs: templ.Attributes{
-						"name":   "_action",
-						"value":  "delete",
-						"type":   "button",
-						"@click": "$dispatch('open-delete-template-confirmation')",
-						"id":     "delete-template-btn",
-					},
-				}) {
-					{ pageCtx.T("Delete") }
-				}
-			</form>
-			<form
-				id="save-form"
-				method="post"
-				hx-post={ props.SaveURL }
-				hx-indicator="#save-btn"
-				hx-target="#edit-content"
-				hx-swap="outerHTML"
-			>
-				@button.Primary(button.Props{
-					Size: button.SizeMD,
-					Attrs: templ.Attributes{
-						"name":  "_action",
-						"value": "save",
-						"id":    "save-btn",
-					},
-				}) {
-					{ pageCtx.T("Save") }
-				}
-			</form>
+			if composables.CanUser(ctx, permissions.MessageTemplateDelete) == nil {
+				<form
+					id="delete-form"
+					hx-delete={ props.DeleteURL }
+					hx-trigger="submit"
+					hx-target="closest .content"
+					hx-swap="innerHTML"
+					hx-indicator="#delete-template-btn"
+					hx-disabled-elt="find button"
+				>
+					@button.Danger(button.Props{
+						Size: button.SizeMD,
+						Attrs: templ.Attributes{
+							"name":   "_action",
+							"value":  "delete",
+							"type":   "button",
+							"@click": "$dispatch('open-delete-template-confirmation')",
+							"id":     "delete-template-btn",
+						},
+					}) {
+						{ pageCtx.T("Delete") }
+					}
+				</form>
+			}
+			if composables.CanUser(ctx, permissions.MessageTemplateUpdate) == nil {
+				<form
+					id="save-form"
+					method="post"
+					hx-post={ props.SaveURL }
+					hx-indicator="#save-btn"
+					hx-target="#edit-content"
+					hx-swap="outerHTML"
+				>
+					@button.Primary(button.Props{
+						Size: button.SizeMD,
+						Attrs: templ.Attributes{
+							"name":  "_action",
+							"value": "save",
+							"id":    "save-btn",
+						},
+					}) {
+						{ pageCtx.T("Save") }
+					}
+				</form>
+			}
 		</div>
 	</div>
 }
