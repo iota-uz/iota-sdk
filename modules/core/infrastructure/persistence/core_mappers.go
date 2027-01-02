@@ -4,6 +4,7 @@ package persistence
 import (
 	"database/sql"
 	"encoding/json"
+	"path/filepath"
 	"time"
 
 	"github.com/gabriel-vasile/mimetype"
@@ -289,6 +290,11 @@ func ToDomainUpload(dbUpload *models.Upload) (upload.Upload, error) {
 		return nil, err
 	}
 
+	var opts []upload.Option
+	if dbUpload.Path != "" && !upload.IsS3Path(dbUpload.Path) {
+		// A new slug renames the file in the directory it is stored in.
+		opts = append(opts, upload.WithUploadsPath(filepath.Dir(dbUpload.Path)))
+	}
 	up := upload.NewWithID(
 		dbUpload.ID,
 		tenantID,
@@ -301,6 +307,7 @@ func ToDomainUpload(dbUpload *models.Upload) (upload.Upload, error) {
 		upload.UploadType(dbUpload.Type),
 		dbUpload.CreatedAt,
 		dbUpload.UpdatedAt,
+		opts...,
 	)
 
 	if dbUpload.GeoPoint != nil {

@@ -30,6 +30,13 @@ func WithUploadsPath(path string) Option {
 	}
 }
 
+// WithTenantID sets the tenant of a new upload.
+func WithTenantID(tenantID uuid.UUID) Option {
+	return func(u *upload) {
+		u.tenantID = tenantID
+	}
+}
+
 // WithDomain sets the HTTP domain used for URL generation. Without it URL
 // returns a host-relative path, which resolves against whichever origin
 // serves the page.
@@ -234,12 +241,12 @@ func (u *upload) SetName(name string) {
 
 func (u *upload) SetSlug(slug string) {
 	u.slug = slug
-	ext := filepath.Ext(u.name)
+	fileName := StoredFileName(u.tenantID, u.slug, filepath.Ext(u.name))
 	if bucket, key, err := ParseS3Path(u.path); err == nil {
-		u.path = S3Path(bucket, path.Join(path.Dir(key), u.slug+ext))
+		u.path = S3Path(bucket, path.Join(path.Dir(key), fileName))
 		return
 	}
-	u.path = filepath.Join(u.uploadsPath, u.slug+ext)
+	u.path = filepath.Join(u.uploadsPath, fileName)
 }
 
 func (u *upload) SetSize(size Size) {

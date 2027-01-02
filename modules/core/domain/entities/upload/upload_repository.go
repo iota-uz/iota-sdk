@@ -31,6 +31,14 @@ type FindParams struct {
 	Mimetype *mimetype.MIME
 }
 
+// PathUsageRepository reports whether an upload of any tenant, other than the
+// excepted ones, is stored under one of the paths. The upload service asks it
+// before it writes, renames or removes a stored file. Without it the service
+// keeps the old file and writes to a path of the tenant instead.
+type PathUsageRepository interface {
+	PathInUse(ctx context.Context, paths []string, except ...uint) (bool, error)
+}
+
 type Repository interface {
 	Count(ctx context.Context) (int64, error)
 	GetAll(ctx context.Context) ([]Upload, error)
