@@ -299,6 +299,67 @@ func TestInfrastructureErrorIsRetriedWithoutCountingAttempts(t *testing.T) {
 	require.Len(t, e.effects(c.id), 1)
 }
 
+func TestOutageWithABacklogEndsThePass(t *testing.T) {
+	e := newGoEnv(t)
+	const backlog = 6
+	for i := range backlog {
+		e.publish(e.tenant, goEventA, fmt.Sprintf("e%d", i), 0)
+	}
+	c := newGoConsumer("acme.go.backlog", goEventA.ID())
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	tries := 0
+	c.fail = func(context.Context, events.Envelope, int) error {
+		tries++
+		if tries > 10*backlog {
+			cancel() // the pass would never end
+		}
+		time.Sleep(2 * time.Millisecond) // longer than the backoff: the first event is due again
+		return &host.InfraError{Err: errors.New("broker is down")}
+	}
+	d, err := events.NewDispatcher(events.Config{
+		DB: e.db, Consumers: events.StaticConsumers(c), Subjects: e.subjects,
+		BatchSize: 2, BackoffBase: time.Millisecond, BackoffMax: time.Millisecond,
+	})
+	require.NoError(t, err)
+	_, err = d.RunOnce(ctx)
+	require.NoError(t, err)
+	require.Equal(t, backlog, tries, "each event is tried once in a pass")
+
+	c.fail = nil
+	n, err := d.RunOnce(ctx)
+	require.NoError(t, err)
+	require.Equal(t, backlog, n, "the next pass starts from the first event again")
+}
+
+// A failure of the handler itself is counted and bounded, so a long backlog
+// does not postpone its retry to the next pass.
+func TestHandlerFailureIsRetriedBeforeTheBacklogEnds(t *testing.T) {
+	e := newGoEnv(t)
+	const backlog = 6
+	for i := range backlog {
+		e.publish(e.tenant, goEventA, fmt.Sprintf("e%d", i), 0)
+	}
+	c := newGoConsumer("acme.go.hiccup", goEventA.ID())
+	tries := 0
+	c.fail = func(context.Context, events.Envelope, int) error {
+		tries++
+		if tries == 1 {
+			return errors.New("one-off failure")
+		}
+		time.Sleep(2 * time.Millisecond) // longer than the backoff
+		return nil
+	}
+	d, err := events.NewDispatcher(events.Config{
+		DB: e.db, Consumers: events.StaticConsumers(c), Subjects: e.subjects,
+		BatchSize: 2, BackoffBase: time.Millisecond, BackoffMax: time.Millisecond,
+	})
+	require.NoError(t, err)
+	n, err := d.RunOnce(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, backlog, n)
+}
+
 func TestEventKeysAreReadEveryPassAndTheWatermarkHolds(t *testing.T) {
 	e := newGoEnv(t)
 	e.publish(e.tenant, goEventA, "a-old", 0)

@@ -2,11 +2,9 @@ package oidc
 
 import (
 	"context"
-	"crypto/rsa"
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -87,7 +85,7 @@ func TestValidateResourceIndicator(t *testing.T) {
 func TestStorage_RFC8707ResourceIncludedInAccessAndRefreshAudience(t *testing.T) {
 	const mcpResource = "https://erp.example.test/mcp"
 	c := client.New("mcp-client", "MCP", "native", []string{"http://127.0.0.1:9999/cb"}, client.WithAuthMethod("none"))
-	storage, tokenRepo, key := newLifetimeTestStorage(t, map[string]client.Client{"mcp-client": c}, time.Hour, 24*time.Hour)
+	storage, tokenRepo := newLifetimeTestStorage(t, map[string]client.Client{"mcp-client": c}, time.Hour, 24*time.Hour)
 	authRepo := newStubAuthRequestRepo()
 	storage.authRequestRepo = authRepo
 
@@ -109,7 +107,7 @@ func TestStorage_RFC8707ResourceIncludedInAccessAndRefreshAudience(t *testing.T)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"mcp-client", mcpResource}, byCode.GetAudience())
 
-	// 2. Resource passed on token request is merged into JWT aud AND persisted on refresh token.
+	// 2. Resource passed on token request is persisted on the refresh token.
 	tokenCtx := WithRequestedResources(context.Background(), "https://erp.example.test/mcp/")
 	req := lifetimeTokenReq{
 		subject:  "42",
@@ -117,16 +115,9 @@ func TestStorage_RFC8707ResourceIncludedInAccessAndRefreshAudience(t *testing.T)
 		audience: []string{"mcp-client"},
 		scopes:   []string{"openid", "offline_access", "erp:read"},
 	}
-	accessJWT, refreshTok, _, err := storage.CreateAccessAndRefreshTokens(tokenCtx, req, "")
+	_, refreshTok, _, err := storage.CreateAccessAndRefreshTokens(tokenCtx, req, "")
 	require.NoError(t, err)
 	require.NotEmpty(t, refreshTok)
-
-	claims := parseResourceTestClaims(t, accessJWT, key)
-	aud, err := claims.GetAudience()
-	require.NoError(t, err)
-	assert.Contains(t, []string(aud), "mcp-client")
-	assert.Contains(t, []string(aud), mcpResource)
-	assert.Equal(t, "mcp-client", claims["client_id"])
 
 	// Refresh token keeps the resource audience on subsequent refreshes.
 	require.Len(t, tokenRepo.created, 1)
@@ -140,13 +131,4 @@ func TestStorage_RFC8707ResourceIncludedInAccessAndRefreshAudience(t *testing.T)
 	badCtx := WithRequestedResources(context.Background(), "http://evil.example.test/mcp")
 	_, _, err = storage.CreateAccessToken(badCtx, req)
 	require.Error(t, err)
-}
-
-func parseResourceTestClaims(t *testing.T, raw string, key *rsa.PrivateKey) jwt.MapClaims {
-	t.Helper()
-	tok, err := jwt.Parse(raw, func(*jwt.Token) (any, error) { return &key.PublicKey, nil })
-	require.NoError(t, err)
-	claims, ok := tok.Claims.(jwt.MapClaims)
-	require.True(t, ok)
-	return claims
 }

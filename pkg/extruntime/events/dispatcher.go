@@ -123,8 +123,8 @@ func Running() int { return int(running.Load()) }
 // Dispatcher delivers outbox events to consumers after commit.
 //
 // Every committed event without a done/dead receipt of the consumer is
-// eligible; there is no read cursor, so a transaction that took a lower seq but
-// commits later is never skipped and no running transaction anywhere in the
+// eligible; no read cursor outlives a pass, so a transaction that took a lower
+// seq but commits later is never skipped and no running transaction anywhere in the
 // cluster delays delivery. Order follows seq among visible rows (not a strict
 // commit order). The consumer watermark only excludes older events. Each
 // delivery is its own transaction with the consumer's receipt, so a duplicate
@@ -176,7 +176,8 @@ LIMIT $4`
 // RunOnce delivers everything currently deliverable to every consumer and
 // returns the number of successful deliveries. Consumers are independent:
 // they run concurrently and one failing never holds back another. A consumer
-// ID listed twice is delivered to once and reported as an error.
+// ID listed twice is delivered to once and reported as an error. An event the
+// platform failed to deliver waits for the next pass.
 func (d *Dispatcher) RunOnce(ctx context.Context) (int, error) {
 	consumers, srcErr := d.cfg.Consumers.Consumers(ctx)
 	var errs []error
@@ -254,17 +255,24 @@ func (d *Dispatcher) runConsumer(ctx context.Context, c Consumer) (int, error) {
 		if len(rows) == 0 {
 			return delivered, nil
 		}
+		outage := false
 		for _, row := range rows {
-			ok, err := d.deliver(ctx, c, row)
+			ok, infra, err := d.deliver(ctx, c, row)
 			if err != nil {
 				return delivered, err
 			}
 			if ok {
 				delivered++
 			}
+			outage = outage || infra
 		}
 		if len(rows) < d.cfg.BatchSize {
 			return delivered, nil
+		}
+		if outage {
+			// Platform failures are not counted, so reading these events again
+			// would keep the pass going until the outage is over.
+			after = rows[len(rows)-1].Seq
 		}
 	}
 }
@@ -295,17 +303,18 @@ func (d *Dispatcher) fetch(ctx context.Context, consumer string, keys []string, 
 }
 
 // deliver hands one event to the consumer in a transaction with its receipt.
-// It returns true when Deliver succeeded and the transaction committed.
-func (d *Dispatcher) deliver(ctx context.Context, c Consumer, ev outboxRow) (bool, error) {
+// The first result reports that Deliver succeeded and the transaction
+// committed, the second that the platform failed.
+func (d *Dispatcher) deliver(ctx context.Context, c Consumer, ev outboxRow) (bool, bool, error) {
 	// The scheduler's slots draw on the same share of the pool (see connSlots).
 	release, err := acquireConnSlot(ctx, d.cfg.DB)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	defer release()
 	tx, err := d.cfg.DB.Begin(ctx)
 	if err != nil {
-		return false, serrors.FromDB(opDeliver, err)
+		return false, false, serrors.FromDB(opDeliver, err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
@@ -318,14 +327,14 @@ func (d *Dispatcher) deliver(ctx context.Context, c Consumer, ev outboxRow) (boo
 		WHERE r.status IN ('pending', 'failed', 'blocked')
 		RETURNING attempts`, c.ID(), ev.ID, ev.TenantID).Scan(&attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil // already delivered or dead: duplicate delivery is a no-op
+		return false, false, nil // already delivered or dead: duplicate delivery is a no-op
 	}
 	if err != nil {
-		return false, serrors.FromDB(opDeliver, err)
+		return false, false, serrors.FromDB(opDeliver, err)
 	}
 	// The consumer works in the event's tenant only.
 	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, ev.TenantID.String()); err != nil {
-		return false, serrors.FromDB(opDeliver, err)
+		return false, false, serrors.FromDB(opDeliver, err)
 	}
 
 	commits := &afterCommits{}
@@ -346,20 +355,20 @@ func (d *Dispatcher) deliver(ctx context.Context, c Consumer, ev outboxRow) (boo
 			for _, fn := range commits.fns {
 				fn(ctx)
 			}
-			return true, nil
+			return true, false, nil
 		}
 		// A failed commit (a deferred constraint, a transaction the consumer
 		// left aborted) is a failed attempt like any other, so the event backs
 		// off and dead-letters instead of blocking the later ones.
 	}
 	if ctx.Err() != nil {
-		return false, ctx.Err()
+		return false, false, ctx.Err()
 	}
 	_ = tx.Rollback(context.WithoutCancel(ctx))
 	if errors.Is(runErr, ErrNoSubject) {
-		return false, d.recordBlocked(ctx, c.ID(), ev, runErr.Error())
+		return false, false, d.recordBlocked(ctx, c.ID(), ev, runErr.Error())
 	}
-	return false, d.recordFailure(ctx, c.ID(), ev, attempts, runErr)
+	return false, host.IsInfrastructure(runErr), d.recordFailure(ctx, c.ID(), ev, attempts, runErr)
 }
 
 func (d *Dispatcher) backoff(attempts int) time.Duration {

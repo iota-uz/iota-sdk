@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
@@ -157,14 +158,37 @@ func (s *AuthService) CookieGoogleAuthenticate(ctx context.Context, code string)
 	return cookie, nil
 }
 
+// Authorize accepts an unexpired session without an audience, whatever its
+// status. A session issued for an audience belongs to another application
+// surface and gets ErrAudienceMismatch, except for local agent sign-in and for
+// the restricted browser session the request was admitted with.
 func (s *AuthService) Authorize(ctx context.Context, token string) (session.Session, error) {
-	sess, err := s.authorize(ctx, token)
-	if err == nil {
-		s.recordSessionActivity(ctx, sess)
-	}
-	return sess, err
+	return s.AuthorizeAudiences(ctx, token)
 }
 
+// AuthorizeAudiences accepts the sessions of Authorize and those issued for one
+// of audiences. Use AuthorizeWithAudience to accept one audience only.
+func (s *AuthService) AuthorizeAudiences(ctx context.Context, token string, audiences ...session.SessionAudience) (session.Session, error) {
+	sess, err := s.authorize(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if !s.acceptsAudience(ctx, sess, audiences) {
+		return nil, ErrAudienceMismatch
+	}
+	s.recordSessionActivity(ctx, sess)
+	return sess, nil
+}
+
+func (s *AuthService) acceptsAudience(ctx context.Context, sess session.Session, audiences []session.SessionAudience) bool {
+	if sess.Audience() == "" || slices.Contains(audiences, sess.Audience()) || agentsession.Is(sess, s.appCfg.Environment) {
+		return true
+	}
+	_, guarded := restrictedBrowserSession(ctx)
+	return guarded
+}
+
+// authorize checks everything except the audience an endpoint accepts.
 func (s *AuthService) authorize(ctx context.Context, token string) (session.Session, error) {
 	restricted, guarded := restrictedBrowserSession(ctx)
 	if guarded {
