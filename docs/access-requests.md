@@ -76,6 +76,25 @@ type BatchHandler interface {
   | not `Requestable`, no status | action hidden (as `auth.Guard`); 403 shows `Note` or "contact your administrator", no button |
   | Handler error | action hidden, and the failed Targets read as hidden for the rest of the request (an `Any` action, sidebar item or 403 keeps an alternative the request already holds as shown); after a submission: **Could not send the request**, with **Try again** only if the last known State allowed a submission; while refreshing, the control on the page stays as it was |
 
+## Asking why
+
+A host that implements the optional `ReasonRequester`
+(`RequestWithReason(ctx, target, seen, reason)`) gets a reason with every
+request. The request page then shows a required field, inline controls become
+links to that page, and a submission without a reason (or over
+`MaxReasonLength`) never reaches the host. It replaces `RequestSeen` and
+`Request` and must check `seen` the same way.
+
+## Granting after an approval
+
+`UserService.Update` grants only what the current user holds and may administer.
+A host whose approvers decide requests without administering accounts uses
+`UserService.GrantApprovedPermissions(ctx, userID, perms)` in the transaction
+that records the decision. It adds direct permissions with the same locks,
+history and events, and checks neither `User.Update` nor the grant ceiling:
+who may decide, and that no account-administering permission is granted this
+way, is the host's to check first.
+
 ## Connecting a host
 
 Provide the Handler in the composition container; the core component installs
@@ -137,9 +156,9 @@ Guard an action; the children render only when the user holds the permission:
   three show the same request. `Target` overrides the derived Target (to add
   a Scope); `Compact: true` renders one button that opens the
   request page (returning to the page the user sees once approved; for a
-  drawer or region fragment that is the browser's page, `HX-Current-URL`), for footers,
-  rows and toolbars inside another `<form>`: the inline variant renders its
-  own form, which must not be nested.
+  drawer or region fragment that is the browser's page, `HX-Current-URL`), for footers
+  and rows with little room. Both variants may stand inside a `<form>`: the
+  inline one sends its request with htmx and has no form of its own.
 - In Go code that used to skip the action (`if CanUser(...) == nil { add }`),
   add it also when `accessrequest.Enabled(ctx)` and let `Action` decide.
 - `accessrequest.Shown(ctx, props)` reports whether `Action(props)` renders
@@ -198,6 +217,9 @@ Guard an action; the children render only when the user holds the permission:
   `hx-delete`, boosted forms, ...) keeps the page and the toast. A request
   without a layout head in its context (a bare handler, as in a unit test)
   gets the screen without the layout instead of a panic.
+- The page shares its layout with the 404 page: an illustration, the reason, and
+  **Go back** beside the main button. The main button is **Request access** when
+  the host offers a request, otherwise **Home**.
 - `controllers.RenderForbidden(w, r)` and `error_pages.Forbidden()` keep working;
   `accessrequest.WithDenied(ctx, target)` names the denied operation for them.
 - Route-level permission checks (`AuthPolicy`) name the missing route

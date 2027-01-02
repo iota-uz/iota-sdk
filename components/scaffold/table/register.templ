@@ -1,0 +1,243 @@
+package table
+
+import (
+	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/base/button"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
+)
+
+// registerBodyClass gives the register its fixed height: the rows scroll inside
+// it, under the sticky header, whatever the other table options are. A few rows
+// keep their height; only the empty state fills the panel. These are utilities,
+// not rules of iota.css, so a host with its own theme gets them from the scan of
+// the SDK templates. solid-ui RegisterPanel has the same list.
+const registerBodyClass = ("flex min-h-0 flex-1 flex-col " +
+	"[&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:min-h-0 [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex-1 [&_:is(.table-filler-rows,#sortable-table-container,[data-scaffold-table])]:flex-col " +
+	"[&_.table-scroll-wrap]:min-h-0 [&_.table-scroll-wrap]:flex-1 [&_.table-scroll-wrap>.overflow-x-auto]:h-full " +
+	"[&_tbody_td]:border-b [&_tbody_td]:border-b-subtle [&_.table-grid-no-horizontal_tbody_td]:border-b-transparent [&_.table-grid-no-vertical_:is(td,th)]:border-r-transparent " +
+	"[&>:not(.table-filler-rows)_table:not(:has([data-empty-state]))]:h-auto")
+
+// Register renders a register screen: one frame with the search over all free
+// width, the column settings, the export and add buttons, the filter chips, the
+// totals band and the table. The toolbar and the totals stay outside the swap
+// target, so the search keeps focus while rows reload. Answer the requests of
+// the table with RegisterHTMX.
+//
+// The solid-ui RegisterPanel draws the same frame.
+templ Register(props RegisterProps) {
+	{{
+	if err := props.validate(); err != nil {
+		return err
+	}
+	cfg := props.Table
+	}}
+	<div class={ "flex h-full flex-col overflow-hidden px-4 pt-3 pb-4", props.Class } data-register-page>
+		<form
+			id={ props.formID() }
+			class="flex min-h-0 flex-1 flex-col"
+			data-register
+			{ props.formAttrs()... }
+		>
+			if props.Hidden != nil {
+				@props.Hidden
+			}
+			if len(cfg.PanelsAt(PanelAbove)) > 0 {
+				@DeferredPanels(cfg)
+			}
+			<div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-subtle bg-surface-600" data-register-panel>
+				@registerToolbar(props)
+				if len(cfg.PanelsAt(PanelInTable)) > 0 {
+					<div class="shrink-0">
+						@InTablePanels(cfg)
+					</div>
+				}
+				<div
+					id={ props.contentID() }
+					class="flex min-h-0 flex-1 flex-col"
+				>
+					@registerBody(props)
+				</div>
+			</div>
+		</form>
+		<div id="view-drawer"></div>
+	</div>
+}
+
+templ registerToolbar(props RegisterProps) {
+	{{ cfg := props.Table }}
+	<div class="flex shrink-0 flex-col gap-2 px-3 py-2.5" data-table-toolbar>
+		<div class="flex flex-col gap-2 md:flex-row md:items-center">
+			if !cfg.WithoutSearch {
+				@toolbarSearchInput(cfg, true)
+			}
+			<div
+				class="flex shrink-0 flex-wrap items-center gap-2 md:ml-auto"
+				hx-push-url="false"
+				hx-indicator="this"
+				hx-disinherit="hx-sync"
+				data-register-actions
+			>
+				for _, action := range cfg.Actions {
+					@action
+				}
+				if cfg.Configurable {
+					@registerSettingsTrigger()
+				}
+				if props.Export != nil {
+					@props.Export
+				}
+				if props.Add != nil {
+					@props.Add
+				}
+				if len(props.More) > 0 {
+					@ActionMenu(ActionMenuProps{Items: props.More})
+				}
+			</div>
+		</div>
+		for _, filter := range cfg.Filters {
+			@filter
+		}
+		if cfg.FilterBar != nil {
+			<div data-filter-bar>
+				@cfg.FilterBar
+			</div>
+		}
+	</div>
+}
+
+templ registerBody(props RegisterProps) {
+	if props.Alert != nil {
+		<div class="shrink-0 px-3 pb-2" role="alert">
+			@props.Alert
+		</div>
+	}
+	<div class={ registerBodyClass } data-register-body>
+		if props.Body != nil {
+			<div class="min-h-0 flex-1 overflow-y-auto">
+				@props.Body
+			</div>
+		} else {
+			@Table(props.table())
+		}
+	</div>
+}
+
+// RegisterHTMX answers the requests a Register makes: the content for the
+// search and the filters (with the chips out-of-band), the table for a sort,
+// the next rows for the infinite scroll.
+templ RegisterHTMX(props RegisterProps) {
+	switch registerTarget(ctx) {
+		case props.contentID():
+			@registerBody(props)
+			for _, filter := range props.Table.FiltersOOB {
+				@filter
+			}
+		case "sortable-table-container":
+			@Table(props.table())
+		default:
+			@Rows(props.Table)
+	}
+}
+
+templ registerSettingsTrigger() {
+	{{ label := intl.TWithDefault(ctx, "Scaffold.Table.TableSettings", "Table settings") }}
+	@button.Secondary(button.Props{
+		Size:  button.SizeSM,
+		Fixed: true,
+		Icon:  icons.Gear(icons.Props{Size: "20"}),
+		Attrs: templ.Attributes{
+			"type":       "button",
+			"@click":     "$dispatch('open-table-settings')",
+			"aria-label": label,
+			"title":      label,
+		},
+	})
+}
+
+// AddButton is the primary "Add" action of a register: a link or a button, or
+// a menu when it has several Items.
+templ AddButton(props AddButtonProps) {
+	{{ label := props.label(ctx) }}
+	if len(props.Items) > 0 {
+		@ActionMenu(ActionMenuProps{Label: label, Icon: icons.Plus(icons.Props{Size: "16"}), Items: props.Items, Primary: true, Attrs: props.Attrs})
+	} else {
+		@button.Primary(button.Props{
+			Size:  button.SizeSM,
+			Href:  props.Href,
+			Icon:  icons.Plus(icons.Props{Size: "16"}),
+			Attrs: props.attrs(),
+		}) {
+			{ label }
+		}
+	}
+}
+
+// ActionMenu is a button that opens a list of actions. Without a Label it is
+// the icon-only "More actions" menu.
+templ ActionMenu(props ActionMenuProps) {
+	{{ more := intl.TWithDefault(ctx, "Scaffold.Table.MoreActions", "More actions") }}
+	<div
+		class="relative shrink-0"
+		x-data="actionMenu"
+		@keydown="onKey($event)"
+		@click.outside="close()"
+		@resize.window="open && place()"
+		@scroll.window.capture.passive="open && place()"
+	>
+		if props.Label == "" {
+			@button.Secondary(button.Props{
+				Size:  button.SizeSM,
+				Fixed: true,
+				Icon:  icons.DotsThreeVertical(icons.Props{Size: "20"}),
+				Attrs: props.triggerAttrs(templ.Attributes{"aria-label": more, "title": more}),
+			})
+		} else if props.Primary {
+			@button.Primary(button.Props{Size: button.SizeSM, Icon: props.Icon, Attrs: props.triggerAttrs(nil)}) {
+				{ props.Label }
+				@icons.CaretDown(icons.Props{Size: "14"})
+			}
+		} else {
+			@button.Secondary(button.Props{Size: button.SizeSM, Icon: props.Icon, Attrs: props.triggerAttrs(nil)}) {
+				{ props.Label }
+				@icons.CaretDown(icons.Props{Size: "14"})
+			}
+		}
+		<div
+			x-show="open"
+			x-cloak
+			x-ref="menu"
+			x-transition.opacity.duration.100ms
+			role="menu"
+			aria-label={ props.menuLabel(more) }
+			x-bind:style="{ left: left + 'px', top: top + 'px', maxHeight: maxHeight + 'px' }"
+			class="fixed z-50 flex w-56 max-w-[calc(100vw-1rem)] flex-col gap-1 overflow-y-auto rounded-md border border-secondary bg-surface-300 p-1 text-sm shadow-sm"
+			@click="close()"
+		>
+			for _, item := range props.Items {
+				@actionMenuItem(item)
+			}
+		</div>
+	</div>
+}
+
+templ actionMenuItem(item MenuItem) {
+	if item.Component != nil {
+		<div role="none">
+			@item.Component
+		</div>
+	} else if item.Href != "" {
+		<a role="menuitem" href={ templ.SafeURL(item.Href) } class={ actionMenuItemClass } { item.Attrs... }>
+			if item.Icon != nil {
+				@item.Icon
+			}
+			{ item.Label }
+		</a>
+	} else {
+		<button role="menuitem" type="button" class={ actionMenuItemClass } { item.Attrs... }>
+			if item.Icon != nil {
+				@item.Icon
+			}
+			{ item.Label }
+		</button>
+	}
+}

@@ -163,8 +163,8 @@ func TestAccessRequestOldFormAfterDecisionCreatesNothing(t *testing.T) {
 	assert.Equal(t, 1, handler.RequestCalls(), "the stale form never reaches the host")
 	assert.Equal(t, 1, handler.Submissions(accessTarget))
 
-	seen := regexp.MustCompile(`name="seen" value="([^"]+)"`).FindStringSubmatch(body)
-	require.Len(t, seen, 2, "the rejected control binds its form to the decision")
+	seen := regexp.MustCompile(`&#34;seen&#34;:&#34;(.+?)&#34;`).FindStringSubmatch(body)
+	require.Len(t, seen, 2, "the rejected control binds its request to the decision")
 	require.Equal(t, "rejected:2", seen[1])
 
 	again := submitAccessRequest(t, accessRequestContext(t, handler), url.Values{"action": {"User.Create"}, pkgaccess.FieldSeen: {seen[1]}}, true)
@@ -320,7 +320,7 @@ func TestAccessRequestSubmitAfterConcurrentDecisionCreatesNothing(t *testing.T) 
 	assert.Zero(t, inner.Submissions(accessTarget), "the form saw the first decision, not the second")
 	current, err := inner.State(context.Background(), accessTarget)
 	require.NoError(t, err)
-	assert.Contains(t, w.Body.String(), `value="`+current.Seen()+`"`, "the control shows the newer decision")
+	assert.Contains(t, w.Body.String(), `&#34;seen&#34;:&#34;`+current.Seen()+`&#34;`, "the control shows the newer decision")
 }
 
 type rejectedTwice struct {
@@ -338,4 +338,44 @@ func accessRequestRejectedTwice(t *testing.T) rejectedTwice {
 	require.NoError(t, err)
 	handler.Decide(accessTarget, pkgaccess.StatusRejected, "")
 	return rejectedTwice{Handler: handler, snapshot: first}
+}
+
+// Falsely green if the host were asked before the reason is checked: the
+// refused submissions count no request, and the accepted one passes the text on.
+func TestAccessRequestSubmitNeedsAReasonWhenTheHostAsks(t *testing.T) {
+	t.Parallel()
+	handler := accessrequesttest.NewWithReason()
+	handler.Allow(accessTarget)
+	long := strings.Repeat("я", pkgaccess.MaxReasonLength+1)
+	for _, reason := range []string{"", "  \n ", long} {
+		form := url.Values{"action": {"User.Create"}, "variant": {"page"}, pkgaccess.FieldReason: {reason}}
+		w := submitAccessRequest(t, accessRequestContext(t, handler), form, true)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), `aria-invalid="true"`)
+		assert.Contains(t, w.Body.String(), "Say why you need this access.")
+	}
+	assert.Zero(t, handler.RequestCalls())
+
+	form := url.Values{"action": {"User.Create"}, "variant": {"page"}, pkgaccess.FieldReason: {" I hire people "}}
+	w := submitAccessRequest(t, accessRequestContext(t, handler), form, true)
+	assert.Contains(t, w.Body.String(), `data-access-request-status="pending"`)
+	assert.Equal(t, []string{"I hire people"}, handler.Reasons())
+
+	failing := accessrequesttest.NewWithReason()
+	failing.Allow(accessTarget)
+	failing.SetFailRequests(true)
+	w = submitAccessRequest(t, accessRequestContext(t, failing), form, true)
+	assert.Contains(t, w.Body.String(), ">I hire people</textarea>", "a failure keeps what the user wrote")
+}
+
+func TestAccessRequestPageNamesThePermission(t *testing.T) {
+	t.Parallel()
+	r := httptest.NewRequest(http.MethodGet, "/access-requests?action=User.Create", nil).
+		WithContext(accessRequestContext(t, accessrequesttest.New().Allow(accessTarget)))
+	w := httptest.NewRecorder()
+	controller, ok := controllers.NewAccessRequestController().(*controllers.AccessRequestController)
+	require.True(t, ok)
+	controller.Page(w, r)
+	assert.Contains(t, w.Body.String(), "data-access-denied-permission")
+	assert.Contains(t, w.Body.String(), "Create user")
 }

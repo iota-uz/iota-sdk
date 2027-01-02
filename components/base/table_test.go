@@ -75,3 +75,8 @@ func TestTable_DragHandlesHiddenByDefaultAndGuarded(t *testing.T) {
 		assert.NotContains(t, html, "x-sort:handle")
 	})
 }
+
+func TestTable_HeadersNameTheirColumn(t *testing.T) {
+	html := renderBaseTable(t, TableProps{Columns: []*TableColumn{{Key: "number", Label: "Номер"}, {Key: "amount", Label: "Сумма"}}})
+	assert.Equal(t, 2, strings.Count(html, `scope="col"`))
+}

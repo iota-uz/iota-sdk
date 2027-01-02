@@ -255,7 +255,9 @@ func (c *UsersController) buildEditFormProps(
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	canManage := policy.CanManageUserProjection(actor, userID, tenantID, user.Type(userViewModel.Type), targetPermissions)
+	denial := policy.ExplainUserProjectionDenial(actor, userID, tenantID, user.Type(userViewModel.Type), targetPermissions)
+	canManage := denial == nil
+	userViewModel.EditDenial = userEditDenial(denial)
 	userViewModel.CanUpdate = userViewModel.CanUpdate && canManage
 	userViewModel.CanDelete = userViewModel.CanDelete && canDelete && canManage
 	userViewModel.CanBeBlocked = userViewModel.CanBeBlocked && canManage

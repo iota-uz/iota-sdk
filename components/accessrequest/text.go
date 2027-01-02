@@ -3,6 +3,7 @@ package accessrequest
 import (
 	"context"
 
+	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
 )
 
@@ -24,6 +25,10 @@ var fallbackText = map[string]string{
 	"AccessRequest.RejectedHint":           "The access was not granted.",
 	"AccessRequest.Failed":                 "Could not send the request",
 	"AccessRequest.FailedHint":             "Check your connection and try again.",
+	"AccessRequest.Reason":                 "Why do you need this access?",
+	"AccessRequest.ReasonPlaceholder":      "For example: I settle motor claims and need to open the payout",
+	"AccessRequest.ReasonMissing":          "Say why you need this access.",
+	"ErrorPages.Forbidden.Permission":      "Permission",
 	"ErrorPages.Forbidden.Title":           "403",
 	"ErrorPages.Forbidden.Message":         "Access Denied",
 	"ErrorPages.Forbidden._Description":    "You don't have permission to access this resource.",
@@ -32,9 +37,8 @@ var fallbackText = map[string]string{
 	"ErrorPages.Forbidden.Eyebrow":         "Error 403",
 	"ErrorPages.Forbidden.Heading":         "You don't have access to this page",
 	"ErrorPages.Forbidden.FragmentHeading": "You don't have access to this section",
-	"ErrorPages.Forbidden.Reason":          "Your account lacks the permission this action needs, so its content is hidden.",
-	"ErrorPages.Forbidden.RequestTitle":    "You can request access",
-	"ErrorPages.Forbidden.RequestHint":     "Your request goes to the people who can grant this permission. Its status appears here.",
+	"ErrorPages.Forbidden.Reason":          "Your account lacks the permission needed to open it.",
+	"ErrorPages.Forbidden.RequestHint":     "Your request goes to the people who can grant this permission.",
 	"ErrorPages.Forbidden.NoRequestHint":   "If you need this access for your work, contact your administrator.",
 }
 
@@ -48,4 +52,14 @@ func Text(ctx context.Context, key string) string {
 		return text
 	}
 	return key
+}
+
+// PermissionName is the localized name of the permission target asks for, or
+// "" when the application translates none: an action need not be a permission.
+func PermissionName(ctx context.Context, target pkgaccess.Target) string {
+	name, ok := intl.T(ctx, "Permissions."+target.Action)
+	if !ok {
+		return ""
+	}
+	return name
 }

@@ -2069,17 +2069,11 @@
     @apply lens:fixed lens:inset-0;
   }
 
-  /* The picker popover: a two-pane card. The left rail lists the relative
-     presets under a "quick select" heading, the main pane owns the dual-month
-     calendar, typed range entry, and the footer actions. When the 860px card no
-     longer fits with its viewport gutters the panes stack, the calendar drops to
-     one month, and the preset list becomes a horizontally scrollable row.
-
-     It was 640px wide. Two month grids, a rail and a typed range inside that
-     left ~32px per day cell and 2px between week rows — a picker a reader had
-     to aim at rather than read. The card is sized off the day cell now (40px,
-     square at this width) and every region around the grid was given room on
-     the same scale. */
+  /* The picker popover: ready periods with their dates on the left, two months
+     over the typed range on the right. Its rows, days and fields are drawn like
+     the date editor of the SDK chip filters
+     (components/scaffold/filterbuilder/date.templ), so a period reads the same
+     way in a register and on a dashboard. */
   .lens-filter-popover {
     @apply lens:fixed lens:flex lens:flex-row lens:items-stretch lens:overflow-hidden lens:border lens:border-solid lens:border-border lens:bg-card lens:p-0 lens:outline-none;
     width: 860px;
@@ -2087,110 +2081,57 @@
     box-shadow: var(--lens-shadow-popover);
   }
 
-  /* The rail is a recessed column that fills the card's height whatever it
-     holds, so a short preset list cannot leave it dangling half-drawn. Its
-     inset fill is what separates the list of periods from the grid that draws
-     one, so it carries a hard border on the seam rather than a divider.
-
-     The list is top-aligned and the fill runs past it to the card's floor: the
-     surface is the region, not the rows. The one thing that must not appear
-     below the last row is a rule — a horizontal line with empty fill under it
-     is the mark of a list that was cut off, which is why the entry that closes
-     the rail carries none. */
   .lens-filter-popover-side {
-    @apply lens:flex lens:flex-col lens:overflow-y-auto lens:border-0 lens:border-r lens:border-solid lens:bg-inset;
-    flex: 0 0 232px;
-    gap: var(--lens-space-0-5);
-    padding: var(--lens-space-3) var(--lens-space-2);
-    border-color: var(--lens-border);
-  }
-
-  /* A group caption, and the rule that opens the group. The rail holds three
-     lists — the producer's own periods, the running ones, the completed ones —
-     and until the divider they ran together as one column of look-alike rows. */
-  .lens-filter-preset-heading {
-    @apply lens:flex-none lens:border-0 lens:border-t lens:border-solid lens:font-semibold lens:uppercase lens:text-muted;
-    border-color: var(--lens-border);
-    font-size: var(--lens-type-xs);
-    letter-spacing: 0.1em;
-    margin-top: var(--lens-space-2);
-    padding: var(--lens-space-3) var(--lens-space-2) var(--lens-space-1);
-  }
-
-  .lens-filter-preset-heading:first-child {
-    @apply lens:border-t-0;
-    margin-top: 0;
-    padding-top: var(--lens-space-1);
+    @apply lens:flex lens:flex-col lens:overflow-y-auto lens:border-0 lens:border-r lens:border-solid lens:border-border;
+    box-sizing: border-box;
+    flex: none;
+    min-width: 244px;
+    max-width: 320px;
+    padding: 6px;
   }
 
   .lens-filter-preset {
-    @apply lens:relative lens:flex lens:w-full lens:flex-none lens:items-center lens:border-0 lens:bg-transparent lens:text-left lens:font-sans lens:text-md lens:font-medium lens:text-text lens:transition-colors;
-    gap: var(--lens-space-2);
+    @apply lens:flex lens:w-full lens:flex-none lens:items-center lens:justify-between lens:whitespace-nowrap lens:border-0 lens:bg-transparent lens:text-left lens:font-sans lens:text-text lens:transition-colors;
+    gap: var(--lens-space-3);
+    height: var(--lens-control-h-md);
+    padding: 0 10px;
     border-radius: var(--lens-radius-control);
-    padding: var(--lens-space-2);
-    line-height: 1.35;
+    font-size: 13px;
   }
 
-  /* Every entry reserves the glyph column, including the producer's years,
-     which carry no glyph: a number names its own period, and a rail whose
-     labels start at two different x-positions reads as two lists. */
-  .lens-filter-preset-icon {
-    @apply lens:flex lens:flex-none lens:items-center lens:justify-center lens:text-faint;
-    width: 16px;
-    height: 16px;
+  .lens-filter-preset > :first-child {
+    @apply lens:min-w-0 lens:truncate;
   }
 
-  .lens-filter-preset-label {
-    @apply lens:min-w-0 lens:flex-1;
+  .lens-filter-preset-dates {
+    @apply lens:inline-flex lens:flex-none lens:text-base lens:text-muted;
+    font-variant-numeric: tabular-nums lining-nums;
   }
 
   .lens-filter-preset:hover {
-    @apply lens:text-strong;
-    background: var(--lens-bg-card);
+    @apply lens:bg-inset;
   }
 
-  /* The selected period is a filled pill with a solid accent edge. It used to
-     be a card-white box with a hairline accent bar, which on the rail's inset
-     fill is exactly the treatment of a text input — the one row a reader must
-     read as "this is the applied period" instead looked like the one row they
-     could type into. */
   .lens-filter-preset[aria-pressed='true'] {
-    @apply lens:font-semibold;
-    background: var(--lens-accent-50);
-    color: var(--lens-accent-700);
-    box-shadow: inset 3px 0 0 var(--lens-accent-600);
+    @apply lens:font-medium;
+    background: var(--lens-range-wash-soft);
+    color: var(--lens-accent-600);
+  }
+
+  .lens-filter-preset[aria-pressed='true'] .lens-filter-preset-dates {
+    color: inherit;
   }
 
   /* The draft in the grid or the fields equals this preset: an outline, not
      the applied fill — it says «this is what you drew», not «this is on». */
   .lens-filter-preset[data-match] {
-    @apply lens:text-strong;
     box-shadow: inset 0 0 0 1px var(--lens-accent-300);
   }
 
-  .lens-filter-preset[data-match] .lens-filter-preset-icon {
-    color: var(--lens-accent-600);
-  }
-
-  .lens-filter-preset[aria-pressed='true'] .lens-filter-preset-icon {
-    color: var(--lens-accent-600);
-  }
-
-  .lens-root[data-theme='dark'] .lens-filter-preset[aria-pressed='true'] {
-    color: var(--lens-accent-300);
-  }
-
-  /* All time clears the period rather than choosing one, but it is still a
-     period a reader picks off this list, so it closes the completed group as
-     an ordinary entry in a quieter ink — no rule of its own.
-
-     It carried a divider, which is what a group heading carries: a rule with
-     one row under it read as a third, unnamed group holding a single item, and
-     with nothing but the rail's floor beneath it the column below looked like a
-     list that had stopped mid-draw. Pinning it to that floor instead (the other
-     thing tried here) only moved the hole into the middle of the rail. */
   .lens-filter-preset-clear {
-    @apply lens:text-muted;
+    @apply lens:border-0 lens:border-t lens:border-solid lens:border-border;
+    margin-top: var(--lens-space-1);
+    padding-top: var(--lens-space-1);
   }
 
   .lens-filter-popover-main {
@@ -2199,18 +2140,9 @@
     padding: var(--lens-space-5) 22px;
   }
 
-  /* Typed range entry: From and To, an em-dash between them, each half a masked
-     dd.mm.yyyy input in a field box of its own under its caption. The pair used
-     to share one outer border with nothing but text inside it, which reads as a
-     printed summary of the applied range rather than as two editable fields.
-     An invalid half carries its own red ring. Each field carries a calendar
-     glyph on its leading edge — the grid above is not enough to say that these
-     two boxes are the same period stated in digits, and a bare masked number is
-     the one thing in this card with no mark of what it is. The row stands on a
-     rule of its own: calendar, then dates, then actions. */
   .lens-filter-range {
-    @apply lens:flex lens:items-center lens:border-0 lens:border-t lens:border-solid;
-    border-color: var(--lens-border);
+    @apply lens:flex lens:items-end lens:border-0 lens:border-t lens:border-solid lens:border-border;
+    gap: var(--lens-space-3);
     padding-top: var(--lens-space-4);
   }
 
@@ -2219,86 +2151,32 @@
     gap: var(--lens-space-1);
   }
 
-  /* Each half wears its own field box. Two captions over two bare texts inside
-     one outer border read as a printed summary of the range, not as two places
-     a date can be typed — which is what they are. */
-  .lens-filter-range-field .lens-filter-range-input {
-    @apply lens:border lens:border-solid lens:border-border lens:bg-card;
-    min-height: var(--lens-control-h-lg);
-    padding: 0 var(--lens-space-3);
-    border-radius: var(--lens-radius-control);
-    cursor: text;
-    transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
-  }
-
-  .lens-filter-range-field .lens-filter-range-input:hover {
-    @apply lens:border-strong;
-  }
-
-  /* Focus is drawn by the field box, not by the bare <input> inside it. The
-     shared ring on the input drew a second rectangle two pixels inside the
-     box's own border — a box in a box, which is what made the typed range look
-     broken. The box draws the shared ring itself, laid over its own border
-     (offset -1px) so the field keeps one edge, accent-coloured, with a soft
-     halo outside it — the way every text field a reader has used marks "you
-     are typing here". */
-  .lens-filter-range-field .lens-filter-range-input:focus-within {
-    border-color: var(--lens-focus-ring-color);
-    box-shadow: 0 0 0 4px var(--lens-range-wash);
-    outline: var(--lens-focus-ring-width) solid var(--lens-focus-ring-color);
-    outline-offset: -1px;
-  }
-
-  .lens-filter-range-field .lens-filter-range-input:focus-within .lens-filter-range-icon {
-    color: var(--lens-focus-ring-color);
-  }
-
-  /* Same tracking as the weekday headers and the rail's group captions: the
-     picker has one caption voice. */
   .lens-filter-range-caption {
-    @apply lens:font-semibold lens:uppercase lens:text-muted;
-    font-size: var(--lens-type-xs);
-    letter-spacing: 0.1em;
+    @apply lens:text-base lens:text-muted;
   }
 
-  .lens-filter-range-input {
-    @apply lens:flex lens:items-center;
-    gap: var(--lens-space-2);
-    padding: 1px 2px;
-    border-radius: var(--lens-radius-badge);
-  }
-
-  .lens-filter-range-icon {
-    @apply lens:flex-none lens:text-faint;
-  }
-
-  .lens-filter-range-field .lens-filter-range-input[data-invalid] {
-    border-color: var(--lens-neg);
-    box-shadow: 0 0 0 3px var(--lens-neg-soft);
-  }
-
-  .lens-filter-range-input[data-invalid] .lens-filter-input,
-  .lens-filter-range-input[data-invalid] .lens-filter-range-icon {
-    color: var(--lens-neg);
-  }
-
-  /* The joiner sits on the input line, not the optical middle of the
-     caption+input stack: it aligns to the field's second row instead of being
-     nudged by a magic offset. */
   .lens-filter-range-sep {
-    @apply lens:flex lens:flex-none lens:flex-col lens:justify-center lens:self-stretch lens:text-faint;
-    font-size: var(--lens-type-md);
-    line-height: 1;
-    padding-inline: var(--lens-space-3);
-    padding-top: var(--lens-space-5);
+    @apply lens:text-faint;
+    line-height: var(--lens-control-h-lg);
   }
 
   .lens-filter-input {
-    @apply lens:w-full lens:border-0 lens:bg-transparent lens:p-0 lens:font-sans lens:text-md lens:font-medium lens:text-strong;
-    min-height: calc(var(--lens-control-h-lg) - 2px);
-    outline: none;
-    letter-spacing: 0.02em;
+    @apply lens:w-full lens:min-w-0 lens:border lens:border-solid lens:border-border lens:bg-transparent lens:font-sans lens:text-strong;
+    box-sizing: border-box;
+    height: var(--lens-control-h-lg);
+    padding: 0 10px;
+    border-radius: var(--lens-radius-card);
+    font-size: 13px;
     font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .lens-filter-input:hover {
+    @apply lens:border-strong;
+  }
+
+  .lens-filter-input[aria-invalid] {
+    border-color: var(--lens-neg);
+    color: var(--lens-neg);
   }
 
   .lens-filter-input::selection {
@@ -2356,10 +2234,9 @@
     }
   }
 
-  /* The picker's own stacking edge, paired with `stackedCalendarMaxWidth` in
-     breakpoints.ts — the pane count and the card width have to flip together.
-     It is wider than the facet menu's sheet edge above because this card is
-     wider: 860px plus its viewport gutters no longer fits below 884. */
+  /* Paired with `stackedCalendarMaxWidth` in breakpoints.ts: the card and the
+     calendar's pane count narrow on the same edge, and the ready periods become
+     a scrolling list above the calendar. */
   @media (max-width: 884px) {
     .lens-filter-popover {
       @apply lens:flex-col;
@@ -2367,37 +2244,18 @@
     }
 
     .lens-filter-popover-side {
-      @apply lens:flex-row lens:items-center lens:overflow-x-auto lens:overflow-y-hidden lens:border-r-0 lens:border-b;
-      flex: none;
-      border-color: var(--lens-divider);
-    }
-
-    .lens-filter-preset-heading {
-      @apply lens:hidden;
-    }
-
-    /* Stacked, the rail is a scrolling row of labels: the glyph column is
-       vertical rhythm for a list, and a list is exactly what this is not. */
-    .lens-filter-preset {
-      @apply lens:w-auto lens:flex-none;
-    }
-
-    .lens-filter-preset-icon {
-      @apply lens:hidden;
-    }
-
-    /* Stacked, the rail is one scrolling row with no headings to group it, so
-       All time keeps a separation the column no longer needs — taken on its
-       leading edge, at the end of the row. */
-    .lens-filter-preset-clear {
-      @apply lens:border-0 lens:border-l lens:border-solid;
-      border-color: var(--lens-border);
-      margin-left: auto;
-      padding-left: var(--lens-space-3);
+      @apply lens:border-r-0 lens:border-b;
+      max-width: none;
+      max-height: 176px;
     }
 
     .lens-filter-popover-main {
-      padding: var(--lens-space-4);
+      gap: 10px;
+      padding: var(--lens-space-3) 14px;
+    }
+
+    .lens-filter-range {
+      padding-top: 10px;
     }
   }
 
@@ -2419,50 +2277,32 @@
   }
 
   .lens-filter-popover-footer {
-    @apply lens:flex lens:items-center lens:border-0 lens:border-t lens:border-solid;
+    @apply lens:flex lens:items-center lens:border-0 lens:border-t lens:border-solid lens:border-border;
     gap: var(--lens-space-2);
-    border-color: var(--lens-border);
     padding-top: var(--lens-space-4);
   }
 
-  /* The draft's state, stated where the actions are, behind a mark of its own:
-     a bare sentence at the foot of a card this size reads as a caption on the
-     buttons beside it rather than as the fact the whole grid was drawn to
-     produce. */
-  .lens-filter-summary-badge {
-    @apply lens:flex lens:flex-none lens:items-center lens:justify-center lens:rounded-full lens:bg-inset lens:text-muted;
-    width: var(--lens-control-h-sm);
-    height: var(--lens-control-h-sm);
-  }
-
   .lens-filter-summary {
-    @apply lens:mr-auto lens:text-md lens:text-muted;
+    @apply lens:mr-auto lens:min-w-0 lens:text-base lens:text-muted;
     font-variant-numeric: tabular-nums lining-nums;
-  }
-
-  .lens-filter-summary[data-complete] {
-    @apply lens:font-medium lens:text-text;
   }
 
   .lens-filter-summary[data-unavailable] {
     color: var(--lens-warn);
   }
 
-  /* The footer buttons are dialog actions, not tray segments: they carry their
-     own hit area and hover instead of inheriting the segmented track's. They
-     stand on the picker's own scale, a step above the scope row's chips — a
-     32px Apply under a 40px day grid reads as the smaller decision. */
   .lens-filter-cancel,
   .lens-filter-apply {
-    @apply lens:justify-center lens:text-md;
+    @apply lens:flex-none lens:justify-center;
     min-height: var(--lens-control-h-lg);
+    padding-inline: var(--lens-space-4);
     border-radius: var(--lens-radius-control);
+    font-size: 13px;
   }
 
   .lens-filter-cancel {
     @apply lens:border lens:border-solid lens:border-border lens:text-muted;
     background: var(--lens-bg-card);
-    padding-inline: var(--lens-space-4);
     box-shadow: none;
   }
 
@@ -2476,7 +2316,6 @@
   .lens-filter-apply {
     background: var(--lens-accent-600);
     color: var(--lens-text-on-accent);
-    padding-inline: var(--lens-space-5);
   }
 
   .lens-filter-apply:hover:not(:disabled) {
@@ -2489,40 +2328,10 @@
     opacity: 0.45;
   }
 
-  /* The stacked card's footer, in a second block rather than the layout one
-     above: these three rules override declarations that are written after it,
-     and a media query does not raise specificity — grouped up there they lost
-     the cascade to the very rules they exist to relax.
-
-     One line for a day count, a Cancel and an Apply inside ~350px. The badge
-     goes and the summary becomes the part that gives way, because the two
-     things this footer must never lose are the buttons: a localized
-     «Длительность: 203 дн.» at full size pushes Apply past the card's own
-     overflow clip, and a commit action that is not on screen is not one. */
-  @media (max-width: 884px) {
-    .lens-filter-summary-badge {
-      @apply lens:hidden;
-    }
-
-    .lens-filter-summary {
-      @apply lens:min-w-0 lens:truncate lens:text-base;
-    }
-
-    .lens-filter-cancel,
-    .lens-filter-apply {
-      @apply lens:text-base;
-      min-height: var(--lens-control-h-md);
-      padding-inline: var(--lens-space-3);
-    }
-  }
-
   .lens-calendar {
     @apply lens:flex lens:flex-col;
-    gap: var(--lens-space-2);
   }
 
-  /* Two consecutive month panes side by side; the stacked breakpoint drops
-     the calendar to a single pane (decided in JS with the same media query). */
   .lens-calendar-panes {
     @apply lens:flex lens:items-start;
     gap: 28px;
@@ -2534,196 +2343,91 @@
     flex: 1 1 0;
   }
 
-  /* Fixed side tracks keep the month label optically centered whether the
-     pane carries its nav button on the left, the right, or neither. The tracks
-     are the nav button's own box: the two carets sit on the outer edges of the
-     pair of panes, which is where a reader reaches for "the month before this
-     window" and "the month after it". */
+  /* Fixed side tracks keep the month centred whether the pane carries a caret
+     on the left, the right, or neither. */
   .lens-calendar-header {
     @apply lens:items-center;
     display: grid;
     grid-template-columns: var(--lens-control-h-md) 1fr var(--lens-control-h-md);
   }
 
-  .lens-calendar-nav-group {
-    @apply lens:flex lens:items-center;
-    gap: var(--lens-space-0-5);
-  }
-
-  .lens-calendar-nav-group:last-child {
-    @apply lens:justify-end;
-  }
-
-  /* The heading is the way into the month/year panel — the only way to travel
-     more than a month at a time, so it has to look pressable. */
+  /* The heading is the way into the month/year panel, so it answers the
+     pointer like a button. */
   .lens-calendar-month {
-    @apply lens:mx-auto lens:whitespace-nowrap lens:border-0 lens:bg-transparent lens:text-center lens:font-sans lens:text-lg lens:font-semibold lens:text-strong lens:transition-colors;
+    @apply lens:mx-auto lens:whitespace-nowrap lens:border-0 lens:bg-transparent lens:text-center lens:font-sans lens:font-semibold lens:text-strong lens:transition-colors;
+    height: var(--lens-control-h-md);
+    padding: 0 var(--lens-space-2);
     border-radius: var(--lens-radius-control);
-    padding: var(--lens-space-1) var(--lens-space-3);
+    font-size: var(--lens-type-md);
   }
 
-  .lens-calendar-month:hover {
-    @apply lens:bg-inset;
-  }
-
-  /* A bordered square, not a bare caret. Unbordered, the two glyphs that move
-     the window were the faintest marks on the card and sat between a 16px month
-     title and a 40px day grid — the only two controls in the picker a reader
-     could fail to see were the two they need most often. */
   .lens-calendar-nav {
-    @apply lens:flex lens:items-center lens:justify-center lens:rounded-control lens:border lens:border-solid lens:border-border lens:font-sans lens:leading-none lens:text-muted lens:transition-colors;
+    @apply lens:flex lens:items-center lens:justify-center lens:border-0 lens:bg-transparent lens:p-0 lens:text-muted lens:transition-colors;
     width: var(--lens-control-h-md);
     height: var(--lens-control-h-md);
-    background: var(--lens-bg-card);
+    border-radius: var(--lens-radius-control);
   }
 
+  .lens-calendar-month:hover,
   .lens-calendar-nav:hover {
-    @apply lens:border-strong lens:text-strong;
-    background: var(--lens-bg-inset);
+    @apply lens:bg-inset lens:text-strong;
   }
 
-  /* The day grid has NO column gap: in-range washes touch edge to edge so a
-     selected range reads as one continuous band. Vertical rhythm comes from
-     the per-row margin instead of a grid gap. */
   .lens-calendar-weekdays,
   .lens-calendar-week {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
-    gap: 0;
   }
 
   .lens-calendar-week + .lens-calendar-week {
-    margin-top: var(--lens-space-1);
+    margin-top: var(--lens-space-0-5);
   }
 
   .lens-calendar-weekday {
-    @apply lens:text-center lens:font-semibold lens:uppercase lens:text-muted;
-    font-size: var(--lens-type-sm);
-    letter-spacing: 0.1em;
-    padding-block: var(--lens-space-2);
+    @apply lens:text-center lens:text-base lens:text-muted;
+    line-height: 32px;
   }
 
-  /* A day cell is a fixed-height flat button; every visual state is painted
-     either on the button (the band wash) or on its ::before (the endpoint
-     pill), with the day number lifted above both. Out-of-month padding days
-     are decorative spans on the same footprint: faint, inert, never washed. */
   .lens-calendar-day {
-    @apply lens:relative lens:inline-flex lens:items-center lens:justify-center lens:border-0 lens:bg-transparent lens:p-0 lens:text-center lens:font-sans lens:font-medium lens:text-text;
+    @apply lens:flex lens:items-center lens:justify-center lens:border-0 lens:bg-transparent lens:p-0 lens:font-sans lens:text-text;
     height: 40px;
-    font-size: var(--lens-type-md);
-    border-radius: 0;
+    font-size: 13px;
+    border-radius: var(--lens-radius-control);
     font-variant-numeric: tabular-nums lining-nums;
   }
 
-  .lens-calendar-day-label {
-    @apply lens:relative;
-    z-index: 1;
-  }
-
   .lens-calendar-day[data-outside] {
-    @apply lens:text-faint;
-    background: none;
-    opacity: 0.55;
     pointer-events: none;
   }
 
-  .lens-calendar-day:hover:not([aria-disabled]):not([data-state]) {
+  .lens-calendar-day:hover:not([aria-disabled]) {
     @apply lens:bg-inset;
-    border-radius: var(--lens-radius-sm);
   }
 
-  /* The continuous range band. In-range cells carry a full-width soft accent
-     wash with no rounding and no gaps; the hover preview the fainter wash.
-     Endpoint cells carry a half-width wash on their inner side (data-band) so
-     the band ends exactly under the middle of the endpoint pill. */
-  .lens-calendar-day[data-state='inRange'] {
-    background: var(--lens-range-wash);
-    color: var(--lens-text-strong);
-  }
-
-  /* An in-range day still answers the pointer: it is where a click re-starts
-     the range, and a band that ignores the hover reads as inert. */
+  /* In-range cells are square and touch, so the range reads as one band. */
+  .lens-calendar-day[data-state='inRange'],
+  .lens-calendar-day[data-state='preview'],
   .lens-calendar-day[data-state='inRange']:hover {
-    background: color-mix(in srgb, var(--lens-accent-500) 24%, transparent);
-  }
-
-  .lens-calendar-day[data-state='preview'] {
     background: var(--lens-range-wash-soft);
-    color: var(--lens-text-strong);
+    border-radius: 0;
   }
 
-  .lens-calendar-day[data-band='right'] {
-    background: linear-gradient(to right, transparent 50%, var(--lens-range-wash) 50%);
+  .lens-calendar-day[data-today] {
+    @apply lens:font-semibold;
+    border-radius: var(--lens-radius-control);
+    box-shadow: inset 0 0 0 1.5px var(--lens-accent-600);
+    color: var(--lens-accent-600);
   }
 
-  .lens-calendar-day[data-band='left'] {
-    background: linear-gradient(to left, transparent 50%, var(--lens-range-wash) 50%);
-  }
-
-  .lens-calendar-day[data-band='right-preview'] {
-    background: linear-gradient(to right, transparent 50%, var(--lens-range-wash-soft) 50%);
-  }
-
-  .lens-calendar-day[data-band='left-preview'] {
-    background: linear-gradient(to left, transparent 50%, var(--lens-range-wash-soft) 50%);
-  }
-
-  /* Rounded caps where the wash is cut before its endpoint: at week-row
-     edges and against out-of-month gaps the band rounds off instead of
-     running square into the grid border. */
-  .lens-calendar-day[data-cap='left'],
-  .lens-calendar-day[data-cap='both'] {
-    border-top-left-radius: var(--lens-radius-sm);
-    border-bottom-left-radius: var(--lens-radius-sm);
-  }
-
-  .lens-calendar-day[data-cap='right'],
-  .lens-calendar-day[data-cap='both'] {
-    border-top-right-radius: var(--lens-radius-sm);
-    border-bottom-right-radius: var(--lens-radius-sm);
-  }
-
-  /* The endpoint pill: a solid accent rounded rect drawn over the band. It is
-     flush with the cell edges so the band meets it without a seam. */
   .lens-calendar-day[data-state='start'],
   .lens-calendar-day[data-state='end'],
-  .lens-calendar-day[data-state='previewEdge'] {
-    color: var(--lens-text-on-accent);
-  }
-
-  .lens-calendar-day[data-state='start']::before,
-  .lens-calendar-day[data-state='end']::before,
-  .lens-calendar-day[data-state='previewEdge']::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: var(--lens-radius-sm);
+  .lens-calendar-day[data-state='previewEdge'],
+  .lens-calendar-day[data-state='start']:hover:not([aria-disabled]),
+  .lens-calendar-day[data-state='end']:hover:not([aria-disabled]),
+  .lens-calendar-day[data-state='previewEdge']:hover:not([aria-disabled]) {
+    @apply lens:font-semibold;
     background: var(--lens-accent-600);
-  }
-
-  .lens-calendar-day[data-state='previewEdge']::before {
-    background: var(--lens-accent-500);
-  }
-
-  /* Today: a small dot under the number, inverted inside an endpoint pill so
-     it stays visible on the solid accent. */
-  .lens-calendar-day[data-today]::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    bottom: 5px;
-    width: 4px;
-    height: 4px;
-    margin-left: -2px;
-    border-radius: 50%;
-    background: var(--lens-accent-500);
-    z-index: 1;
-  }
-
-  .lens-calendar-day[data-today][data-state='start']::after,
-  .lens-calendar-day[data-today][data-state='end']::after,
-  .lens-calendar-day[data-today][data-state='previewEdge']::after {
-    background: var(--lens-text-on-accent);
+    color: var(--lens-text-on-accent);
   }
 
   /* Out of the document's bounds. aria-disabled rather than disabled: a
@@ -2738,14 +2442,11 @@
      footprint, so the popover does not resize when the user travels. */
   .lens-calendar-jump {
     @apply lens:flex lens:flex-col;
-    gap: var(--lens-space-2);
-    min-height: 332px;
+    min-height: 328px;
   }
 
   /* The twelve targets sit as a centred block inside the footprint the day grid
-     leaves, held to roughly one month pane's width: the panel stands in for two
-     panes, but twelve three-letter labels stretched across both of them is a row
-     of words with no relation to each other.
+     leaves.
 
      Three columns, not four. Four made rows of Jan–Apr, May–Aug, Sep–Dec, which
      group nothing; three make each row a quarter, which is the unit this
@@ -2755,13 +2456,14 @@
     @apply lens:mx-auto lens:grid lens:w-full lens:flex-1 lens:content-center;
     grid-template-columns: repeat(3, 1fr);
     grid-auto-rows: 56px;
-    gap: var(--lens-space-2) var(--lens-space-3);
-    max-width: 312px;
+    gap: var(--lens-space-2);
+    max-width: 380px;
   }
 
   .lens-calendar-jump-cell {
-    @apply lens:flex lens:items-center lens:justify-center lens:border-0 lens:bg-transparent lens:font-sans lens:text-md lens:font-medium lens:text-text lens:transition-colors;
-    border-radius: var(--lens-radius-sm);
+    @apply lens:flex lens:items-center lens:justify-center lens:border-0 lens:bg-transparent lens:font-sans lens:text-text lens:transition-colors;
+    border-radius: var(--lens-radius-control);
+    font-size: 13px;
     font-variant-numeric: tabular-nums lining-nums;
   }
 
@@ -2790,7 +2492,6 @@
   /* The months panel: each row is a quarter, led by the quarter itself. */
   .lens-calendar-jump[data-view='months'] .lens-calendar-jump-grid {
     grid-template-columns: 0.8fr repeat(3, 1fr);
-    max-width: 380px;
   }
 
   .lens-calendar-jump-quarter {
@@ -7951,9 +7652,6 @@
      - .lens-drawer, .lens-filter-popover: surfaces that take focus
        programmatically when they open. Ringing the whole card reads as chrome,
        not as focus; the controls inside them ring normally.
-     - .lens-filter-input: the period's typed dates. Their field box draws the
-       focus (`:focus-within`), so a ring on the bare input inside it would be
-       a second rectangle inside the first.
      - .lens-explore-level: a region marked after a programmatic focus move,
        with its own softer treatment above.
      Inset variants (chart host, table scroll, overflow pill) keep the tokens
@@ -7963,7 +7661,7 @@
      specific member (`[tabindex]`, a class-level match), which would outrank
      those single-class exception rules regardless of source order — hence the
      explicit `:not()` rather than a bet on cascade position. */
-  .lens-root :is(button, a, input, select, textarea, summary, [role='option'], [tabindex]):not(.lens-drawer, .lens-filter-popover, .lens-filter-input, .lens-explore-level, .lens-report-dialog, .lens-table-columns-menu):focus-visible {
+  .lens-root :is(button, a, input, select, textarea, summary, [role='option'], [tabindex]):not(.lens-drawer, .lens-filter-popover, .lens-explore-level, .lens-report-dialog, .lens-table-columns-menu):focus-visible {
     outline: var(--lens-focus-ring-width) solid var(--lens-focus-ring-color);
     outline-offset: var(--lens-focus-ring-offset);
   }

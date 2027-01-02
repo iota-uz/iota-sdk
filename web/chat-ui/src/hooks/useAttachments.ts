@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+import { createSignal, createMemo } from 'solid-js';
 /**
  * useAttachments Hook
  * Manages file upload state, validation, and preview

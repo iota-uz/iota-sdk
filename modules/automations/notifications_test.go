@@ -825,6 +825,48 @@ func TestRuleMigrationWithoutOwnerNeedsAttention(t *testing.T) {
 	}
 }
 
+// setUserType stores the type of a user the way a host that keeps employees and
+// clients apart does.
+func setUserType(t *testing.T, s *itf.Suite, id uint, kind user.Type) {
+	t.Helper()
+	_, err := s.Env().Pool.Exec(context.Background(), `UPDATE users SET type = $1 WHERE id = $2`, string(kind), int64(id))
+	require.NoError(t, err)
+}
+
+// An employee (type staff) owns the migrated graphs like an account not
+// classified yet, and keeps them; so does a service account (type system). An
+// account of any other type does not.
+func TestRuleMigrationOwnerMayBeStaff(t *testing.T) {
+	s, container := app(t, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...)
+	// Such a host widens the constraint; the suite's database is its own.
+	_, err := s.Env().Pool.Exec(context.Background(), `ALTER TABLE users DROP CONSTRAINT IF EXISTS users_type_check`)
+	require.NoError(t, err)
+	router, err := composition.Resolve[*coreservices.NotificationRoutingService](container)
+	require.NoError(t, err)
+	owner := persistedUser(t, s, append([]permission.Permission{automationsperms.AutomationsRead}, notificationManager...)...)
+	require.NoError(t, router.SaveRule(tenantCtx(s), notifications.Rule{EventKey: coreservices.RoleCreatedEventID, Enabled: true, UserIDs: []uint{owner.ID()}}))
+	setUserType(t, s, owner.ID(), user.TypeStaff)
+
+	res, err := notificationGraphsOf(t, container).Migrate(context.Background(), s.Env().Tenant.ID, notifygraphs.MigrateOptions{})
+	require.NoError(t, err)
+	require.Equal(t, notifygraphs.StatusMigrated, res.Status, "an employee is a candidate")
+	assert.EqualValues(t, owner.ID(), res.Owner)
+
+	attention := func() []graphs.NotificationAttention {
+		var catalog graphs.NotificationsResponse
+		require.Nil(t, rpc(t, s, graphs.MethodNotifications, map[string]any{}, &catalog).Error)
+		return catalog.Attention
+	}
+	for _, kind := range []user.Type{user.TypeUser, user.TypeStaff, user.TypeSystem} {
+		setUserType(t, s, owner.ID(), kind)
+		assert.Empty(t, attention(), "%s keeps the graphs", kind)
+	}
+	setUserType(t, s, owner.ID(), "client")
+	items := attention()
+	require.NotEmpty(t, items)
+	assert.Equal(t, string(notifygraphs.ReasonOwnerLostAccess), items[0].Reason)
+}
+
 func cutoverCount(t *testing.T, s *itf.Suite) int {
 	t.Helper()
 	var n int

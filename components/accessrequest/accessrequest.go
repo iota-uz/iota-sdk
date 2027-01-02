@@ -25,7 +25,8 @@ type Variant string
 const (
 	// VariantInline fits next to other actions of a toolbar or a footer.
 	VariantInline Variant = "inline"
-	// VariantPage is the full-width control of the 403 screen.
+	// VariantPage is the control of the 403 screen. It has no box of its own:
+	// its status, button and hint are items of the flex row around it.
 	VariantPage Variant = "page"
 )
 
@@ -47,6 +48,11 @@ type ControlProps struct {
 	// Next is the local path the request page returns to once the request
 	// is approved; it travels with the form and the state refreshes.
 	Next string
+	// Reason is the text of a submission that was not accepted, put back into
+	// the field of the request page when the host asks for a reason.
+	Reason string
+	// ReasonMissing marks a submission without a usable reason.
+	ReasonMissing bool
 }
 
 // ActionProps describe an operation guarded by permissions.
@@ -188,6 +194,12 @@ func stateURL(target pkgaccess.Target, variant Variant, next string) string {
 		values.Set(pkgaccess.FieldNext, path)
 	}
 	return pkgaccess.BasePath + "/state?" + values.Encode()
+}
+
+// formID identifies the request form of the 403 screen, so its reason field
+// can stand apart from the button.
+func formID(target pkgaccess.Target) string {
+	return "access-request-" + target.Key()
 }
 
 func refreshTrigger(state pkgaccess.State) string {

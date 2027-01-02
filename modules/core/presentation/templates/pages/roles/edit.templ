@@ -19,6 +19,7 @@ import (
 type EditFormProps struct {
 	Role                   *viewmodels.Role
 	ModulePermissionGroups []*viewmodels.ModulePermissionGroup
+	KeptPermissions        []string // Names of the role's permissions the form has no control for
 	Errors                 map[string]string
 }
 
@@ -57,7 +58,7 @@ templ EditForm(props *EditFormProps) {
 
 templ editFormBody(props *EditFormProps, canSave bool) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
-	<div class="flex-1 overflow-y-auto flex flex-col gap-5 p-4 md:p-6">
+	<div class="relative flex-1 overflow-y-auto flex flex-col gap-5 p-4 md:p-6">
 		if !props.Role.CanUpdate {
 			<div role="status" aria-live="polite" data-test-id="authorization-read-only-notice" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
 				{ pageCtx.T("Authorization.Notices.ReadOnlyTarget") }
@@ -95,6 +96,9 @@ templ editFormBody(props *EditFormProps, canSave bool) {
 				})
 			}
 		</fieldset>
+		if len(props.KeptPermissions) > 0 {
+			@keptPermissions(pageCtx, props.KeptPermissions)
+		}
 		if len(props.ModulePermissionGroups) > 0 {
 			{{
 					// Get first module as default
@@ -121,7 +125,7 @@ templ editFormBody(props *EditFormProps, canSave bool) {
 									Class: "space-y-3",
 								}) {
 									<div class="space-y-3">
-										<h3 class="text-lg font-medium text-gray-900">
+										<h3 class="text-lg font-medium text-100">
 											{ ResourceLabel(pageCtx, resourceGroup.Resource) }
 										</h3>
 										for setIndex, permissionSet := range resourceGroup.PermissionSets {

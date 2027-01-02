@@ -11,6 +11,9 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
 
+// Config configures a board. When ColumnChangeURL or CardChangeURL answers with
+// an error, the moved item returns to its place and a toast shows the reason:
+// answer a refused move with a 4xx status and a plain text message.
 type Config[C Card] struct {
 	ColumnChangeURL string
 	CardChangeURL   string
@@ -21,7 +24,10 @@ type Config[C Card] struct {
 	// function invoked before a card change is committed. It receives
 	// { cardKey, oldCol, newCol, oldIndex, newIndex } and may return a plain
 	// value or a promise; returning exactly false cancels the move, reverts
-	// the card to its original position and skips the HTMX card change post.
+	// the card to its original position and skips the HTMX card change post,
+	// without a message: the function has already told the user. Throwing or
+	// rejecting reverts the card and shows an error toast, with the reason when
+	// it is a string.
 	BeforeCardChange string
 }
 
@@ -199,13 +205,16 @@ func columnSortConfig(triggerID string) string {
 		delayOnTouchOnly: true,
 		delay: 150,
 		touchStartThreshold: 8,
+		onStart: (event) => grab(event),
 		onEnd: (event) => {
+			const undo = drop(event);
+			if (event.from === event.to && event.oldIndex === event.newIndex) return;
 			changeCol({
 				key: event.item.dataset.colKey,
 				oldIndex: event.oldIndex,
 				newIndex: event.newIndex
 			});
-			$nextTick(() => htmx.trigger(%q, 'columnChanged'));
+			commit(%q, 'columnChanged', undo);
 		}
 	}`, "#"+triggerID)
 }
@@ -216,15 +225,18 @@ func cardSortConfig(triggerID, beforeCardChange string) string {
 		delayOnTouchOnly: true,
 		delay: 150,
 		touchStartThreshold: 8,
+		onStart: (event) => grab(event),
 		onEnd: (event) => {
+			const undo = drop(event);
+			if (event.from === event.to && event.oldIndex === event.newIndex) return;
 			changeCard({
 				key: event.item.dataset.cardKey,
 				newCol: event.to.dataset.colKey,
 				oldCol: event.from.dataset.colKey,
 				oldIndex: event.oldIndex,
 				newIndex: event.newIndex
-			})
-			$nextTick(() => htmx.trigger(%q, 'cardChanged'));
+			});
+			commit(%q, 'cardChanged', undo);
 		}
 	}`, "#"+triggerID)
 	}
@@ -233,12 +245,10 @@ func cardSortConfig(triggerID, beforeCardChange string) string {
 		delayOnTouchOnly: true,
 		delay: 150,
 		touchStartThreshold: 8,
-		onStart: (event) => {
-			event.item.__kanbanOrigin = { container: event.from, next: event.item.nextElementSibling };
-		},
+		onStart: (event) => grab(event),
 		onEnd: (event) => {
-			const origin = event.item.__kanbanOrigin;
-			delete event.item.__kanbanOrigin;
+			const undo = drop(event);
+			if (event.from === event.to && event.oldIndex === event.newIndex) return;
 			const ctx = {
 				cardKey: event.item.dataset.cardKey,
 				newCol: event.to.dataset.colKey,
@@ -246,34 +256,21 @@ func cardSortConfig(triggerID, beforeCardChange string) string {
 				oldIndex: event.oldIndex,
 				newIndex: event.newIndex
 			};
-			const commit = () => {
-				changeCard(ctx);
-				$nextTick(() => htmx.trigger(%q, 'cardChanged'));
+			const settle = (allowed) => {
+				if (allowed === false) return undo();
+				changeCard({ ...ctx, key: ctx.cardKey });
+				commit(%q, 'cardChanged', undo);
 			};
-			const rollback = () => {
-				if (!origin) return;
-				const ref = origin.next && origin.next.parentNode === origin.container ? origin.next : null;
-				origin.container.insertBefore(event.item, ref);
-			};
-			let decision;
 			try {
-				decision = (%s)(ctx);
-			} catch (error) {
-				rollback();
-				throw error;
+				const decision = (%s)(ctx);
+				if (decision && typeof decision.then === 'function') {
+					decision.then(settle, (reason) => checkFailed(undo, reason));
+				} else {
+					settle(decision);
+				}
+			} catch (reason) {
+				checkFailed(undo, reason);
 			}
-			if (decision && typeof decision.then === 'function') {
-				decision.then((allowed) => {
-					if (allowed === false) rollback();
-					else commit();
-				}, () => rollback());
-				return;
-			}
-			if (decision === false) {
-				rollback();
-				return;
-			}
-			commit();
 		}
 	}`, "#"+triggerID, beforeCardChange)
 }

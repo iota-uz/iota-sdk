@@ -1781,6 +1781,47 @@ let kanban = () => ({
   },
   changeCard(card) {
     this.card = card;
+  },
+  // Where the dragged item came from, so a refused move can be undone.
+  grab(event) {
+    event.item.__kanbanOrigin = { container: event.from, next: event.item.nextElementSibling };
+  },
+  drop(event) {
+    const item = event.item;
+    const origin = item.__kanbanOrigin;
+    delete item.__kanbanOrigin;
+    return () => {
+      if (!origin || !origin.container.isConnected) return;
+      const ref = origin.next && origin.next.parentNode === origin.container ? origin.next : null;
+      origin.container.insertBefore(item, ref);
+    };
+  },
+  // commit posts a move; the trigger element undoes it when the server refuses.
+  commit(trigger, name, undo) {
+    this.$nextTick(() => {
+      const el = document.querySelector(trigger);
+      if (!el) return;
+      el.__kanbanUndo = undo;
+      htmx.trigger(el, name);
+    });
+  },
+  // A request keeps its own undo: a later move must not be undone in its place.
+  sent(event) {
+    event.detail.xhr.__kanbanUndo = event.currentTarget.__kanbanUndo;
+  },
+  // The reason is shown by the global HTMX error toast.
+  refused(event) {
+    const xhr = event.detail.xhr;
+    const undo = xhr && xhr.__kanbanUndo;
+    if (!undo) return;
+    delete xhr.__kanbanUndo;
+    undo();
+  },
+  // A check before the move failed. A string is a reason written for the user.
+  checkFailed(undo, reason) {
+    undo();
+    if (typeof reason !== 'string') console.error(reason);
+    htmxErrorToast.saveFailed(typeof reason === 'string' ? reason : '');
   }
 })
 
@@ -2057,6 +2098,124 @@ function createPermissionSetData(allChecked, someChecked, permissionIds, setId) 
           ? TOGGLE_CLASSES.checked
           : TOGGLE_CLASSES.unchecked;
       }
+    }
+  };
+}
+
+/**
+ * None / View / Manage choice of one section in the role editor.
+ *
+ * One permission may belong to several sets, and the server grants it when any
+ * of its checkboxes is checked. So the shown state is computed over all copies
+ * in the form. Lowering a level also clears the copies in other sets, except in
+ * a set or level that is granted in full: that one keeps the permission, and
+ * the section names it.
+ *
+ * Permissions the user may not grant have no checkbox, and saving keeps them.
+ * hidden counts those the role holds per level; data-permission-missing on a
+ * set lists the levels that lack one, so such a level is never complete.
+ */
+function createPermissionLevelData({ level, granted, hidden }) {
+  const MAX_NAMES = 3;
+  const setOf = (input) => input.closest('[data-permission-set-label]');
+  const inputsIn = (el) => Array.from(el.querySelectorAll('input[data-permission-id]'));
+  const allChecked = (inputs) => inputs.length > 0 && inputs.every((input) => input.checked);
+  const missingIn = (set) => (set.dataset.permissionMissing || '').split(' ').filter(Boolean);
+
+  // Whether the set that contains input is granted in full and so needs it.
+  const isHeld = (input) => {
+    const set = setOf(input);
+    const inputs = inputsIn(set);
+    const missing = missingIn(set);
+    if (missing.length === 0 && allChecked(inputs)) return true;
+    return input.dataset.permissionLevel === 'view'
+      && !missing.includes('view')
+      && allChecked(inputs.filter((other) => other.dataset.permissionLevel === 'view'));
+  };
+
+  return {
+    level,
+    granted,
+    otherSets: '',
+
+    form() {
+      return this.$root.closest('form') || document;
+    },
+
+    choose(next) {
+      const own = inputsIn(this.$root);
+      const wanted = (input) => next === 'manage'
+        || (next === 'view' && input.dataset.permissionLevel === 'view');
+      own.forEach((input) => { input.checked = wanted(input); });
+      this.release(own.filter((input) => !input.checked));
+    },
+
+    // Clears the other copies of the given unchecked permissions.
+    release(inputs) {
+      const ids = new Set(inputs.map((input) => input.dataset.permissionId));
+      if (ids.size === 0) return;
+      const own = setOf(this.$root);
+      const changedSets = new Set();
+      inputsIn(this.form())
+        .filter((copy) => copy.checked && ids.has(copy.dataset.permissionId) && setOf(copy) !== own && !isHeld(copy))
+        .forEach((copy) => {
+          copy.checked = false;
+          changedSets.add(setOf(copy));
+        });
+      changedSets.forEach((set) => set.dispatchEvent(new Event('change', { bubbles: true })));
+    },
+
+    // Runs for every change in the form.
+    onChange(event) {
+      const input = event.target;
+      if (input.matches?.('input[data-permission-id]') && !input.checked) {
+        if (this.$root.contains(input)) {
+          this.release([input]);
+        } else if (!input.dataset.permissionLevel) {
+          inputsIn(this.$root)
+            .filter((copy) => copy.dataset.permissionId === input.dataset.permissionId && copy.checked && !isHeld(copy))
+            .forEach((copy) => { copy.checked = false; });
+        }
+      }
+      // Other sections may still clear their copies for this event.
+      this.$nextTick(() => this.refresh());
+    },
+
+    refresh() {
+      const own = inputsIn(this.$root);
+      const ids = new Set(own.map((input) => input.dataset.permissionId));
+      const grantedBy = new Map();
+      inputsIn(this.form()).forEach((input) => {
+        const id = input.dataset.permissionId;
+        if (!input.checked || !ids.has(id)) return;
+        if (!grantedBy.has(id)) grantedBy.set(id, new Set());
+        grantedBy.get(id).add(setOf(input));
+      });
+
+      const isGranted = (input) => grantedBy.has(input.dataset.permissionId);
+      const view = own.filter((input) => input.dataset.permissionLevel === 'view');
+      const extra = own.filter((input) => input.dataset.permissionLevel === 'manage');
+      const missing = missingIn(this.$root);
+      const viewGranted = !missing.includes('view') && view.every(isGranted);
+      const extraGranted = !missing.includes('manage') && extra.every(isGranted);
+
+      this.granted = own.filter(isGranted).length + hidden.view + hidden.manage;
+      if (this.granted === 0) this.level = 'none';
+      else if (viewGranted && extraGranted) this.level = 'manage';
+      else if (viewGranted && hidden.manage === 0 && !extra.some(isGranted)) this.level = 'view';
+      else this.level = 'partial';
+
+      this.$root.querySelectorAll('input[data-access-level]').forEach((radio) => {
+        radio.checked = radio.value === this.level;
+      });
+
+      const names = new Set();
+      own.filter((input) => !input.checked && isGranted(input)).forEach((input) => {
+        grantedBy.get(input.dataset.permissionId).forEach((set) => names.add(set.dataset.permissionSetLabel));
+      });
+      const list = Array.from(names, (name) => `«${name}»`);
+      this.otherSets = list.slice(0, MAX_NAMES).join(', ')
+        + (list.length > MAX_NAMES ? ` +${list.length - MAX_NAMES}` : '');
     }
   };
 }
@@ -3349,6 +3508,402 @@ let fbDatePanel = (cfg = {}) => ({
   },
 });
 
+// searchField backs the clearable search input of a table toolbar.
+let searchField = (value = '') => ({ searchVal: value });
+
+// actionMenu is a button with a list of actions (scaffold/table ActionMenu).
+// The list is fixed to the viewport, so a panel with overflow-hidden does not
+// clip it.
+let actionMenu = () => ({
+  open: false,
+  left: 0,
+  top: 0,
+  maxHeight: 320,
+  items() {
+    return Array.from(this.$refs.menu.querySelectorAll('a[href], button:not([disabled])'));
+  },
+  toggle() {
+    if (this.open) this.close();
+    else this.show();
+  },
+  show(focus) {
+    this.open = true;
+    this.$nextTick(() => {
+      this.place();
+      if (focus) this.items().at(focus === 'last' ? -1 : 0)?.focus();
+    });
+  },
+  close(restoreFocus = false) {
+    if (!this.open) return;
+    this.open = false;
+    if (restoreFocus) this.$refs.trigger.focus();
+  },
+  place() {
+    const gutter = 8;
+    const gap = 4;
+    const viewport = document.documentElement;
+    const anchor = this.$refs.trigger.getBoundingClientRect();
+    const menu = this.$refs.menu;
+    // Right edges meet; on a phone, where that leaves the screen, left edges do.
+    const left = anchor.right - menu.offsetWidth;
+    const rightmost = viewport.clientWidth - gutter - menu.offsetWidth;
+    this.left = Math.max(gutter, Math.min(left < gutter ? anchor.left : left, rightmost));
+    const below = viewport.clientHeight - anchor.bottom - gap - gutter;
+    const above = anchor.top - gap - gutter;
+    const openAbove = below < 160 && above > below;
+    this.maxHeight = Math.max(96, openAbove ? above : below);
+    this.top = openAbove
+      ? Math.max(gutter, anchor.top - gap - Math.min(menu.scrollHeight, this.maxHeight))
+      : anchor.bottom + gap;
+  },
+  onKey(event) {
+    if (!this.open) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        this.show(event.key === 'ArrowUp' ? 'last' : 'first');
+      }
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.close(true);
+      return;
+    }
+    if (event.key === 'Tab') {
+      this.close();
+      return;
+    }
+    const items = this.items();
+    if (items.length === 0) return;
+    const current = items.indexOf(document.activeElement);
+    const next = {
+      ArrowDown: current < 0 ? 0 : (current + 1) % items.length,
+      ArrowUp: current <= 0 ? items.length - 1 : current - 1,
+      Home: 0,
+      End: items.length - 1,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    items[next].focus();
+  },
+});
+
+// The remembered choice of an export window. The solid-ui ExportDialog reads
+// and writes the same keys and shape.
+const exportChoice = {
+  key: (cfg) => `iota-export-${cfg.user || 'anonymous'}-${cfg.id}`,
+  load(cfg) {
+    const defaults = cfg.columns.filter((column) => column.selected).map((column) => column.key);
+    const choice = { format: cfg.formats[0] || '', columns: defaults };
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(this.key(cfg)));
+      if (!saved) return choice;
+      if (cfg.formats.includes(saved.format)) choice.format = saved.format;
+      if (Array.isArray(saved.columns) && Array.isArray(saved.known)) {
+        // A column added to the register after the choice was saved keeps its default.
+        choice.columns = cfg.columns
+          .filter(({ key, selected }) => (saved.known.includes(key) ? saved.columns.includes(key) : selected))
+          .map((column) => column.key);
+      }
+    } catch (e) {
+      console.warn('Failed to read the saved export choice:', e);
+    }
+    return choice;
+  },
+  save(cfg, choice) {
+    try {
+      window.localStorage.setItem(this.key(cfg), JSON.stringify({
+        format: choice.format,
+        columns: choice.columns,
+        known: cfg.columns.map((column) => column.key),
+      }));
+    } catch (e) {
+      console.warn('Failed to save the export choice:', e);
+    }
+  },
+};
+
+// exportDialog drives components/export Dialog on top of the shared dialog.
+let exportDialog = (cfg) => ({
+  ...dialog(false),
+  view: 'export',
+  format: '',
+  selected: [],
+  busy: false,
+  error: null,
+  count: null,
+  countFailed: false,
+  jobsLoading: false,
+  jobsFailed: false,
+  countRequest: null,
+  jobsRequest: null,
+  init() {
+    Object.assign(this, this.choice());
+  },
+  choice() {
+    const { format, columns } = exportChoice.load(cfg);
+    return { format, selected: columns };
+  },
+  show() {
+    if (!this.busy) Object.assign(this, this.choice(), { error: null });
+    this.view = 'export';
+    this.open = true;
+    this.loadCount();
+  },
+  hide() {
+    this.open = false;
+  },
+  selectAll() {
+    this.selected = cfg.columns.map((column) => column.key);
+  },
+  canSubmit() {
+    return !this.busy && this.format !== '' && this.count !== 0 && (cfg.columns.length === 0 || this.selected.length > 0);
+  },
+  submitOnEnter(event) {
+    if (!event.target.matches('input')) return;
+    event.preventDefault();
+    this.submit();
+  },
+  countText() {
+    return this.count === null ? '' : new Intl.NumberFormat(document.documentElement.lang || undefined).format(this.count);
+  },
+  // The filters the register shows now: the query of the page overlaid with
+  // the filter form, the sort of the table, and no paging.
+  filters() {
+    const form = cfg.formId ? document.getElementById(cfg.formId) : this.$root.closest('form');
+    if (cfg.formId && !(form instanceof HTMLFormElement)) {
+      // Exporting by the URL alone could give more rows than the user sees.
+      throw new Error(`export dialog: "${cfg.formId}" is not a form`);
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (form) {
+      const fields = new URLSearchParams(new FormData(form));
+      // The form decides about its own filters, the cleared ones too: with
+      // WithoutPushURL the address may still carry them.
+      const names = [...fields.keys(), ...Array.from(form.elements, (element) => element.name).filter(Boolean)];
+      if (names.includes('fb')) names.push('f'); // the chips of filterbuilder.Builder
+      names.forEach((key) => params.delete(key));
+      fields.forEach((value, key) => params.append(key, value));
+      const table = form.querySelector('[data-table-sort]');
+      if (table && form.matches('[data-register]')) applyTableSort(table, params);
+    }
+    ['page', 'limit', 'per_page'].forEach((key) => params.delete(key));
+    return params;
+  },
+  withQuery(url, params) {
+    const target = new URL(url, window.location.href);
+    new Set(params.keys()).forEach((key) => target.searchParams.delete(key));
+    params.forEach((value, key) => target.searchParams.append(key, value));
+    return target.href;
+  },
+  async loadCount() {
+    if (!cfg.countUrl) return;
+    this.countRequest?.abort();
+    const request = new AbortController();
+    this.countRequest = request;
+    this.count = null;
+    this.countFailed = false;
+    try {
+      const response = await fetch(this.withQuery(cfg.countUrl, this.filters()), {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+        signal: request.signal,
+      });
+      if (!response.ok) throw new Error(`row count failed: ${response.status}`);
+      const { count } = await response.json();
+      if (typeof count !== 'number') throw new Error('row count is not a number');
+      if (this.countRequest === request) this.count = count;
+    } catch (e) {
+      if (request.signal.aborted) return;
+      console.error('export dialog:', e);
+      this.countFailed = true;
+    }
+  },
+  async submit() {
+    if (!this.canSubmit()) return;
+    const columns = cfg.columns.map((column) => column.key).filter((key) => this.selected.includes(key));
+    exportChoice.save(cfg, { format: this.format, columns });
+    this.error = null;
+    this.busy = true;
+    // The user may pick another format while the file is being prepared.
+    const format = this.format;
+    try {
+      const params = this.filters();
+      params.set('format', format);
+      if (cfg.columns.length > 0) {
+        params.set('ExportColumnsMode', 'selected');
+        params.delete('ExportColumns');
+        columns.forEach((key) => params.append('ExportColumns', key));
+      }
+      const url = this.withQuery(cfg.url, params);
+      if (cfg.background) await this.queue(url);
+      else await this.download(url, format);
+      this.hide();
+    } catch (e) {
+      console.error('export dialog:', e);
+      this.error = e.userMessage || '';
+      // Closed while the file was being prepared: the error needs the window.
+      this.view = 'export';
+      this.open = true;
+    } finally {
+      this.busy = false;
+    }
+  },
+  async request(url, options) {
+    const response = await fetch(url, { credentials: 'same-origin', ...options });
+    if (!response.ok) {
+      const error = new Error(`export request failed: ${response.status}`);
+      const type = response.headers.get('content-type') || '';
+      const text = type.startsWith('text/plain') ? (await response.text()).trim() : '';
+      if (text.length <= 300) error.userMessage = text;
+      throw error;
+    }
+    return response;
+  },
+  async queue(url) {
+    const response = await this.request(url, {
+      method: 'POST',
+      headers: { Accept: 'text/html', 'HX-Request': 'true' },
+    });
+    // An expired session answers with the sign-in page after a redirect.
+    if (response.redirected) throw new Error('export request was redirected');
+    this.insert(this.$refs.stack, await response.text(), 'afterbegin');
+  },
+  async download(url, format) {
+    const response = await this.request(url);
+    if ((response.headers.get('content-type') || '').startsWith('text/html')) {
+      throw new Error('export answered with a page instead of a file');
+    }
+    const blob = await response.blob();
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = exportFileName(response.headers.get('content-disposition'))
+      || `export.${format === 'excel' ? 'xlsx' : format}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  },
+  showJobs() {
+    this.view = 'jobs';
+    this.loadJobs();
+  },
+  async loadJobs() {
+    this.jobsRequest?.abort();
+    const request = new AbortController();
+    this.jobsRequest = request;
+    this.jobsLoading = true;
+    this.jobsFailed = false;
+    try {
+      const response = await this.request(cfg.jobsUrl, {
+        headers: { Accept: 'text/html', 'HX-Request': 'true' },
+        signal: request.signal,
+      });
+      if (response.redirected) throw new Error('export list was redirected');
+      const html = await response.text();
+      this.$refs.jobs.replaceChildren();
+      this.insert(this.$refs.jobs, html, 'beforeend');
+    } catch (e) {
+      if (request.signal.aborted) return;
+      console.error('export dialog:', e);
+      this.jobsFailed = true;
+    } finally {
+      if (this.jobsRequest === request) this.jobsLoading = false;
+    }
+  },
+  insert(container, html, position) {
+    container.insertAdjacentHTML(position, html);
+    window.htmx.process(container);
+  },
+  destroy() {
+    this.countRequest?.abort();
+    this.jobsRequest?.abort();
+  },
+});
+
+// exportFileName reads the name from Content-Disposition, RFC 5987 form first.
+function exportFileName(disposition) {
+  if (!disposition) return '';
+  const encoded = disposition.match(/filename\*=(?:UTF-8|utf-8)''([^;]+)/);
+  const plain = disposition.match(/filename="([^"]*)"/) || disposition.match(/filename=([^;]+)/);
+  const name = ((encoded || plain || [])[1] || '').trim();
+  if (!encoded) return name;
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
+function applyTableSort(table, params) {
+  const { tableSort, tableOrder } = table.dataset;
+  params.delete('sort');
+  params.delete('order');
+  if (!tableSort) return;
+  params.set('sort', tableSort);
+  params.set('order', tableOrder);
+}
+
+// A register keeps the sort of its table when the search or the filters
+// change: the form has no field for it.
+document.addEventListener("htmx:configRequest", (event) => {
+  const form = event.detail.elt;
+  if (!form.matches?.("form[data-register]")) return;
+  const table = form.querySelector("[data-table-sort]");
+  if (table) applyTableSort(table, event.detail.parameters);
+});
+
+// New content of a register has a new scroll container. The columns stay where
+// they were; so do the rows when the content is only refreshed (a host event
+// after a save). Another search, filter or sort starts from the first row.
+const registerScroll = new WeakMap();
+const registerScroller = (form) => form.querySelector("[data-register-body] .table-scroll-wrap > [x-ref='sc']");
+const registerQueryEvents = new Set(["input", "change", "filter-changed", "dateRangeChange", "date-range-selected", "submit"]);
+
+document.addEventListener("htmx:beforeSwap", (event) => {
+  const { target, xhr, requestConfig } = event.detail;
+  const form = target?.closest?.("form[data-register]");
+  const scroller = form && registerScroller(form);
+  if (!scroller || !target.contains(scroller)) return;
+  const newQuery = target.id === "sortable-table-container"
+    || registerQueryEvents.has(requestConfig?.triggeringEvent?.type);
+  registerScroll.set(xhr, { form, left: scroller.scrollLeft, top: newQuery ? 0 : scroller.scrollTop });
+});
+
+document.addEventListener("htmx:afterSettle", (event) => {
+  const { xhr } = event.detail;
+  const kept = xhr && registerScroll.get(xhr);
+  if (!kept) return;
+  registerScroll.delete(xhr);
+  const scroller = registerScroller(kept.form);
+  if (scroller) scroller.scrollTo({ left: kept.left, top: kept.top, behavior: "instant" });
+});
+
+// Infinite scroll: a failed request for the next rows shows the error row with
+// a retry (scaffold/table InfiniteScrollSpinner) and keeps the loaded rows.
+const infiniteScrollError = (row) =>
+  row && row.matches && row.matches("tr[data-infinite-next]")
+    ? row.parentElement?.querySelector("[data-infinite-error]") || null
+    : null;
+
+document.addEventListener("htmx:beforeRequest", (event) => {
+  infiniteScrollError(event.detail.elt)?.removeAttribute("data-visible");
+});
+
+document.addEventListener("htmx:afterRequest", (event) => {
+  if (event.detail.successful) return;
+  infiniteScrollError(event.detail.elt)?.setAttribute("data-visible", "");
+});
+
+document.addEventListener("click", (event) => {
+  const retry = event.target.closest?.("[data-infinite-retry]");
+  if (!retry) return;
+  const rows = retry.closest("tbody").querySelectorAll("tr[data-infinite-next]");
+  const last = rows[rows.length - 1];
+  if (last) window.htmx.trigger(last, "infinite-retry");
+});
+
 // Global HTMX failure feedback. htmx drops 4xx/5xx and network failures
 // silently, so a failed save looked like a dead button. Opt a request out with
 // `data-htmx-error-toast="off"` on the element or any ancestor, or call
@@ -3393,6 +3948,8 @@ const htmxErrorToast = (() => {
   const optedOut = (event, bannerHandles) => {
     const elt = event.detail && (event.detail.elt || event.target);
     if (!elt || !elt.closest) return false;
+    // The error row of the infinite scroll reports it in place.
+    if (infiniteScrollError(elt)) return true;
     if (bannerHandles && elt.closest('[data-htmx-error-toast="banner"]')) return true;
     return isRead(event) && !!elt.closest('[data-htmx-error-toast="off"]');
   };
@@ -3409,13 +3966,16 @@ const htmxErrorToast = (() => {
   };
 
   return {
+    saveFailed: (message) => notify(text("errorSaveFailed", "Could not save changes"), message),
     responseError(event) {
       const status = event.detail && event.detail.xhr ? event.detail.xhr.status : 0;
       if (event.defaultPrevented || optedOut(event, status >= 500)) return;
       const title = isRead(event)
         ? text("errorLoadFailed", "Could not load data")
         : text("errorSaveFailed", "Could not save changes");
-      notify(title, plainMessage(event.detail.xhr));
+      // The SDK 403 answer is a page; its reason is worth repeating.
+      const reason = plainMessage(event.detail.xhr) || (status === 403 ? text("errorForbidden", "") : "");
+      notify(title, reason);
     },
     sendError(event) {
       if (event.defaultPrevented || optedOut(event, true)) return;
@@ -3430,6 +3990,67 @@ const htmxErrorToast = (() => {
 document.addEventListener("htmx:responseError", htmxErrorToast.responseError);
 document.addEventListener("htmx:sendError", htmxErrorToast.sendError);
 document.addEventListener("htmx:timeout", htmxErrorToast.sendError);
+
+// A modal <dialog> is in the top layer and makes the rest of the page inert, so
+// a toast outside it is covered and cannot be clicked. While a modal is open the
+// toast region lives inside it, as a popover above its content, and it returns
+// to its own place when the modal closes or is removed.
+const toastRegionPlacement = (() => {
+  let home = null;
+  // The browser's own popover styles the region classes do not set.
+  const popoverReset = { left: "auto", background: "none", color: "inherit", overflow: "visible" };
+
+  const region = () => document.querySelector("[data-toast-container]");
+
+  const topModal = () => {
+    const modals = [...document.querySelectorAll("dialog:modal")];
+    const focused = document.activeElement && document.activeElement.closest("dialog:modal");
+    return focused || modals[modals.length - 1] || null;
+  };
+
+  const place = (host) => {
+    const el = region();
+    if (!el || !el.showPopover) return;
+    if (!host) {
+      if (!home) return;
+      if (el.matches(":popover-open")) el.hidePopover();
+      el.removeAttribute("popover");
+      Object.keys(popoverReset).forEach((name) => { el.style[name] = ""; });
+      home.append(el);
+      home = null;
+      return;
+    }
+    home ||= el.parentElement;
+    if (el.parentElement !== host) {
+      if (el.matches(":popover-open")) el.hidePopover();
+      host.append(el);
+    }
+    el.setAttribute("popover", "manual");
+    Object.assign(el.style, popoverReset);
+    if (!el.matches(":popover-open")) el.showPopover();
+  };
+
+  return {
+    update: () => place(topModal()),
+    // The element is about to be removed with the region inside it.
+    leaving: (removed) => {
+      const el = region();
+      if (home && el && removed !== el && removed.contains(el)) place(null);
+    },
+  };
+})();
+
+window.addEventListener("notify", toastRegionPlacement.update);
+// A modal opened over a visible toast, and one closed under it.
+document.addEventListener("toggle", (event) => {
+  if (event.target.nodeName === "DIALOG") toastRegionPlacement.update();
+}, true);
+document.addEventListener("close", (event) => {
+  if (event.target.nodeName === "DIALOG") toastRegionPlacement.update();
+}, true);
+document.addEventListener("htmx:beforeCleanupElement", (event) => {
+  toastRegionPlacement.leaving(event.target);
+});
 
 // The SDK 403 screen (X-Iota-Access-Denied: page | fragment) replaces what a
 // GET (boosted navigation or a region) targeted, so the user sees the reason
@@ -3506,6 +4127,7 @@ Alpine.data("moneyInput", moneyInput);
 Alpine.data("dateRangeButtons", dateRangeButtons);
 Alpine.data("createPermissionFormData", createPermissionFormData);
 Alpine.data("createPermissionSetData", createPermissionSetData);
+Alpine.data("createPermissionLevelData", createPermissionLevelData);
 Alpine.data("fillerRows", fillerRows);
 Alpine.data("tableConfig", tableConfig);
 Alpine.data("cellTruncate", cellTruncate);
@@ -3514,6 +4136,9 @@ Alpine.data("tableKeyboardNav", tableKeyboardNav);
 Alpine.data("filterBuilder", filterBuilder);
 Alpine.data("fbPanel", fbPanel);
 Alpine.data("fbDatePanel", fbDatePanel);
+Alpine.data("searchField", searchField);
+Alpine.data("actionMenu", actionMenu);
+Alpine.data("exportDialog", exportDialog);
 Sortable(Alpine);
 
 Alpine.data("crmChatList", () => ({

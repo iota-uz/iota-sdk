@@ -14,7 +14,6 @@ import {
   monthGrid,
   monthLabel,
   monthShortLabels,
-  previewRange,
   rangeDayState,
   selectDay,
   sameDate,
@@ -22,7 +21,6 @@ import {
   yearBlock,
   type CalendarDate,
   type CalendarKey,
-  type MonthCell,
   type RangeDraft,
   type RangeSelection,
 } from './model'
@@ -93,7 +91,7 @@ type CalendarView = 'days' | 'months' | 'years'
  * behind the heading rather than a second pair of carets. The day cells form roving-tabindex
  * ARIA grids: arrows move by day and week, PageUp/PageDown by month, Home/End
  * to the locale's week bounds, Enter/Space picks. Out-of-month padding days
- * are decorative placeholders — never shaded, never interactive. Month
+ * are blank placeholders. Month
  * changes and selections are announced through a polite live region.
  */
 export function Calendar(props: CalendarProps) {
@@ -191,33 +189,6 @@ export function Calendar(props: CalendarProps) {
     moveFocus(keyboardTarget(focused(), event.key as CalendarKey, firstDay))
   }
 
-  // The continuous range band. A committed draft owns the band; while a range
-  // is in progress the hover preview does. Endpoint cells carry the side the
-  // soft wash must extend toward so the band reads as one unbroken strip that
-  // rounds off exactly at the outer edges of the endpoint pills. In-range
-  // cells that touch a week-row edge (or an out-of-month gap) carry a cap so
-  // the wash rounds off instead of bleeding to the grid border.
-  const committed = () => props.draft.start && props.draft.end && compareDates(props.draft.start, props.draft.end) < 0
-    ? { start: props.draft.start, end: props.draft.end }
-    : undefined
-  const band = () => committed() ?? previewRange(props.draft, hover())
-  const bandTone = () => committed() ? '' : '-preview'
-  const bandSide = (date: CalendarDate): string | undefined => {
-    const current = band()
-    if (!current || sameDate(current.start, current.end)) return undefined
-    if (sameDate(date, current.start)) return `right${bandTone()}`
-    if (sameDate(date, current.end)) return `left${bandTone()}`
-    return undefined
-  }
-  const washCap = (week: Array<MonthCell>, index: number): string | undefined => {
-    const capLeft = index === 0 || !week[index - 1]!.inMonth
-    const capRight = index === week.length - 1 || !week[index + 1]!.inMonth
-    if (capLeft && capRight) return 'both'
-    if (capLeft) return 'left'
-    if (capRight) return 'right'
-    return undefined
-  }
-
   const weekdays = weekdayLabels(props.locale, firstDay)
   const focusWindow = () => inWindow(focused())
 
@@ -269,7 +240,7 @@ export function Calendar(props: CalendarProps) {
     }))
     props.onPick({ draft: { start, end }, complete: { start, end } })
     if (extend) return
-    setVisibleMonth({ year, month: first, day: 1 })
+    setVisibleMonth(startOfMonth(start))
     setFocused(start)
     setView('days')
   }
@@ -309,7 +280,7 @@ export function Calendar(props: CalendarProps) {
                   onClick={() => setPanelYear((current) => current - jumpStep())}
                   type="button"
                 >
-                  <CaretLeft size={12} />
+                  <CaretLeft size={14} />
                 </button>
               </span>
               <button
@@ -326,7 +297,7 @@ export function Calendar(props: CalendarProps) {
                   onClick={() => setPanelYear((current) => current + jumpStep())}
                   type="button"
                 >
-                  <CaretRight size={12} />
+                  <CaretRight size={14} />
                 </button>
               </span>
             </div>
@@ -421,7 +392,7 @@ export function Calendar(props: CalendarProps) {
                           onClick={() => monthNav(-1)}
                           type="button"
                         >
-                          <CaretLeft size={12} />
+                          <CaretLeft size={14} />
                         </button>
                       )}
                     </span>
@@ -441,7 +412,7 @@ export function Calendar(props: CalendarProps) {
                           onClick={() => monthNav(1)}
                           type="button"
                         >
-                          <CaretRight size={12} />
+                          <CaretRight size={14} />
                         </button>
                       )}
                     </span>
@@ -460,24 +431,11 @@ export function Calendar(props: CalendarProps) {
                       {(week) => (
                         <div class="lens-calendar-week" role="row">
                           <For each={week}>
-                            {(cell, cellIndex) => {
+                            {(cell) => {
                               if (!cell.inMonth) {
-                                // Padding day of an adjacent month: decorative only.
-                                // It is not a gridcell, takes no band wash, and (in
-                                // the dual-pane window) would otherwise duplicate the
-                                // accessible name of the neighbour pane's real cell.
-                                return (
-                                  <span
-                                    aria-hidden="true"
-                                    class="lens-calendar-day"
-                                    data-outside="true"
-                                  >
-                                    <span class="lens-calendar-day-label">{cell.date.day}</span>
-                                  </span>
-                                )
+                                return <span aria-hidden="true" class="lens-calendar-day" data-outside="true" />
                               }
                               const state = () => rangeDayState(cell.date, props.draft, hover())
-                              const washed = () => state() === 'inRange' || state() === 'preview'
                               const isFocusCell = () => paneHasFocus()
                                 ? sameDate(cell.date, focused())
                                 : sameDate(cell.date, fallbackTab())
@@ -489,8 +447,6 @@ export function Calendar(props: CalendarProps) {
                                   aria-label={dayLabel(props.locale, cell.date)}
                                   aria-selected={state() === 'start' || state() === 'end' || state() === 'inRange'}
                                   class="lens-calendar-day"
-                                  data-band={bandSide(cell.date)}
-                                  data-cap={washed() ? washCap(week, cellIndex()) : undefined}
                                   data-focused={isFocusCell() || undefined}
                                   data-state={state() === 'none' ? undefined : state()}
                                   data-today={sameDate(cell.date, resolvedToday()) ? true : undefined}
@@ -505,7 +461,7 @@ export function Calendar(props: CalendarProps) {
                                   title={reason}
                                   type="button"
                                 >
-                                  <span class="lens-calendar-day-label">{cell.date.day}</span>
+                                  {cell.date.day}
                                 </button>
                               )
                             }}

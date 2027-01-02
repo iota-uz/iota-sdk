@@ -11,8 +11,12 @@ import (
 	"github.com/a-h/templ"
 	"github.com/iota-uz/go-i18n/v2/i18n"
 	"github.com/iota-uz/iota-sdk/components"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/components/base/selects"
+	"github.com/iota-uz/iota-sdk/components/sidebar"
 	internalassets "github.com/iota-uz/iota-sdk/internal/assets"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/error_pages"
@@ -20,6 +24,8 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/pages/moneyaccounts"
 	finance "github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
+	pkgaccess "github.com/iota-uz/iota-sdk/pkg/accessrequest"
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest/accessrequesttest"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
 	"github.com/iota-uz/iota-sdk/pkg/crud/models"
@@ -97,6 +103,26 @@ func main() {
 	})
 	mux.HandleFunc("GET /forbidden", func(w http.ResponseWriter, r *http.Request) {
 		render(w, r, error_pages.ForbiddenContent())
+	})
+	// A 403 inside a layout with a sidebar, where access can be requested.
+	role := pkgaccess.Target{Action: "Role.Read"}
+	requests := accessrequesttest.New().Allow(role)
+	mux.HandleFunc("GET /forbidden-request", func(w http.ResponseWriter, r *http.Request) {
+		viewer := user.New("Test", "Viewer", internet.MustParseEmail("viewer@example.com"), user.UILanguageEN)
+		ctx := context.WithValue(composables.WithUser(r.Context(), viewer), constants.SidebarPropsKey, sidebar.Props{})
+		ctx = pkgaccess.WithDenied(pkgaccess.WithHandler(ctx, requests), role)
+		render(w, r.WithContext(templ.WithChildren(ctx, error_pages.ForbiddenBody())), layouts.Base(&layouts.BaseProps{Title: "403"}))
+	})
+	mux.HandleFunc("POST "+pkgaccess.BasePath, func(w http.ResponseWriter, r *http.Request) {
+		state, err := requests.Request(r.Context(), role)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		render(w, r, accessrequest.Control(accessrequest.ControlProps{Target: role, State: state, Variant: accessrequest.VariantPage}))
+	})
+	mux.HandleFunc("GET /not-found", func(w http.ResponseWriter, r *http.Request) {
+		render(w, r, error_pages.NotFoundContent())
 	})
 	mux.HandleFunc("POST /upload", func(w http.ResponseWriter, r *http.Request) {
 		file, header, err := r.FormFile("file")

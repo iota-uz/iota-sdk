@@ -239,6 +239,29 @@ func TestBiChatApplet_buildCustomContext_UsesEffectiveContextWindow(t *testing.T
 	assert.Equal(t, 400000, limits["modelMaxTokens"])
 }
 
+func TestBiChatApplet_buildCustomContext_DebugFollowsAuthorizer(t *testing.T) {
+	t.Parallel()
+
+	// False green: a constant would pass a single case, so both answers of one authorizer are checked.
+	type readerKey struct{}
+	config := &ModuleConfig{StreamDebugModeAuthorizer: func(ctx context.Context) bool {
+		allowed, _ := ctx.Value(readerKey{}).(bool)
+		return allowed
+	}}
+	debugAllowed := func(config *ModuleConfig, ctx context.Context) interface{} {
+		custom, err := NewBiChatApplet(config, nil).buildCustomContext(ctx)
+		require.NoError(t, err)
+		debug, ok := custom["debug"].(map[string]interface{})
+		require.True(t, ok)
+		return debug["allowed"]
+	}
+
+	assert.Equal(t, true, debugAllowed(config, context.WithValue(context.Background(), readerKey{}, true)))
+	assert.Equal(t, false, debugAllowed(config, context.Background()))
+	assert.Equal(t, false, debugAllowed(&ModuleConfig{}, context.Background()))
+	assert.Equal(t, false, debugAllowed(nil, context.Background()))
+}
+
 func TestModuleConfig_CapabilityAndModeOptions(t *testing.T) {
 	t.Parallel()
 

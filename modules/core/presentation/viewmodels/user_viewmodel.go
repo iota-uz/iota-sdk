@@ -36,6 +36,15 @@ type User struct {
 	BlockedByUser        string // Name of user who blocked
 	CanBeBlocked         bool
 	PendingOnboarding    bool
+	EditDenial           *UserEditDenial // Why the current user may not edit this one; nil when unknown or allowed
+}
+
+// UserEditDenial is the reason a user cannot be edited: the value of a
+// services.UserManageDenialReason, with the names of the permissions the
+// current user lacks.
+type UserEditDenial struct {
+	Reason             string
+	MissingPermissions []string
 }
 
 func (u *User) Title() string {
