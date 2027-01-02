@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/iota-uz/iota-sdk/modules/hrm/domain/aggregates/employee"
+	"github.com/iota-uz/iota-sdk/modules/hrm/permissions"
 	"github.com/iota-uz/iota-sdk/modules/logging/history"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
@@ -26,22 +27,37 @@ func NewEmployeeService(repo employee.Repository, publisher eventbus.EventBus, h
 }
 
 func (s *EmployeeService) Count(ctx context.Context) (int64, error) {
+	if err := composables.CanUser(ctx, permissions.EmployeeRead); err != nil {
+		return 0, err
+	}
 	return s.repo.Count(ctx)
 }
 
 func (s *EmployeeService) GetAll(ctx context.Context) ([]employee.Employee, error) {
+	if err := composables.CanUser(ctx, permissions.EmployeeRead); err != nil {
+		return nil, err
+	}
 	return s.repo.GetAll(ctx)
 }
 
 func (s *EmployeeService) GetByID(ctx context.Context, id uint) (employee.Employee, error) {
+	if err := composables.CanUser(ctx, permissions.EmployeeRead); err != nil {
+		return nil, err
+	}
 	return s.repo.GetByID(ctx, id)
 }
 
 func (s *EmployeeService) GetPaginated(ctx context.Context, params *employee.FindParams) ([]employee.Employee, error) {
+	if err := composables.CanUser(ctx, permissions.EmployeeRead); err != nil {
+		return nil, err
+	}
 	return s.repo.GetPaginated(ctx, params)
 }
 
 func (s *EmployeeService) Create(ctx context.Context, data *employee.CreateDTO) error {
+	if err := composables.CanUser(ctx, permissions.EmployeeCreate); err != nil {
+		return err
+	}
 	entity, err := data.ToEntity()
 	if err != nil {
 		return err
@@ -74,6 +90,9 @@ func (s *EmployeeService) Create(ctx context.Context, data *employee.CreateDTO) 
 }
 
 func (s *EmployeeService) Update(ctx context.Context, id uint, data *employee.UpdateDTO) error {
+	if err := composables.CanUser(ctx, permissions.EmployeeUpdate); err != nil {
+		return err
+	}
 	entity, err := data.ToEntity(id)
 	if err != nil {
 		return err
@@ -117,6 +136,9 @@ func (s *EmployeeService) Update(ctx context.Context, id uint, data *employee.Up
 }
 
 func (s *EmployeeService) Delete(ctx context.Context, id uint) (employee.Employee, error) {
+	if err := composables.CanUser(ctx, permissions.EmployeeDelete); err != nil {
+		return nil, err
+	}
 	var entity employee.Employee
 	err := composables.InTx(ctx, func(txCtx context.Context) error {
 		var err error

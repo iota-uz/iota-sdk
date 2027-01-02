@@ -7,9 +7,11 @@ import (
 
 	"github.com/iota-uz/iota-sdk/modules/core"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/currency"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	corepersistence "github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/hrm"
 	"github.com/iota-uz/iota-sdk/modules/hrm/domain/aggregates/employee"
+	"github.com/iota-uz/iota-sdk/modules/hrm/permissions"
 	"github.com/iota-uz/iota-sdk/modules/hrm/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/hrm/services"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
@@ -23,12 +25,17 @@ const employeesPath = "/hrm/employees"
 
 func setupEmployees(t *testing.T) (*itf.Suite, *services.EmployeeService) {
 	t.Helper()
+	return setupEmployeesAs(t, permissions.Permissions...)
+}
+
+func setupEmployeesAs(t *testing.T, perms ...permission.Permission) (*itf.Suite, *services.EmployeeService) {
+	t.Helper()
 
 	suite := itf.NewSuiteBuilder(t).
 		WithComponents(core.NewComponent(&core.ModuleOptions{
 			PermissionSchema: &rbac.PermissionSchema{Sets: []rbac.PermissionSet{}},
 		}), hrm.NewComponent()).
-		AsAdmin().
+		AsUser(perms...).
 		Build()
 	require.NoError(t, corepersistence.NewCurrencyRepository().Create(suite.Env().Ctx, currency.USD))
 

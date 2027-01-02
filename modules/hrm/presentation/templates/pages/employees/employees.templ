@@ -9,6 +9,7 @@ import (
 	sdkhelp "github.com/iota-uz/iota-sdk/components/help"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/modules/hrm/domain/aggregates/employee"
+	"github.com/iota-uz/iota-sdk/modules/hrm/permissions"
 	"github.com/iota-uz/iota-sdk/modules/hrm/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
@@ -123,12 +124,14 @@ templ EmployeesContent(props *IndexPageProps) {
 					<option>Yesterday</option>
 					<option>The day before yesterday</option>
 				}
-				@button.Primary(button.Props{
-					Size: button.SizeNormal,
-					Href: props.NewURL,
-					Icon: icons.PlusCircle(icons.Props{Size: "18"}),
-				}) {
-					{ pageCtx.T("Employees.List.New") }
+				if composables.CanUser(ctx, permissions.EmployeeCreate) == nil {
+					@button.Primary(button.Props{
+						Size: button.SizeNormal,
+						Href: props.NewURL,
+						Icon: icons.PlusCircle(icons.Props{Size: "18"}),
+					}) {
+						{ pageCtx.T("Employees.List.New") }
+					}
 				}
 			</form>
 			@EmployeesTable(props)

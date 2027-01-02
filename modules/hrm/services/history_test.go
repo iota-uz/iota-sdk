@@ -45,7 +45,7 @@ func setupHRMHistory(t *testing.T) hrmHistoryFixture {
 		logging.NewComponent(),
 		core.NewComponent(&core.ModuleOptions{PermissionSchema: defaults.PermissionSchema()}),
 		hrm.NewComponent(),
-	), itf.WithUser(itf.User(hrmpermissions.EmployeeRead)))
+	), itf.WithUser(itf.User(hrmpermissions.Permissions...)))
 	require.NoError(t, corepersistence.NewCurrencyRepository().Create(env.Ctx, currency.USD))
 	events, err := composition.Resolve[businessevent.Repository](env.Container)
 	require.NoError(t, err)

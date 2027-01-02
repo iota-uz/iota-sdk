@@ -13,8 +13,10 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/currency"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/tax"
 	"github.com/iota-uz/iota-sdk/modules/hrm/domain/aggregates/employee"
+	"github.com/iota-uz/iota-sdk/modules/hrm/permissions"
 	"github.com/iota-uz/iota-sdk/modules/hrm/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/hrm/presentation/templates/pages/employees"
 	"github.com/iota-uz/iota-sdk/modules/hrm/presentation/viewmodels"
@@ -49,6 +51,10 @@ func (c *EmployeeController) Descriptor() application.ControllerDescriptor {
 			Parent:   "hrm",
 			TitleKey: "NavigationLinks.Employees",
 			Path:     c.basePath,
+			Visibility: &application.AuthPolicy{
+				Permissions: []permission.Permission{permissions.EmployeeRead},
+				Logic:       application.PermissionLogicAll,
+			},
 		})
 }
 
@@ -72,6 +78,16 @@ func (c *EmployeeController) Register(r *mux.Router) {
 	setRouter.HandleFunc("", c.Create).Methods(http.MethodPost)
 	setRouter.HandleFunc("/{id:[0-9]+}", c.Update).Methods(http.MethodPost)
 	setRouter.HandleFunc("/{id:[0-9]+}", c.Delete).Methods(http.MethodDelete)
+}
+
+// allowed answers before a form is checked and shown again, so that a refusal
+// does not depend on what was submitted.
+func allowed(w http.ResponseWriter, r *http.Request, perm permission.Permission) bool {
+	if err := composables.CanUser(r.Context(), perm); err != nil {
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusForbidden, nil)
+		return false
+	}
+	return true
 }
 
 func (c *EmployeeController) List(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +117,9 @@ func (c *EmployeeController) List(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *EmployeeController) GetNew(w http.ResponseWriter, r *http.Request) {
+	if !allowed(w, r, permissions.EmployeeCreate) {
+		return
+	}
 	entity := employee.New(
 		"",
 		"",
@@ -130,7 +149,7 @@ func (c *EmployeeController) GetEdit(w http.ResponseWriter, r *http.Request) {
 
 	entity, err := c.employeeService.GetByID(r.Context(), id)
 	if err != nil {
-		http.Error(w, "Error retrieving account", http.StatusInternalServerError)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
 	props := &employees.EditPageProps{
@@ -152,6 +171,9 @@ func salaryFieldValue(dto *employee.CreateDTO) string {
 }
 
 func (c *EmployeeController) Create(w http.ResponseWriter, r *http.Request) {
+	if !allowed(w, r, permissions.EmployeeCreate) {
+		return
+	}
 	dto, err := composables.UseForm(&employee.CreateDTO{}, r)
 	if err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
@@ -238,6 +260,9 @@ func (c *EmployeeController) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
+	if !allowed(w, r, permissions.EmployeeUpdate) {
+		return
+	}
 	id, err := shared.ParseID(r)
 	if err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusBadRequest, nil)
@@ -285,7 +310,7 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 			// Re-render form with errors
 			entity, err := c.employeeService.GetByID(r.Context(), id)
 			if err != nil {
-				http.Error(w, "Error retrieving employee", http.StatusInternalServerError)
+				serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 				return
 			}
 			props := &employees.EditPageProps{
@@ -300,7 +325,7 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 	} else {
 		entity, err := c.employeeService.GetByID(r.Context(), id)
 		if err != nil {
-			http.Error(w, "Error retrieving employee", http.StatusInternalServerError)
+			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 			return
 		}
 		props := &employees.EditPageProps{
