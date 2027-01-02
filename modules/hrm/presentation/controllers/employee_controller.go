@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -77,10 +78,12 @@ func (c *EmployeeController) Register(r *mux.Router) {
 func (c *EmployeeController) List(w http.ResponseWriter, r *http.Request) {
 	params := composables.UsePaginated(r)
 	status, _ := employee.ParseStatus(r.URL.Query().Get("status"))
+	query := strings.TrimSpace(r.URL.Query().Get("name"))
 	employeeEntities, err := c.employeeService.GetPaginated(r.Context(), &employee.FindParams{
 		Limit:  params.Limit,
 		Offset: params.Offset,
 		SortBy: []string{"id"},
+		Query:  query,
 		Status: status,
 	})
 	if err != nil {

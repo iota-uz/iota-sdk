@@ -4,6 +4,7 @@ package persistence
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -17,6 +18,14 @@ import (
 
 var (
 	ErrEmployeeNotFound = errors.New("employee not found")
+
+	employeeSearchColumns = map[string]string{
+		"first_name":  "e.first_name",
+		"last_name":   "e.last_name",
+		"middle_name": "e.middle_name",
+		"email":       "e.email",
+		"phone":       "e.phone",
+	}
 )
 
 const (
@@ -96,9 +105,18 @@ func (g *GormEmployeeRepository) GetPaginated(ctx context.Context, params *emplo
 	where := []string{"e.tenant_id = $1"}
 	args = append(args, tenantID)
 
-	if params.Query != "" && params.Field != "" {
-		where = append(where, fmt.Sprintf("e.%s::VARCHAR ILIKE $%d", params.Field, len(args)+1))
-		args = append(args, "%"+params.Query+"%")
+	if query := strings.TrimSpace(params.Query); query != "" {
+		placeholder := len(args) + 1
+		if params.Field == "" {
+			where = append(where, fmt.Sprintf(
+				"(e.first_name ILIKE $%d OR e.last_name ILIKE $%d OR e.middle_name ILIKE $%d OR concat_ws(' ', e.first_name, e.last_name) ILIKE $%d OR e.email ILIKE $%d OR e.phone ILIKE $%d)",
+				placeholder, placeholder, placeholder, placeholder, placeholder, placeholder,
+			))
+			args = append(args, "%"+query+"%")
+		} else if column, ok := employeeSearchColumns[params.Field]; ok {
+			where = append(where, fmt.Sprintf("%s ILIKE $%d", column, placeholder))
+			args = append(args, "%"+query+"%")
+		}
 	}
 
 	switch params.Status {
