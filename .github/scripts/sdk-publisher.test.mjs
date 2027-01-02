@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { publishSDK, VISIBILITY_ATTEMPTS } from './sdk-publisher.mjs'
+import { publishSDK, VISIBILITY_PAUSES_MS, VISIBILITY_WAIT_MS } from './sdk-publisher.mjs'
 import { releaseRegistry, RetryableRegistryError } from './npm-release-registry.mjs'
 
 // These tests would be falsely green if the fake registry always returned the
@@ -138,17 +138,37 @@ test('waits for provenance to become visible on the same existing npm version', 
   assert.equal(f.state.publishCount, 0)
 })
 
+// Falsely green if the fake registry answers by read count instead of elapsed time.
+test('publishes when npm exposes the version after five minutes', async () => {
+  const f = fixture()
+  const visibleAt = 5 * 60_000
+  const pauses = []
+  let clock = 0
+  f.args.pause = async ms => { pauses.push(ms); clock += ms }
+  f.args.registry = async () => clock >= visibleAt ? f.registryValue : null
+  f.args.publish = async () => { f.state.publishCount++ }
+  assert.equal(await publishSDK(f.args), `v${f.args.version}`)
+  assert.equal(f.state.publishCount, 1)
+  assert.ok(clock < visibleAt + 30_000)
+  assert.equal(pauses[0], 5_000)
+  assert.ok(pauses.every((ms, i) => ms <= 30_000 && (i === 0 || ms >= pauses[i - 1])))
+})
+
 // Falsely green if an absent version is mistaken for a corrupt published tarball.
 test('reports bounded visibility timeout and preserves the partial publication', async () => {
   const f = fixture()
   let polls = 0
+  let waited = 0
   let verified = false
+  f.args.pause = async ms => { waited += ms }
   f.args.registry = async () => { polls++; return null }
   f.args.publish = async () => { f.state.publishCount++ }
   f.args.verifyGo = async () => { verified = true }
   await assert.rejects(publishSDK(f.args), error => error.code === 'npm_visibility_timeout')
   assert.equal(f.state.publishCount, 1)
-  assert.equal(polls, VISIBILITY_ATTEMPTS + 1)
+  assert.equal(polls, VISIBILITY_PAUSES_MS.length + 2)
+  assert.ok(waited >= VISIBILITY_WAIT_MS, `gave up after ${waited} ms`)
+  assert.ok(waited < VISIBILITY_WAIT_MS + 30_000)
   assert.equal(verified, false)
   assert.equal(f.state.tags[`tags/v${f.args.version}`].object.sha, f.args.sha)
 })
@@ -224,7 +244,7 @@ test('keeps the initial registry failure fatal and bounds post-publish retries',
   f.args.registry = async () => ++reads === 1 ? null : Promise.reject(failure)
   f.args.verifyGo = async () => { verified = true }
   await assert.rejects(publishSDK(f.args), error => error.code === 'npm_registry_timeout' && error.cause === failure)
-  assert.equal(reads, VISIBILITY_ATTEMPTS + 1)
+  assert.equal(reads, VISIBILITY_PAUSES_MS.length + 2)
   assert.equal(f.state.publishCount, 1)
   assert.equal(verified, false)
 })
