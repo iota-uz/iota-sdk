@@ -16,6 +16,7 @@
  */
 
 import { writeNumberParts } from '../runtime/format'
+import { numberFormat } from '../runtime/intl'
 
 /** Decimal places every share is printed with. */
 export const sharePrecision = 1
@@ -91,7 +92,7 @@ export function formatShare(share: number | undefined, locale?: string, decimalS
   if (!isFiniteNumber(share)) return ''
   // Rounded exactly as the server's %.1f rounds it, then written in the
   // reader's own notation.
-  const parts = new Intl.NumberFormat(locale, {
+  const parts = numberFormat(locale, {
     style: 'unit',
     unit: 'percent',
     unitDisplay: 'narrow',

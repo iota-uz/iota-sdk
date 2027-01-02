@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
+
 	"github.com/a-h/templ"
 	"github.com/gorilla/mux"
 	"github.com/iota-uz/iota-sdk/pkg/application"
@@ -191,8 +193,7 @@ func requireRead(next http.Handler) http.Handler {
 			return
 		}
 		if !sub.Has(manage.PermRead) {
-			w.WriteHeader(http.StatusForbidden)
-			if err := error_pages.Forbidden().Render(r.Context(), w); err != nil {
+			if err := error_pages.WriteForbidden(w, r, accessrequest.Target{Action: manage.PermRead}); err != nil {
 				_, _ = w.Write([]byte("<h1>403 Forbidden</h1>"))
 			}
 			return

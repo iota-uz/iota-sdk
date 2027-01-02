@@ -82,7 +82,8 @@ type Engine interface {
 	// Run runs the script once in a fresh sandbox. The error is only for a failure of the host (a closed
 	// engine, invalid input, a cancelled context); every failure of the code is in RunResult.Err.
 	Run(ctx context.Context, script *Compiled, in RunInput) (*RunResult, error)
-	// Close waits for nothing: runs in flight fail. Close releases the compiled runtime and its cache.
+	// Close cancels queued and active runs and waits for the runtime and cache to be released.
+	// Cleanup continues if ctx expires before shutdown finishes.
 	Close(ctx context.Context) error
 }
 

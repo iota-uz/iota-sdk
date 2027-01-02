@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Restore release verification: document the Session by-reference mutations in the business history matrix, raise the Lens core bundle cap for the period picker and formula switch, refresh the Lens Linux visual baselines for those intentional UI changes, and tolerate a one-pixel shell search-hint glyph shift in the task inbox screenshots."}

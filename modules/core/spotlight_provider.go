@@ -9,30 +9,30 @@ import (
 
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/iota-uz/iota-sdk/pkg/spotlight"
+	"github.com/jackc/pgx/v5"
 )
 
 type spotlightProvider struct {
+	spotlight.StaticProvider
 	db spotlight.Queryer
 }
 
 var _ spotlight.SearchProvider = &spotlightProvider{}
 
 func newSpotlightProvider(db spotlight.Queryer) *spotlightProvider {
-	return &spotlightProvider{db: db}
-}
-
-func (p *spotlightProvider) ProviderID() string {
-	return "core.entities"
-}
-
-func (p *spotlightProvider) Capabilities() spotlight.ProviderCapabilities {
-	return spotlight.ProviderCapabilities{EntityTypes: []string{"user"}}
+	return &spotlightProvider{
+		StaticProvider: spotlight.StaticProvider{
+			ID:         "core.entities",
+			EntityType: "user",
+		},
+		db: db,
+	}
 }
 
 func (p *spotlightProvider) StreamDocuments(ctx context.Context, scope spotlight.ProviderScope, emit spotlight.DocumentBatchEmitter) error {
 	const op serrors.Op = "core.spotlightProvider.ListDocuments"
 
-	rows, err := p.db.Query(ctx, `
+	query := `
 SELECT
     u.id,
     u.first_name,
@@ -50,81 +50,63 @@ WHERE u.tenant_id = $1
 GROUP BY u.id, u.first_name, u.last_name, u.middle_name, u.email, u.phone, u.type, u.updated_at
 ORDER BY u.updated_at DESC, u.id ASC
 LIMIT 5000
-	`, scope.TenantID)
-	if err != nil {
-		return serrors.Wrap(op, err)
-	}
-	defer rows.Close()
+	`
 
-	out := make([]spotlight.SearchDocument, 0, spotlight.ProviderStreamBatchSize)
-	for rows.Next() {
-		var id int64
-		var firstName string
-		var lastName string
-		var middleName string
-		var email string
-		var phone string
-		var userType string
-		var updatedAt time.Time
-		var roles string
-		if err := rows.Scan(&id, &firstName, &lastName, &middleName, &email, &phone, &userType, &updatedAt, &roles); err != nil {
-			return serrors.Wrap(op, err)
-		}
-		title := strings.TrimSpace(strings.Join([]string{firstName, middleName, lastName}, " "))
-		if title == "" {
-			if email != "" {
-				title = email
-			} else if phone != "" {
-				title = phone
-			} else {
-				title = fmt.Sprintf("User %d", id)
-			}
-		}
+	return spotlight.StreamRows(ctx, p.db, op, scope, spotlight.ProviderStreamBatchSize, emit, p.mapRow, query, scope.TenantID)
+}
 
-		description := strings.TrimSpace(strings.Join([]string{email, phone}, " · "))
-		searchText := spotlight.BuildSearchText(title, email, phone, roles, userType)
-		exactTerms := spotlight.ExpandExactTerms(
-			fmt.Sprintf("%d", id),
-			title,
-			email,
-			phone,
-		)
+func (p *spotlightProvider) mapRow(rows pgx.Rows, scope spotlight.ProviderScope) (spotlight.SearchDocument, error) {
+	var id int64
+	var firstName string
+	var lastName string
+	var middleName string
+	var email string
+	var phone string
+	var userType string
+	var updatedAt time.Time
+	var roles string
+	if err := rows.Scan(&id, &firstName, &lastName, &middleName, &email, &phone, &userType, &updatedAt, &roles); err != nil {
+		return spotlight.SearchDocument{}, err
+	}
+	title := strings.TrimSpace(strings.Join([]string{firstName, middleName, lastName}, " "))
+	if title == "" {
+		if email != "" {
+			title = email
+		} else if phone != "" {
+			title = phone
+		} else {
+			title = fmt.Sprintf("User %d", id)
+		}
+	}
 
-		out = append(out, spotlight.SearchDocument{
-			ID:          fmt.Sprintf("core:user:%d", id),
-			TenantID:    scope.TenantID,
-			Provider:    p.ProviderID(),
-			EntityType:  "user",
-			Domain:      spotlight.ResultDomainLookup,
-			Title:       title,
-			Description: description,
-			Body:        searchText,
-			SearchText:  searchText,
-			ExactTerms:  exactTerms,
-			URL:         fmt.Sprintf("/users/%d", id),
-			Language:    scope.Language,
-			Metadata: map[string]string{
-				"source":          "core.users",
-				"group_key":       "staff",
-				"group_title_key": "Spotlight.Group.Staff",
-			},
-			Access:    spotlight.AccessPolicy{Visibility: spotlight.VisibilityPublic},
-			UpdatedAt: updatedAt,
-		})
-		if len(out) == spotlight.ProviderStreamBatchSize {
-			if err := emit(out); err != nil {
-				return serrors.Wrap(op, err)
-			}
-			out = make([]spotlight.SearchDocument, 0, spotlight.ProviderStreamBatchSize)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return serrors.Wrap(op, err)
-	}
-	if len(out) > 0 {
-		if err := emit(out); err != nil {
-			return serrors.Wrap(op, err)
-		}
-	}
-	return nil
+	description := strings.TrimSpace(strings.Join([]string{email, phone}, " · "))
+	searchText := spotlight.BuildSearchText(title, email, phone, roles, userType)
+	exactTerms := spotlight.ExpandExactTerms(
+		fmt.Sprintf("%d", id),
+		title,
+		email,
+		phone,
+	)
+
+	return spotlight.SearchDocument{
+		ID:          fmt.Sprintf("core:user:%d", id),
+		TenantID:    scope.TenantID,
+		Provider:    p.ProviderID(),
+		EntityType:  p.EntityType,
+		Domain:      spotlight.ResultDomainLookup,
+		Title:       title,
+		Description: description,
+		Body:        searchText,
+		SearchText:  searchText,
+		ExactTerms:  exactTerms,
+		URL:         fmt.Sprintf("/users/%d", id),
+		Language:    scope.Language,
+		Metadata: map[string]string{
+			"source":          "core.users",
+			"group_key":       "staff",
+			"group_title_key": "Spotlight.Group.Staff",
+		},
+		Access:    spotlight.AccessPolicy{Visibility: spotlight.VisibilityPublic},
+		UpdatedAt: updatedAt,
+	}, nil
 }

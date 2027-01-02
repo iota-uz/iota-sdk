@@ -168,8 +168,19 @@ type Repository interface {
 	Create(context.Context, Notification) (Notification, error)
 	List(context.Context, uint, FindParams) ([]Notification, error)
 	UnreadCount(context.Context, uint) (int64, error)
-	MarkRead(context.Context, uint, uuid.UUID) error
-	MarkAllRead(context.Context, uint) error
+	// MarkRead marks one notification of the user read and returns it.
+	MarkRead(context.Context, uint, uuid.UUID) (Notification, error)
+	// MarkAllRead marks every unread notification of the user read, all at the
+	// same moment, so that UndoMarkAllRead can find exactly these again.
+	MarkAllRead(context.Context, uint) (ReadBatch, error)
+	// UndoMarkAllRead makes the notifications read at the given moment unread.
+	UndoMarkAllRead(context.Context, uint, time.Time) error
+}
+
+// ReadBatch is the result of marking all notifications read at once.
+type ReadBatch struct {
+	Count  int64
+	ReadAt time.Time
 }
 
 func CursorFor(n Notification) string {

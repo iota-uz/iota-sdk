@@ -13,6 +13,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/data"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/manifest"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/spi"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
 
@@ -166,9 +167,9 @@ func TestFilterOperators(t *testing.T) {
 	assert.EqualValues(t, 3, count(cond("premium", manifest.Condition{Gte: raw("20.50")})))
 	assert.EqualValues(t, 2, count(cond("status", manifest.Condition{Eq: raw("active")})))
 	assert.EqualValues(t, 3, count(cond("status", manifest.Condition{In: []json_{raw("active"), raw("expired")}})))
-	assert.EqualValues(t, 2, count(cond("notes", manifest.Condition{Like: ptr("alpha%")})))
-	assert.EqualValues(t, 1, count(cond("notes", manifest.Condition{IsNull: ptr(true)})))
-	assert.EqualValues(t, 3, count(cond("notes", manifest.Condition{IsNull: ptr(false)})))
+	assert.EqualValues(t, 2, count(cond("notes", manifest.Condition{Like: mapping.Ptr("alpha%")})))
+	assert.EqualValues(t, 1, count(cond("notes", manifest.Condition{IsNull: mapping.Ptr(true)})))
+	assert.EqualValues(t, 3, count(cond("notes", manifest.Condition{IsNull: mapping.Ptr(false)})))
 	assert.EqualValues(t, 3, count(cond("seats", manifest.Condition{Ne: raw(7)})), "ne includes nulls")
 	assert.EqualValues(t, 1, count(cond("seats", manifest.Condition{Eq: raw(7)})))
 	assert.EqualValues(t, 3, count(cond("limit", manifest.Condition{Eq: raw(nil)}))+3, "eq null is IS NULL")
@@ -181,12 +182,12 @@ func TestFilterOperators(t *testing.T) {
 		Fields: map[string]manifest.Condition{"status": {Eq: raw("active")}},
 		Or:     []manifest.Filter{cond("premium", manifest.Condition{Lt: raw("25")})},
 	}))
-	assert.EqualValues(t, 4, count(cond("key", manifest.Condition{IsNull: ptr(false)})), "key is filterable")
+	assert.EqualValues(t, 4, count(cond("key", manifest.Condition{IsNull: mapping.Ptr(false)})), "key is filterable")
 
 	for name, f := range map[string]manifest.Filter{
 		"unknown":      cond("zzz", manifest.Condition{Eq: raw(1)}),
 		"bool compare": cond("active", manifest.Condition{Gt: raw(true)}),
-		"like on int":  cond("seats", manifest.Condition{Like: ptr("1%")}),
+		"like on int":  cond("seats", manifest.Condition{Like: mapping.Ptr("1%")}),
 		"empty":        cond("notes", manifest.Condition{}),
 		"bad value":    cond("premium", manifest.Condition{Eq: raw("1.234")}),
 		"path on leaf": cond("notes.x", manifest.Condition{Eq: raw("a")}),
@@ -267,7 +268,7 @@ func TestAccessAppliesBeforePagination(t *testing.T) {
 	assert.Empty(t, numbers(e.scope("v1", e.newUser("none")), spi.FindQuery{}))
 
 	// a user filter cannot widen the visible set
-	f := manifest.Filter{Fields: map[string]manifest.Condition{"number": {Like: ptr("B%")}}}
+	f := manifest.Filter{Fields: map[string]manifest.Condition{"number": {Like: mapping.Ptr("B%")}}}
 	n, err = e.store.Count(e.ctx, e.tx, subA, policyID, &f)
 	require.NoError(t, err)
 	assert.Zero(t, n)
@@ -296,7 +297,7 @@ func TestAccessAppliesBeforePagination(t *testing.T) {
 	assert.EqualValues(t, 6, n)
 	_, err = e.store.Count(e.ctx, e.tx, admin, policyID, &byName)
 	require.ErrorIs(t, err, data.ErrDenied, "the joined native entity needs its read permission")
-	byHolder := manifest.Filter{Fields: map[string]manifest.Condition{"holder.name": {Like: ptr("c%")}}}
+	byHolder := manifest.Filter{Fields: map[string]manifest.Condition{"holder.name": {Like: mapping.Ptr("c%")}}}
 	n, err = e.store.Count(e.ctx, e.tx, admin, policyID, &byHolder)
 	require.NoError(t, err)
 	assert.EqualValues(t, 14, n)

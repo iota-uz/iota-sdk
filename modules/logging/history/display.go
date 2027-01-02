@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/fielddiff"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
 )
@@ -38,6 +40,9 @@ type ValueDisplay struct {
 func displayValue(ctx context.Context, field Field, v fielddiff.FieldValue) ValueDisplay {
 	if v.State != fielddiff.StateValue {
 		return ValueDisplay{State: v.State}
+	}
+	if text, ok := formatTyped(ctx, field.Type, v); ok {
+		return ValueDisplay{State: v.State, Text: text}
 	}
 	text := FormatValue(v)
 	code, scalar := scalarCode(v)
@@ -101,6 +106,73 @@ func FormatValue(v fielddiff.FieldValue) string {
 		}
 	}
 	return string(v.Value)
+}
+
+// formatTyped renders a date, a time, a decimal or money the way the reader's locale writes it. It is
+// false for other types and for a value that does not fit its type, which are shown as stored.
+func formatTyped(ctx context.Context, t ValueType, v fielddiff.FieldValue) (string, bool) {
+	value, err := decode(v.Value)
+	if err != nil {
+		return "", false
+	}
+	switch t {
+	case ValueDate:
+		if s, ok := value.(string); ok {
+			if day, err := time.Parse(time.DateOnly, s); err == nil {
+				return composables.FormatDate(ctx, day), true
+			}
+		}
+	case ValueDateTime:
+		if s, ok := value.(string); ok {
+			if at, err := time.Parse(time.RFC3339Nano, s); err == nil {
+				return composables.FormatDateTime(ctx, at)
+			}
+		}
+	case ValueDecimal:
+		if s, ok := value.(string); ok && decimalPattern.MatchString(s) {
+			return formatDecimal(ctx, s), true
+		}
+	case ValueMoney:
+		money, _ := value.(map[string]any)
+		amount, _ := money["amount"].(string)
+		currency, _ := money["currency"].(string)
+		if currency != "" && decimalPattern.MatchString(amount) {
+			return formatDecimal(ctx, amount) + "\u00a0" + intl.TWithDefault(ctx, "BusinessHistory.Currencies."+currency, currency), true
+		}
+	case ValueString, ValueInteger, ValueBoolean:
+	}
+	return "", false
+}
+
+// formatDecimal groups the digits of an exact decimal without going through a float: "1 234,50" in
+// Russian and Uzbek, "1.234,50" in Portuguese, "1,234.50" elsewhere.
+func formatDecimal(ctx context.Context, s string) string {
+	separator, point := ",", "."
+	if locale, ok := intl.UseLocale(ctx); ok {
+		switch base, _ := locale.Base(); base.String() {
+		case "ru", "uz":
+			separator, point = "\u00a0", ","
+		case "pt":
+			separator, point = ".", ","
+		}
+	}
+	sign := ""
+	if strings.HasPrefix(s, "-") {
+		sign, s = "−", s[1:]
+	}
+	whole, fraction, hasFraction := strings.Cut(s, ".")
+	var out strings.Builder
+	out.WriteString(sign)
+	for i, digit := range whole {
+		if i > 0 && (len(whole)-i)%3 == 0 {
+			out.WriteString(separator)
+		}
+		out.WriteRune(digit)
+	}
+	if hasFraction {
+		out.WriteString(point + fraction)
+	}
+	return out.String()
 }
 
 func decode(raw json.RawMessage) (any, error) {

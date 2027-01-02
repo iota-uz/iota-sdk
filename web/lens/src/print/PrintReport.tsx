@@ -25,6 +25,7 @@ import { buildLabelPalette, printTheme } from './palette'
 import { PrintQualityChip, qualityDefinitions } from './quality'
 import { columnUnit } from './units'
 import { chartKinds, formulaKinds, indexOf, numeric, sectionPanel, text, type ChartKind } from './values'
+import { dateFormat, numberFormat } from '../runtime/intl'
 
 /**
  * The colour every figure in this report gives a given name. Prop-drilling it
@@ -148,8 +149,8 @@ function auditRows(section: PrintSection, locale: string, theme: Theme): AuditTa
         // A row worth 1.5 million printed as «0,0 %» reads as nothing at all.
         // Below the resolution of the column, the share says it is below it.
         share: ratio > 0 && ratio < 0.001
-          ? `< ${new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1 }).format(0.001)}`
-          : new Intl.NumberFormat(locale, {
+          ? `< ${numberFormat(locale, { style: 'percent', minimumFractionDigits: 1 }).format(0.001)}`
+          : numberFormat(locale, {
             style: 'percent',
             minimumFractionDigits: 1,
             maximumFractionDigits: 1,
@@ -245,7 +246,7 @@ function PrintWaterfall(props: { section: PrintSection }): JSX.Element | null {
     const keep = model.ticks.length > 5
       ? model.ticks.filter((_, index) => index % 2 === 0)
       : model.ticks
-    const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
+    const compact = numberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
     return {
       ...model,
       ticks: keep.map((tick, index) => (
@@ -809,7 +810,7 @@ function MetricTile(props: {
       <Show when={panel.trend}>
         <p class="lens-print-kpi-trend" data-negative={panel.trend!.percent < 0 ? '' : undefined}>
           {panel.trend!.percent > 0 ? '+' : ''}{clampedDeltaPercent(panel.trend!.percent)
-            ?? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(panel.trend!.percent)}%`}
+            ?? `${numberFormat(locale, { maximumFractionDigits: 1 }).format(panel.trend!.percent)}%`}
           {panel.trend!.label ? ` ${panel.trend!.label}` : ''}
         </p>
       </Show>
@@ -846,7 +847,7 @@ function periodLabel(document: DashboardDocument, allTime: string): string | und
   const format = (value: string) => {
     const date = new Date(value)
     if (Number.isNaN(date.getTime())) return value
-    return new Intl.DateTimeFormat(document.meta.locale, { dateStyle: 'medium' }).format(date)
+    return dateFormat(document.meta.locale, { dateStyle: 'medium' }).format(date)
   }
   if (start && end) return `${format(start)} — ${format(end)}`
   return format(start || end)
@@ -879,7 +880,7 @@ function Cover(props: {
         </Show>
         <div>
           <dt>{translate('print.generated', 'Generated')}</dt>
-          <dd>{new Intl.DateTimeFormat(document.meta.locale, {
+          <dd>{dateFormat(document.meta.locale, {
             dateStyle: 'long',
             timeStyle: 'short',
           }).format(new Date(document.meta.generatedAt))}</dd>

@@ -16,6 +16,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
 	"github.com/iota-uz/iota-sdk/pkg/automation/secrets"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 )
 
 type env struct {
@@ -460,14 +461,12 @@ func TestMutationsCompleteOnAPoolOfOneConnection(t *testing.T) {
 	got, err := res.Resolve(ctx, e.tenant, "API_KEY")
 	require.NoError(t, err)
 	assert.Equal(t, "v2", got)
-	_, err = mgr.Update(ctx, e.tenant, secrets.UpdateInput{ID: s.ID, Version: r.Version, Name: ptr("CRM_KEY")})
+	_, err = mgr.Update(ctx, e.tenant, secrets.UpdateInput{ID: s.ID, Version: r.Version, Name: mapping.Ptr("CRM_KEY")})
 	require.NoError(t, err)
 	require.NoError(t, mgr.Delete(ctx, e.tenant, s.ID))
 	_, err = mgr.List(ctx, e.tenant)
 	require.NoError(t, err)
 }
-
-func ptr[T any](v T) *T { return &v }
 
 // A staged record that never published (a create that died after its value was written) is removed with its
 // value once it is stale; until then its name is reserved and nothing reads it.

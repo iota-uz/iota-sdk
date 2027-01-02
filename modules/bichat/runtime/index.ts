@@ -63,6 +63,7 @@ const bichatPublicMethods = new Set<string>([
   'bichat.session.unpin',
   'bichat.session.artifacts',
   'bichat.session.uploadArtifacts',
+  'bichat.artifact.records',
   'bichat.artifact.update',
   'bichat.artifact.delete',
   'bichat.session.archive',

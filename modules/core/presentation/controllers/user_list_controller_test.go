@@ -17,7 +17,7 @@ import (
 )
 
 // Most of these tests deliberately do not create any `users` table rows —
-// they only exercise the GET /users → BuildTableConfig → table.ContentHTMX
+// they only exercise the GET /users → BuildRegister → table.Register(HTMX)
 // wiring, which doesn't depend on row count. TestUsersController_List_LoadsRealUserRow
 // below is the one that specifically exercises FindUsers against a real row
 // (see its doc comment for why that used to fail under itf's per-test tx).
@@ -50,8 +50,7 @@ func TestUsersController_List_RendersTableAndFilterBuilder(t *testing.T) {
 }
 
 // TestUsersController_List_HidesNewUserButtonWithoutPermission verifies the
-// "New user" action (now a single AddActions call site in BuildTableConfig,
-// replacing the old desktop+mobile duplicate) stays gated by UserCreate.
+// "Add" button stays gated by UserCreate.
 func TestUsersController_List_HidesNewUserButtonWithoutPermission(t *testing.T) {
 	t.Parallel()
 
@@ -81,8 +80,7 @@ func TestUsersController_List_ShowsNewUserButtonWithPermission(t *testing.T) {
 }
 
 // TestUsersController_List_HTMXRowsOnly verifies that an HTMX request
-// targeting the table body ("#table-body", the tbody id sfui hardcodes)
-// returns 200 without erroring the ContentHTMX dispatch branch.
+// for the next rows (it targets the last loaded row) returns only rows.
 func TestUsersController_List_HTMXRowsOnly(t *testing.T) {
 	t.Parallel()
 
@@ -92,8 +90,32 @@ func TestUsersController_List_HTMXRowsOnly(t *testing.T) {
 		Build()
 	registerUsersListController(t, suite)
 
-	resp := suite.GET("/users").HTMX().HTMXTarget("table-body").Expect(t).Status(200)
+	resp := suite.GET("/users").HTMX().HTMXTarget("user-1").Expect(t).Status(200)
 	assert.NotContains(t, resp.Body(), "<html")
+	assert.NotContains(t, resp.Body(), "<table")
+}
+
+// TestUsersController_List_IsARegister verifies the shared register panel: the
+// toolbar stays outside the content a search replaces, and the search answers
+// with the table and the chips out-of-band.
+func TestUsersController_List_IsARegister(t *testing.T) {
+	t.Parallel()
+
+	suite := itf.NewSuiteBuilder(t).
+		WithComponents(modules.Components()...).
+		AsUser(permissions.UserRead, permissions.UserCreate).
+		Build()
+	registerUsersListController(t, suite)
+
+	page := suite.GET("/users").Expect(t).Status(200).HTML()
+	page.Element("//form[@data-register]//*[@data-register-actions]//a[@href='/users/new']").Exists()
+	page.Element("//*[@id='users-content']//tbody[@data-users-table]").Exists()
+
+	search := suite.GET("/users?Search=nobody").HTMX().HTMXTarget("users-content").Expect(t).Status(200).Body()
+	assert.Contains(t, search, "data-register-body")
+	assert.Contains(t, search, "hx-swap-oob")
+	assert.NotContains(t, search, "data-register-actions")
+	assert.NotContains(t, search, "<html")
 }
 
 // TestUsersController_List_SearchQueryParamAccepted verifies the Search

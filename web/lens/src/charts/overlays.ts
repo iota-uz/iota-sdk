@@ -1,5 +1,6 @@
 import type { PanelTemporal } from '../contract'
 import type { ChartLabels } from './adapter'
+import { dateFormat } from '../runtime/intl'
 
 /**
  * The marks a chart draws that are not rows of its frame.
@@ -242,7 +243,7 @@ export function categoryDisplayFormatter(context: {
     if (!context.isTime) return value
     const parsed = Date.parse(value)
     if (!Number.isFinite(parsed)) return value
-    return new Intl.DateTimeFormat(context.locale, { month: 'short', year: 'numeric', timeZone: 'UTC' })
+    return dateFormat(context.locale, { month: 'short', year: 'numeric', timeZone: 'UTC' })
       .format(new Date(parsed))
   }
 }

@@ -52,6 +52,10 @@ func TestRedisHubTargetsAllTabsAndDeduplicates(t *testing.T) {
 	}
 	tabs := []*websocket.Conn{connect(a, tenant, 7), connect(a, tenant, 7), connect(b, tenant, 7)}
 	others := []*websocket.Conn{connect(a, tenant, 8), connect(b, uuid.New(), 7)}
+	// The dial returns once the upgrade response arrives, but the server joins
+	// channels and registers the connection afterwards; wait for every tab to
+	// be registered before publishing so delivery is not raced.
+	require.Eventually(t, func() bool { return a.ConnectionCount() == 3 && b.ConnectionCount() == 2 }, 5*time.Second, time.Millisecond*5)
 	e := realtime.Envelope{ID: uuid.New(), TenantID: tenant, Channel: realtime.UserChannel(tenant, 7), PublishedAt: time.Now(), Payload: []byte("hello")}
 	require.NoError(t, b.Publish(ctx, e))
 	require.NoError(t, b.Publish(ctx, e))

@@ -283,7 +283,7 @@ const segmentTarget: DrillTarget = {
 
 const segmentValueFormat: FieldFormat = { kind: 'money', currency: 'USD', minorUnits: false, precision: 0, symbol: '$' }
 
-function SegmentOverlay(props: { theme: 'light' | 'dark' }): JSX.Element {
+function SegmentOverlay(props: { theme: 'light' | 'dark'; target?: DrillTarget }): JSX.Element {
   return (
     <div class="lens-root" data-theme={props.theme} style={{ 'min-height': '100vh' }}>
       <DocumentProvider initialDocument={dashboardDocument}>
@@ -297,7 +297,7 @@ function SegmentOverlay(props: { theme: 'light' | 'dark' }): JSX.Element {
               onDrillChild={() => {}}
               onDrillInto={() => {}}
               onPerspective={() => {}}
-              target={segmentTarget}
+              target={props.target ?? segmentTarget}
               theme={props.theme}
               valueFormat={segmentValueFormat}
             />
@@ -321,3 +321,13 @@ export const KeyboardWalkthrough = () => (
   </Walkthrough>
 )
 KeyboardWalkthrough.storyName = 'Keyboard walkthrough'
+
+/** A segment that is one record: the eye is the only way on. */
+const recordTarget: DrillTarget = { ...segmentTarget, target: undefined, perspectives: [], leafHref: '/records/1' }
+
+export const RecordOverlayLight = () => <SegmentOverlay target={recordTarget} theme="light" />
+RecordOverlayLight.storyName = 'Record overlay - light'
+
+/** The eye beside the expansion, which keeps the lead. */
+export const RecordOverlayExpandableDark = () => <SegmentOverlay target={{ ...segmentTarget, leafHref: '/records/1' }} theme="dark" />
+RecordOverlayExpandableDark.storyName = 'Record overlay with an expansion - dark'

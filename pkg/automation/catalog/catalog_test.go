@@ -574,3 +574,23 @@ func TestTenantOnlyEventsAndNodesAreSeparate(t *testing.T) {
 		assert.NotEqual(t, "nodes[0].type", e.Path, "the node's availability is its own")
 	}
 }
+
+func TestAuthoringInfersSubjectsOfDisconnectedEntries(t *testing.T) {
+	reg := catalog.NewRegistry(nil)
+	n := callNode(t, "telegram.send")
+	n.spec.Subjects = []string{"crm.lead"}
+	n.requires = []catalog.ConnectorKind{catalog.KindTelegramBot}
+	require.NoError(t, reg.RegisterNode(n))
+	require.NoError(t, reg.RegisterTriggers(source{
+		events:   []graph.EventSpec{{Key: "crm.client.message", Subject: "crm.client"}},
+		requires: []catalog.ConnectorKind{catalog.KindTelegramBot},
+	}))
+
+	view, err := reg.ForTenant(context.Background(), uuid.New())
+	require.NoError(t, err)
+	authoring := view.AuthoringJSON(nil)
+	assert.Contains(t, authoring.Subjects, "crm.client")
+	assert.Contains(t, authoring.Subjects, "crm.lead")
+	assert.NotContains(t, view.Catalog.Subjects, "crm.client")
+	assert.NotContains(t, view.Catalog.Subjects, "crm.lead")
+}

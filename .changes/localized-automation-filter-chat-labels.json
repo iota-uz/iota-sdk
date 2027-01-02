@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Localize automation messaging steps and outcome labels and the BiChat untitled session label, and display equality filter chips as Field: Value."
+}

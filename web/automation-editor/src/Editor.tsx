@@ -19,6 +19,7 @@ import {
   findItem,
   graphsEqual,
   IGNORE,
+  outcomeLabel,
   itemOutcomes,
   parentOf,
   removeItems,
@@ -211,10 +212,7 @@ function EditorBody(props: EditorProps): JSX.Element {
   // Each result belongs to the snapshot it checked. Shown errors are rebased onto the current draft by
   // item id; a result for an older snapshot never decides whether the current one may be saved.
   const [validation, setValidation] = createSignal<ValidationState>({ status: 'idle' })
-  const local = createMemo(() => localErrors(draft(), (type) => catalogNode(props.catalog, type), {
-    unknown: (type) => t().validation.unavailable(type),
-    noConnection: (title) => t().validation.noConnection(title),
-  }))
+  const local = createMemo(() => localErrors(draft(), props.catalog, t().validation))
   const checked = createMemo(() => {
     const state = validation()
     if (state.status === 'idle') return { errors: [] as GraphError[], warnings: [] as GraphError[] }
@@ -249,12 +247,14 @@ function EditorBody(props: EditorProps): JSX.Element {
       return null
     }
   }
-  createEffect(on(draft, () => {
-    // An edit invalidates the check in flight; the next one starts after a pause.
+  createEffect(on([draft, () => props.catalog], ([, catalog], previous) => {
+    if (!previous) return
+    if (catalog !== previous[1]) setValidation({ status: 'idle' })
+    // A changed draft or catalog invalidates the check in flight.
     validateSeq += 1
     clearTimeout(validateTimer)
     validateTimer = setTimeout(() => void validate(), VALIDATE_DEBOUNCE_MS)
-  }, { defer: true }))
+  }))
 
   // ——— writes ———
   // Save, layout saves and Load latest change the same stored layout: they run one at a time, and after
@@ -585,12 +585,13 @@ function EditorBody(props: EditorProps): JSX.Element {
       if (!many) items.push({ key: 'open', icon: 'open', label: t().menu.open, shortcut: 'Enter', run: () => openPanelFocus(id) })
       if (editable && !many) {
         for (const outcome of itemOutcomes(draft(), props.catalog, id)) {
-          items.push({ key: `connect:${outcome}`, icon: 'connect', separator: items.length > 0 && outcome === itemOutcomes(draft(), props.catalog, id)[0], label: t().menu.connectTo(outcome), run: () => setPalette({ kind: 'connect', from: { node: id, outcome }, anchor: { x: m.x, y: m.y } }) })
+          const label = outcomeLabel(outcome, props.catalog.outcome_labels)
+          items.push({ key: `connect:${outcome}`, icon: 'connect', separator: items.length > 0 && outcome === itemOutcomes(draft(), props.catalog, id)[0], label: t().menu.connectTo(label), run: () => setPalette({ kind: 'connect', from: { node: id, outcome }, anchor: { x: m.x, y: m.y } }) })
           const ignored = edgeOf(draft(), id, outcome)?.to === IGNORE
           items.push({
             key: `ignore:${outcome}`,
             icon: ignored ? 'unignore' : 'ignore',
-            label: ignored ? t().menu.unignore(outcome) : t().menu.ignore(outcome),
+            label: ignored ? t().menu.unignore(label) : t().menu.ignore(label),
             run: () => commitGraph(setIgnore(draft(), { node: id, outcome }, !ignored)),
           })
         }
@@ -630,12 +631,16 @@ function EditorBody(props: EditorProps): JSX.Element {
     if (target === document.body || target === document.documentElement || target === null) return true
     return target instanceof Node && root.contains(target)
   }
-  const claimedShortcuts = () => {
-    if (mobile() || tab() === 'runs') return undefined
-    const keys = ['mod+s', 'mod+z', 'mod+shift+z', 'mod+shift+l', 'mod+enter', 'mod+d', 'mod+a']
-    return (readOnly() ? keys : ['mod+k', ...keys]).join(' ')
-  }
   const layerOpen = () => palette() !== null || menu() !== null || versionsMenu() !== null || settingsOpen() || keymapOpen() || confirmReload()
+
+  const onPaletteShortcut = (event: KeyboardEvent) => {
+    const mod = mac ? event.metaKey : event.ctrlKey
+    if (!mod || event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey || event.defaultPrevented) return
+    if (mobile() || tab() === 'runs' || readOnly()) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!layerOpen() && !isEditableTarget(event.target)) setPalette({ kind: 'add' })
+  }
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (!inEditor(event.target) || mobile() || tab() === 'runs') return
@@ -646,14 +651,6 @@ function EditorBody(props: EditorProps): JSX.Element {
     if (mod && key === 's') {
       event.preventDefault()
       void save()
-      return
-    }
-    // ⌘K adds a step; read only, it stays the page's (global search). In a field it does nothing (K6), and
-    // over an open layer it opens nothing more: the editor's claim keeps the page's search from opening too.
-    if (mod && key === 'k' && !event.shiftKey && !event.altKey) {
-      if (readOnly()) return
-      event.preventDefault()
-      if (!layerOpen() && !isEditableTarget(event.target)) setPalette({ kind: 'add' })
       return
     }
     if (isEditableTarget(event.target) || layerOpen()) return
@@ -937,9 +934,7 @@ function EditorBody(props: EditorProps): JSX.Element {
       class="ae-editor"
       classList={{ 'ae-editor--mobile': mobile(), 'ae-editor--coarse': coarse() }}
       lang={props.locale}
-      // The shortcuts the editor owns while it edits (see solid-ui isShortcutClaimed): page-wide listeners
-      // such as the shell's global search leave them alone. Read only or on the Runs tab ⌘K stays the page's.
-      data-claim-shortcuts={claimedShortcuts()}
+      on:keydown={onPaletteShortcut}
     >
       {toolbar()}
       {banners()}
@@ -959,6 +954,7 @@ function EditorBody(props: EditorProps): JSX.Element {
               api={props.api}
               catalog={props.catalog}
               locale={props.locale}
+              {...(props.timeZone ? { timeZone: props.timeZone } : {})}
               automationId={props.automationId!}
               version={base()}
               graph={saved()}

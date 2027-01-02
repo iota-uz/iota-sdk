@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -275,9 +276,108 @@ func TestCardLayoutKeepsSortControls(t *testing.T) {
 
 	out := renderIn(t, ctx, Table(cfg))
 	assert.Contains(t, out, "data-mobile-sort")
+	assert.Contains(t, out, "data-mobile-sort-trigger")
+	assert.Contains(t, out, "data-mobile-sort-menu")
+	assert.Contains(t, out, `class="fixed z-50`)
 	assert.Contains(t, out, `hx-get="/transfers?sort=date&amp;order=asc"`)
+	assert.Contains(t, out, `hx-include="closest form"`)
 	assert.Contains(t, out, `aria-pressed="true"`)
 
 	cfg.MobileLayout = MobileLayoutTable
 	assert.NotContains(t, renderIn(t, ctx, Table(cfg)), "data-mobile-sort")
+}
+
+func TestLonelySettingsGearAvoidsEmptyToolbarStrip(t *testing.T) {
+	ctx := testPageCtx(t, "/claims")
+
+	t.Run("attaches inline to filter bar without an empty toolbar row", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims",
+			WithoutSearch(),
+			WithFilterBar(templ.Raw(`<div id="chips">chips</div>`), nil),
+		)
+		cfg.Configurable = true
+		cfg.AddCols(Column("a", "A"), Column("b", "B"), Column("c", "C"))
+
+		out := renderIn(t, ctx, TableContent(cfg))
+		assert.NotContains(t, out, "data-table-toolbar")
+		assert.Contains(t, out, "data-filter-bar")
+		assert.Contains(t, out, "$dispatch(&#39;open-table-settings&#39;)")
+	})
+
+	t.Run("attaches to table header when no toolbar or filter bar exists", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims", WithoutSearch())
+		cfg.Configurable = true
+		cfg.AddCols(Column("a", "A"), Column("b", "B"), Column("c", "C"))
+
+		out := renderIn(t, ctx, TableContent(cfg))
+		assert.NotContains(t, out, "data-table-toolbar")
+		assert.Contains(t, out, "data-header-table-settings")
+		assert.Contains(t, out, "pr-11")
+	})
+
+	t.Run("keeps settings trigger visible below md for StackedToolbar with WithoutSearch and Filters", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims",
+			WithoutSearch(),
+			WithStackedToolbar(),
+		)
+		cfg.Configurable = true
+		cfg.AddFilters(templ.Raw(`<select name="status"><option value="open">Open</option></select>`))
+		cfg.AddCols(Column("a", "A"), Column("b", "B"), Column("c", "C"))
+
+		out := renderIn(t, ctx, TableContent(cfg))
+		assert.Contains(t, out, "data-table-toolbar")
+		// Settings button must sit outside the hidden md:block filter wrapper.
+		filterWrapIdx := strings.Index(out, `class="hidden md:block flex-1 min-w-0"`)
+		require.Positive(t, filterWrapIdx)
+		afterFilterWrap := out[filterWrapIdx:]
+		closeDivIdx := strings.Index(afterFilterWrap, `</div>`)
+		require.Positive(t, closeDivIdx)
+		assert.Contains(t, afterFilterWrap[closeDivIdx:], "$dispatch(&#39;open-table-settings&#39;)")
+	})
+
+	t.Run("keeps settings trigger visible below md for StackedToolbar with WithoutSearch, Filters and FilterBar", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims",
+			WithoutSearch(),
+			WithStackedToolbar(),
+			WithFilterBar(templ.Raw(`<div id="chips">chips</div>`), nil),
+		)
+		cfg.Configurable = true
+		cfg.AddFilters(templ.Raw(`<select name="status"><option value="open">Open</option></select>`))
+		cfg.AddCols(Column("a", "A"), Column("b", "B"), Column("c", "C"))
+
+		out := renderIn(t, ctx, TableContent(cfg))
+		filterBarIdx := strings.Index(out, "data-filter-bar")
+		require.Positive(t, filterBarIdx)
+		assert.Contains(t, out[filterBarIdx:], "md:hidden")
+		assert.Contains(t, out[filterBarIdx:], "$dispatch(&#39;open-table-settings&#39;)")
+	})
+
+	t.Run("assigns inline settings clearance to the last visible column when final column is default-hidden", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims", WithoutSearch())
+		cfg.Configurable = true
+		cfg.AddCols(
+			Column("a", "A"),
+			Column("b", "B"),
+			Column("c", "C", WithDefaultHidden()),
+		)
+
+		cols := toBaseTableColumns(cfg, composables.UsePageCtx(ctx))
+		require.Len(t, cols, 3)
+		assert.NotContains(t, cols[0].Class, "pr-11")
+		assert.Contains(t, cols[1].Class, "pr-11")
+		assert.NotContains(t, cols[2].Class, "pr-11")
+	})
+
+	t.Run("assigns inline settings clearance to editable actions column when appended last", func(t *testing.T) {
+		cfg := NewTableConfig("Claims", "/claims", WithoutSearch())
+		cfg.Configurable = true
+		cfg.Editable.Enabled = true
+		cfg.Editable.Key = "rows"
+		cfg.AddCols(Column("a", "A"), Column("b", "B"))
+
+		cols := toBaseTableColumns(cfg, composables.UsePageCtx(ctx))
+		require.Len(t, cols, 3)
+		assert.NotContains(t, cols[1].Class, "pr-11")
+		assert.Contains(t, cols[2].Class, "pr-11")
+	})
 }

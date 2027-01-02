@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Use integer ticks for Lens count axes, size KPI strips per row, clean up header and map labels, and improve scaffold drawer focus and kanban scrolling."
+}

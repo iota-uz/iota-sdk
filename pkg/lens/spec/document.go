@@ -264,6 +264,23 @@ type TableColumnSpec struct {
 	MinSampleSize int    `json:"minSampleSize,omitempty"`
 	Total         bool   `json:"total,omitempty"`
 	ShareOf       string `json:"shareOf,omitempty"`
+	// Formula explains the column's value; field and measure variables resolve
+	// against each row.
+	Formula *formula.Spec `json:"formula,omitempty"`
+	// SecondaryAction renders a compact icon link beside the cell content.
+	SecondaryAction *TableColumnSecondaryAction `json:"secondaryAction,omitempty"`
+	// Group names the section of the column picker this column is listed under.
+	Group Text `json:"group,omitzero"`
+	// Hidden leaves the column out of the reader's first view; the column
+	// picker offers it and exports carry it regardless.
+	Hidden bool `json:"hidden,omitempty"`
+}
+
+// TableColumnSecondaryAction is an icon link rendered beside a column's cell.
+type TableColumnSecondaryAction struct {
+	Label  Text                  `json:"label"`
+	Icon   panel.TableActionIcon `json:"icon,omitempty"`
+	Action action.Spec           `json:"action"`
 }
 
 type FieldMappingSpec struct {

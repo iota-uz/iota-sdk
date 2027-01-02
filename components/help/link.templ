@@ -5,11 +5,11 @@ import icons "github.com/iota-uz/icons/phosphor"
 templ Link(props LinkProps) {
 	<a
 		href={ templ.SafeURL(DocURL(props.BasePath, props.Path)) }
-		aria-label={ resolvedLabel(props) }
+		aria-label={ resolvedLabel(ctx, props) }
 		class={ linkClass(props) }
-		{ linkAttrs(props)... }
+		{ linkAttrs(ctx, props)... }
 	>
 		@icons.Info(icons.Props{Size: "16", Class: "pointer-events-none"})
-		<span class="sr-only">{ resolvedLabel(props) }</span>
+		<span class="sr-only">{ resolvedLabel(ctx, props) }</span>
 	</a>
 }

@@ -68,55 +68,13 @@ func BuildResourcePermissionGroups(
 		return nil
 	}
 
-	isSelected := func(p2 permission.Permission) bool {
-		for _, p1 := range selected {
-			if p1.ID() == p2.ID() {
-				return true
-			}
-		}
-		return false
-	}
+	isSelected := permissionSelector(selected)
 
 	// Group permission sets by resource
 	resourceMap := make(map[string][]*viewmodels.PermissionSetItem)
 
 	for _, set := range schema.Sets {
-		permissions := make([]*viewmodels.PermissionItem, 0, len(set.Permissions))
-		checkedCount := 0
-
-		// Determine the resource from the first permission in the set
-		var resource string
-		for _, perm := range set.Permissions {
-			checked := isSelected(perm)
-			if checked {
-				checkedCount++
-			}
-			permissions = append(permissions, &viewmodels.PermissionItem{
-				ID:      perm.ID().String(),
-				Name:    perm.Name(),
-				Checked: checked,
-			})
-
-			// Get resource from the first permission
-			if resource == "" && perm.Resource() != "" {
-				resource = string(perm.Resource())
-			}
-		}
-
-		allChecked := checkedCount == len(set.Permissions) && len(set.Permissions) > 0
-		partial := checkedCount > 0 && checkedCount < len(set.Permissions)
-
-		// Use the set label as-is - it should be a proper translation key
-		label := set.Label
-
-		permissionSet := &viewmodels.PermissionSetItem{
-			Key:         set.Key,
-			Label:       label,
-			Description: set.Description,
-			Checked:     allChecked,
-			Partial:     partial,
-			Permissions: permissions,
-		}
+		permissionSet, resource := buildPermissionSetItem(set, isSelected)
 
 		// Add to resource map
 		if resource != "" {
@@ -165,6 +123,7 @@ func FilterCheckedResourcePermissionGroups(groups []*viewmodels.ResourcePermissi
 				Checked:     s.Checked,
 				Partial:     s.Partial,
 				Permissions: perms,
+				Links:       s.Links,
 			})
 		}
 		if len(sets) > 0 {
@@ -183,58 +142,29 @@ func BuildModulePermissionGroups(
 	schema *rbac.PermissionSchema,
 	selected ...permission.Permission,
 ) []*viewmodels.ModulePermissionGroup {
+	return buildModulePermissionGroups(schema, func(permission.Permission) bool { return true }, selected...)
+}
+
+// buildModulePermissionGroups is BuildModulePermissionGroups showing only the
+// permissions grantable accepts.
+func buildModulePermissionGroups(
+	schema *rbac.PermissionSchema,
+	grantable func(permission.Permission) bool,
+	selected ...permission.Permission,
+) []*viewmodels.ModulePermissionGroup {
 	if schema == nil || len(schema.Sets) == 0 {
 		return nil
 	}
 
-	isSelected := func(p2 permission.Permission) bool {
-		for _, p1 := range selected {
-			if p1.ID() == p2.ID() {
-				return true
-			}
-		}
-		return false
-	}
+	isSelected := permissionSelector(selected)
 
 	// Group permission sets by module, then by resource within each module
 	moduleResourceMap := make(map[string]map[string][]*viewmodels.PermissionSetItem)
 
-	for _, set := range schema.Sets {
-		permissions := make([]*viewmodels.PermissionItem, 0, len(set.Permissions))
-		checkedCount := 0
-
-		// Determine the resource from the first permission in the set
-		var resource string
-		for _, perm := range set.Permissions {
-			checked := isSelected(perm)
-			if checked {
-				checkedCount++
-			}
-			permissions = append(permissions, &viewmodels.PermissionItem{
-				ID:      perm.ID().String(),
-				Name:    perm.Name(),
-				Checked: checked,
-			})
-
-			// Get resource from the first permission
-			if resource == "" && perm.Resource() != "" {
-				resource = string(perm.Resource())
-			}
-		}
-
-		allChecked := checkedCount == len(set.Permissions) && len(set.Permissions) > 0
-		partial := checkedCount > 0 && checkedCount < len(set.Permissions)
-
-		// Use the set label as-is - it should be a proper translation key
-		label := set.Label
-
-		permissionSet := &viewmodels.PermissionSetItem{
-			Key:         set.Key,
-			Label:       label,
-			Description: set.Description,
-			Checked:     allChecked,
-			Partial:     partial,
-			Permissions: permissions,
+	for i, set := range schema.Sets {
+		permissionSet, resource := buildModuleItem(schema, i, isSelected, grantable)
+		if permissionSet == nil {
+			continue
 		}
 
 		// Group by module, then by resource

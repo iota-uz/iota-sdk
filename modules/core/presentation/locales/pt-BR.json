@@ -43,11 +43,55 @@
       "InvalidSelection": "Uma das opções de acesso selecionadas é inválida ou indisponível. As alterações não foram salvas."
     },
     "Notices": {
+      "ReadOnly": "Você pode visualizar este item, mas não tem permissão para alterá-lo.",
       "ReadOnlyTarget": "Este item possui um nível de acesso superior. Você pode visualizá-lo, mas não pode modificá-lo."
     }
   },
   "Account": {
-    "Tabs": {"Label": "Seções da conta", "Profile": "Perfil", "Notifications": "Notificações", "Password": "Senha", "Sessions": "Sessões"}, "Profile": {"Photo": {"Title": "Foto do perfil", "DescText": "Exibida ao lado do seu nome em todo o aplicativo."}, "Personal": {"Title": "Informações pessoais", "DescText": "Seu nome como os colegas o veem."}, "Contact": {"Title": "Contato", "DescText": "Onde você pode ser encontrado.", "Locked": "Peça a um administrador para alterar seu e-mail ou telefone."}, "Preferences": {"Title": "Preferências", "DescText": "O idioma da interface."}, "Unsaved": "Há alterações não salvas.", "FixErrors": "Corrija os campos destacados e salve novamente.", "Saved": "Perfil salvo"},
+    "Security": {
+      "Title": "Segurança",
+      "Off": "Apenas a senha protege sua conta",
+      "On": "Sua conta está protegida por senha e código",
+      "Intro": "Com a autenticação em dois fatores, só a senha não basta para entrar.",
+      "LoginCode": "Código de acesso",
+      "Options": "Use um aplicativo, SMS ou e-mail.",
+      "Later": "Disponíveis após a ativação.",
+      "Since": "Autenticação ativada em",
+      "Offline": "Funciona sem internet.",
+      "Remaining": "Códigos restantes",
+      "Required": "Sua organização exige a autenticação em dois fatores. Não é possível desativá-la.",
+      "Then": "depois",
+      "Or": "ou",
+      "SignOut": "Entre novamente após alterar a senha.",
+      "change": "Alterar método",
+      "Connect": "Ativar",
+      "Unavailable": "Indisponível para esta conta",
+      "Codes": "Códigos de recuperação",
+      "DisableTitle": "Desativar autenticação em dois fatores",
+      "DisableHint": "Apenas a senha será exigida. Confirme com o código atual.",
+      "disable": "Desativar",
+      "Method": "Método",
+      "Code": "Código",
+      "Current": "Em uso",
+      "Manual": "Inserir chave manualmente",
+      "NewCodes": "Novos códigos de recuperação",
+      "Download": "Baixar",
+      "Exit": "Sair",
+      "ReplaceHint": "Após a confirmação, os códigos de recuperação anteriores serão inválidos.",
+      "totp": "Aplicativo autenticador",
+      "sms": "SMS",
+      "email": "E-mail",
+      "Copied": "Códigos copiados",
+      "Reissue": "Gerar novos códigos"
+    },
+    "Tabs": {
+      "Label": "Seções da conta",
+      "Profile": "Dados pessoais",
+      "Notifications": "Notificações",
+      "Password": "Senha",
+      "Sessions": "Dispositivos e sessões"
+    },
+    "Profile": {"Photo": {"Title": "Foto do perfil", "DescText": "Exibida ao lado do seu nome em todo o aplicativo."}, "Personal": {"Title": "Informações pessoais", "DescText": "Seu nome como os colegas o veem."}, "Contact": {"Title": "Contato", "DescText": "Onde você pode ser encontrado.", "Locked": "Peça a um administrador para alterar seu e-mail ou telefone."}, "Preferences": {"Title": "Preferências", "DescText": "O idioma da interface."}, "Unsaved": "Há alterações não salvas.", "FixErrors": "Corrija os campos destacados e salve novamente.", "Saved": "Perfil salvo"},
       "Notifications": {"NoChannels": "Nenhum canal de notificação disponível.", "Accounts": {"Title": "Contas conectadas", "DescText": "Contas que recebem notificações fora do aplicativo."},
         "Retry": "Tentar novamente",
         "Title": "Notificações",
@@ -146,7 +190,9 @@
       "Email": "Endereço de e-mail",
       "EmailPlaceholder": "Insira o endereço de e-mail"
     },
-    "Sessions": {"SignedIn": "Entrou em",
+    "Sessions": {
+      "LoadMore": "Carregar mais sessões",
+      "SignedIn": "Entrou em",
       "Title": "Sessões ativas",
       "DescText": "Gerencie suas sessões ativas em diferentes dispositivos",
       "CurrentDevice": "Atual",
@@ -234,7 +280,8 @@
     "SaveFailed": "Não foi possível salvar",
     "NetworkError": "Sem conexão com o servidor",
     "NetworkErrorHint": "Verifique a conexão e tente novamente.",
-    "TogglePassword": "Mostrar senha"
+    "TogglePassword": "Mostrar senha",
+    "OpenHelpArticle": "Abrir artigo de ajuda"
   },
   "ConfirmDelete": "Tem certeza de que deseja excluir este item?",
   "Countries": {
@@ -465,18 +512,47 @@
   },
   "Delete": "Excluir",
   "Edit": "Editar",
+  "AccessRequest": {
+    "Locked": "Sem acesso",
+    "Request": "Solicitar acesso",
+    "RequestAgain": "Solicitar novamente",
+    "Retry": "Tentar novamente",
+    "Pending": "Solicitação enviada",
+    "PendingTitle": "Solicitação pendente",
+    "PendingHint": "Sua solicitação aguarda uma decisão.",
+    "Approved": "Acesso concedido",
+    "ApprovedHint": "Recarregue a página para continuar.",
+    "Reload": "Recarregar",
+    "Rejected": "Solicitação recusada",
+    "RejectedHint": "O acesso não foi concedido.",
+    "Failed": "Não foi possível enviar a solicitação",
+    "FailedHint": "Verifique sua conexão e tente novamente.",
+    "Reason": "Por que você precisa deste acesso?",
+    "ReasonPlaceholder": "Por exemplo: cuido de sinistros de automóveis e preciso abrir o pagamento",
+    "ReasonMissing": "Informe por que você precisa deste acesso."
+  },
   "ErrorPages": {
     "NotFound": {
       "Title": "404",
       "Message": "Página não encontrada",
-      "Home": "Início"
+      "Home": "Início",
+      "GoBack": "Voltar",
+      "Eyebrow": "Erro 404",
+      "Reason": "Ela pode ter sido excluída ou o link está desatualizado."
     },
     "Forbidden": {
       "Title": "403",
       "Message": "Acesso negado",
       "_Description": "Você não tem permissão para acessar este recurso.",
       "Home": "Início",
-      "GoBack": "Voltar"
+      "GoBack": "Voltar",
+      "Eyebrow": "Erro 403",
+      "Heading": "Você não tem acesso a esta página",
+      "FragmentHeading": "Você não tem acesso a esta seção",
+      "Reason": "Sua conta não tem a permissão necessária para abri-la.",
+      "RequestHint": "A solicitação vai para as pessoas que podem conceder esta permissão.",
+      "NoRequestHint": "Se você precisa deste acesso para trabalhar, fale com o administrador.",
+      "Permission": "Permissão"
     }
   },
   "Errors": {
@@ -501,7 +577,31 @@
     "ToCSV": "Exportar para CSV",
     "ToJSON": "Exportar para JSON",
     "ToTXT": "Exportar para TXT",
-    "Preparing": "Preparando seu arquivo…"
+    "Preparing": "Preparando seu arquivo…",
+    "Dialog": {
+      "Format": "Formato do arquivo",
+      "Columns": "Colunas",
+      "SelectAll": "Selecionar todas",
+      "ClearAll": "Limpar seleção",
+      "NoColumns": "Escolha ao menos uma coluna.",
+      "Counting": "Contando linhas…",
+      "RowCount": "Linhas no arquivo:",
+      "CountFailed": "Não foi possível contar as linhas.",
+      "NoRows": "Nenhuma linha corresponde aos filtros atuais.",
+      "Failed": "Falha na exportação. Tente novamente.",
+      "Jobs": "Minhas exportações",
+      "JobsFailed": "Não foi possível carregar suas exportações.",
+      "Back": "Voltar"
+    },
+    "Jobs": {
+      "Empty": "Você ainda não tem exportações.",
+      "Pending": "Na fila",
+      "Running": "Em andamento",
+      "Failed": "Falhou",
+      "Rows": "Linhas:",
+      "Hint": "Você pode sair desta página: o arquivo estará em Minhas exportações.",
+      "Download": "Baixar"
+    }
   },
   "Filters": {
     "CreatedAt": {
@@ -660,6 +760,9 @@
     "Warehouse": "Armazém",
     "Website": "Site"
   },
+  "SystemInfo": {
+    "DiskQuotaUnavailable": "Cota de disco indisponível"
+  },
   "NavigationLinks": {
     "QuickLinks": "Links rápidos",
     "Dashboard": "Painel",
@@ -793,6 +896,14 @@
       "ExtensionsView": {
         "Label": "Ver extensões",
         "_Description": "Ver pacotes e versões de extensões instalados"
+      },
+      "RuntimeSettingsView": {
+        "Label": "Ver configurações em tempo de execução",
+        "_Description": "Ver valores e histórico de alterações das configurações em tempo de execução"
+      },
+      "RuntimeSettingsManage": {
+        "Label": "Gerenciar configurações em tempo de execução",
+        "_Description": "Atualizar e redefinir substituições de configurações em tempo de execução"
       },
       "ExtensionsAuthor": {
         "Label": "Desenvolver extensões",
@@ -1007,12 +1118,22 @@
     }
   },
   "Permissions": {
+    "Department": {
+      "Create": "Criar departamentos",
+      "Read": "Visualizar departamentos",
+      "Update": "Atualizar departamentos",
+      "Delete": "Excluir departamentos"
+    },
     "Extensions": {
       "Read": "Ver extensões",
       "Author": "Editar rascunhos de extensões",
       "Review": "Revisar versões de extensões",
       "Publish": "Publicar e ativar extensões",
       "Operate": "Executar e encerrar trabalho de extensões"
+    },
+    "RuntimeSettings": {
+      "Read": "Ver configurações em tempo de execução",
+      "Update": "Atualizar configurações em tempo de execução"
     },
     "NotificationRules": {
       "Read": "Ver configurações de notificações",
@@ -1026,12 +1147,14 @@
       "UpdateBlockStatus": "Bloquear/desbloquear usuários"
     },
     "Role": {
+      "AssignSystem": "Atribuir funções do sistema",
       "Create": "Criar funções",
       "Read": "Visualizar funções",
       "Update": "Atualizar funções",
       "Delete": "Excluir funções"
     },
     "Group": {
+      "AssignSystem": "Atribuir grupos do sistema",
       "Create": "Criar grupos",
       "Read": "Visualizar grupos",
       "Update": "Atualizar grupos",
@@ -1102,6 +1225,7 @@
   "Remove": "Remover",
   "Resources": {
     "extension": "Extensões",
+    "runtime_settings": "Configurações em tempo de execução",
     "department": "Departamento",
     "notification_rules": "Configurações de notificações",
     "bichat": "BI-Chat",
@@ -1115,6 +1239,18 @@
     "session": "Sessões"
   },
   "Roles": {
+    "Access": {
+      "None": "Nenhum",
+      "View": "Visualizar",
+      "Manage": "Gerenciar",
+      "Partial": "Acesso parcial",
+      "Composition": "Permissões",
+      "OpensInNewTab": "(abre em uma nova guia)",
+      "OpensExternal": "(site externo, abre em uma nova guia)",
+      "Kept": "Esta função também tem permissões que não estão nesta página. Elas serão mantidas ao salvar:",
+      "OtherSets": "Algumas dessas permissões também são concedidas por:",
+      "Hidden": "Permissões desta seção que você não pode conceder: {{.Count}}. Você também não as possui."
+    },
     "Meta": {
       "List": {
         "Title": "Papéis"
@@ -1170,6 +1306,9 @@
   "Save": "Salvar",
   "Scaffold": {
     "Table": {
+      "ClearSearch": "Limpar busca",
+      "Add": "Adicionar",
+      "LoadMoreFailed": "Não foi possível carregar mais linhas.",
       "NoDataTitle": "Nenhum dado disponível",
       "NoDataDescription": "Não há dados disponíveis para esta tabela.",
       "NothingFound": "Nada encontrado",
@@ -1201,6 +1340,15 @@
       "SelectValues": "Selecionar valores...",
       "NothingFound": "Nada encontrado",
       "Remove": "Remover filtro",
+      "ReadyPeriods": "Períodos prontos",
+      "NoFilter": "sem filtro",
+      "DateFrom": "Data inicial",
+      "DateTo": "Data final",
+      "DatePlaceholder": "dd/mm/aaaa",
+      "PreviousMonth": "Mês anterior",
+      "NextMonth": "Próximo mês",
+      "AppliesAtOnce": "A escolha é aplicada na hora.",
+      "AllTimeHint": "“Todo o período” remove o filtro.",
       "Operators": {
         "Is": "é",
         "IsNot": "não é",
@@ -1214,6 +1362,12 @@
         "Empty": "está vazio"
       },
       "Presets": {
+        "Today": "Hoje",
+        "Yesterday": "Ontem",
+        "ThisWeek": "Esta semana",
+        "LastWeek": "Semana passada",
+        "YearToDate": "Desde o início do ano",
+        "AllTime": "Todo o período",
         "ThisMonth": "Este mês",
         "LastMonth": "Mês passado",
         "Last30Days": "Últimos 30 dias",
@@ -1343,6 +1497,14 @@
   "System": "Sistema",
   "UpdatedAt": "Atualizado em",
   "Users": {
+		"EditDenial": {
+		"Title": "Edição indisponível",
+		"Self": "Esta é a sua própria conta. Altere-a nas configurações da sua conta.",
+		"System": "Esta é uma conta do sistema e não pode ser alterada.",
+		"Unavailable": "Você não pode gerenciar este usuário.",
+		"Missing": "Este usuário tem permissões que você não possui:",
+		"More": "mais {{.Count}}"
+		},
 		"PendingOnboarding": {
 			"Notice": "O usuário ainda não concluiu a configuração: o acesso é liberado depois que ele definir a própria senha."
 		},
@@ -1493,6 +1655,22 @@
       "Unblocked": {
         "Title": "Usuário desbloqueado",
         "Summary": "O usuário foi desbloqueado"
+      },
+      "TwoFactorEnabled": {
+        "Title": "Autenticação em dois fatores ativada",
+        "Summary": "Autenticação em dois fatores ativada"
+      },
+      "TwoFactorChanged": {
+        "Title": "Método de autenticação alterado",
+        "Summary": "Método de autenticação alterado"
+      },
+      "TwoFactorDisabled": {
+        "Title": "Autenticação em dois fatores desativada",
+        "Summary": "Autenticação em dois fatores desativada"
+      },
+      "TwoFactorCodesReissued": {
+        "Title": "Códigos de recuperação renovados",
+        "Summary": "Códigos de recuperação renovados"
       },
       "PasswordChanged": {
         "Title": "Senha alterada",
@@ -1682,6 +1860,10 @@
         "Organization": "Organização"
       },
       "Pages": {
+        "Runtime": {
+          "Name": "Configurações de execução",
+          "Summary": "Chaves operacionais e limites com histórico de alterações"
+        },
         "General": {
           "Name": "Geral",
           "Summary": "Logotipo, telefone e e-mail da empresa"
@@ -1814,21 +1996,24 @@
   "Notifications": {
     "Title": "Notificações",
     "All": "Todas",
-    "Unread": "Não lidas",
-    "MarkAllRead": "Marcar todas como lidas",
-    "MarkRead": "Marcar como lida",
+    "Unread": "Novas",
     "Empty": "Nenhuma notificação",
-    "Open": "Abrir",
     "Pagination": "Paginação",
     "Previous": "Anterior",
     "Next": "Próxima",
     "Intro": "Tudo o que o sistema avisou a você.",
     "EmptyHint": "Quando algo acontecer, você verá aqui.",
-    "NewCount": "{{.Count}} nova(s)",
     "ViewAll": "Todas as notificações",
-    "Configure": "Configurar"
+    "Configure": "Configurar",
+    "ClearNew": "Limpar novas",
+    "MarkedRead": "Marcadas como lidas: {{.Count}}",
+    "Undo": "Desfazer",
+    "EmptyNew": "Nenhuma notificação nova",
+    "EmptyNewHint": "As lidas continuam em “Todas”."
   },
   "NotificationSettings": {
+      "ChannelsIntro": "Canais pelos quais as notificações são enviadas, suas conexões e a fila de entrega.",
+      "EventsInAutomations": "Quais eventos notificam quem é configurado em Automações → Notificações",
       "Connection": {
         "Choose": "Escolha um bot",
         "Title": "Bot do {{.Channel}}",
@@ -2069,5 +2254,111 @@
 		"SVGMalformed": "Este arquivo não é uma imagem SVG válida.",
 		"SVGTooLarge": "Este SVG é grande ou complexo demais.",
 		"InvalidSlug": "O slug pode conter apenas letras latinas, dígitos, '-' e '_' (no máximo 128)."
+	},
+	"RuntimeSettings": {
+		"Title": "Configurações de execução",
+		"Screen": {
+			"Subtitle": "Chaves operacionais e limites que entram em vigor sem nova implantação. Cada alteração fica registrada no histórico.",
+			"Back": "Configurações",
+			"Breadcrumb": "Navegação",
+			"Search": {
+				"Placeholder": "Pesquisar por chave, nome ou descrição",
+				"Label": "Pesquisar configurações"
+			},
+			"Group": {
+				"All": "Todos os grupos",
+				"Label": "Grupos de configurações"
+			},
+			"Filter": {
+				"Label": "Mostrar configurações",
+				"All": "Todas",
+				"Overridden": "Somente alteradas"
+			},
+			"Summary": "{shown} de {total} configurações · {overridden} alteradas",
+			"GroupCount": "{count} configurações · {overridden} alteradas",
+			"UnknownGroup": "O grupo “{group}” não foi encontrado. Todas as configurações são exibidas.",
+			"Source": {
+				"Default": "Padrão",
+				"Overridden": "Alterada"
+			},
+			"Changed": "Alterada {when}",
+			"ChangedBy": "Alterada {when} por {who}",
+			"DefaultValue": "Padrão: {value}",
+			"ReadOnly": "Somente leitura",
+			"ReadOnlyHint": "Você pode ver esta configuração, mas não alterá-la.",
+			"EmptyString": "(vazio)",
+			"Bool": {
+				"On": "Ativado",
+				"Off": "Desativado"
+			},
+			"DurationHint": "Duração como 500ms, 30s, 5m ou 1h30m",
+			"DurationPlaceholder": "ex.: 30s",
+			"Validation": {
+				"Required": "Informe um valor.",
+				"Integer": "Informe um número inteiro.",
+				"Range": "O número é grande demais.",
+				"Number": "Informe um número.",
+				"Duration": "Informe uma duração como 30s, 5m ou 2h.",
+				"Option": "Escolha uma das opções.",
+				"Nul": "O valor contém um caractere inválido.",
+				"Bool": "Escolha ativado ou desativado."
+			},
+			"Actions": {
+				"Save": "Salvar",
+				"Cancel": "Cancelar",
+				"Reset": "Restaurar padrão",
+				"ResetFor": "Restaurar padrão: {label}",
+				"History": "Histórico",
+				"HistoryFor": "Histórico: {label}",
+				"Retry": "Tentar novamente",
+				"Close": "Fechar"
+			},
+			"Reason": {
+				"Title": "Confirme a alteração de {label}",
+				"Label": "Motivo",
+				"LabelOptional": "Motivo (opcional)",
+				"Placeholder": "Por que esta alteração é necessária?",
+				"Hint": "O motivo é salvo no histórico de alterações.",
+				"Required": "Informe um motivo: esta configuração exige um em cada alteração."
+			},
+			"Reset": {
+				"Title": "Restaurar o padrão de {label}?"
+			},
+			"Toast": {
+				"Saved": "{label} salva",
+				"Reset": "{label} restaurada para o padrão ({value})"
+			},
+			"Errors": {
+				"Load": "Não foi possível carregar as configurações.",
+				"Network": "Sem conexão com o servidor. Tente novamente.",
+				"Conflict": "Alguém alterou esta configuração nesse meio-tempo. O valor mais recente é exibido: revise-o e tente novamente.",
+				"Forbidden": "Você não tem permissão para alterar esta configuração.",
+				"NotFound": "Esta configuração não existe mais.",
+				"Invalid": "O valor não é válido.",
+				"Save": "A alteração não foi salva. Tente novamente."
+			},
+			"Empty": {
+				"Title": "Nenhuma configuração de execução",
+				"Text": "Não há configurações de execução às quais você tenha acesso."
+			},
+			"NoMatch": {
+				"Title": "Nada encontrado",
+				"Text": "Nenhuma configuração corresponde à pesquisa ou ao filtro.",
+				"Clear": "Limpar filtros"
+			},
+			"History": {
+				"Title": "Histórico · {label}",
+				"Current": "Valor atual",
+				"Count": "Alterações: {count}",
+				"Empty": "Ainda não há alterações: a configuração sempre teve o valor padrão.",
+				"LoadFailed": "Não foi possível carregar o histórico.",
+				"More": "Mostrar alterações anteriores",
+				"ActionSet": "Alterada",
+				"ActionReset": "Restaurada",
+				"System": "Sistema",
+				"NoReason": "Nenhum motivo informado",
+				"To": "alterado para"
+			}
+		}
 	}
 }

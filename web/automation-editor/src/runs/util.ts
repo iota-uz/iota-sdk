@@ -66,16 +66,28 @@ export function relativeTime(iso: string, now: number, locale: EditorLocale): st
   return fmt.format(Math.round(seconds / 86400), 'day')
 }
 
-export function absoluteTime(iso: string, locale: EditorLocale): string {
-  const at = Date.parse(iso)
-  if (Number.isNaN(at)) return ''
-  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'medium' }).format(at)
+/** A formatter in the display zone (an IANA name); no zone, or one the browser does not know, is the browser's own. */
+function zoned(locale: EditorLocale, options: Intl.DateTimeFormatOptions, timeZone?: string): Intl.DateTimeFormat {
+  if (timeZone) {
+    try {
+      return new Intl.DateTimeFormat(intlLocale(locale), { ...options, timeZone })
+    } catch {
+      // An unknown zone: the browser's own.
+    }
+  }
+  return new Intl.DateTimeFormat(intlLocale(locale), options)
 }
 
-export function shortTime(iso: string, locale: EditorLocale): string {
+export function absoluteTime(iso: string, locale: EditorLocale, timeZone?: string): string {
   const at = Date.parse(iso)
   if (Number.isNaN(at)) return ''
-  return new Intl.DateTimeFormat(intlLocale(locale), { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(at)
+  return zoned(locale, { dateStyle: 'medium', timeStyle: 'medium' }, timeZone).format(at)
+}
+
+export function shortTime(iso: string, locale: EditorLocale, timeZone?: string): string {
+  const at = Date.parse(iso)
+  if (Number.isNaN(at)) return ''
+  return zoned(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' }, timeZone).format(at)
 }
 
 export function duration(fromIso: string, toIso: string | null, locale: EditorLocale): string | null {

@@ -84,3 +84,20 @@ func TestDefaultPermissionSchemaIsTranslated(t *testing.T) {
 		})
 	}
 }
+
+// The reason a user cannot be edited may name any permission, including those
+// the role editor does not offer.
+func TestAllPermissionsAreTranslated(t *testing.T) {
+	t.Parallel()
+
+	for _, locale := range []string{"en", "ru", "uz", "uz-Cyrl", "zh", "pt-BR"} {
+		keys := loadLocaleKeys(t, locale)
+		var missing []string
+		for _, perm := range defaults.AllPermissions() {
+			if _, ok := keys["Permissions."+perm.Name()]; !ok {
+				missing = append(missing, perm.Name())
+			}
+		}
+		require.Empty(t, missing, "missing %s translations:\n%s", locale, strings.Join(missing, "\n"))
+	}
+}

@@ -286,7 +286,7 @@ templ Spotlight() {
 					</div>
 				</div>
 				<!-- Footer -->
-				<div class="border-t border-secondary bg-surface-400/50 px-5 py-3">
+				<div class="border-t border-secondary bg-surface-400/50 px-5 py-3" x-show="!aiMode || aiActive || aiLoading">
 					<!-- Search mode footer -->
 					<div class="flex items-center justify-between gap-4" x-show="!aiMode">
 						<div class="min-w-0 flex-1">
@@ -327,14 +327,10 @@ templ Spotlight() {
 								@icons.PaperPlaneTilt(icons.Props{Size: "14"})
 							</button>
 						</div>
-						<!-- AI status (shown when loading or idle) -->
-						<div class="flex items-center justify-between gap-4" x-show="!aiActive || aiLoading">
-							<span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-300" x-show="aiLoading" x-cloak>
+						<div class="flex items-center justify-between gap-4" x-show="aiLoading">
+							<span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-300">
 								@icons.Sparkle(icons.Props{Size: "11"})
 								<span x-text="currentProgressVerb || localizedText('aiStatusComplete')"></span>
-							</span>
-							<span class="text-[11px] text-300" x-show="!aiActive && !aiLoading">
-								{ intl.MustT(ctx, "Spotlight.AI.EmptyHint") }
 							</span>
 						</div>
 					</div>

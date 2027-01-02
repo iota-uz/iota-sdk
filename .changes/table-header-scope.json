@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Column headers of the base table carry scope=\"col\", so assistive technology announces the column of a cell."}

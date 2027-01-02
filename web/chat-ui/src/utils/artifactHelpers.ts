@@ -1,8 +1,6 @@
 import type { SessionArtifact } from '../types';
-export const FALLBACK_ARTIFACT_NAME = 'Untitled artifact';
-export function getArtifactName(artifact: SessionArtifact): string {
-    const name = artifact.name?.trim();
-    return name && name.length > 0 ? name : FALLBACK_ARTIFACT_NAME;
+export function getArtifactName(artifact: SessionArtifact, t?: (key: string) => string): string {
+    return artifact.name?.trim() || t?.('BiChat.Artifacts.Untitled') || '';
 }
 export function isImageArtifact(artifact: SessionArtifact): boolean {
     const mime = artifact.mimeType?.toLowerCase() || '';

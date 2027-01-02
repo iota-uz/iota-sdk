@@ -190,7 +190,7 @@ func (c *DepartmentsController) List(
 	service *services.DepartmentService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.DepartmentRead); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.DepartmentRead)
 		return
 	}
 	params := composables.UsePaginated(r)
@@ -272,7 +272,7 @@ func (c *DepartmentsController) GetNew(
 	service *services.DepartmentService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.DepartmentCreate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.DepartmentCreate)
 		return
 	}
 	options, err := c.parentOptions(r, service, "")
@@ -298,7 +298,7 @@ func (c *DepartmentsController) GetEdit(
 	orgQuery *services.OrgQueryService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.DepartmentRead); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.DepartmentRead)
 		return
 	}
 	id, err := uuid.Parse(mux.Vars(r)["id"])
@@ -336,7 +336,7 @@ func (c *DepartmentsController) Create(
 	service *services.DepartmentService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.DepartmentCreate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.DepartmentCreate)
 		return
 	}
 	dto, err := composables.UseForm(&dtos.CreateDepartmentDTO{}, r)
@@ -430,7 +430,7 @@ func (c *DepartmentsController) Update(
 	orgQuery *services.OrgQueryService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.DepartmentUpdate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.DepartmentUpdate)
 		return
 	}
 	id, err := uuid.Parse(mux.Vars(r)["id"])
@@ -529,7 +529,7 @@ func (c *DepartmentsController) Delete(
 	service *services.DepartmentService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.DepartmentDelete); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.DepartmentDelete)
 		return
 	}
 	id, err := uuid.Parse(mux.Vars(r)["id"])

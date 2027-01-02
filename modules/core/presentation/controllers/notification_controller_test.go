@@ -4,8 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -23,18 +25,27 @@ type notificationControllerRepo struct {
 	recipient uint
 	id        uuid.UUID
 	all       bool
+	actionURL string
+	undone    time.Time
 }
 
-func (r *notificationControllerRepo) MarkRead(_ context.Context, recipient uint, id uuid.UUID) error {
+func (r *notificationControllerRepo) MarkRead(_ context.Context, recipient uint, id uuid.UUID) (notification.Notification, error) {
 	r.recipient = recipient
 	r.id = id
-	return nil
+	return notification.New(recipient, "Read", "", notification.WithID(id), notification.WithActionURL(r.actionURL))
 }
-func (r *notificationControllerRepo) MarkAllRead(_ context.Context, recipient uint) error {
+func (r *notificationControllerRepo) MarkAllRead(_ context.Context, recipient uint) (notification.ReadBatch, error) {
 	r.recipient = recipient
 	r.all = true
+	return notification.ReadBatch{Count: 3, ReadAt: notificationReadAt}, nil
+}
+func (r *notificationControllerRepo) UndoMarkAllRead(_ context.Context, recipient uint, readAt time.Time) error {
+	r.recipient = recipient
+	r.undone = readAt
 	return nil
 }
+
+var notificationReadAt = time.Date(2026, 12, 30, 15, 4, 5, 123456000, time.UTC)
 
 func TestNotificationRead_UsesAuthenticatedRecipient(t *testing.T) {
 	for _, all := range []bool{false, true} {
@@ -46,6 +57,7 @@ func TestNotificationRead_UsesAuthenticatedRecipient(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPost, "/notifications/"+id.String()+"/read?user_id=999", nil)
 			request = mux.SetURLVars(request, map[string]string{"id": id.String()})
 			request = request.WithContext(composables.WithUser(request.Context(), user.New("Tester", "", nil, "en", user.WithID(42))))
+			request = request.WithContext(composables.WithPageCtx(request.Context(), settingsPageContext{}))
 			request.Header.Set("Hx-Request", "true")
 			response := httptest.NewRecorder()
 			if all {
@@ -53,17 +65,64 @@ func TestNotificationRead_UsesAuthenticatedRecipient(t *testing.T) {
 			} else {
 				c.MarkRead(request, response, service)
 			}
-			require.Equal(t, http.StatusNoContent, response.Code)
 			require.Equal(t, uint(42), repo.recipient)
 			require.Contains(t, response.Header().Get("Hx-Trigger"), "notificationsChanged")
 			if all {
 				require.True(t, repo.all)
+				require.Equal(t, http.StatusOK, response.Code)
+				require.Contains(t, response.Body.String(), `value="2026-12-30T15:04:05.123456Z"`)
 			} else {
 				require.Equal(t, id, repo.id)
+				require.Equal(t, http.StatusNoContent, response.Code)
 			}
 		})
 	}
 }
+
+func TestNotificationOpen_MarksReadAndGoesWhereItLeads(t *testing.T) {
+	for name, tc := range map[string]struct{ actionURL, want string }{
+		"with a page":    {"/users/7?tab=roles", "/users/7?tab=roles"},
+		"without a page": {"", "/notifications"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &notificationControllerRepo{actionURL: tc.actionURL}
+			id := uuid.New()
+			request := mux.SetURLVars(httptest.NewRequest(http.MethodGet, "/notifications/"+id.String()+"/open", nil), map[string]string{"id": id.String()})
+			request = request.WithContext(composables.WithUser(request.Context(), user.New("Tester", "", nil, "en", user.WithID(42))))
+			response := httptest.NewRecorder()
+			controllers.NewNotificationController().(*controllers.NotificationController).Open(request, response, services.NewNotificationService(repo))
+			require.Equal(t, http.StatusFound, response.Code)
+			require.Equal(t, tc.want, response.Header().Get("Location"))
+			require.Equal(t, id, repo.id)
+			require.Equal(t, uint(42), repo.recipient)
+		})
+	}
+}
+
+func TestNotificationUndoMarkAllRead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		readAt string
+		code   int
+		undone time.Time
+	}{
+		"the moment of the batch": {"2026-12-30T15:04:05.123456Z", http.StatusOK, notificationReadAt},
+		"no moment":               {"", http.StatusBadRequest, time.Time{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &notificationControllerRepo{}
+			request := httptest.NewRequest(http.MethodPost, "/notifications/read-all/undo", strings.NewReader(url.Values{"read_at": {tc.readAt}}.Encode()))
+			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			request.Header.Set("Hx-Request", "true")
+			request = request.WithContext(composables.WithUser(request.Context(), user.New("Tester", "", nil, "en", user.WithID(42))))
+			response := httptest.NewRecorder()
+			controllers.NewNotificationController().(*controllers.NotificationController).UndoMarkAllRead(request, response, services.NewNotificationService(repo))
+			require.Equal(t, tc.code, response.Code)
+			require.True(t, tc.undone.Equal(repo.undone))
+			require.Empty(t, strings.TrimSpace(strings.TrimPrefix(response.Body.String(), "Invalid read_at")))
+		})
+	}
+}
+
 func TestNotificationRead_InvalidID(t *testing.T) {
 	repo := &notificationControllerRepo{}
 	c := controllers.NewNotificationController().(*controllers.NotificationController)
@@ -95,15 +154,23 @@ func TestNotificationDropdown_AuthenticatedRecipientAndLimit(t *testing.T) {
 	item, err := notification.New(42, "<Title>", "Body")
 	require.NoError(t, err)
 	repo := &notificationListRepo{count: 2, items: []notification.Notification{item}}
-	req := httptest.NewRequest(http.MethodGet, "/notifications/dropdown?user_id=999", nil)
-	ctx := composables.WithUser(req.Context(), user.New("Tester", "", nil, "en", user.WithID(42)))
-	ctx = composables.WithPageCtx(ctx, settingsPageContext{})
-	response := httptest.NewRecorder()
-	controllers.NewNotificationController().(*controllers.NotificationController).Dropdown(req.WithContext(ctx), response, services.NewNotificationService(repo))
-	require.Equal(t, 42, int(repo.recipient))
-	require.Equal(t, 10, repo.params.Limit)
-	require.Contains(t, response.Body.String(), "&lt;Title&gt;")
-	require.Contains(t, response.Body.String(), "notification-dropdown-item")
+	for _, all := range []bool{false, true} {
+		target := "/notifications/dropdown?user_id=999"
+		if all {
+			target += "&tab=all"
+		}
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		ctx := composables.WithUser(req.Context(), user.New("Tester", "", nil, "en", user.WithID(42)))
+		ctx = composables.WithPageCtx(ctx, settingsPageContext{})
+		response := httptest.NewRecorder()
+		controllers.NewNotificationController().(*controllers.NotificationController).Dropdown(req.WithContext(ctx), response, services.NewNotificationService(repo))
+		require.Equal(t, 42, int(repo.recipient))
+		require.Equal(t, 10, repo.params.Limit)
+		require.Contains(t, response.Body.String(), "&lt;Title&gt;")
+		require.Contains(t, response.Body.String(), "notification-dropdown-item")
+		require.Contains(t, response.Body.String(), "/notifications/"+item.ID().String()+"/read")
+		require.Equal(t, !all, repo.params.UnreadOnly)
+	}
 }
 func TestNotificationHistory_InvalidCursor(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/notifications?cursor=bad", nil)

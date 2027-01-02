@@ -10,8 +10,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	corePerms "github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/pkg/automation/backtest"
 	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/flow"
+	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/notify"
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/email"
@@ -204,6 +206,8 @@ func defaultEngineConfig(db *pgxpool.Pool, wf *workflow.Engine, users host.Subje
 	return engine.Config{
 		DB: db, Workflows: wf, Users: users, Catalog: reg, Credentials: creds, Connectors: dir, Logger: slog.Default(),
 		Usage: connectors.NewUsageRecorder(db), MatchHooks: email.MatchHooks(),
+		// Graphs of notifications are the administrators' of notifications as well (#1351).
+		Scopes: []engine.AuthorScope{notify.NotificationScope(corePerms.NotificationRulesManage.Name(), corePerms.NotificationRulesRead.Name())},
 	}
 }
 
@@ -236,6 +240,29 @@ func (c *component) buildEngine(b *composition.Builder) {
 		}
 		// The store's usage index is the engine's: the credentials are resolved when a call first opens one.
 		cfg := containerEngineConfig(container, db, wf, users, reg)
+		// Enabling a graph of a pending notification rule migration completes the migration; enabling a trigger
+		// that delivers an event the tenant's cutover has not handed over hands it over (#1351).
+		cfg.OnEnable = func(ctx context.Context, tx pgx.Tx, a engine.Actor, id uuid.UUID, version int) (*int64, error) {
+			svc, err := c.notificationGraphs(container)
+			if err != nil || svc == nil {
+				return nil, err
+			}
+			return svc.EnableHook(ctx, tx, a, id, version)
+		}
+		cfg.OnDelete = func(ctx context.Context, tx pgx.Tx, a engine.Actor, id uuid.UUID) error {
+			svc, err := c.notificationGraphs(container)
+			if err != nil || svc == nil {
+				return err
+			}
+			return svc.DeleteHook(ctx, tx, a, id)
+		}
+		cfg.BeforeRoute = func(ctx context.Context, tx pgx.Tx, ev events.Envelope) error {
+			svc, err := c.notificationGraphs(container)
+			if err != nil || svc == nil {
+				return err
+			}
+			return svc.RouteHook(ctx, tx, ev)
+		}
 		if c.links != nil {
 			cfg.Links = c.links
 		}

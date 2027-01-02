@@ -1,5 +1,5 @@
 import { createSignal, Show, type JSX } from 'solid-js'
-import { useI18n } from '../../i18n/i18n'
+import { sessionTitle, useI18n } from '../../i18n/i18n'
 import { DotsVerticalIcon, PinIcon } from '../../ui/icons'
 import { EditableText } from '../../ui/primitives'
 import type { ChatSession } from '../../utils/sessionGrouping'
@@ -26,7 +26,7 @@ export function SessionItem(props: {
 
   const displayTitle = () => {
     const title = props.session.title
-    return isPlaceholderTitle(title) ? t('sidebar.generatingTitle') : (title ?? '')
+    return isPlaceholderTitle(title) ? t('sidebar.generatingTitle') : sessionTitle(title, t)
   }
 
   return (

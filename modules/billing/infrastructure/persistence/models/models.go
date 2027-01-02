@@ -7,15 +7,20 @@ import (
 )
 
 type Transaction struct {
-	ID        string
-	TenantID  string
-	Status    string
-	Quantity  float64
-	Currency  string
-	Gateway   string
-	Details   json.RawMessage
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID       string
+	TenantID string
+	Status   string
+	Quantity float64
+	Currency string
+	Gateway  string
+	Details  json.RawMessage
+	// MerchantConnectionID, MerchantCredentialsVersion and MerchantAccount are the merchant binding, all
+	// NULL when none is recorded.
+	MerchantConnectionID       *string
+	MerchantCredentialsVersion *int32
+	MerchantAccount            *string
+	CreatedAt                  time.Time
+	UpdatedAt                  time.Time
 }
 
 type ClickDetails struct {

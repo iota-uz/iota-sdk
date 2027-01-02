@@ -29,8 +29,11 @@ type startRequest struct {
 	triggerID    string
 	kind         string
 	eventID      string
-	key          string
-	event        graph.Event
+	// triggerSeq is the outbox position of the event eventID names (0: none): what a step reads as
+	// TriggerEvent.Seq, also after the outbox row is pruned.
+	triggerSeq int64
+	key        string
+	event      graph.Event
 	// events are the events a trigger's collect merged into the run (event is the last); nil: one.
 	events      []graph.Event
 	subject     SubjectRef
@@ -76,8 +79,12 @@ func eligible(ctx context.Context, tx pgx.Tx, req startRequest) error {
 		return serrors.FromDB(opStart, err)
 	case req.restartOf > 0 && req.version == req.restartOf:
 		return nil
-	case enabled == nil || *enabled != req.version:
+	case enabled == nil:
 		return fmt.Errorf("%w: version %d of %s is not enabled", ErrNotEnabled, req.version, req.automationID)
+	case *enabled != req.version:
+		// Another version was enabled between the selection and this start (a save that switched it): the
+		// event is the new version's, so an event start tries again instead of starting nothing.
+		return fmt.Errorf("%w: %w: version %d of %s is enabled instead of %d", ErrNotEnabled, errVersionMoved, *enabled, req.automationID, req.version)
 	case req.restartOf > 0:
 		return nil
 	}
@@ -95,6 +102,27 @@ func eligible(ctx context.Context, tx pgx.Tx, req startRequest) error {
 	}
 	return nil
 }
+
+// stillEnabled returns a retryable error when the graph is now enabled on a version other than the one the
+// router selected (a save switched it): the selection's verdict does not hold for the new version. A disabled
+// or deleted graph, or the same version, is no error.
+func stillEnabled(ctx context.Context, tx pgx.Tx, tenant, id uuid.UUID, version int) error {
+	var enabled *int
+	err := tx.QueryRow(ctx, `SELECT enabled_version FROM automation.automations WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL FOR SHARE`, tenant, id).Scan(&enabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return &host.InfraError{Err: serrors.FromDB(opStart, err)}
+	}
+	if enabled != nil && *enabled != version {
+		return &host.InfraError{Err: fmt.Errorf("%w: version %d of %s is enabled instead of %d", errVersionMoved, *enabled, id, version)}
+	}
+	return nil
+}
+
+// errVersionMoved: the graph is enabled on another version than the one selected for the start.
+var errVersionMoved = errors.New("automation engine: the enabled version changed")
 
 // notEligible reports a start the graph's state refused (deleted, disabled, another version enabled):
 // an event or a schedule slot then starts nothing.
@@ -212,12 +240,12 @@ func (r *Runtime) startRun(ctx context.Context, tx pgx.Tx, req startRequest) (Ru
 	err = tx.QueryRow(ctx, `
 		INSERT INTO automation.runs (tenant_id, id, automation_id, version, start_key, start_state, start_reason, trigger_id,
 			trigger_event_id, trigger_kind, input, subject_entity, subject_key, run_as_user_id, run_as_kind, initiator_user_id,
-			depth, cause_run_id, restarted_from, sensitive, events, inherited)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+			depth, cause_run_id, restarted_from, sensitive, events, inherited, trigger_event_seq)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, NULLIF($23::bigint, 0))
 		ON CONFLICT (tenant_id, start_key) DO NOTHING
 		RETURNING id`,
 		req.tenant, id, req.automationID, req.version, key, state, reason, req.triggerID, eventID, req.kind, input,
-		subject.Entity, subject.Key, runAsUser, runAsKind, req.initiator, req.depth, req.cause, req.restarted, sensitive, evs, inherited).Scan(&got)
+		subject.Entity, subject.Key, runAsUser, runAsKind, req.initiator, req.depth, req.cause, req.restarted, sensitive, evs, inherited, req.triggerSeq).Scan(&got)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, err := r.runByKey(ctx, tx, req.tenant, req.key)
 		if err != nil {

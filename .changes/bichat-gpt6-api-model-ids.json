@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Use OpenAI's published GPT-6 model ids (gpt-6-sol, gpt-6-luna) in the BiChat catalog and defaults; the dotted gpt-6.0-* names were answered with 404 model_not_found."
+}

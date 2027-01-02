@@ -31,13 +31,19 @@ describe('Editor keyboard (K6)', () => {
     expect(name).toBeTruthy()
     const input = container.querySelector<HTMLInputElement>('.ae-panel input, .ae-panel textarea')!
     input.focus()
-    fireEvent.keyDown(input, { key: 'k', ctrlKey: true })
-    expect(container.querySelector('.ae-palette')).toBeNull()
     fireEvent.keyDown(input, { key: 'Delete' })
     expect(container.querySelector('.iota-flow__node[data-id="yes"]')).not.toBeNull()
-    // Outside a field the same key opens the palette.
+    const globalShortcut = vi.fn()
+    window.addEventListener('keydown', globalShortcut, { once: true })
+    expect(fireEvent.keyDown(input, { key: 'k', ctrlKey: true })).toBe(false)
+    expect(globalShortcut).not.toHaveBeenCalled()
+    expect(container.querySelector('.ae-palette')).toBeNull()
+    const canvas = container.querySelector<HTMLElement>('.ae-canvas')!
+    canvas.focus()
+    expect(fireEvent.keyDown(canvas, { key: 'k', ctrlKey: true })).toBe(false)
+    expect(globalShortcut).not.toHaveBeenCalled()
     fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true })
-    // The palette is its own lazy chunk.
+    expect(globalShortcut).toHaveBeenCalledOnce()
     await waitFor(() => expect(container.querySelector('.ae-palette')).not.toBeNull())
   })
 
@@ -163,5 +169,22 @@ describe('Editor dirty state', () => {
     setReadOnly(undefined)
     fireEvent.keyDown(document.body, { key: 'y', ctrlKey: true })
     await waitFor(() => expect(changes.at(-1)).toBe(true))
+  })
+})
+
+describe('localized catalog', () => {
+  it('shows translated captions and keeps the outcome code on the handle', () => {
+    const localized = {
+      ...catalog,
+      nodes: catalog.nodes.map((n) => n.type === 'branch' ? { ...n, title: 'Условие' } : n),
+      outcome_labels: { true: 'Выполнено', not_sent: 'Не отправлено' },
+    }
+    const graph = { ...connected, nodes: [...connected.nodes, { id: 'not_sent', type: 'end', params: {} }] }
+    const { container } = setup({ catalog: localized, graph, locale: 'ru' })
+    const card = container.querySelector('[data-id="check"]')!
+    expect(card.querySelector('.ae-card__title')).toHaveTextContent('Условие')
+    expect(card.querySelector('[data-handleid="true"]')).toHaveTextContent('Выполнено')
+    expect(card.querySelector('[data-handleid="false"]')).toHaveTextContent('false')
+    expect(container.querySelector('[data-id="not_sent"]')).toHaveTextContent('Не отправлено')
   })
 })

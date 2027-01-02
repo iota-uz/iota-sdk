@@ -9,7 +9,16 @@ import (
 	"github.com/iota-uz/iota-sdk/components/base/badge"
 	"github.com/iota-uz/iota-sdk/components/base/card"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
 )
+
+templ cpuCapacity(metrics *viewmodels.SystemInfoMetrics, hostSuffix string) {
+	if metrics.CPUQuotaCores > 0 {
+		{ strconv.FormatFloat(metrics.CPUQuotaCores, 'f', -1, 64) + " vCPU" }
+	} else {
+		{ strconv.Itoa(metrics.NumCPU) + hostSuffix }
+	}
+}
 
 templ progressBar(percent float64) {
 	<div class="h-2 rounded-full bg-surface-100 overflow-hidden">
@@ -81,7 +90,7 @@ templ MetricsPartial(vm *viewmodels.SystemInfoViewModel) {
 			<h2 class="text-sm font-medium text-300 uppercase tracking-wider mb-3">Resources</h2>
 			<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
 				<!-- CPU -->
-				@card.Card(card.Props{}) {
+				@card.Card(card.Props{Attrs: templ.Attributes{"data-testid": "system-info-cpu-card"}}) {
 					<div class="flex items-center gap-2 mb-3">
 						<span class="text-200">
 							@icons.Cpu(icons.Props{Size: "18"})
@@ -89,11 +98,13 @@ templ MetricsPartial(vm *viewmodels.SystemInfoViewModel) {
 						<h3 class="text-sm font-medium text-100">CPU</h3>
 					</div>
 					<div class="text-3xl font-semibold text-100 mb-1">{ vm.FormattedCPUPercent }</div>
-					<div class="text-xs text-200 mb-3">{ strconv.Itoa(vm.Metrics.NumCPU) } cores</div>
+					<div class="text-xs text-200 mb-3">
+						@cpuCapacity(vm.Metrics, " cores")
+					</div>
 					@progressBar(vm.Metrics.CPUPercent)
 				}
 				<!-- Memory -->
-				@card.Card(card.Props{}) {
+				@card.Card(card.Props{Attrs: templ.Attributes{"data-testid": "system-info-memory-card"}}) {
 					<div class="flex items-center gap-2 mb-3">
 						<span class="text-200">
 							@icons.Memory(icons.Props{Size: "18"})
@@ -105,16 +116,23 @@ templ MetricsPartial(vm *viewmodels.SystemInfoViewModel) {
 					@progressBar(vm.Metrics.MemoryPercent)
 				}
 				<!-- Disk -->
-				@card.Card(card.Props{}) {
+				@card.Card(card.Props{Attrs: templ.Attributes{"data-testid": "system-info-disk-card"}}) {
 					<div class="flex items-center gap-2 mb-3">
 						<span class="text-200">
 							@icons.HardDrive(icons.Props{Size: "18"})
 						</span>
 						<h3 class="text-sm font-medium text-100">Disk</h3>
 					</div>
-					<div class="text-3xl font-semibold text-100 mb-1">{ vm.FormattedDiskPercent }</div>
-					<div class="text-xs text-200 mb-3">{ vm.FormattedDiskUsed } / { vm.FormattedDiskTotal }</div>
-					@progressBar(vm.Metrics.DiskPercent)
+					if vm.Metrics.DiskMountPath != "" {
+						<p class="mb-3 break-all font-mono text-xs text-200">{ vm.Metrics.DiskMountPath }</p>
+					}
+					if vm.Metrics.DiskQuotaUnavailable {
+						<p class="text-sm text-200">{ intl.TWithDefault(ctx, "SystemInfo.DiskQuotaUnavailable", "Disk quota unavailable") }</p>
+					} else {
+						<div class="text-3xl font-semibold text-100 mb-1">{ vm.FormattedDiskPercent }</div>
+						<div class="text-xs text-200 mb-3">{ vm.FormattedDiskUsed } / { vm.FormattedDiskTotal }</div>
+						@progressBar(vm.Metrics.DiskPercent)
+					}
 				}
 			</div>
 		</div>
@@ -141,7 +159,9 @@ templ MetricsPartial(vm *viewmodels.SystemInfoViewModel) {
 						</div>
 						<div class="flex justify-between">
 							<span class="text-200">CPUs</span>
-							<span class="font-mono text-100">{ strconv.Itoa(vm.Metrics.NumCPU) }</span>
+							<span class="font-mono text-100">
+								@cpuCapacity(vm.Metrics, "")
+							</span>
 						</div>
 						<div class="flex justify-between">
 							<span class="text-200">Goroutines</span>
@@ -315,7 +335,11 @@ templ MetricsPartial(vm *viewmodels.SystemInfoViewModel) {
 								<div class="text-xs font-mono text-200 mb-2" data-capability-source>{ capability.Source }</div>
 							}
 							<div class="flex flex-wrap items-center gap-1.5">
-								if capability.Enabled {
+								if capability.Status == "permitted_by_policy" {
+									@badge.New(badge.Props{Variant: badge.VariantBlue, Size: badge.SizeNormal}) {
+										permitted by policy
+									}
+								} else if capability.Enabled {
 									@badge.New(badge.Props{Variant: badge.VariantGreen, Size: badge.SizeNormal}) {
 										enabled
 									}
@@ -336,11 +360,15 @@ templ MetricsPartial(vm *viewmodels.SystemInfoViewModel) {
 									@badge.New(badge.Props{Variant: badge.VariantPink, Size: badge.SizeNormal}) {
 										down
 									}
+								} else if capability.Status == "disabled_by_build" || capability.Status == "disabled_by_license" {
+									@badge.New(badge.Props{Variant: badge.VariantGray, Size: badge.SizeNormal}) {
+										{ string(capability.Status) }
+									}
 								} else if capability.Status == "disabled" {
 									@badge.New(badge.Props{Variant: badge.VariantGray, Size: badge.SizeNormal}) {
 										disabled
 									}
-								} else {
+								} else if capability.Status != "permitted_by_policy" {
 									@badge.New(badge.Props{Variant: badge.VariantBlue, Size: badge.SizeNormal}) {
 										unknown
 									}
@@ -352,6 +380,62 @@ templ MetricsPartial(vm *viewmodels.SystemInfoViewModel) {
 						}
 					}
 				</div>
+			</div>
+		}
+		<!-- Section: Active Runtime Settings Overrides -->
+		if len(vm.RuntimeSettingOverrides) > 0 {
+			<div>
+				<div class="flex items-center justify-between mb-3">
+					<h2 class="text-sm font-medium text-300 uppercase tracking-wider">Runtime Settings Overrides</h2>
+					@badge.New(badge.Props{Variant: badge.VariantYellow, Size: badge.SizeNormal}) {
+						{ strconv.Itoa(len(vm.RuntimeSettingOverrides)) } active
+					}
+				</div>
+				@card.Card(card.Props{Class: "!p-0 overflow-hidden"}) {
+					<div class="overflow-x-auto">
+						<table class="w-full text-sm text-left">
+							<thead class="text-xs uppercase text-300 border-b border-primary bg-surface-100/50">
+								<tr>
+									<th class="px-4 py-2.5 font-medium">Setting</th>
+									<th class="px-4 py-2.5 font-medium">Group</th>
+									<th class="px-4 py-2.5 font-medium">Effective Value</th>
+									<th class="px-4 py-2.5 font-medium">Default</th>
+									<th class="px-4 py-2.5 font-medium">Updated</th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-primary">
+								for _, item := range vm.RuntimeSettingOverrides {
+									<tr data-runtime-setting-override={ item.Key }>
+										<td class="px-4 py-3 align-top">
+											<div class="font-medium text-100">{ item.Label }</div>
+											<div class="text-xs font-mono text-300 mt-0.5">{ item.Key }</div>
+										</td>
+										<td class="px-4 py-3 align-top">
+											@badge.New(badge.Props{Variant: badge.VariantGray, Size: badge.SizeNormal}) {
+												{ item.Group }
+											}
+										</td>
+										<td class="px-4 py-3 align-top">
+											<span class="font-mono font-medium text-100" data-override-value>{ item.Value }</span>
+											<span class="text-xs text-300 ml-1.5">rev { strconv.FormatInt(item.Revision, 10) }</span>
+										</td>
+										<td class="px-4 py-3 align-top font-mono text-200" data-default-value>
+											{ item.DefaultValue }
+										</td>
+										<td class="px-4 py-3 align-top text-xs text-200">
+											if item.UpdatedByName != "" {
+												<div class="text-100">{ item.UpdatedByName }</div>
+											}
+											if item.UpdatedAt != nil {
+												<div class="font-mono text-300">{ item.UpdatedAt.Format("2006-01-02 15:04:05") }</div>
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
 			</div>
 		}
 	</div>

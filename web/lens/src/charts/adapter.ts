@@ -1,4 +1,4 @@
-import type { Encoding, Frame, GeoJSONFeatureCollection, NodeKey, PanelKind, PanelTemporal, Presentation, RadialConfig, Theme, ValueAxis } from '../contract'
+import type { Encoding, FieldFormat, Frame, GeoJSONFeatureCollection, NodeKey, PanelKind, PanelTemporal, Presentation, RadialConfig, Theme, ValueAxis } from '../contract'
 
 export type ChartKind = Extract<PanelKind, 'pie' | 'donut' | 'radial' | 'bar' | 'hbar' | 'line' | 'area' | 'histogram' | 'boxplot' | 'heatmap' | 'map'>
 export type ChartFormatResolver = (field: string, value: unknown) => string
@@ -31,6 +31,7 @@ export interface ChartInput {
   frame: Frame
   encoding: Encoding
   format: ChartFormatResolver
+  fieldFormats?: Readonly<Record<string, FieldFormat>>
   /** Compact, locale-aware value formatter for axis ticks. Falls back to `format`. */
   formatAxis?: ChartFormatResolver
   formatTooltip?: (field: string, value: unknown, reference: number) => string
@@ -138,6 +139,11 @@ export interface ChartInput {
   rowColor?: (label: string, index: number, nodeKey?: string) => string | undefined
   /** Current plot width, supplied by the mounted adapter for responsive labels. */
   viewportWidth?: number
+  /**
+   * Whether a legend beside the plot already names every slice. The panel knows;
+   * a chart mounted without one decides from its own width.
+   */
+  legendNamesSlices?: boolean
   /** Whether the producer declared formatting for the category/time field. */
   categoryFormatDefined?: boolean
 }

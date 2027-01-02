@@ -21,6 +21,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/automation/engine"
 	"github.com/iota-uz/iota-sdk/pkg/automation/graph"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/jevconfig"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 )
 
 const choicesJSON = `[
@@ -96,8 +97,6 @@ func typesafe(choice string, probs map[string]float64, confidence *float64) stri
 	}
 	return string(b)
 }
-
-func f(v float64) *float64 { return &v }
 
 func creds(provider string) map[string]string { return map[string]string{"provider": provider} }
 
@@ -293,7 +292,7 @@ func openaiNode(t *testing.T, srv *aitest.Server, opts ...jev.Option) catalog.Ca
 // OpenRouter decides with TypeSafe Jev through its Decisions API; the node routes by the provider's own
 // confidence.
 func TestOpenRouterDecidesWithTypeSafeJev(t *testing.T) {
-	srv := aitest.New(t, aitest.Reply{Body: typesafe("refund", map[string]float64{"refund": 0.8, "exchange": 0.15, "other": 0.05}, f(0.7))})
+	srv := aitest.New(t, aitest.Reply{Body: typesafe("refund", map[string]float64{"refund": 0.8, "exchange": 0.15, "other": 0.05}, mapping.Ptr(0.7))})
 	n := openrouterNode(t, srv)
 	usage := &aitest.Usage{}
 	in := aitest.Input(jev.Kind, srv, creds("openrouter"), base(t, n, map[string]any{"prompt": "Decide for the customer"}), usage)
@@ -478,17 +477,17 @@ func TestModelMustFitTheProviderOfTheConnection(t *testing.T) {
 func TestOpenRouterAnswersOutsideTheChoicesAreOneInvalidRequest(t *testing.T) {
 	good := map[string]float64{"refund": 0.5, "exchange": 0.3, "other": 0.2}
 	for name, body := range map[string]string{
-		"unknown choice":      typesafe("complaint", good, f(0.9)),
-		"empty choice":        typesafe("", good, f(0.9)),
-		"missing probability": typesafe("refund", map[string]float64{"refund": 0.5, "exchange": 0.5}, f(0.9)),
-		"extra probability":   typesafe("refund", map[string]float64{"refund": 0.4, "exchange": 0.2, "other": 0.2, "x": 0.2}, f(0.9)),
-		"over one":            typesafe("refund", map[string]float64{"refund": 1.01, "exchange": 0, "other": 0}, f(0.9)),
-		"negative":            typesafe("refund", map[string]float64{"refund": 1, "exchange": -0.1, "other": 0.1}, f(0.9)),
-		"does not sum":        typesafe("refund", map[string]float64{"refund": 0.5, "exchange": 0.1, "other": 0.1}, f(0.9)),
-		"all zero":            typesafe("refund", map[string]float64{"refund": 0, "exchange": 0, "other": 0}, f(0.9)),
-		"confidence over one": typesafe("refund", good, f(1.2)),
-		"confidence negative": typesafe("refund", good, f(-0.1)),
-		"no probabilities":    typesafe("refund", nil, f(0.9)),
+		"unknown choice":      typesafe("complaint", good, mapping.Ptr(0.9)),
+		"empty choice":        typesafe("", good, mapping.Ptr(0.9)),
+		"missing probability": typesafe("refund", map[string]float64{"refund": 0.5, "exchange": 0.5}, mapping.Ptr(0.9)),
+		"extra probability":   typesafe("refund", map[string]float64{"refund": 0.4, "exchange": 0.2, "other": 0.2, "x": 0.2}, mapping.Ptr(0.9)),
+		"over one":            typesafe("refund", map[string]float64{"refund": 1.01, "exchange": 0, "other": 0}, mapping.Ptr(0.9)),
+		"negative":            typesafe("refund", map[string]float64{"refund": 1, "exchange": -0.1, "other": 0.1}, mapping.Ptr(0.9)),
+		"does not sum":        typesafe("refund", map[string]float64{"refund": 0.5, "exchange": 0.1, "other": 0.1}, mapping.Ptr(0.9)),
+		"all zero":            typesafe("refund", map[string]float64{"refund": 0, "exchange": 0, "other": 0}, mapping.Ptr(0.9)),
+		"confidence over one": typesafe("refund", good, mapping.Ptr(1.2)),
+		"confidence negative": typesafe("refund", good, mapping.Ptr(-0.1)),
+		"no probabilities":    typesafe("refund", nil, mapping.Ptr(0.9)),
 		"no decision":         `{"model":"typesafe/jev-1.14","answers":{},"usage":{"input_tokens":9,"output_tokens":1}}`,
 		"wrong type":          `{"model":"typesafe/jev-1.14","answers":{"decision":{"type":"score","score":3}},"usage":{"input_tokens":9,"output_tokens":1}}`,
 	} {

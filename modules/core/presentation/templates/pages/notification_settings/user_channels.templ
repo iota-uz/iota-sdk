@@ -99,7 +99,7 @@ templ UserChannels(props *UserChannelsProps) {
 templ UserChannelsContent(props *UserChannelsProps) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	<main id="notification-user-channels" class="p-6 md:p-8 max-w-4xl mx-auto">
-		<a href="/settings/notifications" class="text-sm text-200 hover:text-100">{ pageCtx.T("NotificationSettings.Title") }</a>
+		<a href="/settings/notifications/channels" class="text-sm text-200 hover:text-100">{ pageCtx.T("NotificationSettings.Title") }</a>
 		<header class="mb-4 mt-2">
 			<h1 class="text-2xl font-semibold">{ pageCtx.T("NotificationSettings.UserChannels") }</h1>
 			<p class="text-sm text-200 mt-1">{ pageCtx.T("NotificationSettings.UserChannelsIntro") }</p>

@@ -1,0 +1,46 @@
+{
+	"Showcase": {
+		"RuntimeSettings": {
+			"Groups": {
+				"Billing": "Toʻlovlar",
+				"Registry": "Reyestr integratsiyasi",
+				"Notifications": "Bildirishnomalar"
+			},
+			"MinPayment": {
+				"Label": "Minimal toʻlov",
+				"Text": "Bu summadan kam toʻlovlar rad etiladi."
+			},
+			"CommissionRate": {
+				"Label": "Komissiya stavkasi",
+				"Text": "Har bir toʻlovdan agentga qoladigan ulush."
+			},
+			"PaymentProvider": {
+				"Label": "Toʻlov provayderi",
+				"Text": "Yangi hisoblar toʻlanadigan shlyuz.",
+				"Payme": "Payme",
+				"Click": "Click",
+				"Uzum": "Uzum Bank"
+			},
+			"SyncEnabled": {
+				"Label": "Reyestr bilan sinxronlash",
+				"Text": "Berilgan polislarni reyestrga yuborish."
+			},
+			"RequestTimeout": {
+				"Label": "Reyestr soʻrovi taym-auti",
+				"Text": "Bitta soʻrov qayta urinishgacha qancha davom etishi mumkin."
+			},
+			"PartnerCode": {
+				"Label": "Hamkor kodi",
+				"Text": "Kompaniyaning reyestrdagi identifikatori."
+			},
+			"RetryBackoff": {
+				"Label": "Qayta urinish pauzasi",
+				"Text": "Bildirishnoma qayta yuborilishidan oldingi pauza."
+			},
+			"DigestSubject": {
+				"Label": "Dayjest mavzusi",
+				"Text": "Kundalik dayjest xatining mavzusi."
+			}
+		}
+	}
+}

@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Cancel automation code runs and wait for WASM instances and background compiles before closing the runtime and cache."}

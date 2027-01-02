@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -305,4 +306,30 @@ func TestWaitWithoutTimeoutFailsAtWaitMax(t *testing.T) {
 	require.NotNil(t, d.Error)
 	assert.Equal(t, engine.CodeTimeout, d.Error.Code)
 	assert.Equal(t, 1, e.count(`SELECT count(*) FROM extruntime.outbox_events WHERE event = $1 AND payload->>'status' = 'failed'`, engine.EventRunFinished))
+}
+
+// A save that switches a running graph to a new version between the router's selection of the old version
+// and the start: the event is retried and starts a run on the new version, never lost (#1351).
+func TestEventSelectedBeforeAVersionSwitchStartsOnTheNewVersion(t *testing.T) {
+	e := newEnv(t)
+	p := e.proc()
+	a := e.human()
+	am := e.create(p, a, followUp)
+	var switched atomic.Bool
+	p.rt.SetTestHook(func(ctx context.Context, _ pgx.Tx, label string) error {
+		if label != "route-selected" || !switched.CompareAndSwap(false, true) {
+			return nil
+		}
+		// Another transaction saves version 2: a human who may enable switches the running graph to it.
+		_, err := p.rt.Service().SaveVersion(context.Background(), a, am.ID, engine.SaveInput{BaseVersion: 1, Graph: json.RawMessage(followUp), Note: "v2"})
+		return err
+	})
+	e.publish(e.tenant, orderCreated, "o-1", order{Amount: 42}, 0)
+	run := onlyRun(t, e, p, a)
+	assert.True(t, switched.Load())
+	assert.Equal(t, 2, run.Version, "the event is the new version's")
+	got, err := p.rt.Service().Get(context.Background(), a, am.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.EnabledVersion)
+	assert.Equal(t, 2, *got.EnabledVersion)
 }

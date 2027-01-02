@@ -8,5 +8,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 @source "../*.tsx";
+@source "../../../integrations/web/ConnectionForm.tsx";
+@source "../../../integrations/web/OAuthPopupView.tsx";
 @source "../../../../../../web/automation-editor/src/**/*.{ts,tsx}";
 @source "../../../../../../web/solid-ui/src/**/*.{ts,tsx}";

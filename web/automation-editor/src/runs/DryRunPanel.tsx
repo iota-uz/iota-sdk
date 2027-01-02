@@ -2,7 +2,7 @@
 // the canvas as a run's overlay; the panel lists it, says which condition stopped a trigger, how many
 // decisions were made live, and what would have been sent (captured effects with rendered params).
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js'
-import { findItem } from '../graph'
+import { findItem, outcomeLabel } from '../graph'
 import { Icon } from '../icons'
 import { describeItem } from '../names'
 import { strings } from '../strings'
@@ -91,13 +91,14 @@ export function DryRunPanel(props: DryRunPanelProps): JSX.Element {
   const captured = createMemo(() => (trace() ?? []).filter((s) => s.status === 'captured' && (s.effects?.length ?? 0) > 0))
   const live = liveCalls
   const stepText = (s: TraceStep) => {
+    const outcome = s.outcome ? outcomeLabel(s.outcome, props.catalog.outcome_labels) : ''
     switch (s.kind) {
       case 'not_triggered': return t().notTriggered
       case 'wait': return t().waits(name(s.node))
       case 'ended': return t().ended
       case 'error': return s.path ? `${t().error}: ${s.path}` : t().error
-      case 'triggered': case 'woke': case 'timeout': case 'joined': case 'cancelled': return s.outcome && s.kind !== 'triggered' ? `${t().kinds[s.kind]} · ${s.outcome}` : t().kinds[s.kind]
-      default: return s.outcome ?? ''
+      case 'triggered': case 'woke': case 'timeout': case 'joined': case 'cancelled': return s.outcome && s.kind !== 'triggered' ? `${t().kinds[s.kind]} · ${outcome}` : t().kinds[s.kind]
+      default: return outcome
     }
   }
   const icon = (s: TraceStep) => (s.kind === 'error' ? 'failed' : s.kind === 'not_triggered' ? 'skipped' : s.kind === 'wait' ? 'waiting' : s.kind === 'cancelled' ? 'cancelled' : 'passed')
