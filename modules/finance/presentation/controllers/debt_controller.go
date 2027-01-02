@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/iota-uz/iota-sdk/components/filters"
@@ -520,6 +523,9 @@ func (c *DebtsController) Settle(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, errorsMap["SettlementAmount"], debtErrorStatus(err))
 			return
 		}
+	} else if !htmx.IsHxRequest(r) {
+		http.Error(w, strings.Join(slices.Sorted(maps.Values(errorsMap)), "\n"), http.StatusBadRequest)
+		return
 	}
 
 	// The debt is read again: someone else may have changed it since the user

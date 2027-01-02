@@ -13,6 +13,7 @@ import (
 	corepersistence "github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/debt"
 	"github.com/iota-uz/iota-sdk/modules/finance/domain/entities/counterparty"
+	"github.com/iota-uz/iota-sdk/modules/finance/domain/entities/transaction"
 	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/finance/permissions"
 	"github.com/iota-uz/iota-sdk/modules/finance/services"
@@ -271,34 +272,48 @@ func TestDebtService_Settle_Refused(t *testing.T) {
 	}
 }
 
-// An edit made from a debt read before a settlement keeps what was paid since.
+// An edit made from a debt read before a settlement keeps what was paid since,
+// also when the settlement commits while the edit runs.
 func TestDebtService_Update_KeepsSettlementMadeMeanwhile(t *testing.T) {
-	t.Parallel()
-	f := setupTest(t,
-		permissions.DebtCreate,
-		permissions.DebtRead,
-		permissions.DebtUpdate,
-	)
-	ctx := committedCtx(f)
-	counterparty := setupDebtTestData(t, f)
-	debtService := getDebtService(f)
-	tenantID, err := composables.UseTenantID(ctx)
-	require.NoError(t, err)
-	stale, err := debtService.Create(ctx, debt.New(
-		debt.DebtTypePayable,
-		money.New(30000, "USD"),
-		debt.WithTenantID(tenantID),
-		debt.WithCounterpartyID(counterparty.ID()),
+	f := newFinanceEventsFixture(t)
+	transfer, err := itf.GetService[services.TransactionService](f.env).Create(f.ctx, transaction.New(
+		money.New(10000, "USD"), transaction.Withdrawal,
+		transaction.WithTenantID(f.env.TenantID()), transaction.WithOriginAccountID(f.newAccount(t).ID()),
 	))
 	require.NoError(t, err)
-	_, err = debtService.Settle(ctx, stale.ID(), 100, nil)
-	require.NoError(t, err)
+	transferID := transfer.ID()
+	stale := f.newDebt(t) // 500.00 USD = 50000 minor units
+	f.env.CommitTx(t)
+	ctx := committedCtx(f.env)
 
-	updated, err := debtService.Update(ctx, stale.UpdateDescription("Corrected"))
+	updated := make(chan error, 1)
+	err = composables.InTx(ctx, func(txCtx context.Context) error {
+		if _, err := f.debts.Settle(txCtx, stale.ID(), 100, &transferID); err != nil {
+			return err
+		}
+		go func() {
+			_, err := f.debts.Update(ctx, stale.UpdateDescription("Corrected"))
+			updated <- err
+		}()
+		select {
+		case err := <-updated:
+			t.Errorf("the edit did not wait for the settlement: %v", err)
+		case <-time.After(300 * time.Millisecond):
+		}
+		return nil
+	})
 	require.NoError(t, err)
-	require.Equal(t, "Corrected", updated.Description())
-	require.EqualValues(t, 20000, updated.OutstandingAmount().Amount())
-	require.Equal(t, debt.DebtStatusPartial, updated.Status())
+	require.NoError(t, <-updated)
+
+	stored, err := f.debts.GetByID(ctx, stale.ID())
+	require.NoError(t, err)
+	require.Equal(t, "Corrected", stored.Description())
+	require.EqualValues(t, 40000, stored.OutstandingAmount().Amount())
+	require.Equal(t, debt.DebtStatusPartial, stored.Status())
+	require.Equal(t, &transferID, stored.SettlementTransactionID())
+
+	_, err = f.debts.Update(ctx, stored.UpdateOriginalAmount(money.New(900000, "UZS")))
+	require.ErrorIs(t, err, services.ErrDebtCurrencyChange)
 }
 
 func TestDebtService_WriteOff(t *testing.T) {

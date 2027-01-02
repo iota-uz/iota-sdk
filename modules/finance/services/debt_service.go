@@ -28,6 +28,8 @@ var (
 	ErrDebtProject = errors.New("debt project not found")
 	// ErrDebtAmountBelowPaid means the new amount of an open debt is less than what was already paid on it.
 	ErrDebtAmountBelowPaid = errors.New("debt amount is less than already paid")
+	// ErrDebtCurrencyChange means an edit gives another currency to a debt that is already partly paid.
+	ErrDebtCurrencyChange = errors.New("currency of a partly paid debt cannot change")
 	// ErrDebtSettlementAmount means a settlement is not a number or pays less than one minor unit.
 	ErrDebtSettlementAmount = errors.New("settlement amount must be positive")
 )
@@ -111,25 +113,30 @@ func checkChange(existing, entity debt.Debt) error {
 	if entity.OriginalAmount().Amount() < paid {
 		return ErrDebtAmountBelowPaid
 	}
+	if paid != 0 && !entity.OriginalAmount().SameCurrency(existing.OriginalAmount()) {
+		return ErrDebtCurrencyChange
+	}
 	return nil
 }
 
 // keepPaid gives an open debt the balance that follows from its new amount and
-// what was already paid on the stored one.
+// what was already paid on the stored one, and the transaction of that payment.
 func keepPaid(existing, entity debt.Debt) debt.Debt {
 	if !existing.Status().IsOpen() || !entity.Status().IsOpen() {
 		return entity
 	}
 	paid := existing.OriginalAmount().Amount() - existing.OutstandingAmount().Amount()
 	outstanding := money.New(entity.OriginalAmount().Amount()-paid, entity.OriginalAmount().Currency().Code)
-	entity = entity.UpdateOutstandingAmount(outstanding)
+	entity = entity.
+		UpdateOutstandingAmount(outstanding).
+		UpdateSettlementTransactionID(existing.SettlementTransactionID())
 	switch {
+	case paid <= 0:
+		return entity
 	case outstanding.IsZero():
 		return entity.UpdateStatus(debt.DebtStatusSettled)
-	case paid > 0:
-		return entity.UpdateStatus(debt.DebtStatusPartial)
 	default:
-		return entity
+		return entity.UpdateStatus(debt.DebtStatusPartial)
 	}
 }
 
@@ -220,8 +227,8 @@ func (s *DebtService) Create(ctx context.Context, entity debt.Debt) (debt.Debt, 
 	return createdEntity, nil
 }
 
-// Update saves the fields of a debt. What was paid on an open debt is taken from
-// the stored debt and not from entity, which may have been read before a
+// Update saves the fields of a debt. What was paid on an open debt, and with which
+// transaction, is taken from the stored debt and not from entity, which may have been read before a
 // settlement; the debt becomes settled when nothing stays owed.
 func (s *DebtService) Update(ctx context.Context, entity debt.Debt) (debt.Debt, error) {
 	if err := composables.CanUser(ctx, permissions.DebtUpdate); err != nil {

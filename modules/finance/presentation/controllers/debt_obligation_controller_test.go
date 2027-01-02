@@ -291,7 +291,9 @@ func TestDebtController_Settle_OverpaymentIsRefused(t *testing.T) {
 	path := fmt.Sprintf("%s/%s/settle", DebtBasePath, created.ID())
 	body := f.suite.POST(path).FormString("SettlementAmount", "500").Expect(t).Status(422).Body()
 	require.Contains(t, body, money.New(20000, "USD").Display())
-	f.suite.POST(path).FormString("SettlementAmount", "Inf").Expect(t).Status(400)
+	for _, amount := range []string{"Inf", "0", "-1", "0.001"} {
+		f.suite.POST(path).FormString("SettlementAmount", amount).Expect(t).Status(400)
+	}
 
 	unchanged, err := f.debtService.GetByID(f.env.Ctx, created.ID())
 	require.NoError(t, err)
