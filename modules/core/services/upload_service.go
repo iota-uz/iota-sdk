@@ -591,10 +591,9 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 				return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
 			}
 			if existing != nil {
-				if err := s.moveSlugToExisting(ctx, up, existing, entity.Slug()); err != nil {
+				if up, err = s.moveSlugToExisting(ctx, up, existing, entity.Slug()); err != nil {
 					return nil, err
 				}
-				up = existing
 			} else {
 				if entity, err = s.replacement(ctx, up, entity, data); err != nil {
 					return nil, serrors.Wrap(op, err)
@@ -875,7 +874,9 @@ func withSlug(u upload.Upload, slug string) upload.Upload {
 	if bucket, key, err := upload.ParseS3Path(u.Path()); err == nil {
 		moved = upload.S3Path(bucket, path.Join(path.Dir(key), fileName))
 	}
-	return upload.NewWithID(u.ID(), u.TenantID(), u.Hash(), moved, u.Name(), slug, u.Size().Bytes(), u.Mimetype(), u.Type(), u.CreatedAt(), u.UpdatedAt())
+	renamed := upload.NewWithID(u.ID(), u.TenantID(), u.Hash(), moved, u.Name(), slug, u.Size().Bytes(), u.Mimetype(), u.Type(), u.CreatedAt(), u.UpdatedAt(), upload.WithUploadsPath(filepath.Dir(u.Path())))
+	renamed.SetGeoPoint(u.GeoPoint())
+	return renamed
 }
 
 // checkCreate refuses a file Create would refuse for its policy, including an
@@ -916,71 +917,56 @@ func (s *UploadService) checkCreate(ctx context.Context, data *upload.CreateDTO,
 	return nil
 }
 
-// moveSlugToExisting gives slug to existing and parks holder under its own hash.
-// Objects move before the rows and every step is undone on failure, so a failed
-// step never leaves a row pointing at an object that has moved.
-func (s *UploadService) moveSlugToExisting(ctx context.Context, holder, existing upload.Upload, slug string) error {
+// moveSlugToExisting gives slug to existing, which it returns as it is then
+// stored, and parks holder under its own hash. Objects move before the rows and
+// every step is undone on failure, so a failed step never leaves a row pointing
+// at an object that has moved.
+func (s *UploadService) moveSlugToExisting(ctx context.Context, holder, existing upload.Upload, slug string) (upload.Upload, error) {
 	const op serrors.Op = "UploadService.moveSlugToExisting"
-	holderPath, existingPath := holder.Path(), existing.Path()
-	holderSlug, existingSlug := holder.Slug(), existing.Slug()
-	holder.SetSlug(holder.Hash())
-	existing.SetSlug(slug)
-	holderTarget, existingTarget := holder.Path(), existing.Path()
-	undoCtx := context.WithoutCancel(ctx)
-	restoreEntities := func() {
-		holder.SetSlug(holderSlug)
-		existing.SetSlug(existingSlug)
-	}
+	parked, renamed := withSlug(holder, holder.Hash()), withSlug(existing, slug)
 	// Objects move before the rows, so the unique slug constraint would fire too
 	// late: refuse any move that lands on an object another row still owns.
-	if holderTarget == existingPath || holderTarget == existingTarget {
-		restoreEntities()
-		return serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, slug))
+	if parked.Path() == existing.Path() || parked.Path() == renamed.Path() {
+		return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, slug))
 	}
 	occupant, err := s.repo.GetBySlug(ctx, holder.Hash())
 	if err != nil && !errors.Is(err, persistence.ErrUploadNotFound) {
-		restoreEntities()
-		return serrors.Wrap(op, err)
+		return nil, serrors.Wrap(op, err)
 	}
 	if occupant != nil && occupant.ID() != holder.ID() {
-		restoreEntities()
-		return serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, slug))
+		return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, slug))
 	}
 
-	for _, target := range []string{holderTarget, existingTarget} {
+	for _, target := range []string{parked.Path(), renamed.Path()} {
 		if err := s.requireFreePath(ctx, target, holder.ID(), existing.ID()); err != nil {
-			restoreEntities()
-			return serrors.Wrap(op, err)
+			return nil, serrors.Wrap(op, err)
 		}
 	}
 
-	undoHolder, err := s.relocate(ctx, holderPath, holderTarget, holder.ID(), existing.ID())
+	undoCtx := context.WithoutCancel(ctx)
+	undoHolder, err := s.relocate(ctx, holder.Path(), parked.Path(), holder.ID(), existing.ID())
 	if err != nil {
-		restoreEntities()
-		return serrors.Wrap(op, err)
+		return nil, serrors.Wrap(op, err)
 	}
-	if existingTarget == holderPath {
-		// existing is written over the file of holder, so a copy of it has to
-		// go back.
-		undoHolder = func(ctx context.Context) error { return s.storage.Rename(ctx, holderTarget, holderPath) }
+	if renamed.Path() == holder.Path() {
+		// existing is written over the file of holder: put that one back, even
+		// if it was copied.
+		undoHolder = func(ctx context.Context) error { return s.storage.Rename(ctx, parked.Path(), holder.Path()) }
 	}
-	undoExisting, err := s.relocate(ctx, existingPath, existingTarget, holder.ID(), existing.ID())
+	undoExisting, err := s.relocate(ctx, existing.Path(), renamed.Path(), holder.ID(), existing.ID())
 	if err != nil {
-		restoreEntities()
-		return serrors.Wrap(op, errors.Join(err, undoHolder(undoCtx)))
+		return nil, serrors.Wrap(op, errors.Join(err, undoHolder(undoCtx)))
 	}
-	undoRenames := func() error {
+	undoMoves := func() error {
 		return errors.Join(undoExisting(undoCtx), undoHolder(undoCtx))
 	}
-	if err := s.repo.Update(ctx, holder); err != nil {
-		restoreEntities()
-		return serrors.Wrap(op, errors.Join(err, undoRenames()))
+	if err := s.repo.Update(ctx, parked); err != nil {
+		return nil, serrors.Wrap(op, errors.Join(err, undoMoves()))
 	}
-	if err := s.repo.Update(ctx, existing); err != nil {
-		restoreEntities()
-		return serrors.Wrap(op, errors.Join(err, s.repo.Update(undoCtx, holder), undoRenames()))
+	if err := s.repo.Update(ctx, renamed); err != nil {
+		return nil, serrors.Wrap(op, errors.Join(err, s.repo.Update(undoCtx, holder), undoMoves()))
 	}
-	return nil
+	return renamed, nil
 }
 
 // CreateMany checks every file, and every upload it would reuse (an existing

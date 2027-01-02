@@ -107,8 +107,9 @@ func TestUploadService_SlugMoveCopiesObjectsOverHTTP(t *testing.T) {
 			got, err := service.Create(t.Context(), &upload.CreateDTO{File: bytes.NewReader(movedBytes), Name: "report.pdf", Slug: "report", Size: len(movedBytes)})
 			require.NoError(t, err)
 			require.Equal(t, moved.ID(), got.ID())
-			for entity, want := range map[upload.Upload][]byte{holder: holderBytes, got: movedBytes} {
-				stored, err := service.Open(t.Context(), entity.Path())
+			parked := upload.S3Path(testBucket, "static/"+upload.StoredFileName(testTenantID, holder.Hash(), ".pdf"))
+			for storedPath, want := range map[string][]byte{parked: holderBytes, got.Path(): movedBytes} {
+				stored, err := service.Open(t.Context(), storedPath)
 				require.NoError(t, err)
 				require.Equal(t, want, stored)
 			}

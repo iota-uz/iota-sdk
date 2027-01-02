@@ -610,7 +610,8 @@ func TestUploadService_FailedSlugMoveKeepsObjectsWhereRowsPoint(t *testing.T) {
 	movedBytes := []byte("%PDF-1.7\nexisting content")
 	tests := []struct {
 		name          string
-		noPathCheck   bool // the files are copied
+		holderFile    string // the name of the holder's file, if not the one a new file gets
+		noPathCheck   bool   // the files are copied
 		failMove      int
 		failUpdate    int
 		wantRowWrites int
@@ -618,19 +619,23 @@ func TestUploadService_FailedSlugMoveKeepsObjectsWhereRowsPoint(t *testing.T) {
 		{name: "second rename fails", failMove: 2, wantRowWrites: 0},
 		{name: "first row update fails", failUpdate: 1, wantRowWrites: 1},
 		{name: "second row update fails", failUpdate: 2, wantRowWrites: 3},
+		{name: "second row update fails, other file name", holderFile: "report.pdf", failUpdate: 2, wantRowWrites: 3},
 		{name: "second copy fails", noPathCheck: true, failMove: 2, wantRowWrites: 0},
 		{name: "first row update fails after copies", noPathCheck: true, failUpdate: 1, wantRowWrites: 1},
 		{name: "second row update fails after copies", noPathCheck: true, failUpdate: 2, wantRowWrites: 3},
+		{name: "second row update fails after copies, other file name", holderFile: "report.pdf", noPathCheck: true, failUpdate: 2, wantRowWrites: 3},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newDualStorageFixture(t, true)
 			keyOf := func(slug string) string { return f.root + "/" + upload.StoredFileName(testTenantID, slug, ".pdf") }
 			holderKey := keyOf("report")
+			if tt.holderFile != "" {
+				holderKey = f.root + "/" + tt.holderFile
+			}
 			f.s3.put(holderKey, holderBytes, "application/pdf")
-			holderEntity := newUploadEntity(t, 1, upload.S3Path(testBucket, holderKey), holderBytes)
-			holderEntity.SetSlug("report")
-			require.Equal(t, upload.S3Path(testBucket, holderKey), holderEntity.Path())
+			content := newUploadEntity(t, 1, "unused.pdf", holderBytes)
+			holderEntity := upload.NewWithID(1, testTenantID, content.Hash(), upload.S3Path(testBucket, holderKey), "report.pdf", "report", len(holderBytes), content.Mimetype(), content.Type(), time.Now(), time.Now())
 
 			moved := newUploadEntity(t, 2, upload.S3Path(testBucket, f.root+"/x.pdf"), movedBytes)
 			moved.SetSlug(moved.Hash())
@@ -653,9 +658,10 @@ func TestUploadService_FailedSlugMoveKeepsObjectsWhereRowsPoint(t *testing.T) {
 			require.Error(t, err)
 
 			require.Equal(t, tt.wantRowWrites, rows.updates)
-			if tt.wantRowWrites > 0 {
-				require.Same(t, holderEntity, rows.lastWritten)
+			if tt.wantRowWrites > 1 {
+				require.Same(t, holderEntity, rows.lastWritten, "the row of the holder is written back")
 			}
+			require.Equal(t, upload.S3Path(testBucket, holderKey), holderEntity.Path())
 			require.Equal(t, "report", holderEntity.Slug())
 			require.Equal(t, moved.Hash(), moved.Slug())
 			got, ok := f.s3.object(holderKey)
