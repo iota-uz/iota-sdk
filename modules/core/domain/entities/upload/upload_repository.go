@@ -31,6 +31,9 @@ type FindParams struct {
 	Mimetype *mimetype.MIME
 }
 
+// Repository reads and writes the uploads of the tenant in the context.
+// Without a tenant every call is an error, and an upload of another tenant is
+// not found.
 type Repository interface {
 	Count(ctx context.Context) (int64, error)
 	GetAll(ctx context.Context) ([]Upload, error)

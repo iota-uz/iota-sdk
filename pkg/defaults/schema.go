@@ -95,7 +95,7 @@ func PermissionSchema() *rbac.PermissionSchema {
 
 // buildModulePermissionSets creates permission sets for all modules using the builder pattern
 func buildModulePermissionSets() []rbac.PermissionSet {
-	sets := make([]rbac.PermissionSet, 0, 37)
+	sets := make([]rbac.PermissionSet, 0, 39)
 
 	// Core module
 	core := newPermissionSetBuilder("Core")
@@ -207,6 +207,8 @@ func buildModulePermissionSets() []rbac.PermissionSet {
 	sets = append(sets,
 		crm.viewSet("Client", crmPerms.ClientRead),
 		crm.manageSet("Client", crmPerms.ClientCreate, crmPerms.ClientRead, crmPerms.ClientUpdate, crmPerms.ClientDelete),
+		crm.viewSet("MessageTemplate", crmPerms.MessageTemplateRead),
+		crm.manageSet("MessageTemplate", crmPerms.MessageTemplateCreate, crmPerms.MessageTemplateRead, crmPerms.MessageTemplateUpdate, crmPerms.MessageTemplateDelete),
 	)
 
 	// HRM module

@@ -380,7 +380,7 @@ deployment should use `EXTRUNTIME_ENDPOINTS_PUBLICTENANT` instead.
 `runtime.crossSite` (`endpoint.crossSite` for endpoints). This is the SDK's CSRF mechanism (`filippo.io/csrf`, what
 `middleware.CSRF` wraps), so no token is involved. Safe methods are not checked; a request with neither header (a
 same-origin fetch of an old browser, a non-browser client) is allowed. If the UI is served from another origin than the
-API, list it in `EXTRUNTIME_TRUSTEDORIGINS`. Public endpoints are open to any origin by design — they run as the owner.
+API, list it in `EXTRUNTIME_TRUSTEDORIGINS` and in `HTTP_ALLOWEDORIGINS`, which the server checks first. Public endpoints are open to any origin by design — they run as the owner.
 
 **What an endpoint's response may set.** The handler's `headers` are an allowlist: `Content-Type`, `Cache-Control`, `ETag`,
 `Last-Modified`, `Expires`, `Content-Disposition`, `Content-Language`, `Vary`, `Location` (a redirect or `201`, and only a

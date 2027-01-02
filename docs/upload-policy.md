@@ -8,6 +8,24 @@ anything is written. The SDK's upload routes (`POST /uploads`,
 consumer module that calls it directly. Files of the public uploads root are
 served with protective headers.
 
+Who may upload:
+
+| Entry point | Signed-in user | Authorizer |
+| --- | --- | --- |
+| `POST /uploads` | required, `401` otherwise | `CanUploadFile` of `core.ModuleOptions.UploadsAuthorizer`, when set; `403` on refusal |
+| `POST /uploads/avatar` | required, `401` otherwise | not asked: every user may change their own picture |
+| `POST /api/uploads` | not required by itself | `CanUploadFile`, or `CanUploadFileWithSlug` for a request with a slug, of the same authorizer; `403` on refusal. Without one the default authorizer allows every upload without a slug |
+| GraphQL `uploadFile` | not required by itself | `CanUploadFile` of the GraphQL resolver's own authorizer, set with `controllers.WithResolverOptions(graph.WithUploadsAuthorizer(...))`, not `core.ModuleOptions.UploadsAuthorizer` |
+| GraphQL `uploadFileWithSlug` | required | `CanUploadFileWithSlug` of the same GraphQL authorizer |
+
+`POST /api/uploads` exists only in an application that sets
+`core.ModuleOptions.UploadsAuthorizer` or `DefaultTenantID`. Public uploads
+belong there, not on the form routes. An anonymous request needs a tenant, from
+`DefaultTenantID` or a middleware of the application, and a custom authorizer
+that allows it. The route answers with JSON, while the
+`UploadInput` widget expects the HTML of the form route, so a public page sends
+the file with its own script.
+
 The types live in `modules/core/domain/entities/upload` (`policy.go`,
 `policy_svg.go`).
 
@@ -145,13 +163,45 @@ The profile sent with the upload is a client hint. Where an upload id is
 assigned to a typed field, the server checks the stored upload again:
 
 - `UploadService.VerifyAssignable(ctx, tenantID, id, profile)` loads the
-  upload, refuses one of a tenant other than the one whose field is written
-  (`wrong_tenant`), re-reads the stored bytes and checks
+  upload of that tenant, re-reads the stored bytes and checks
   them and the stored path's name (not the display name), including the SVG
-  check. The tenant logo page calls it for `LogoID` and
+  check. An upload of another tenant is `persistence.ErrUploadNotFound`, the
+  same answer as for an id that does not exist. The tenant logo page calls it for `LogoID` and
   `LogoCompactID` when the id changes.
 - Avatars are checked by the user repository on create and update by the type
   sniffed when the upload was stored; an unchanged legacy avatar stays usable.
+
+## Tenant scope
+
+`upload.Repository` and the reads and `Delete` of `UploadService` work on the
+uploads of the tenant in the context (`composables.WithTenantID`):
+
+- an upload of another tenant is `persistence.ErrUploadNotFound`, for `GetByID`
+  as for every other read;
+- without a tenant every call fails with `composables.ErrNoTenantIDFound`.
+  There is no unscoped read.
+
+Requests that pass `middleware.ProvideUser` have a tenant. Code that runs
+outside them (background handlers, scheduled jobs, CLI commands, public
+endpoints) must take the tenant from the record it works on and set it before
+it reads an upload:
+
+```go
+ctx = composables.WithTenantID(ctx, order.TenantID())
+file, err := uploads.GetByID(ctx, order.FileID())
+```
+
+A record and the upload it references must belong to the same tenant. Before
+upgrading, look for references that cross tenants: they now resolve to not
+found.
+
+```sql
+SELECT o.id FROM orders o JOIN uploads u ON u.id = o.file_id
+WHERE u.tenant_id IS DISTINCT FROM o.tenant_id;
+```
+
+The path-based calls (`Open`, `OpenReader`, `PresignGetURL`) do no
+authorization: pass the path of an upload read through the repository.
 
 ## SVG check
 

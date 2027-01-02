@@ -55,15 +55,16 @@ func ProvideDynamicLogo() mux.MiddlewareFunc {
 			}
 
 			logoProps := assets.LogoProps{}
+			uploadCtx := composables.WithTenantID(ctx, tenant.ID())
 
 			if tenant.LogoID() != nil {
-				if upload, err := uploadService.GetByID(ctx, uint(*tenant.LogoID())); err == nil && uploadService.IsAccessible(ctx, upload) {
+				if upload, err := uploadService.GetByID(uploadCtx, uint(*tenant.LogoID())); err == nil && uploadService.IsAccessible(uploadCtx, upload) {
 					logoProps.LogoUpload = mappers.UploadToViewModel(upload)
 				}
 			}
 
 			if tenant.LogoCompactID() != nil {
-				if upload, err := uploadService.GetByID(ctx, uint(*tenant.LogoCompactID())); err == nil && uploadService.IsAccessible(ctx, upload) {
+				if upload, err := uploadService.GetByID(uploadCtx, uint(*tenant.LogoCompactID())); err == nil && uploadService.IsAccessible(uploadCtx, upload) {
 					logoProps.LogoCompactUpload = mappers.UploadToViewModel(upload)
 				}
 			}

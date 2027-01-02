@@ -53,6 +53,72 @@ annotated fields are already enforced.
   `@authenticated` / `@can`) resolved to a non-nil value and can deny that
   object, e.g. a policy that belongs to another customer.
 
+## Signing in with the `authenticate` mutation
+
+The core mutation `authenticate(email, password)` follows the web login: the
+same `AuthFlowService` (two-factor enrollment and policy, onboarding), the
+`LoginAccessCheck` of `core.ModuleOptions.LoginControllerOptions` and the same
+attempt limit. `POST /login` and the mutation share one budget, 10 attempts per
+minute per [client address](client-ip.md) unless
+`LoginControllerOptions.PasswordAttemptLimit` replaces it.
+Every attempt counts, also several in one operation or on one WebSocket
+connection.
+
+The session has no audience, so `Authorize()` accepts it on every SDK route. The
+mutation does not sign in for an
+[audience](http-logging-session-security.md#session-audiences-and-expiry).
+
+A complete sign-in returns `Session` and sets the session cookie. Anything else
+returns an error without a token:
+
+| `extensions.code` | Meaning |
+| --- | --- |
+| `TWO_FACTOR_REQUIRED` | the cookie holds a pending session; continue at `extensions.redirectUrl` |
+| `ONBOARDING_REQUIRED` | the temporary password is correct; the cookie opens only `extensions.redirectUrl` |
+| `SIGN_IN_REFUSED` | the access check refused (the message is the one it returned), or the account is blocked |
+| `INVALID_CREDENTIALS` | unknown email or wrong password; the two are not distinguished |
+| `TEMPORARY_PASSWORD_EXPIRED` | the temporary password is correct but no longer valid |
+| `RATE_LIMITED` | the attempt limit is used up |
+| `SIGN_IN_UNAVAILABLE` | the resolver has no sign-in rules |
+
+Over a WebSocket the mutation sets no cookie and leaves the sessions the browser
+already has as they are; a complete sign-in returns its token. A client that has
+to continue at `redirectUrl` must sign in over HTTP.
+
+The pending session and the session that replaces it exist only in the cookie,
+and `redirectUrl` is a path on the host of the SDK. A client that keeps the
+returned token instead of cookies, such as a mobile app, has to open that page
+in a web view or a browser and use the cookie from it. A separate frontend server
+must pass `Set-Cookie` on to the browser. Without this, users with a second
+factor, a required second factor or a temporary password cannot sign in there.
+
+Nothing has to be wired when the application uses the core component: the
+resolver takes the rules (`*graph.SignIn`) from the composition container. An
+application that
+
+- replaces the core login controller must still put its access check into
+  `ModuleOptions.LoginControllerOptions`, or pass its own rules with
+  `controllers.WithResolverOptions(graph.WithSignIn(...))`;
+- changes the limit in `CustomizePostMiddlewares` must set
+  `PasswordAttemptLimit` for the mutation to follow;
+- adds other middleware there, such as a captcha or an allow list, must know that
+  it does not run for the mutation. Put a rule about the user into
+  `LoginAccessCheck` and a rule about the request into `PasswordAttemptLimit`,
+  which refuses an attempt by not calling the next handler;
+- signs its users in from a frontend server presents one address for all of them,
+  so they share 10 attempts per minute. Make that server a
+  [trusted proxy](client-ip.md#trusted-proxies) that writes the client address to
+  the configured header, or set a `PasswordAttemptLimit` with another key. For
+  the mutation the limit cannot see the email or the password: the body of the
+  request is already read;
+- builds `graph.NewResolver` without the core component must pass
+  `graph.WithSignIn`, otherwise the mutation refuses every sign-in.
+
+`AuthService.Authenticate*`, `CookieAuthenticate*`, `AuthenticateGoogle*` and
+`CreateSession` create a full session and apply none of these rules. Use
+`AuthFlowService` in a custom sign-in endpoint, also after
+`AuthenticateWithAudience`.
+
 ## Operation limits
 
 | Option | Default | Effect |

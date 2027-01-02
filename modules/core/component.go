@@ -114,6 +114,9 @@ type ModuleOptions struct {
 	DashboardLinkPermissions    []permission.Permission
 	SettingsLinkPermissions     []permission.Permission
 	UserControllerOptions       []controllers.UserControllerOption
+	// AuthServiceOptions are applied after the configured ones, for example
+	// services.WithIPBindingMode overrides HTTP_SESSION_IPBINDING.
+	AuthServiceOptions []services.AuthServiceOption
 	// SkipAdminControllers suppresses registration of the admin-facing
 	// controllers (dashboard, users, roles, groups, settings, sessions,
 	// spotlight, websocket). Auth controllers (login, logout, two-factor,
@@ -426,14 +429,15 @@ func (c *component) Build(builder *composition.Builder) error {
 	}
 	composition.ProvideFunc(builder, services.NewSessionService)
 	composition.ProvideFunc(builder, newCoreUserService)
-	composition.ProvideFunc(builder, services.NewBrowserSessionService)
+	composition.ProvideFunc(builder, newCoreBrowserSessionService)
 	composition.ProvideFunc(builder, services.NewUserQueryService)
 	composition.ProvideFunc(builder, services.NewGroupQueryService)
 	composition.ProvideFunc(builder, services.NewRoleQueryService)
 	composition.ProvideFunc(builder, services.NewExcelExportService)
-	composition.ProvideFunc(builder, newCoreAuthService)
+	composition.ProvideFunc(builder, c.newCoreAuthService)
 	composition.ProvideFunc(builder, c.coreEnrollmentMethods)
 	composition.ProvideFunc(builder, c.newCoreAuthFlowService)
+	composition.ProvideFunc(builder, c.newCoreSignIn)
 	composition.ProvideFunc(builder, services.NewCurrencyService)
 	composition.ProvideFunc(builder, services.NewRoleService)
 	composition.ProvideFunc(builder, services.NewPermissionService)
@@ -522,6 +526,10 @@ func (c *component) Build(builder *composition.Builder) error {
 		if err != nil {
 			return nil, serrors.Wrap(op, err)
 		}
+		signIn, err := composition.Resolve[*graph.SignIn](container)
+		if err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
 		httpCfg, err := composition.Resolve[*httpconfig.Config](container)
 		if err != nil {
 			return nil, err
@@ -537,7 +545,7 @@ func (c *component) Build(builder *composition.Builder) error {
 		return []application.GraphSchema{
 			{
 				Value: graph.NewExecutableSchema(graph.Config{
-					Resolvers: graph.NewResolver(app, userSvc, uploadSvc, authSvc, browserSessions, httpCfg, cookiesCfg, appCfg),
+					Resolvers: graph.NewResolver(app, userSvc, uploadSvc, authSvc, browserSessions, httpCfg, cookiesCfg, appCfg, graph.WithSignIn(*signIn)),
 				}),
 				BasePath: "/",
 			},
@@ -615,6 +623,7 @@ func (c *component) Build(builder *composition.Builder) error {
 			userService *services.UserService,
 			authService *services.AuthService,
 			authFlowService *services.AuthFlowService,
+			signIn *graph.SignIn,
 			browserSessions *services.BrowserSessionService,
 			tenantService *services.TenantService,
 			groupService *services.GroupService,
@@ -638,17 +647,21 @@ func (c *component) Build(builder *composition.Builder) error {
 			if err != nil && !composition.IsNotProvided(err) {
 				return nil, err
 			}
+			login := controllers.NewLoginControllerWithBrowserSessions(authService, authFlowService, browserSessions, httpCfg, cookiesCfg, headersCfg, googleCfg, opts.LoginControllerOptions)
+			if login, ok := login.(*controllers.LoginController); ok {
+				login.SetPasswordAttemptLimit(signIn.AttemptLimit)
+			}
 			// Auth and infrastructure controllers — always registered.
 			ctrls := []application.Controller{
 				controllers.NewHealthController(app),
-				controllers.NewLoginControllerWithBrowserSessions(authService, authFlowService, browserSessions, httpCfg, cookiesCfg, headersCfg, googleCfg, opts.LoginControllerOptions),
+				login,
 				controllers.NewTwoFactorSetupController(twoFactorService, sessionService, userService, httpCfg, sessionCfg, browserSessions),
 				controllers.NewTwoFactorVerifyController(twoFactorService, sessionService, userService, httpCfg, sessionCfg, browserSessions),
 				controllers.NewAccountControllerWithContactEligibility(app, userService, tenantService, uploadService, sessionService, cookiesCfg, opts.ContactEligibility),
 				controllers.NewAccountNotificationsControllerWithContactEligibility(opts.ContactEligibility),
 				controllers.NewLogoutController(httpCfg, browserSessions),
 				controllers.NewOnboardingController(app, userService, uploadService, browserSessions),
-				controllers.NewUploadController(uploadService, uploadsCfg),
+				controllers.NewUploadController(uploadService, uploadsCfg, controllers.WithUploadsAuthorizer(opts.UploadsAuthorizer)),
 				controllers.NewUploadTusController(tusService),
 				controllers.NewAccessRequestController(),
 			}
@@ -731,16 +744,38 @@ func (c *component) Build(builder *composition.Builder) error {
 // can call. The injector refuses variadic constructors because silently
 // dropping options is a footgun; call NewAuthService explicitly here and
 // return the result.
-func newCoreAuthService(
+//
+// AuthServiceOptions come last so that an explicit option overrides the config.
+func (c *component) newCoreAuthService(
 	usersService *services.UserService,
 	sessionService *services.SessionService,
 	googleCfg *googleoauthconfig.Config,
 	httpCfg *httpconfig.Config,
 	cookiesCfg *cookies.Config,
+	sessionCfg *httpsession.Config,
 	appCfg *appconfig.Config,
 	logger *logrus.Logger,
 ) *services.AuthService {
-	return services.NewAuthService(usersService, sessionService, googleCfg, httpCfg, cookiesCfg, appCfg, logger)
+	var options []services.AuthServiceOption
+	if sessionCfg.IPBinding != "" {
+		options = append(options, services.WithIPBindingMode(services.IPBindingMode(sessionCfg.IPBinding)))
+	}
+	options = append(options, c.options.AuthServiceOptions...)
+	return services.NewAuthService(usersService, sessionService, googleCfg, httpCfg, cookiesCfg, appCfg, logger, options...)
+}
+
+func newCoreBrowserSessionService(
+	sessionService *services.SessionService,
+	userRepo user.Repository,
+	httpCfg *httpconfig.Config,
+	cookiesCfg *cookies.Config,
+	appCfg *appconfig.Config,
+	authService *services.AuthService,
+) *services.BrowserSessionService {
+	browser := services.NewBrowserSessionService(sessionService, userRepo, cookiesCfg, appCfg)
+	browser.SetSessionAddressValidator(authService)
+	browser.SetSecureCookies(httpCfg.SecureCookies(appCfg))
+	return browser
 }
 
 // newCoreUserService injects the validator constructor inline since the
@@ -764,6 +799,28 @@ func (c *component) newCoreAuthFlowService(
 	flow.SetEnrollmentMethods(methods)
 	flow.SetEnrollmentContactEligibility(c.options.ContactEligibility)
 	return flow
+}
+
+// newCoreSignIn gives the GraphQL sign-in the rules of the login controller.
+func (c *component) newCoreSignIn(flow *services.AuthFlowService, headersCfg *headers.Config) *graph.SignIn {
+	signIn := &graph.SignIn{Flow: flow, AccessCheck: c.loginAccessCheck}
+	if options := c.options.LoginControllerOptions; options != nil {
+		signIn.AttemptLimit = options.PasswordAttemptLimit
+	}
+	if signIn.AttemptLimit == nil {
+		signIn.AttemptLimit = controllers.DefaultPasswordAttemptLimit(headersCfg)
+	}
+	return signIn
+}
+
+// loginAccessCheck reads the option on every sign-in, as the login controller
+// does: an application may set it after the container is built.
+func (c *component) loginAccessCheck(ctx context.Context, u user.User) error {
+	options := c.options.LoginControllerOptions
+	if options == nil || options.LoginAccessCheck == nil {
+		return nil
+	}
+	return options.LoginAccessCheck(ctx, u)
 }
 
 func (c *component) coreEnrollmentMethods(

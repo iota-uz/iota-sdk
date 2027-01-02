@@ -735,6 +735,8 @@
     "Errors": {
 			"TemporaryPasswordExpired": "临时密码已失效。请向管理员索取新的临时密码。",
 			"OnboardingRequired": "请完成账户设置：使用管理员提供的临时密码登录。",
+			"TwoFactorRequired": "请使用第二重验证确认登录。",
+			"OnboardingIncomplete": "请完成账户设置后登录。",
       "PasswordInvalid": "电子邮件或密码无效",
       "OauthStateNotFound": "未找到 oAuth 状态。请重试。",
       "OauthStateInvalid": "无效的 oAuth 状态。请重试。",
@@ -1063,6 +1065,14 @@
       "ClientManage": {
         "Label": "管理客户",
         "_Description": "完整的客户管理功能"
+      },
+      "MessageTemplateView": {
+        "Label": "查看消息模板",
+        "_Description": "仅查看消息模板"
+      },
+      "MessageTemplateManage": {
+        "Label": "管理消息模板",
+        "_Description": "完整的消息模板管理功能"
       },
       "PayoutView": {
         "Label": "查看支付",
@@ -2244,6 +2254,8 @@
 		"Empty": "未找到内容：合计为零。请更改期间或筛选条件。"
 	},
 	"UploadPolicy": {
+		"SignInRequired": "请登录后再上传文件。",
+		"NotPermitted": "您没有上传文件的权限。",
 		"Refused": "无法上传此类型的文件。",
 		"NotImage": "文件必须是 PNG、JPEG、GIF 或 WebP 图片。",
 		"NotImageSVG": "文件必须是 PNG、JPEG、GIF、WebP 图片或 SVG。",

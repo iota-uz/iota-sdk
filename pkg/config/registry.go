@@ -94,9 +94,10 @@ func (r *Registry) SetStrict(mode StrictMode) {
 //  1. applyTagDefaults seeds every field carrying a `default:"X"` struct tag.
 //  2. Source.Unmarshal overwrites those fields the source actually provides,
 //     from env / yaml / etc.
-//  3. resolveState computes FeatureState using Configured + Source.HasPrefix.
-//  4. If state is StatePartiallyConfigured and strict mode is on, abort with error.
-//  5. If state is StateActive and T implements Validatable, Validate checks values.
+//  3. If T implements SourceLoader, LoadSource reads keys outside the prefix.
+//  4. resolveState computes FeatureState using Configured + Source.HasPrefix.
+//  5. If state is StatePartiallyConfigured and strict mode is on, abort with error.
+//  6. If state is StateActive and T implements Validatable, Validate checks values.
 //
 // Defaults are seeded *before* the source is read, not applied to whatever the
 // source left zero afterwards. The latter cannot express "turn this off": a
@@ -127,6 +128,11 @@ func RegisterAt[T any](r *Registry, prefix string) (*T, error) {
 
 	if err := r.src.Unmarshal(prefix, &cfg); err != nil {
 		return nil, fmt.Errorf("config: unmarshal %T at %q: %w", cfg, prefix, err)
+	}
+	if l, ok := any(&cfg).(SourceLoader); ok {
+		if err := l.LoadSource(r.src); err != nil {
+			return nil, fmt.Errorf("config: load %T from source: %w", cfg, err)
+		}
 	}
 
 	state := resolveState(r.src, prefix, &cfg)

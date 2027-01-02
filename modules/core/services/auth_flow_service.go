@@ -39,12 +39,20 @@ type AuthenticationResult struct {
 type FinalizeAuthenticationOptions struct {
 	NextURL            string
 	SessionCookieValue string
-	AccessCheck        LoginAccessChecker
+	// WithoutCookie is for a caller that cannot send a cookie, such as an
+	// operation on a WebSocket: the result has none, and the sessions already in
+	// SessionCookieValue stay valid instead of being replaced.
+	WithoutCookie bool
+	AccessCheck   LoginAccessChecker
 }
 
 type FinalizeAuthenticationResult struct {
+	// Cookie is nil with FinalizeAuthenticationOptions.WithoutCookie.
 	Cookie      *http.Cookie
 	RedirectURL string
+	// Session is active only when the sign-in is complete; its token must not
+	// be handed out otherwise.
+	Session session.Session
 }
 
 type UserVisibleError struct {
@@ -192,6 +200,9 @@ func (s *AuthFlowService) FinalizeAuthentication(
 		}
 	}
 
+	if auth.User.IsBlocked() {
+		return nil, serrors.Wrap(op, ErrUserBlocked)
+	}
 	if auth.User.IsPendingOnboarding() {
 		return s.startOnboarding(ctx, auth, opts)
 	}
@@ -234,24 +245,18 @@ func (s *AuthFlowService) FinalizeAuthentication(
 			redirectURL = fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(validatedNextURL))
 		}
 
-		cookie, err := s.sessionCookie(ctx, opts.SessionCookieValue, pendingSession)
+		result, err := s.finish(ctx, opts, pendingSession, redirectURL)
 		if err != nil {
 			return nil, serrors.Wrap(op, err)
 		}
-		return &FinalizeAuthenticationResult{
-			Cookie:      cookie,
-			RedirectURL: redirectURL,
-		}, nil
+		return result, nil
 	}
 
-	cookie, err := s.sessionCookie(ctx, opts.SessionCookieValue, sess)
+	result, err := s.finish(ctx, opts, sess, validatedNextURL)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	return &FinalizeAuthenticationResult{
-		Cookie:      cookie,
-		RedirectURL: validatedNextURL,
-	}, nil
+	return result, nil
 }
 
 // startOnboarding opens the restricted onboarding flow. Only a verified
@@ -263,9 +268,6 @@ func (s *AuthFlowService) startOnboarding(
 ) (*FinalizeAuthenticationResult, error) {
 	const op serrors.Op = "core.AuthFlowService.startOnboarding"
 
-	if auth.User.IsBlocked() {
-		return nil, serrors.Wrap(op, ErrUserBlocked)
-	}
 	if !auth.temporaryPasswordVerified {
 		return nil, serrors.Wrap(op, ErrOnboardingRequired)
 	}
@@ -273,14 +275,11 @@ func (s *AuthFlowService) startOnboarding(
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	cookie, err := s.sessionCookie(ctx, opts.SessionCookieValue, sess)
+	result, err := s.finish(ctx, opts, sess, OnboardingPath)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	return &FinalizeAuthenticationResult{
-		Cookie:      cookie,
-		RedirectURL: OnboardingPath,
-	}, nil
+	return result, nil
 }
 
 func (s *AuthFlowService) requiresTwoFactor(
@@ -325,6 +324,23 @@ func (s *AuthFlowService) policyRequires(ctx context.Context, u coreuser.User, m
 	return policyRequires2FA, nil
 }
 
+func (s *AuthFlowService) finish(ctx context.Context, opts FinalizeAuthenticationOptions, sess session.Session, redirectURL string) (*FinalizeAuthenticationResult, error) {
+	result := &FinalizeAuthenticationResult{RedirectURL: redirectURL, Session: sess}
+	if opts.WithoutCookie {
+		// The refusal BrowserSessionService.Add would give.
+		if _, guarded := restrictedBrowserSession(ctx); guarded || hasRestrictedBrowserToken(opts.SessionCookieValue) {
+			return nil, session.ErrRestrictedSession
+		}
+		return result, nil
+	}
+	cookie, err := s.sessionCookie(ctx, opts.SessionCookieValue, sess)
+	if err != nil {
+		return nil, err
+	}
+	result.Cookie = cookie
+	return result, nil
+}
+
 func (s *AuthFlowService) sessionCookie(ctx context.Context, currentValue string, sess session.Session) (*http.Cookie, error) {
 	if s.browserSessions != nil {
 		return s.browserSessions.Add(ctx, currentValue, sess)
@@ -335,7 +351,7 @@ func (s *AuthFlowService) sessionCookie(ctx context.Context, currentValue string
 		Expires:  sess.ExpiresAt(),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.appCfg.IsProduction(),
+		Secure:   s.httpCfg.SecureCookies(s.appCfg),
 		Domain:   s.cookiesCfg.Domain,
 		Path:     "/",
 	}, nil

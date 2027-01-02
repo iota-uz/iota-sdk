@@ -5,7 +5,8 @@
     "Chats": "Chats"
   },
   "Resources": {
-    "client": "Clients"
+    "client": "Clients",
+    "message_template": "Message templates"
   },
   "Permissions": {
     "Client": {
@@ -13,6 +14,12 @@
       "Read": "View clients",
       "Update": "Edit clients",
       "Delete": "Delete clients"
+    },
+    "MessageTemplate": {
+      "Create": "Create message templates",
+      "Read": "View message templates",
+      "Update": "Edit message templates",
+      "Delete": "Delete message templates"
     }
   },
   "Clients": {

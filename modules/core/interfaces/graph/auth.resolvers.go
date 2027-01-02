@@ -7,11 +7,9 @@ package graph
 import (
 	"context"
 	"fmt"
-	"net/http"
 
 	model "github.com/iota-uz/iota-sdk/modules/core/interfaces/graph/gqlmodels"
 	"github.com/iota-uz/iota-sdk/modules/core/interfaces/graph/mappers"
-	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 )
 
@@ -19,25 +17,10 @@ import (
 func (r *mutationResolver) Authenticate(ctx context.Context, email string, password string) (*model.Session, error) {
 	const op serrors.Op = "core.graph.Authenticate"
 
-	writer, ok := composables.UseWriter(ctx)
-	if !ok {
-		return nil, fmt.Errorf("request params not found")
-	}
-
-	_, sess, err := r.authService.Authenticate(ctx, email, password)
-	if err != nil {
-		return nil, err
-	}
-
-	request, ok := composables.UseRequest(ctx)
-	if !ok {
-		return nil, fmt.Errorf("request not found")
-	}
-	cookie, err := r.browserSessions.AddFromRequest(ctx, request, sess)
+	sess, err := r.authenticate(ctx, email, password)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	http.SetCookie(writer, cookie)
 	return mappers.SessionToGraphModel(sess), nil
 }
 

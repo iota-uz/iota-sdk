@@ -43,3 +43,26 @@ func TestValidate_NegativeDuration(t *testing.T) {
 		t.Fatal("expected error for negative duration, got nil")
 	}
 }
+
+func TestIPBinding(t *testing.T) {
+	t.Parallel()
+
+	for value, want := range map[string]string{"": "disabled", "disabled": "disabled", "warn": "warn", "strict": "strict"} {
+		values := map[string]any{}
+		if value != "" {
+			values["http.session.ipbinding"] = value
+		}
+		cfg, err := config.Register[session.Config](config.NewRegistry(buildSource(t, values)))
+		if err != nil {
+			t.Fatalf("Register(%q): %v", value, err)
+		}
+		if cfg.IPBinding != want {
+			t.Errorf("IPBinding: got %q, want %q", cfg.IPBinding, want)
+		}
+	}
+
+	_, err := config.Register[session.Config](config.NewRegistry(buildSource(t, map[string]any{"http.session.ipbinding": "on"})))
+	if err == nil {
+		t.Fatal("expected error for an unknown mode, got nil")
+	}
+}

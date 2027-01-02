@@ -1,15 +1,19 @@
 package persistence_test
 
 import (
+	"context"
 	"testing"
 
+	"github.com/gabriel-vasile/mimetype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	corepersistence "github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/crm/domain/aggregates/chat"
 	"github.com/iota-uz/iota-sdk/modules/crm/domain/aggregates/client"
 	"github.com/iota-uz/iota-sdk/modules/crm/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 )
 
@@ -473,4 +477,39 @@ func TestChatRepository_Search(t *testing.T) {
 		require.NoError(t, err, "Failed to execute search with no expected matches")
 		assert.Empty(t, chats, "Expected no chats for non-existent name")
 	})
+}
+
+func TestChatRepository_AttachmentsAreTheChatTenants(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t)
+	repo := persistence.NewChatRepository()
+	client_ := createClientForTest(t, f)
+	member := chat.NewMember(
+		chat.NewClientSender(client_.ID(), client_.Contacts()[0].ID(), "Ada", "Example"),
+		chat.TelegramTransport,
+		chat.WithMemberTenantID(f.Tenant.ID),
+	)
+	created, err := repo.Save(f.Ctx, chat.New(client_.ID(), chat.WithTenantID(f.Tenant.ID)).AddMessage(chat.NewMessage("Files", member)))
+	require.NoError(t, err)
+
+	other, err := itf.CreateTestTenant(f.Ctx, f.Pool)
+	require.NoError(t, err)
+	store := func(ctx context.Context, hash string) uint {
+		t.Helper()
+		stored, err := corepersistence.NewUploadRepository().Create(ctx,
+			upload.New(hash, "static/"+hash+".png", "photo.png", hash, 10, mimetype.Lookup("image/png")))
+		require.NoError(t, err)
+		_, err = f.Tx.Exec(f.Ctx, "INSERT INTO message_media (message_id, upload_id) VALUES ($1, $2)", created.Messages()[0].ID(), stored.ID())
+		require.NoError(t, err)
+		return stored.ID()
+	}
+	own := store(f.Ctx, "own")
+	store(composables.WithTenantID(f.Ctx, other.ID), "foreign")
+
+	found, err := repo.GetByID(f.Ctx, created.ID())
+	require.NoError(t, err)
+	require.Len(t, found.Messages(), 1)
+	attachments := found.Messages()[0].Attachments()
+	require.Len(t, attachments, 1)
+	assert.Equal(t, own, attachments[0].ID())
 }

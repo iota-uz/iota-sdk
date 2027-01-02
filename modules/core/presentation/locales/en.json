@@ -735,6 +735,8 @@
     "Errors": {
 			"TemporaryPasswordExpired": "The temporary password is no longer valid. Ask your administrator for a new one.",
 			"OnboardingRequired": "Finish setting up your account: sign in with the temporary password from your administrator.",
+			"TwoFactorRequired": "Confirm the sign-in with your second factor.",
+			"OnboardingIncomplete": "Finish setting up your account to sign in.",
       "PasswordInvalid": "Email or password is invalid",
       "OauthStateNotFound": "oAuth state not found. Please, try again.",
       "OauthStateInvalid": "Invalid oAuth state. Please, try again.",
@@ -1059,6 +1061,14 @@
       "ClientManage": {
         "Label": "Manage Clients",
         "_Description": "Full client management capabilities"
+      },
+      "MessageTemplateView": {
+        "Label": "View Message Templates",
+        "_Description": "View message templates only"
+      },
+      "MessageTemplateManage": {
+        "Label": "Manage Message Templates",
+        "_Description": "Full message template management capabilities"
       },
       "PayoutView": {
         "Label": "View Payouts",
@@ -2244,6 +2254,8 @@
 		"Empty": "Nothing found: totals are zero. Change the period or filters."
 	},
 	"UploadPolicy": {
+		"SignInRequired": "Sign in to upload files.",
+		"NotPermitted": "You do not have permission to upload files.",
 		"Refused": "This file type cannot be uploaded.",
 		"NotImage": "The file must be a PNG, JPEG, GIF or WebP image.",
 		"NotImageSVG": "The file must be a PNG, JPEG, GIF or WebP image or an SVG.",

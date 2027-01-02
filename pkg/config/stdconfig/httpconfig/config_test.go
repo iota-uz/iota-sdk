@@ -85,3 +85,24 @@ func TestConfig_Origin(t *testing.T) {
 		t.Errorf("dev Origin: got %q, want http://localhost:3200", got)
 	}
 }
+
+func TestConfig_SecureCookies(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		environment, origin string
+		want                bool
+	}{
+		{"production", "", true},
+		{"production", "http://internal.example.com", true},
+		{"staging", "https://staging.example.com", true},
+		{"staging", "HTTPS://staging.example.com", true},
+		{"staging", "http://staging.example.com", false},
+		{"development", "", false},
+	} {
+		cfg := &httpconfig.Config{OriginOverride: tt.origin, Domain: "localhost", Port: 3200}
+		if got := cfg.SecureCookies(&appconfig.Config{Environment: tt.environment}); got != tt.want {
+			t.Errorf("SecureCookies(%s, %q): got %v, want %v", tt.environment, tt.origin, got, tt.want)
+		}
+	}
+}
