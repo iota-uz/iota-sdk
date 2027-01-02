@@ -138,9 +138,11 @@ Visual progress:
 | `Project.Update` | Modify projects; add, sign, cancel and delete acceptance documents |
 | `Project.Delete` | Delete projects |
 | `ProjectStage.Read` | View stages |
-| `ProjectStage.Create` | Create stages |
+| `ProjectStage.Create` | Create stages; the form lists the projects, so it also needs `Project.Read` |
 | `ProjectStage.Update` | Modify stages |
 | `ProjectStage.Delete` | Delete stages |
+
+The pages at `/projects` and `/project-stages` need the read permission for every request to them, so a role that creates projects or stages also needs to read them.
 
 ## Integration
 

@@ -89,12 +89,12 @@ func (c *ProjectController) Register(r *mux.Router) {
 
 	router := r.PathPrefix(c.basePath).Subrouter()
 	router.Use(commonMiddleware...)
-	router.HandleFunc("", needs(permissions.ProjectRead, di.H(c.List))).Methods(http.MethodGet)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", needs(permissions.ProjectRead, di.H(c.GetEditDrawer))).Methods(http.MethodGet)
-	router.HandleFunc("/new/drawer", needs(permissions.ProjectCreate, di.H(c.GetNewDrawer))).Methods(http.MethodGet)
-	router.HandleFunc("", needs(permissions.ProjectCreate, di.H(c.Create))).Methods(http.MethodPost)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}", needs(permissions.ProjectUpdate, di.H(c.Update))).Methods(http.MethodPost)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}", needs(permissions.ProjectDelete, di.H(c.Delete))).Methods(http.MethodDelete)
+	router.HandleFunc("", needs(di.H(c.List), permissions.ProjectRead)).Methods(http.MethodGet)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", needs(di.H(c.GetEditDrawer), permissions.ProjectRead)).Methods(http.MethodGet)
+	router.HandleFunc("/new/drawer", needs(di.H(c.GetNewDrawer), permissions.ProjectCreate)).Methods(http.MethodGet)
+	router.HandleFunc("", needs(di.H(c.Create), permissions.ProjectCreate)).Methods(http.MethodPost)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}", needs(di.H(c.Update), permissions.ProjectUpdate)).Methods(http.MethodPost)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}", needs(di.H(c.Delete), permissions.ProjectDelete)).Methods(http.MethodDelete)
 }
 
 func (c *ProjectController) List(

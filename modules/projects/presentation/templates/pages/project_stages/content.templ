@@ -41,7 +41,7 @@ templ ProjectStagesContent(props *IndexPageProps) {
 					})
 				</div>
 				@filters.PageSize()
-				if composables.CanUser(ctx, permissions.ProjectStageCreate) == nil {
+				if composables.CanUser(ctx, permissions.ProjectStageCreate) == nil && composables.CanUser(ctx, permissions.ProjectRead) == nil {
 					@button.Primary(button.Props{
 						Size: button.SizeNormal,
 						Href: "/project-stages/new/drawer",

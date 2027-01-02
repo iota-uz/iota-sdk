@@ -76,6 +76,21 @@ func TestProjectPages_NeedProjectPermissions(t *testing.T) {
 	}
 }
 
+// The form of a new stage lists the projects.
+func TestNewProjectStage_NeedsProjectRead(t *testing.T) {
+	t.Parallel()
+	suite, _, _ := setupProjectAccess(t)
+	const form = "/project-stages/new/drawer"
+
+	suite.AsUser(itf.User(permissions.ProjectStageRead, permissions.ProjectStageCreate))
+	suite.GET("/project-stages").Expect(t).Status(http.StatusOK).NotContains(form)
+	suite.GET(form).Expect(t).Status(http.StatusForbidden)
+
+	suite.AsUser(itf.User(permissions.ProjectStageRead, permissions.ProjectStageCreate, permissions.ProjectRead))
+	suite.GET("/project-stages").Expect(t).Status(http.StatusOK).Contains(form)
+	suite.GET(form).Expect(t).Status(http.StatusOK).Contains("Bridge")
+}
+
 func TestProjectServices_NeedProjectPermissions(t *testing.T) {
 	t.Parallel()
 	suite, proj, stage := setupProjectAccess(t)
