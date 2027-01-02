@@ -110,8 +110,14 @@ Calls that store a public file (`Create`, `CreateKeeping`, `CreateMany` and
 `AdoptLocalFile`) prefer a public upload when the tenant has the content both
 publicly and privately. They do not use a private upload with an MD5, unless the
 call names its slug: the content gets a public upload of its own. A private
-upload with a SHA-256 is returned as it is, in its private directory, because
-the hash is unique per tenant.
+upload with a SHA-256 is returned as it is, because the hash is unique per
+tenant; if the call would have to give it the slug of another upload, it fails
+with `ErrUploadSlugConflict`. The address of a private upload is not served
+publicly, see [Stored files](#stored-files).
+
+For the same reason `CreatePrivate` and `AdoptLocalFilePrivate` without a slug
+fail with `ErrUploadSlugConflict` when the tenant has the content only as a
+public upload under its default slug. Give private files a slug of their own.
 
 When an upload takes the slug of another one whose file is gone, the other one
 still gives the slug up. If the file is in an object store or a bucket the
@@ -120,7 +126,10 @@ its path.
 
 When the file of an upload with an MD5 is gone and the same content arrives
 under its slug in a call that does not replace slugs, such as `CreatePrivate`,
-the bytes are written to the path of the upload, and the upload is returned.
+the bytes are written to the path of the upload, and the upload is returned. The
+same goes for the default slug of those releases in a private call without one.
+A file that is there but damaged is not repaired: its content differs, so the
+slug is a conflict.
 
 To look for a stored upload by content, call
 `UploadService.GetByContent(ctx, reader)`. It finds uploads of both kinds with
@@ -174,6 +183,17 @@ earlier releases keep their path and URL, and no file is moved.
 Replacing the content of an upload keeps its path, unless the extension or the
 directory changes or another upload has the same path. When an upload takes the
 slug of another one, both files stay in the directories they are in.
+
+A tenant has one upload per content hash, so a call that stores a public file can
+return a private upload of the same content ([Content identity](#content-identity)):
+it stays private, and its address is not served publicly. Check the result with
+`UploadService.DownloadableByRoute(upload.Path())` before publishing its
+address. Such a call never gives the slug of another upload to a private one: it
+fails with `ErrUploadSlugConflict`, and nothing changes.
+
+Private files have to be stored below `uploadsconfig.Config.PrivatePath()`, and
+the uploads root has to be written the same way, relative or absolute, as in the
+stored paths. A file kept elsewhere is not recognized as private.
 
 Take the path of a file from `Upload.Path()` and its address from
 `Upload.URL()`; do not build them from the slug.
@@ -265,13 +285,45 @@ The profile sent with the upload is a client hint. Where an upload id is
 assigned to a typed field, the server checks the stored upload again:
 
 - `UploadService.VerifyAssignable(ctx, tenantID, id, profile)` loads the
-  upload, refuses one of a tenant other than the one whose field is written
-  (`wrong_tenant`), re-reads the stored bytes and checks
+  upload of that tenant, re-reads the stored bytes and checks
   them and the stored path's name (not the display name), including the SVG
-  check. The tenant logo page calls it for `LogoID` and
+  check. An upload of another tenant is `persistence.ErrUploadNotFound`, the
+  same answer as for an id that does not exist. The tenant logo page calls it for `LogoID` and
   `LogoCompactID` when the id changes.
 - Avatars are checked by the user repository on create and update by the type
   sniffed when the upload was stored; an unchanged legacy avatar stays usable.
+
+## Tenant scope
+
+`upload.Repository` and the reads and `Delete` of `UploadService` work on the
+uploads of the tenant in the context (`composables.WithTenantID`):
+
+- an upload of another tenant is `persistence.ErrUploadNotFound`, for `GetByID`
+  as for every other read;
+- without a tenant every call fails with `composables.ErrNoTenantIDFound`.
+  There is no unscoped read.
+
+Requests that pass `middleware.ProvideUser` have a tenant. Code that runs
+outside them (background handlers, scheduled jobs, CLI commands, public
+endpoints) must take the tenant from the record it works on and set it before
+it reads an upload:
+
+```go
+ctx = composables.WithTenantID(ctx, order.TenantID())
+file, err := uploads.GetByID(ctx, order.FileID())
+```
+
+A record and the upload it references must belong to the same tenant. Before
+upgrading, look for references that cross tenants: they now resolve to not
+found.
+
+```sql
+SELECT o.id FROM orders o JOIN uploads u ON u.id = o.file_id
+WHERE u.tenant_id IS DISTINCT FROM o.tenant_id;
+```
+
+The path-based calls (`Open`, `OpenReader`, `PresignGetURL`) do no
+authorization: pass the path of an upload read through the repository.
 
 ## SVG check
 

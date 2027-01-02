@@ -8,7 +8,8 @@ import (
 )
 
 const (
-	ResourceClient permission.Resource = "client"
+	ResourceClient          permission.Resource = "client"
+	ResourceMessageTemplate permission.Resource = "message_template"
 )
 
 var (
@@ -40,6 +41,34 @@ var (
 		permission.ActionDelete,
 		permission.ModifierAll,
 	)
+	MessageTemplateCreate = permission.MustCreate(
+		uuid.MustParse("ece213c8-2c64-4be3-bed4-0a3cb11f8fbf"),
+		"MessageTemplate.Create",
+		ResourceMessageTemplate,
+		permission.ActionCreate,
+		permission.ModifierAll,
+	)
+	MessageTemplateRead = permission.MustCreate(
+		uuid.MustParse("dab28681-85cf-482a-be8a-8a681b8e9685"),
+		"MessageTemplate.Read",
+		ResourceMessageTemplate,
+		permission.ActionRead,
+		permission.ModifierAll,
+	)
+	MessageTemplateUpdate = permission.MustCreate(
+		uuid.MustParse("27d52236-0685-43ea-b9f4-cf11415ea06d"),
+		"MessageTemplate.Update",
+		ResourceMessageTemplate,
+		permission.ActionUpdate,
+		permission.ModifierAll,
+	)
+	MessageTemplateDelete = permission.MustCreate(
+		uuid.MustParse("0372cf9a-9f92-431d-bb1b-084e5d7595f4"),
+		"MessageTemplate.Delete",
+		ResourceMessageTemplate,
+		permission.ActionDelete,
+		permission.ModifierAll,
+	)
 )
 
 var Permissions = []permission.Permission{
@@ -47,4 +76,8 @@ var Permissions = []permission.Permission{
 	ClientRead,
 	ClientUpdate,
 	ClientDelete,
+	MessageTemplateCreate,
+	MessageTemplateRead,
+	MessageTemplateUpdate,
+	MessageTemplateDelete,
 }

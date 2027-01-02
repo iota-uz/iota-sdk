@@ -98,6 +98,7 @@ func (m *manager) startRun(name string, allowOverlap bool) (RunReceipt, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
 	ctx = composables.WithPool(ctx, m.pool)
 	ctx = composables.WithTenantID(ctx, m.tenantID)
+	ctx = composables.WithSystemAccess(ctx)
 	ctx = context.WithValue(ctx, constants.LoggerKey, m.logger.WithField("task", name))
 	receipt := RunReceipt{ID: uuid.NewString(), TaskName: name, StartedAt: time.Now().UTC()}
 	run := &managedRun{result: RunResult{RunReceipt: receipt, Status: "running"}, cancel: cancel, done: make(chan struct{}), exclusive: !allowOverlap}

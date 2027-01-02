@@ -113,20 +113,20 @@ func (s *UploadService) Check(ctx context.Context, data *upload.CreateDTO) error
 }
 
 // VerifyAssignable loads the upload a typed field of tenantID is about to
-// reference and checks it against the field's profile: it must belong to that
-// tenant and its stored content must pass the profile, including the SVG check.
+// reference and checks it against the field's profile: its stored content must
+// pass the profile, including the SVG check. An upload of another tenant is
+// persistence.ErrUploadNotFound, like one that does not exist.
 // The client-sent field name of the upload request is only a hint; this is
 // the check that decides.
 func (s *UploadService) VerifyAssignable(ctx context.Context, tenantID uuid.UUID, id uint, profile upload.Profile) (upload.Upload, error) {
 	const op serrors.Op = "UploadService.VerifyAssignable"
+	ctx = composables.WithTenantID(ctx, tenantID)
 	entity, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	if tenantID == uuid.Nil || entity.TenantID() != tenantID {
-		rejection := &upload.RejectionError{FileName: "", Profile: profile, Reason: upload.RejectWrongTenant, Rule: "upload of another tenant"}
-		logRejection(ctx, rejection)
-		return nil, rejection
+	if entity.TenantID() != tenantID {
+		return nil, serrors.Wrap(op, persistence.ErrUploadNotFound)
 	}
 	content, err := s.storage.Open(ctx, entity.Path())
 	if err != nil {
@@ -469,7 +469,9 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 		return nil, serrors.Wrap(op, ErrPrivateUploadPathInvalid)
 	}
 
-	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, hex.EncodeToString(legacyHasher.Sum(nil)), prefix, legacySlugNamespace(data, requiredPath), deduplicateByHash, false)
+	targets, err := s.reuseOrFreePath(ctx, entity, func() (reuseTargets, error) {
+		return s.findReuseTargets(ctx, s.repo, profile, data, entity, hex.EncodeToString(legacyHasher.Sum(nil)), prefix, legacySlugNamespace(data, requiredPath), deduplicateByHash, false)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -498,9 +500,6 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 			deferRemoveLocalFile(ctx, localPath)
 		}
 		return up, nil
-	}
-	if err := s.requireFreePath(ctx, entity.Path()); err != nil {
-		return nil, serrors.Wrap(op, err)
 	}
 
 	_, txErr := composables.UseTx(ctx)
@@ -625,7 +624,9 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 		return nil, serrors.Wrap(op, ErrPrivateUploadPathInvalid)
 	}
 
-	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, legacyContentHash(bytes), bytes, legacySlugIn, deduplicateByHash, replaceSlug)
+	targets, err := s.reuseOrFreePath(ctx, entity, func() (reuseTargets, error) {
+		return s.findReuseTargets(ctx, s.repo, profile, data, entity, legacyContentHash(bytes), bytes, legacySlugIn, deduplicateByHash, replaceSlug)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -675,9 +676,6 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 			up = rooted
 		}
 		return up, nil
-	}
-	if err := s.requireFreePath(ctx, entity.Path()); err != nil {
-		return nil, serrors.Wrap(op, err)
 	}
 	if err := s.storage.Save(ctx, entity.Path(), bytes); err != nil {
 		return nil, err
@@ -936,17 +934,44 @@ func legacySlugNamespace(data *upload.CreateDTO, requiredPath []string) string {
 }
 
 // findByLegacySlug finds the upload of the content that an earlier release
-// stored in namespace under its default slug, or nil.
-func (s *UploadService) findByLegacySlug(ctx context.Context, uploads uploadLookup, content contentHashes, namespace string) (upload.Upload, error) {
+// stored in namespace under its default slug, also when its file is lost.
+func (s *UploadService) findByLegacySlug(ctx context.Context, uploads uploadLookup, content contentHashes, namespace string) (reuseTargets, error) {
 	u, err := foundUpload(uploads.GetBySlug(ctx, content.legacy))
 	if err != nil || u == nil || !pathWithin(namespace, u.Path()) {
-		return nil, err
+		return reuseTargets{}, err
 	}
 	same, err := s.hasContent(ctx, uploads, u, content)
-	if err != nil || !same {
-		return nil, err
+	if err != nil {
+		return reuseTargets{}, err
 	}
-	return u, nil
+	lost := false
+	if !same {
+		if lost, err = s.lostFile(ctx, u, content); err != nil || !lost {
+			return reuseTargets{}, err
+		}
+	}
+	return reuseTargets{up: u, same: same, lost: lost}, nil
+}
+
+// reuseOrFreePath finds the reuse targets of entity. Without one the path of
+// entity has to be free. If it is not, another call may have stored the same
+// upload in the meantime, so it looks once more.
+func (s *UploadService) reuseOrFreePath(ctx context.Context, entity upload.Upload, find func() (reuseTargets, error)) (reuseTargets, error) {
+	const op serrors.Op = "UploadService.reuseOrFreePath"
+	targets, err := find()
+	if err != nil || targets.up != nil {
+		return targets, err
+	}
+	pathErr := s.requireFreePath(ctx, entity.Path())
+	if pathErr == nil {
+		return targets, nil
+	}
+	if errors.Is(pathErr, ErrUploadPathInUse) {
+		if targets, err = find(); err != nil || targets.up != nil {
+			return targets, err
+		}
+	}
+	return reuseTargets{}, serrors.Wrap(op, pathErr)
 }
 
 // findReuseTargets finds the reuse targets of entity. Each one create would
@@ -963,6 +988,16 @@ func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLook
 	var err error
 	if targets.up, err = foundUpload(uploads.GetBySlug(ctx, entity.Slug())); err != nil {
 		return reuseTargets{}, err
+	}
+	if legacySlugIn != "" && (targets.up == nil || !pathWithin(legacySlugIn, targets.up.Path())) {
+		// A public upload may hold the default slug.
+		legacy, err := s.findByLegacySlug(ctx, uploads, hashes, legacySlugIn)
+		if err != nil {
+			return reuseTargets{}, err
+		}
+		if legacy.up != nil {
+			return legacy, served(legacy.up)
+		}
 	}
 	if targets.up != nil {
 		if targets.same, err = s.hasContent(ctx, uploads, targets.up, hashes); err != nil {
@@ -982,11 +1017,6 @@ func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLook
 			return reuseTargets{}, err
 		}
 		targets.same = targets.up != nil
-	} else if legacySlugIn != "" {
-		if targets.up, err = s.findByLegacySlug(ctx, uploads, hashes, legacySlugIn); err != nil {
-			return reuseTargets{}, err
-		}
-		targets.same = targets.up != nil
 	}
 	switch {
 	case targets.up == nil:
@@ -1001,6 +1031,10 @@ func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLook
 	}
 	if targets.existing, err = s.findByContent(ctx, uploads, hashes, public); err != nil || targets.existing == nil {
 		return targets, err
+	}
+	// The address of a public file must not lead to a private one.
+	if public.hides(targets.existing) {
+		return reuseTargets{}, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug())
 	}
 	return targets, served(targets.existing)
 }

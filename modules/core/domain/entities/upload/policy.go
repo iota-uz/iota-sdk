@@ -89,7 +89,9 @@ const (
 	RejectSVGMalformed RejectReason = "svg_malformed"
 	// RejectSVGTooLarge: over the size, depth or token limit.
 	RejectSVGTooLarge RejectReason = "svg_too_large"
-	// RejectWrongTenant: the upload assigned to a field belongs to another tenant.
+	// RejectWrongTenant: the upload assigned to a field belongs to another
+	// tenant. The upload service does not return it: it answers such an upload
+	// as one that does not exist.
 	RejectWrongTenant RejectReason = "wrong_tenant"
 	// RejectInvalidSlug: the slug is not a plain name (see ValidateSlug).
 	RejectInvalidSlug RejectReason = "invalid_slug"

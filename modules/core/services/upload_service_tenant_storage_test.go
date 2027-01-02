@@ -148,6 +148,31 @@ func TestUploadService_SlugMoveTouchesOnlyTheTenantsFiles(t *testing.T) {
 	e.requireContent(t, e.b, ofB.ID(), "file of B")
 }
 
+// The address of a public file never leads to a private one: the slug stays
+// where it is, and a batch stores nothing.
+func TestUploadService_PublicSlugIsNotGivenToAPrivateUpload(t *testing.T) {
+	e := newTenantStorageEnv(t)
+	public, err := e.svc.Create(e.a, tenantDTO("brand.txt", "brand", "first"))
+	require.NoError(t, err)
+	private, err := e.svc.CreatePrivate(e.a, tenantDTO("letter.txt", "letter", "second"), e.private)
+	require.NoError(t, err)
+
+	_, err = e.svc.Create(e.a, tenantDTO("brand.txt", "brand", "second"))
+	require.ErrorIs(t, err, services.ErrUploadSlugConflict)
+	_, err = e.svc.CreateMany(e.a, []*upload.CreateDTO{tenantDTO("other.txt", "other", "third"), tenantDTO("brand.txt", "brand", "second")})
+	require.ErrorIs(t, err, services.ErrUploadSlugConflict)
+	_, err = e.repo.GetBySlug(e.a, "other")
+	require.ErrorIs(t, err, persistence.ErrUploadNotFound)
+
+	for stored, content := range map[upload.Upload]string{public: "first", private: "second"} {
+		got := e.requireContent(t, e.a, stored.ID(), content)
+		assert.Equal(t, stored.Slug(), got.Slug())
+		assert.Equal(t, stored.Path(), got.Path())
+	}
+	assert.True(t, e.svc.DownloadableByRoute(public.Path()))
+	assert.False(t, e.svc.DownloadableByRoute(private.Path()))
+}
+
 // A call for one upload leaves the stored file of every other upload as it is.
 func TestUploadService_KeepsFilesOfOtherUploads(t *testing.T) {
 	t.Run("replaced content", func(t *testing.T) {

@@ -22,6 +22,11 @@ import (
 
 func newTestRuntime(t *testing.T) *bootstrap.Runtime {
 	t.Helper()
+	return newConfiguredTestRuntime(t, nil)
+}
+
+func newConfiguredTestRuntime(t *testing.T, values map[string]any) *bootstrap.Runtime {
+	t.Helper()
 	logger := logrus.New()
 	logger.SetOutput(&discard{})
 	app, err := application.New(&application.ApplicationOptions{
@@ -31,7 +36,7 @@ func newTestRuntime(t *testing.T) *bootstrap.Runtime {
 		DefaultLanguage:    "en",
 	})
 	require.NoError(t, err)
-	src, err := config.Build(static.New(map[string]any{}))
+	src, err := config.Build(static.New(values))
 	require.NoError(t, err)
 	engine := composition.NewEngine()
 	container, err := engine.Compile(composition.NewBuildContext(app, src))

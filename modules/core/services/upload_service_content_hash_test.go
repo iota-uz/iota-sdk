@@ -438,6 +438,20 @@ func TestUploadService_PublicCallsPreferThePublicUpload(t *testing.T) {
 func TestUploadService_PublicCallsLeaveAPrivateUploadPrivate(t *testing.T) {
 	content := []byte("letter")
 
+	t.Run("slug of another upload", func(t *testing.T) {
+		e := newContentHashEnv(t)
+		public, err := e.svc.Create(e.ctx, uploadDTO("old.txt", "brand", []byte("old logo")))
+		require.NoError(t, err)
+		private := e.legacy(t, filepath.Join(e.root, uploadsconfig.PrivateDirectory), "letter.txt", "attachment", content)
+
+		got, err := e.svc.Create(e.ctx, uploadDTO("logo.txt", "brand", content))
+		require.NoError(t, err)
+		assert.Equal(t, public.ID(), got.ID(), "the content of the public upload is replaced")
+		assert.Equal(t, public.Path(), got.Path())
+		e.requireStored(t, got, content)
+		e.requireUnchanged(t, private, content)
+	})
+
 	// The hash is unique per tenant, so the content cannot be stored again.
 	t.Run("new upload", func(t *testing.T) {
 		e := newContentHashEnv(t)
@@ -546,4 +560,57 @@ func TestUploadService_LostPrivateFileIsWrittenAgain(t *testing.T) {
 		require.ErrorIs(t, err, services.ErrUploadSlugConflict)
 		assert.NoFileExists(t, lost.Path())
 	})
+}
+
+// privateCalls are the calls that store a private file, without a slug.
+func (e contentHashEnv) privateCalls(t *testing.T) map[string]func(content []byte) (upload.Upload, error) {
+	t.Helper()
+	private := filepath.Join(e.root, uploadsconfig.PrivateDirectory)
+	return map[string]func([]byte) (upload.Upload, error){
+		"CreatePrivate": func(content []byte) (upload.Upload, error) {
+			return e.svc.CreatePrivate(e.ctx, uploadDTO("letter.txt", "", content), private)
+		},
+		"AdoptLocalFilePrivate": func(content []byte) (upload.Upload, error) {
+			source := filepath.Join(t.TempDir(), "staged")
+			if err := os.WriteFile(source, content, 0o600); err != nil {
+				return nil, err
+			}
+			return e.svc.AdoptLocalFilePrivate(e.ctx, source, &upload.CreateDTO{Name: "letter.txt"}, private)
+		},
+	}
+}
+
+func TestUploadService_PrivateCallsWithoutASlugNextToAPublicUpload(t *testing.T) {
+	content := []byte("letter and logo")
+	for name := range (contentHashEnv{}).privateCalls(t) {
+		for _, lost := range []bool{false, true} {
+			t.Run(name+map[bool]string{false: " finds the private upload", true: " writes a lost file again"}[lost], func(t *testing.T) {
+				e := newContentHashEnv(t)
+				private := e.legacy(t, filepath.Join(e.root, uploadsconfig.PrivateDirectory), "letter.txt", "", content)
+				public, err := e.svc.Create(e.ctx, uploadDTO("logo.txt", "", content))
+				require.NoError(t, err)
+				require.NotEqual(t, private.ID(), public.ID())
+				if lost {
+					require.NoError(t, os.Remove(private.Path()))
+				}
+
+				got, err := e.privateCalls(t)[name](content)
+				require.NoError(t, err)
+				assert.Equal(t, private.ID(), got.ID())
+				e.requireUnchanged(t, private, content)
+				e.requireUnchanged(t, public, content)
+			})
+		}
+
+		// The hash is unique per tenant, and a private call never returns a
+		// public upload.
+		t.Run(name+" without a private upload", func(t *testing.T) {
+			e := newContentHashEnv(t)
+			public, err := e.svc.Create(e.ctx, uploadDTO("logo.txt", "", content))
+			require.NoError(t, err)
+			_, err = e.privateCalls(t)[name](content)
+			require.ErrorIs(t, err, services.ErrUploadSlugConflict)
+			e.requireUnchanged(t, public, content)
+		})
+	}
 }

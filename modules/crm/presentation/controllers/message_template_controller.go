@@ -14,6 +14,7 @@ import (
 	_ "github.com/iota-uz/iota-sdk/components/base/pagination"
 	messagetemplate "github.com/iota-uz/iota-sdk/modules/crm/domain/entities/message-template"
 	"github.com/iota-uz/iota-sdk/modules/crm/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/crm/permissions"
 	"github.com/iota-uz/iota-sdk/modules/crm/presentation/mappers"
 	msgtui "github.com/iota-uz/iota-sdk/modules/crm/presentation/templates/pages/message-templates"
 	"github.com/iota-uz/iota-sdk/modules/crm/presentation/viewmodels"
@@ -42,7 +43,7 @@ func NewMessageTemplateController(
 }
 
 func (c *MessageTemplateController) Descriptor() application.ControllerDescriptor {
-	return application.Descriptor("crm.message_template", 0, application.Route("", c.basePath))
+	return application.Descriptor("crm.message_template", 0, application.Route("", c.basePath, application.RequireAny(permissions.MessageTemplateRead, permissions.ClientRead)))
 }
 
 func (c *MessageTemplateController) Register(r *mux.Router) {
@@ -87,6 +88,10 @@ func (c *MessageTemplateController) List(w http.ResponseWriter, r *http.Request)
 }
 
 func (c *MessageTemplateController) GetNew(w http.ResponseWriter, r *http.Request) {
+	if err := composables.CanUser(r.Context(), permissions.MessageTemplateCreate); err != nil {
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusForbidden, nil)
+		return
+	}
 	props := &msgtui.CreatePageProps{
 		SaveURL:  c.basePath,
 		Template: &viewmodels.MessageTemplate{},
@@ -120,6 +125,10 @@ func (c *MessageTemplateController) GetEdit(w http.ResponseWriter, r *http.Reque
 }
 
 func (c *MessageTemplateController) Create(w http.ResponseWriter, r *http.Request) {
+	if err := composables.CanUser(r.Context(), permissions.MessageTemplateCreate); err != nil {
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusForbidden, nil)
+		return
+	}
 	dto, err := composables.UseForm(&messagetemplate.CreateDTO{}, r)
 	if err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
@@ -151,6 +160,10 @@ func (c *MessageTemplateController) Create(w http.ResponseWriter, r *http.Reques
 }
 
 func (c *MessageTemplateController) Update(w http.ResponseWriter, r *http.Request) {
+	if err := composables.CanUser(r.Context(), permissions.MessageTemplateUpdate); err != nil {
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusForbidden, nil)
+		return
+	}
 	id, err := shared.ParseID(r)
 	if err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)

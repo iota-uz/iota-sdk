@@ -1063,6 +1063,14 @@
         "Label": "Gerenciar clientes",
         "_Description": "Recursos completos de gerenciamento de clientes"
       },
+      "MessageTemplateView": {
+        "Label": "Visualizar modelos de mensagem",
+        "_Description": "Apenas visualizar modelos de mensagem"
+      },
+      "MessageTemplateManage": {
+        "Label": "Gerenciar modelos de mensagem",
+        "_Description": "Recursos completos de gerenciamento de modelos de mensagem"
+      },
       "PayoutView": {
         "Label": "Visualizar pagamentos",
         "_Description": "Visualizar informações de pagamentos"
