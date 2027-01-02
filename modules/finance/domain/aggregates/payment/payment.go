@@ -38,6 +38,7 @@ type Payment interface {
 	UpdateComment(comment string) Payment
 
 	Account() moneyaccount.Account
+	UpdateAccount(account moneyaccount.Account) Payment
 	User() user.User
 	CreatedAt() time.Time
 	UpdatedAt() time.Time

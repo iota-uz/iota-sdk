@@ -142,8 +142,19 @@ func (s *PaymentService) Update(ctx context.Context, entity payment.Payment) (pa
 		if err != nil {
 			return err
 		}
-		if err := s.accountService.RecalculateBalance(txCtx, entity.Account().ID()); err != nil {
-			return err
+		var newAccountID uuid.UUID
+		if entity.Account() != nil {
+			newAccountID = entity.Account().ID()
+		}
+		if newAccountID != uuid.Nil {
+			if err := s.accountService.RecalculateBalance(txCtx, newAccountID); err != nil {
+				return err
+			}
+		}
+		if before.Account() != nil && before.Account().ID() != uuid.Nil && before.Account().ID() != newAccountID {
+			if err := s.accountService.RecalculateBalance(txCtx, before.Account().ID()); err != nil {
+				return err
+			}
 		}
 		if err := history.RecordMutation(txCtx, s.historyWriter, history.Mutation{
 			Type: PaymentUpdated, Version: 1, Resource: PaymentResource, ID: entity.ID().String(),
