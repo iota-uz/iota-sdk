@@ -131,6 +131,11 @@ func (f *Formatter) FormatCompact(amount int64, decimals int) string {
 
 	// Format to the specified number of decimal places
 	formattedValue := strconv.FormatFloat(value, 'f', decimals, 64)
+	if strings.HasPrefix(formattedValue, "1000") && suffix != "B" {
+		value /= 1_000
+		suffix = nextCompactSuffix(suffix)
+		formattedValue = strconv.FormatFloat(value, 'f', decimals, 64)
+	}
 	// Remove trailing .0 if decimals = 1 and ends with .0
 	if decimals == 1 {
 		formattedValue = strings.TrimSuffix(formattedValue, ".0")
@@ -186,6 +191,11 @@ func (f *Formatter) FormatCompactBigInt(amount *big.Int, decimals int) string {
 	}
 
 	formattedValue := value.Text('f', decimals)
+	if strings.HasPrefix(formattedValue, "1000") && suffix != "B" {
+		value.Quo(value, thousand)
+		suffix = nextCompactSuffix(suffix)
+		formattedValue = value.Text('f', decimals)
+	}
 	if decimals == 1 {
 		formattedValue = strings.TrimSuffix(formattedValue, ".0")
 	}
@@ -197,6 +207,13 @@ func (f *Formatter) FormatCompactBigInt(amount *big.Int, decimals int) string {
 	}
 
 	return result
+}
+
+func nextCompactSuffix(suffix string) string {
+	if suffix == "K" {
+		return "M"
+	}
+	return "B"
 }
 
 // ToMajorUnits returns float64 representing the value in sub units using the currency data

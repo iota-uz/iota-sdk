@@ -150,6 +150,13 @@ func TestFormatter_FormatCompact(t *testing.T) {
 		// Test with 3 decimal places
 		{2, ".", ",", "UZS", "1 $", 123400, 3, "1.234K UZS"},
 		{2, ".", ",", "UZS", "1 $", 1234567, 3, "12.346K UZS"},
+
+		// Rounding up to the next unit
+		{2, ".", ",", "UZS", "1 $", 99999999, 1, "1M UZS"},
+		{2, ".", ",", "UZS", "1 $", 99999999, 2, "1.00M UZS"},
+		{2, ".", ",", "UZS", "1 $", 99999999999, 1, "1B UZS"},
+		{2, ".", ",", "UZS", "1 $", -99999999, 1, "-1M UZS"},
+		{2, ".", ",", "UZS", "1 $", 99995000, 2, "999.95K UZS"},
 	}
 
 	for _, tc := range tcs {
@@ -286,6 +293,8 @@ func TestFormatCompactBigInt(t *testing.T) {
 		{"billions", 2, "UZS", setBigInt("1200000000000"), 1, "12B UZS"},
 		{"negative", 2, "UZS", setBigInt("-100000000"), 1, "-1M UZS"},
 		{"nil amount", 2, "UZS", nil, 1, "0.00 UZS"},
+		{"rounds up to millions", 2, "UZS", big.NewInt(99999999), 1, "1M UZS"},
+		{"rounds up to billions", 2, "UZS", setBigInt("99999999999"), 2, "1.00B UZS"},
 		{"huge value no Inf", 2, "UZS", setBigInt("100000000000000000000"), 1, "1000000000B UZS"},
 	}
 	for _, tt := range tests {
