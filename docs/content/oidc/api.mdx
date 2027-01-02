@@ -286,6 +286,20 @@ curl -X POST https://your-domain.com/oidc/revoke \
 HTTP/1.1 200 OK
 ```
 
+The endpoint follows RFC 7009:
+
+- A revoked access token is refused at once by userinfo and reported as
+  `"active": false` by introspection. Revoking a refresh token also revokes the
+  access tokens the same user granted to the same client.
+- Only the client a token was issued to may revoke it; another client gets
+  `400 invalid_grant`.
+- Revoking a token that is already revoked, expired or unknown returns `200`.
+- If the revocation cannot be stored, the response is `500 server_error`, never
+  a success.
+
+See [Access Token Revocation](/oidc/configuration#access-token-revocation) for
+logout, password changes and resource servers.
+
 ## Error Responses
 
 All endpoints return standard OAuth 2.0 error responses:

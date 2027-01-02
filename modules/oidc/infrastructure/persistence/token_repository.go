@@ -29,6 +29,11 @@ const (
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	`
 
+	// Everything that issues or revokes tokens of one grant holds the user lock
+	// shared, and DeleteByUserID holds it exclusively. The user lock is always
+	// taken before the grant lock.
+	lockUserSharedQuery      = `SELECT pg_advisory_xact_lock_shared(hashtextextended(format('oidc-user-tokens:%s', $1::bigint), 0))`
+	lockUserQuery            = `SELECT pg_advisory_xact_lock(hashtextextended(format('oidc-user-tokens:%s', $1::bigint), 0))`
 	lockRefreshGrantQuery    = `SELECT pg_advisory_xact_lock(hashtextextended(format('oidc-refresh-grant:%s:%s', $1::bigint, $2::text), 0))`
 	grantOfRefreshTokenQuery = `SELECT user_id, client_id FROM oidc.refresh_tokens WHERE token_hash = $1`
 
@@ -45,14 +50,23 @@ const (
 			SELECT t.id, t.replaced_by FROM oidc.refresh_tokens t
 			JOIN chain c ON t.id = c.replaced_by
 		)
-		UPDATE oidc.refresh_tokens SET revoked_at = COALESCE(revoked_at, NOW())
-		WHERE id IN (SELECT id FROM chain)`
+		UPDATE oidc.refresh_tokens SET revoked_at = NOW()
+		WHERE id IN (SELECT id FROM chain) AND revoked_at IS NULL AND expires_at > NOW()`
 
-	deleteRefreshTokenQuery                = `DELETE FROM oidc.refresh_tokens WHERE id = $1`
+	deleteRefreshTokenQuery = `
+		WITH RECURSIVE chain AS (
+			SELECT id, replaced_by FROM oidc.refresh_tokens WHERE id = $1
+			UNION
+			SELECT t.id, t.replaced_by FROM oidc.refresh_tokens t
+			JOIN chain c ON t.id = c.replaced_by
+		)
+		DELETE FROM oidc.refresh_tokens WHERE id IN (SELECT id FROM chain)`
 	deleteRefreshTokenByHashQuery          = `DELETE FROM oidc.refresh_tokens WHERE token_hash = $1`
 	deleteRefreshTokenByUserAndClientQuery = `DELETE FROM oidc.refresh_tokens WHERE user_id = $1 AND client_id = $2`
 	deleteExpiredRefreshTokensQuery        = `DELETE FROM oidc.refresh_tokens WHERE expires_at < NOW()`
 	deleteRefreshTokensByUserQuery         = `DELETE FROM oidc.refresh_tokens WHERE user_id = $1`
+	deleteAuthRequestsByUserQuery          = `DELETE FROM oidc.auth_requests WHERE user_id = $1`
+	deleteAuthRequestsByUserAndClientQuery = `DELETE FROM oidc.auth_requests WHERE user_id = $1 AND client_id = $2`
 )
 
 type TokenRepository struct{}
@@ -134,6 +148,9 @@ func (r *TokenRepository) LockGrant(ctx context.Context, userID int, clientID st
 	if err != nil {
 		return serrors.Wrap(op, err)
 	}
+	if _, err := tx.Exec(ctx, lockUserSharedQuery, userID); err != nil {
+		return serrors.FromDB(op, err)
+	}
 	if _, err := tx.Exec(ctx, lockRefreshGrantQuery, userID, clientID); err != nil {
 		return serrors.FromDB(op, err)
 	}
@@ -214,8 +231,12 @@ func (r *TokenRepository) DeleteByUserID(ctx context.Context, userID int) error 
 	if err != nil {
 		return serrors.Wrap(op, err)
 	}
-	if _, err := tx.Exec(ctx, deleteRefreshTokensByUserQuery, userID); err != nil {
-		return serrors.FromDB(op, err)
+	// The lock is its own statement: the deletes need a snapshot taken after
+	// the tokens being issued at this moment have committed.
+	for _, query := range []string{lockUserQuery, deleteAuthRequestsByUserQuery, deleteRefreshTokensByUserQuery} {
+		if _, err := tx.Exec(ctx, query, userID); err != nil {
+			return serrors.FromDB(op, err)
+		}
 	}
 	return nil
 }
@@ -228,12 +249,11 @@ func (r *TokenRepository) DeleteByUserAndClient(ctx context.Context, userID int,
 		return serrors.Wrap(op, err)
 	}
 
-	// Delete all refresh tokens for this user + client combination
-	_, err = tx.Exec(ctx, deleteRefreshTokenByUserAndClientQuery, userID, clientID)
-	if err != nil {
-		return serrors.FromDB(op, err)
+	for _, query := range []string{deleteAuthRequestsByUserAndClientQuery, deleteRefreshTokenByUserAndClientQuery} {
+		if _, err := tx.Exec(ctx, query, userID, clientID); err != nil {
+			return serrors.FromDB(op, err)
+		}
 	}
-
 	return nil
 }
 

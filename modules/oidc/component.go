@@ -16,12 +16,14 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/oidc/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/oidc/services"
 	"github.com/iota-uz/iota-sdk/pkg/application"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/oidcconfig"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/sirupsen/logrus"
 )
 
 //go:embed presentation/locales/*.toml
@@ -63,9 +65,10 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, persistence.NewClientRepository)
 	composition.ProvideFunc(builder, persistence.NewAuthRequestRepository)
 	composition.ProvideFunc(builder, persistence.NewTokenRepository)
+	composition.ProvideFunc(builder, persistence.NewAccessTokenRepository)
 	composition.ProvideFunc(builder, services.NewOIDCService)
 	composition.ProvideFunc(builder, newOIDCStorage)
-	composition.ProvideFunc(builder, services.NewTokenRevocationHandler)
+	composition.ProvideFunc(builder, newTokenRevocationHandler)
 	composition.ContributeEventHandlerFunc(builder, func(h *services.TokenRevocationHandler) any {
 		return h.OnPasswordUpdated
 	})
@@ -78,6 +81,10 @@ func (c *component) Build(builder *composition.Builder) error {
 				return nil, err
 			}
 			cryptoKey := cfg.CryptoKey
+			storage, err := composition.Resolve[*oidcinfra.Storage](container)
+			if err != nil {
+				return nil, err
+			}
 			return []composition.Hook{{
 				Name: "oidc-bootstrap-keys",
 				Start: func(ctx context.Context) (composition.StopFn, error) {
@@ -88,6 +95,9 @@ func (c *component) Build(builder *composition.Builder) error {
 					startCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 					defer cancel()
 					if err := oidcinfra.BootstrapKeys(startCtx, pool, cryptoKey); err != nil {
+						return nil, serrors.Wrap(op, err)
+					}
+					if err := storage.CheckAccessTokenStore(composables.WithPool(startCtx, pool)); err != nil {
 						return nil, serrors.Wrap(op, err)
 					}
 					return func(context.Context) error { return nil }, nil
@@ -120,10 +130,11 @@ func newOIDCStorage(
 	clientRepo client.Repository,
 	authRequestRepo authrequest.Repository,
 	tokenRepo token.Repository,
+	accessTokenRepo token.AccessTokenRepository,
 	userRepo coreuser.Repository,
 	pool *pgxpool.Pool,
 ) *oidcinfra.Storage {
-	return oidcinfra.NewStorage(
+	storage := oidcinfra.NewStorage(
 		clientRepo,
 		authRequestRepo,
 		tokenRepo,
@@ -134,4 +145,15 @@ func newOIDCStorage(
 		cfg.AccessTokenLifetime,
 		cfg.RefreshTokenLifetime,
 	)
+	storage.SetAccessTokenRepository(accessTokenRepo)
+	return storage
+}
+
+func newTokenRevocationHandler(
+	pool *pgxpool.Pool,
+	tokenRepo token.Repository,
+	accessTokenRepo token.AccessTokenRepository,
+	logger *logrus.Logger,
+) *services.TokenRevocationHandler {
+	return services.NewTokenRevocationHandler(pool, tokenRepo, logger).WithAccessTokens(accessTokenRepo)
 }

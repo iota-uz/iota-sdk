@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -97,6 +96,16 @@ func (r *stubTokenRepo) Consume(_ context.Context, tokenHash string, replacedBy 
 	return nil
 }
 
+type stubAccessTokenRepo struct {
+	token.AccessTokenRepository
+	created []token.AccessToken
+}
+
+func (r *stubAccessTokenRepo) Create(_ context.Context, t token.AccessToken) error {
+	r.created = append(r.created, t)
+	return nil
+}
+
 type lifetimeTokenReq struct {
 	subject  string
 	clientID string
@@ -119,7 +128,7 @@ func (r audienceOnlyTokenReq) GetSubject() string    { return r.subject }
 func (r audienceOnlyTokenReq) GetAudience() []string { return r.audience }
 func (r audienceOnlyTokenReq) GetScopes() []string   { return r.scopes }
 
-func newLifetimeTestStorage(t *testing.T, clients map[string]client.Client, globalAccess, globalRefresh time.Duration) (*Storage, *stubTokenRepo, *rsa.PrivateKey) {
+func newLifetimeTestStorage(t *testing.T, clients map[string]client.Client, globalAccess, globalRefresh time.Duration) (*Storage, *stubTokenRepo) {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -144,26 +153,21 @@ func newLifetimeTestStorage(t *testing.T, clients map[string]client.Client, glob
 		globalAccess,
 		globalRefresh,
 	)
+	storage.SetAccessTokenRepository(&stubAccessTokenRepo{})
 	storage.signingKeyLoader = func(context.Context) (*rsa.PrivateKey, string, error) {
 		return key, "kid-test", nil
 	}
-	return storage, tokenRepo, key
+	return storage, tokenRepo
 }
 
-func assertJWTLifetime(t *testing.T, tokenStr string, pub *rsa.PublicKey, expected time.Duration) {
+// assertRecordedLifetime checks the expiry stored for the last issued token.
+func assertRecordedLifetime(t *testing.T, storage *Storage, tokenID string, before time.Time, expected time.Duration) {
 	t.Helper()
-	parsed, err := jwt.Parse(tokenStr, func(*jwt.Token) (any, error) {
-		return pub, nil
-	})
-	require.NoError(t, err)
-	claims, ok := parsed.Claims.(jwt.MapClaims)
-	require.True(t, ok)
-	iat, ok := claims["iat"].(float64)
-	require.True(t, ok)
-	exp, ok := claims["exp"].(float64)
-	require.True(t, ok)
-	actual := time.Duration(exp-iat) * time.Second
-	require.InDelta(t, expected.Seconds(), actual.Seconds(), 2, "JWT exp-iat must match expected access token lifetime")
+	created := storage.accessTokenRepo.(*stubAccessTokenRepo).created
+	require.NotEmpty(t, created)
+	record := created[len(created)-1]
+	require.Equal(t, hashTokenID(tokenID), record.JTIHash)
+	require.InDelta(t, expected.Seconds(), record.ExpiresAt.Sub(before).Seconds(), 2)
 }
 
 // Falsely green if Storage ignored per-client AccessTokenLifetime / RefreshTokenLifetime
@@ -217,7 +221,7 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		client.WithRefreshTokenLifetime(0),
 	)
 
-	storage, tokenRepo, key := newLifetimeTestStorage(
+	storage, tokenRepo := newLifetimeTestStorage(
 		t,
 		map[string]client.Client{
 			"client-custom":        customClient,
@@ -243,7 +247,7 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		accessOnly, accessExp, err := storage.CreateAccessToken(ctx, req)
 		require.NoError(t, err)
 		require.InDelta(t, customAccess.Seconds(), accessExp.Sub(before).Seconds(), 2)
-		assertJWTLifetime(t, accessOnly, &key.PublicKey, customAccess)
+		assertRecordedLifetime(t, storage, accessOnly, before, customAccess)
 
 		// CreateAccessAndRefreshTokens honors 15m access / 24h refresh (not global 1h / 30d).
 		before = time.Now()
@@ -251,7 +255,7 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, refreshToken)
 		require.InDelta(t, customAccess.Seconds(), exp.Sub(before).Seconds(), 2)
-		assertJWTLifetime(t, accessToken, &key.PublicKey, customAccess)
+		assertRecordedLifetime(t, storage, accessToken, before, customAccess)
 
 		stored, err := tokenRepo.GetByTokenHash(ctx, hashRefreshToken(refreshToken))
 		require.NoError(t, err)
@@ -265,7 +269,7 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEqual(t, refreshToken, rotatedRefresh)
 		require.InDelta(t, customAccess.Seconds(), rotatedExp.Sub(beforeRotate).Seconds(), 2)
-		assertJWTLifetime(t, rotatedAccess, &key.PublicKey, customAccess)
+		assertRecordedLifetime(t, storage, rotatedAccess, beforeRotate, customAccess)
 
 		storedRotated, err := tokenRepo.GetByTokenHash(ctx, hashRefreshToken(rotatedRefresh))
 		require.NoError(t, err)
@@ -283,7 +287,7 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		accessToken, refreshToken, exp, err := storage.CreateAccessAndRefreshTokens(ctx, req, "")
 		require.NoError(t, err)
 		require.InDelta(t, customAccess.Seconds(), exp.Sub(before).Seconds(), 2)
-		assertJWTLifetime(t, accessToken, &key.PublicKey, customAccess)
+		assertRecordedLifetime(t, storage, accessToken, before, customAccess)
 
 		stored, err := tokenRepo.GetByTokenHash(ctx, hashRefreshToken(refreshToken))
 		require.NoError(t, err)
@@ -301,7 +305,7 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		accessToken, refreshToken, exp, err := storage.CreateAccessAndRefreshTokens(ctx, req, "")
 		require.NoError(t, err)
 		require.InDelta(t, globalAccess.Seconds(), exp.Sub(before).Seconds(), 2)
-		assertJWTLifetime(t, accessToken, &key.PublicKey, globalAccess)
+		assertRecordedLifetime(t, storage, accessToken, before, globalAccess)
 
 		stored, err := tokenRepo.GetByTokenHash(ctx, hashRefreshToken(refreshToken))
 		require.NoError(t, err)
@@ -318,7 +322,7 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		accessToken, refreshToken, exp, err := storage.CreateAccessAndRefreshTokens(ctx, req, "")
 		require.NoError(t, err)
 		require.InDelta(t, time.Hour.Seconds(), exp.Sub(before).Seconds(), 2)
-		assertJWTLifetime(t, accessToken, &key.PublicKey, time.Hour)
+		assertRecordedLifetime(t, storage, accessToken, before, time.Hour)
 
 		stored, err := tokenRepo.GetByTokenHash(ctx, hashRefreshToken(refreshToken))
 		require.NoError(t, err)
@@ -335,7 +339,7 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		accessToken, refreshToken, exp, err := storage.CreateAccessAndRefreshTokens(ctx, req, "")
 		require.NoError(t, err)
 		require.InDelta(t, globalAccess.Seconds(), exp.Sub(before).Seconds(), 2)
-		assertJWTLifetime(t, accessToken, &key.PublicKey, globalAccess)
+		assertRecordedLifetime(t, storage, accessToken, before, globalAccess)
 
 		stored, err := tokenRepo.GetByTokenHash(ctx, hashRefreshToken(refreshToken))
 		require.NoError(t, err)
@@ -352,7 +356,7 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		accessToken, refreshToken, exp, err := storage.CreateAccessAndRefreshTokens(ctx, req, "")
 		require.NoError(t, err)
 		require.InDelta(t, (10 * time.Minute).Seconds(), exp.Sub(before).Seconds(), 2)
-		assertJWTLifetime(t, accessToken, &key.PublicKey, 10*time.Minute)
+		assertRecordedLifetime(t, storage, accessToken, before, 10*time.Minute)
 
 		stored, err := tokenRepo.GetByTokenHash(ctx, hashRefreshToken(refreshToken))
 		require.NoError(t, err)
@@ -369,18 +373,18 @@ func TestStorage_PerClientTokenLifetimes(t *testing.T) {
 		accessToken, refreshToken, exp, err := storage.CreateAccessAndRefreshTokens(ctx, unknownReq, "")
 		require.NoError(t, err)
 		require.InDelta(t, globalAccess.Seconds(), exp.Sub(before).Seconds(), 2)
-		assertJWTLifetime(t, accessToken, &key.PublicKey, globalAccess)
+		assertRecordedLifetime(t, storage, accessToken, before, globalAccess)
 
 		stored, err := tokenRepo.GetByTokenHash(ctx, hashRefreshToken(refreshToken))
 		require.NoError(t, err)
 		require.InDelta(t, globalRefresh.Seconds(), stored.ExpiresAt().Sub(stored.CreatedAt()).Seconds(), 2)
 
-		noClientRepoStorage, noClientTokens, noClientKey := newLifetimeTestStorage(t, nil, globalAccess, globalRefresh)
+		noClientRepoStorage, noClientTokens := newLifetimeTestStorage(t, nil, globalAccess, globalRefresh)
 		before = time.Now()
 		accessToken, refreshToken, exp, err = noClientRepoStorage.CreateAccessAndRefreshTokens(ctx, unknownReq, "")
 		require.NoError(t, err)
 		require.InDelta(t, globalAccess.Seconds(), exp.Sub(before).Seconds(), 2)
-		assertJWTLifetime(t, accessToken, &noClientKey.PublicKey, globalAccess)
+		assertRecordedLifetime(t, noClientRepoStorage, accessToken, before, globalAccess)
 
 		stored, err = noClientTokens.GetByTokenHash(ctx, hashRefreshToken(refreshToken))
 		require.NoError(t, err)
