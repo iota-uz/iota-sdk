@@ -318,6 +318,23 @@ func debtFormError(ctx context.Context, err error) (map[string]string, bool) {
 	}
 }
 
+// debtSettleFormError turns a refused settlement into a form error: one larger
+// than what is still owed, or one of a debt that is already closed.
+func debtSettleFormError(ctx context.Context, err error) (map[string]string, bool) {
+	pageCtx := composables.UsePageCtx(ctx)
+	var overpayment *services.DebtOverpaymentError
+	switch {
+	case errors.As(err, &overpayment):
+		return map[string]string{"SettlementAmount": pageCtx.T("Debts.Errors.Overpayment", map[string]any{
+			"Outstanding": overpayment.Outstanding.Display(),
+		})}, true
+	case errors.Is(err, services.ErrDebtNotOpen):
+		return map[string]string{"SettlementAmount": pageCtx.T("Debts.Errors.NotOpen")}, true
+	default:
+		return nil, false
+	}
+}
+
 // debtErrorStatus answers a project from another tenant as a bad request and
 // a status change of a closed debt as a conflict.
 func debtErrorStatus(err error) int {
@@ -484,33 +501,36 @@ func (c *DebtsController) Settle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if errorsMap, ok := dto.Ok(r.Context()); !ok {
-		entity, err := c.debtService.GetByID(r.Context(), id)
-		if err != nil {
-			http.Error(w, "Error retrieving debt", http.StatusInternalServerError)
+	errorsMap, ok := dto.Ok(r.Context())
+	if ok {
+		_, err := c.debtService.Settle(r.Context(), id, dto.SettlementAmount, dto.GetTransactionID())
+		if err == nil {
+			shared.Redirect(w, r, c.basePath)
 			return
 		}
-		vm, err := c.debtViewModel(r.Context(), entity)
-		if err != nil {
-			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+		if errorsMap, ok = debtSettleFormError(r.Context(), err); !ok {
+			serrorhttp.WriteTextContext(r.Context(), w, err, debtErrorStatus(err), nil)
 			return
 		}
-		c.renderEditDrawer(w, r, &debts.DrawerEditProps{
-			Debt:             vm,
-			SettlementAmount: r.FormValue("SettlementAmount"),
-			Errors:           errorsMap,
-		})
-		return
 	}
 
-	settlementTransactionID := dto.GetTransactionID()
-
-	if _, err := c.debtService.Settle(r.Context(), id, dto.SettlementAmount, settlementTransactionID); err != nil {
+	// The debt is read again: someone else may have changed it since the user
+	// opened the drawer.
+	entity, err := c.debtService.GetByID(r.Context(), id)
+	if err != nil {
+		http.Error(w, "Error retrieving debt", http.StatusInternalServerError)
+		return
+	}
+	vm, err := c.debtViewModel(r.Context(), entity)
+	if err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
-
-	shared.Redirect(w, r, c.basePath)
+	c.renderEditDrawer(w, r, &debts.DrawerEditProps{
+		Debt:             vm,
+		SettlementAmount: r.FormValue("SettlementAmount"),
+		Errors:           errorsMap,
+	})
 }
 
 func (c *DebtsController) WriteOff(w http.ResponseWriter, r *http.Request) {

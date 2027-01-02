@@ -697,7 +697,9 @@
     },
     "Errors": {
       "AccountCurrency": "账户货币与债务货币不一致",
-      "AmountBelowPaid": "金额少于已支付的金额"
+      "AmountBelowPaid": "金额少于已支付的金额",
+      "Overpayment": "金额大于剩余欠款：{{.Outstanding}}",
+      "NotOpen": "该债务已关闭，无法再结清"
     },
     "Actions": {
       "Created": "债务创建成功",

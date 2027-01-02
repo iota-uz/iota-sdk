@@ -697,7 +697,9 @@
     },
     "Errors": {
       "AccountCurrency": "Hisob valyutasi qarz valyutasiga mos kelmaydi",
-      "AmountBelowPaid": "Summa allaqachon to'langanidan kam"
+      "AmountBelowPaid": "Summa allaqachon to'langanidan kam",
+      "Overpayment": "Summa qarz qoldig'idan katta: {{.Outstanding}}",
+      "NotOpen": "Qarz allaqachon yopilgan, uni to'lab bo'lmaydi"
     },
     "Actions": {
       "Created": "Qarz muvaffaqiyatli yaratildi",

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/currency"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/country"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/tax"
@@ -13,6 +14,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/finance/domain/entities/counterparty"
 	"github.com/iota-uz/iota-sdk/modules/finance/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/finance/permissions"
+	"github.com/iota-uz/iota-sdk/modules/finance/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	"github.com/iota-uz/iota-sdk/pkg/money"
@@ -188,6 +190,72 @@ func TestDebtService_Settle(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, debt.DebtStatusSettled, fullySettledDebt.Status())
 	require.Equal(t, int64(0), fullySettledDebt.OutstandingAmount().Amount())
+}
+
+// A settlement takes at most what is owed, to the minor unit, and only from an
+// open debt. A refused one leaves the debt as it was.
+func TestDebtService_Settle_Refused(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t,
+		permissions.DebtCreate,
+		permissions.DebtRead,
+		permissions.DebtUpdate,
+	)
+	ctx := committedCtx(f)
+	counterparty := setupDebtTestData(t, f)
+	debtService := getDebtService(f)
+	tenantID, err := composables.UseTenantID(ctx)
+	require.NoError(t, err)
+	create := func(t *testing.T) debt.Debt {
+		t.Helper()
+		created, err := debtService.Create(ctx, debt.New(
+			debt.DebtTypePayable,
+			money.New(30010, "USD"),
+			debt.WithTenantID(tenantID),
+			debt.WithCounterpartyID(counterparty.ID()),
+		))
+		require.NoError(t, err)
+		return created
+	}
+
+	for name, amount := range map[string]float64{"one cent more": 300.11, "far more": 500, "more than the amount type holds": 1e30} {
+		t.Run(name, func(t *testing.T) {
+			created := create(t)
+			_, err := debtService.Settle(ctx, created.ID(), amount, nil)
+			var overpayment *services.DebtOverpaymentError
+			require.ErrorAs(t, err, &overpayment)
+			require.EqualValues(t, 30010, overpayment.Outstanding.Amount())
+			require.Contains(t, err.Error(), overpayment.Outstanding.Display())
+
+			stored, err := debtService.GetByID(ctx, created.ID())
+			require.NoError(t, err)
+			require.Equal(t, debt.DebtStatusPending, stored.Status())
+			require.EqualValues(t, 30010, stored.OutstandingAmount().Amount())
+		})
+	}
+
+	t.Run("exactly what is owed", func(t *testing.T) {
+		settled, err := debtService.Settle(ctx, create(t).ID(), 300.10, nil)
+		require.NoError(t, err)
+		require.Equal(t, debt.DebtStatusSettled, settled.Status())
+		require.Zero(t, settled.OutstandingAmount().Amount())
+	})
+
+	for name, closeDebt := range map[debt.DebtStatus]func(id uuid.UUID) (debt.Debt, error){
+		debt.DebtStatusSettled:    func(id uuid.UUID) (debt.Debt, error) { return debtService.Settle(ctx, id, 300.10, nil) },
+		debt.DebtStatusWrittenOff: func(id uuid.UUID) (debt.Debt, error) { return debtService.WriteOff(ctx, id) },
+		debt.DebtStatusCancelled:  func(id uuid.UUID) (debt.Debt, error) { return debtService.Cancel(ctx, id) },
+	} {
+		t.Run(string(name), func(t *testing.T) {
+			closed, err := closeDebt(create(t).ID())
+			require.NoError(t, err)
+			_, err = debtService.Settle(ctx, closed.ID(), 1, nil)
+			require.ErrorIs(t, err, services.ErrDebtNotOpen)
+			stored, err := debtService.GetByID(ctx, closed.ID())
+			require.NoError(t, err)
+			require.Equal(t, name, stored.Status())
+		})
+	}
 }
 
 func TestDebtService_WriteOff(t *testing.T) {

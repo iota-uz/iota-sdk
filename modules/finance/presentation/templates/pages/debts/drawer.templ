@@ -221,6 +221,7 @@ templ EditDrawer(props *DrawerEditProps) {
 											"name":       "SettlementAmount",
 											"step":       "0.01",
 											"min":        "0",
+											"max":        props.Debt.OutstandingAmount,
 											"aria-label": pageCtx.T("Debts.Single.SettlementAmount"),
 										},
 										Error: props.Errors["SettlementAmount"],
@@ -233,6 +234,8 @@ templ EditDrawer(props *DrawerEditProps) {
 								}
 							</form>
 						</section>
+					} else if message := props.Errors["SettlementAmount"]; message != "" {
+						<p role="alert" data-testid="field-error" class="border-t border-subtle pt-6 text-sm text-red-500">{ message }</p>
 					}
 				</div>
 				<div class="p-6 border-t border-subtle flex flex-wrap justify-between gap-3">

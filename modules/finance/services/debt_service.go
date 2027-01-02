@@ -29,6 +29,17 @@ var (
 	ErrDebtAmountBelowPaid = errors.New("debt amount is less than already paid")
 )
 
+// DebtOverpaymentError means a settlement is larger than what is still owed.
+// Nothing is saved.
+type DebtOverpaymentError struct {
+	// Outstanding is what was owed when the settlement was refused.
+	Outstanding *money.Money
+}
+
+func (e *DebtOverpaymentError) Error() string {
+	return fmt.Sprintf("settlement is larger than the outstanding amount of %s", e.Outstanding.Display())
+}
+
 type DebtService struct {
 	repo          debt.Repository
 	accountRepo   moneyaccount.Repository
@@ -241,6 +252,9 @@ func (s *DebtService) Update(ctx context.Context, entity debt.Debt) (debt.Debt, 
 	return updatedEntity, nil
 }
 
+// Settle records a full or partial payment of an open debt. An amount larger
+// than what is still owed is refused with a *DebtOverpaymentError, and a debt
+// that is already closed with ErrDebtNotOpen.
 func (s *DebtService) Settle(ctx context.Context, debtID uuid.UUID, settlementAmount float64, transactionID *uuid.UUID) (debt.Debt, error) {
 	if err := composables.CanUser(ctx, permissions.DebtUpdate); err != nil {
 		return nil, err
@@ -260,6 +274,9 @@ func (s *DebtService) Settle(ctx context.Context, debtID uuid.UUID, settlementAm
 		if err != nil {
 			return err
 		}
+		if !entity.Status().IsOpen() {
+			return ErrDebtNotOpen
+		}
 
 		// Calculate new outstanding amount
 		currentOutstanding := entity.OutstandingAmount()
@@ -268,14 +285,14 @@ func (s *DebtService) Settle(ctx context.Context, debtID uuid.UUID, settlementAm
 		if err != nil {
 			return fmt.Errorf("invalid settlement amount: %w", err)
 		}
+		if newOutstanding.IsNegative() {
+			return &DebtOverpaymentError{Outstanding: currentOutstanding}
+		}
 
 		// Determine status based on remaining outstanding amount
-		var newStatus debt.DebtStatus
-		if newOutstanding.Amount() <= 0 {
+		newStatus := debt.DebtStatusPartial
+		if newOutstanding.IsZero() {
 			newStatus = debt.DebtStatusSettled
-			newOutstanding = money.New(0, currentOutstanding.Currency().Code)
-		} else {
-			newStatus = debt.DebtStatusPartial
 		}
 
 		// Update debt with new status and outstanding amount

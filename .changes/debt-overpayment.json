@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Refuse a debt settlement that is larger than what is still owed. It used to close the debt and lose the difference. The form keeps the typed amount and names the remaining one. DebtService.Settle returns *services.DebtOverpaymentError with the remaining amount, and services.ErrDebtNotOpen for a debt that is already settled, written off or cancelled."}
