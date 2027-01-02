@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
@@ -99,9 +100,16 @@ func TestBootstrapKeys_ConcurrentStartsLeaveNoLock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
+	// A snapshot taken before the lock is granted would not show the key of the start before.
+	cfg := env.Pool.Config()
+	cfg.ConnConfig.RuntimeParams["default_transaction_isolation"] = "repeatable read"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
 	var starts errgroup.Group
 	for range 12 {
-		starts.Go(func() error { return oidc.BootstrapKeys(ctx, env.Pool, testCryptoKey) })
+		starts.Go(func() error { return oidc.BootstrapKeys(ctx, pool, testCryptoKey) })
 	}
 	require.NoError(t, starts.Wait())
 
@@ -111,6 +119,18 @@ func TestBootstrapKeys_ConcurrentStartsLeaveNoLock(t *testing.T) {
 	require.NoError(t, env.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
 		WHERE d.datname = current_database() AND l.locktype = 'advisory' AND l.objid = 1 AND l.granted`).Scan(&locks))
 	require.Zero(t, locks)
+
+	// With a key stored, a lock someone else holds does not matter.
+	holder, err := env.Pool.Acquire(ctx)
+	require.NoError(t, err)
+	defer holder.Release()
+	_, err = holder.Exec(ctx, "SELECT pg_advisory_lock(1)")
+	require.NoError(t, err)
+	quick, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	require.NoError(t, oidc.BootstrapKeys(quick, env.Pool, testCryptoKey))
+	_, err = holder.Exec(ctx, "SELECT pg_advisory_unlock(1)")
+	require.NoError(t, err)
 }
 
 func TestGetActiveSigningKey(t *testing.T) {

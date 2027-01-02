@@ -45,16 +45,24 @@ const (
 // BootstrapKeys generates RS256 keypair if oidc.signing_keys is empty.
 // An advisory lock keeps processes that start together from each storing a key; it
 // belongs to the transaction, so it cannot stay behind on a pooled connection.
+// A process that finds a key does not wait for the lock. The one that gets it
+// counts again and must see the key of the process before it, hence READ COMMITTED.
 func BootstrapKeys(ctx context.Context, db *pgxpool.Pool, cryptoKey string) error {
 	const op serrors.Op = "oidc.BootstrapKeys"
 
 	// Lock ID 1 is reserved for OIDC key bootstrap
 	const advisoryLockID = 1
-	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+	var count int
+	if err := db.QueryRow(ctx, checkActiveKeysQuery).Scan(&count); err != nil {
+		return serrors.Wrap(op, err)
+	}
+	if count > 0 {
+		return nil
+	}
+	err := pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", advisoryLockID); err != nil {
 			return fmt.Errorf("failed to acquire advisory lock: %w", err)
 		}
-		var count int
 		if err := tx.QueryRow(ctx, checkActiveKeysQuery).Scan(&count); err != nil {
 			return err
 		}
