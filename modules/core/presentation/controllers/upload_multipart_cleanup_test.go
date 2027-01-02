@@ -13,7 +13,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 )
@@ -50,7 +53,8 @@ func newSpillingMultipartRequest(t *testing.T, target, fieldName, filename strin
 
 	req := httptest.NewRequest(http.MethodPost, target, bytes.NewReader(raw))
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	return req
+	signedIn := user.New("Spill", "Test", internet.MustParseEmail("spill@example.test"), user.UILanguageEN)
+	return req.WithContext(composables.WithUser(req.Context(), signedIn))
 }
 
 func multipartTempFiles(t *testing.T, dir string) []string {

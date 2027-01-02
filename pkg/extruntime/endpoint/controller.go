@@ -34,7 +34,9 @@ func (c *Controller) Descriptor() application.ControllerDescriptor {
 func (c *Controller) Register(r *mux.Router) {
 	sub := r.PathPrefix(PathPrefix).Subrouter()
 	sub.Use(middleware.Authorize(), middleware.ProvideUser())
-	sub.PathPrefix("/").Handler(c.Handler)
+	// The handler checks the origin itself, where an endpoint runs as the
+	// signed-in user. Public endpoints are open to every origin.
+	middleware.CSRFExemptRoute(sub.PathPrefix("/").Handler(c.Handler))
 }
 
 // NewComponent returns the composition component of the endpoint slice.

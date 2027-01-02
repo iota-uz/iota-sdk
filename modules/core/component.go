@@ -657,7 +657,7 @@ func (c *component) Build(builder *composition.Builder) error {
 				controllers.NewAccountNotificationsControllerWithContactEligibility(opts.ContactEligibility),
 				controllers.NewLogoutController(httpCfg, browserSessions),
 				controllers.NewOnboardingController(app, userService, uploadService, browserSessions),
-				controllers.NewUploadController(uploadService, uploadsCfg),
+				controllers.NewUploadController(uploadService, uploadsCfg, controllers.WithUploadsAuthorizer(opts.UploadsAuthorizer)),
 				controllers.NewUploadTusController(tusService),
 				controllers.NewAccessRequestController(),
 			}
@@ -763,12 +763,14 @@ func (c *component) newCoreAuthService(
 func newCoreBrowserSessionService(
 	sessionService *services.SessionService,
 	userRepo user.Repository,
+	httpCfg *httpconfig.Config,
 	cookiesCfg *cookies.Config,
 	appCfg *appconfig.Config,
 	authService *services.AuthService,
 ) *services.BrowserSessionService {
 	browser := services.NewBrowserSessionService(sessionService, userRepo, cookiesCfg, appCfg)
 	browser.SetSessionAddressValidator(authService)
+	browser.SetSecureCookies(httpCfg.SecureCookies(appCfg))
 	return browser
 }
 
