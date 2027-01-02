@@ -120,7 +120,8 @@ var exemptRoutes sync.Map // *mux.Route → struct{}
 
 // CSRFExemptRoute exempts one route from the CSRF middleware of the router it is registered on (a CSRF
 // installed with Router.Use sees the matched route). It is for an endpoint that authenticates every
-// request itself and never acts on a browser's cookies: a provider's webhook verified by its signature.
+// request itself and never acts on a browser's cookies (a provider's webhook verified by its signature),
+// or that checks the origin itself.
 // The same path on another router, or a request that matched no route, stays protected.
 func CSRFExemptRoute(route *mux.Route) *mux.Route {
 	if route != nil {

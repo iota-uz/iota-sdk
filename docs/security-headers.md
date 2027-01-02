@@ -140,7 +140,9 @@ differs from `Host`. No token is involved, and forms need no change.
 - `middleware.CSRFExemptRoute` exempts a route that never acts on the cookies of
   a browser, or that checks the origin itself. The OpenID Connect provider and
   the endpoints of extension packages are exempt this way. Exempt a page that
-  another site opens with a form `POST`, such as the return from a payment page.
+  another site opens with a form `POST`, such as the return from a payment page,
+  only if it verifies the sender's signature or just redirects, and never acts
+  on the session.
 - `server.WithCSRF(...)` adds options and `server.WithoutCSRF()` removes the
   check, for applications that mount `middleware.CSRF` themselves.
 
