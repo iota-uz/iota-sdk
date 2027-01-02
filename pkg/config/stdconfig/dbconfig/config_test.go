@@ -1,6 +1,7 @@
 package dbconfig_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -172,5 +173,57 @@ func TestPoolConfig_ZeroConnectTimeout(t *testing.T) {
 	_, err := cfg.PoolConfig()
 	if err == nil {
 		t.Fatal("expected error for ConnectTimeout=0, got nil")
+	}
+}
+
+func TestPoolConfig_TLS(t *testing.T) {
+	t.Parallel()
+
+	load := func(t *testing.T, mode string) *dbconfig.Config {
+		t.Helper()
+		values := validValues()
+		values["db.host"] = "db.example.com"
+		if mode != "" {
+			values["db.sslmode"] = mode
+		}
+		src, err := config.Build(static.New(values))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.Register[dbconfig.Config](config.NewRegistry(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+
+	plain, err := load(t, "").PoolConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.ConnConfig.TLSConfig != nil {
+		t.Error("the default mode must not use TLS")
+	}
+
+	verified, err := load(t, "verify-full").PoolConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsConfig := verified.ConnConfig.TLSConfig
+	if tlsConfig == nil || tlsConfig.InsecureSkipVerify || tlsConfig.ServerName != "db.example.com" {
+		t.Errorf("verify-full must check the certificate and the host name, got %+v", tlsConfig)
+	}
+	if len(verified.ConnConfig.Fallbacks) != 0 {
+		t.Error("verify-full must not fall back to another mode")
+	}
+
+	if _, err := load(t, "on").PoolConfig(); err == nil {
+		t.Error("an unknown sslmode must be refused")
+	}
+
+	missing := load(t, "verify-full")
+	missing.SSLRootCert = "/no such dir/it's-ca.pem"
+	if _, err := missing.PoolConfig(); err == nil || !strings.Contains(err.Error(), "CA") {
+		t.Errorf("a CA file that cannot be read must be reported, got %v", err)
 	}
 }
