@@ -111,7 +111,7 @@ func (g *GormOrderRepository) GetPaginated(ctx context.Context, params *order.Fi
 	if params.CreatedAt.To != "" && params.CreatedAt.From != "" {
 		where, args = append(where, fmt.Sprintf("wo.created_at BETWEEN $%d and $%d", len(args)+1, len(args)+2)), append(args, params.CreatedAt.From, params.CreatedAt.To)
 	}
-	if params.Query != "" && params.Field != "" {
+	if params.Query != "" && allowedSearchField(orderSearchColumns, params.Field) {
 		where, args = append(where, fmt.Sprintf("wo.%s::VARCHAR ILIKE $%d", params.Field, len(args)+1)), append(args, "%"+params.Query+"%")
 	}
 	if params.Status != "" {

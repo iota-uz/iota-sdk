@@ -119,7 +119,7 @@ func (g *GormProductRepository) GetPaginated(ctx context.Context, params *produc
 				"EXISTS (SELECT FROM warehouse_positions WHERE id = wp.position_id AND title ILIKE $%d)",
 				len(args)+1,
 			))
-			args = append(args, params.Query)
+			args = append(args, "%"+params.Query+"%")
 		} else {
 			where = append(where, fmt.Sprintf("wp.%s::VARCHAR ILIKE $%d", params.Field, len(args)+1))
 			args = append(args, "%"+params.Query+"%")

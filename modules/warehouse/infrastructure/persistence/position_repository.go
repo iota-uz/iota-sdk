@@ -118,16 +118,16 @@ func (g *GormPositionRepository) GetPaginated(
 		where, args = append(where, fmt.Sprintf("wp.%s::VARCHAR ILIKE $%d", params.Field, len(args)+1)), append(args, "%"+params.Query+"%")
 	}
 
-	if len(params.Fields) > 0 {
+	if params.Query != "" {
 		queries := []string{}
 		for _, field := range params.Fields {
-			if field == "" {
+			if !allowedSearchField(positionSearchColumns, field) {
 				continue
 			}
-			queries, args = append(queries, fmt.Sprintf("%s::varchar ILIKE ?", field)), append(args, "%"+params.Query+"%")
+			queries, args = append(queries, fmt.Sprintf("wp.%s::VARCHAR ILIKE $%d", field, len(args)+1)), append(args, "%"+params.Query+"%")
 		}
 		if len(queries) > 0 {
-			where = append(where, strings.Join(queries, " OR "))
+			where = append(where, "("+strings.Join(queries, " OR ")+")")
 		}
 	}
 	return g.queryPositions(
