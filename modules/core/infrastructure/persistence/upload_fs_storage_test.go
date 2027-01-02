@@ -73,3 +73,23 @@ func TestFSStorage_RelativeRootFollowsTheWorkingDirectory(t *testing.T) {
 	require.ErrorIs(t, storage.Save(context.Background(), "../.env", []byte("x")), persistence.ErrPathOutsideUploadsRoot)
 	require.ErrorIs(t, storage.Save(context.Background(), "static/../../tmp/evil.html", []byte("x")), persistence.ErrPathOutsideUploadsRoot)
 }
+
+func TestFSStorage_Copy(t *testing.T) {
+	t.Chdir(t.TempDir())
+	storage, err := persistence.NewFSStorage(&uploadsconfig.Config{Path: "static"})
+	require.NoError(t, err)
+	source := filepath.Join("static", "a.txt")
+	require.NoError(t, storage.Save(t.Context(), source, []byte("content")))
+	absolute, err := filepath.Abs(source)
+	require.NoError(t, err)
+
+	for _, target := range []string{source, absolute, filepath.Join("static", "b.txt")} {
+		require.NoError(t, persistence.CopyUpload(t.Context(), storage, source, target))
+		for _, path := range []string{source, target} {
+			content, err := storage.Open(t.Context(), path)
+			require.NoError(t, err)
+			require.Equal(t, "content", string(content), path)
+		}
+	}
+	require.ErrorIs(t, persistence.CopyUpload(t.Context(), storage, source, "outside.txt"), persistence.ErrPathOutsideUploadsRoot)
+}

@@ -191,6 +191,9 @@ func (s *S3Storage) Copy(ctx context.Context, sourcePath, targetPath string) err
 		Key:        aws.String(targetKey),
 	})
 	if err != nil {
+		if isS3NotFound(err) {
+			err = fmt.Errorf("%w: %w", fs.ErrNotExist, err)
+		}
 		return serrors.Wrap(op, err)
 	}
 	return nil

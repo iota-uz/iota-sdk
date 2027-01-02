@@ -167,6 +167,19 @@ func (s *FSStorage) Rename(ctx context.Context, oldPath, newPath string) error {
 	return os.Rename(oldPath, newPath)
 }
 
+// Copy implements upload.CopyingStorage. Two spellings of one file are left
+// alone: writing the target would empty the source first.
+func (s *FSStorage) Copy(ctx context.Context, sourcePath, targetPath string) error {
+	source, err := os.Stat(sourcePath)
+	if err != nil {
+		return err
+	}
+	if target, err := os.Stat(targetPath); err == nil && os.SameFile(source, target) {
+		return nil
+	}
+	return streamUpload(ctx, s, sourcePath, s, targetPath)
+}
+
 func (s *FSStorage) OpenReader(ctx context.Context, fileName string) (io.ReadCloser, upload.ObjectInfo, error) {
 	file, err := os.Open(fileName)
 	if err != nil {

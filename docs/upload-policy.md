@@ -75,9 +75,9 @@ uploads root stay readable.
 
 Content that byte-matches an upload the tenant already has resolves to that
 upload, for `Create`, `CreateKeeping` and `CreateMany`. `CreatePrivate` does
-not deduplicate by content, only by its deterministic slug: two private
-uploads of the same bytes under different slugs are two records and two
-stored files. `CreateMany` checks every file, and every upload it would
+not deduplicate by content, only by its deterministic slug. The content hash is
+unique per tenant, so storing the same bytes under a second private slug fails
+with a unique violation when the first upload has a SHA-256. `CreateMany` checks every file, and every upload it would
 resolve to, before it stores the first one: it replays what `Create` does to
 the earlier files of the batch (new uploads, a slug moved to an upload of the
 same content, a holder overwritten) without storing anything, so each file is
@@ -87,12 +87,96 @@ display name, which the record keeps: other references show that name. An
 existing upload whose stored extension the profile refuses (for example an
 extensionless file for a raster-image field) is still refused.
 
+"The same content" means the same bytes, see [Content identity](#content-identity).
+
 Refused on public uploads: active markup, by extension and by content (HTML,
 XHTML, SVG, XML and every XML dialect, JavaScript).
 
 A file named as a raster image (`png jpg jpeg gif webp bmp tiff heic avif ico`)
 must contain a raster image. One raster type under another raster extension
 (PNG bytes in `photo.jpg`) is accepted.
+
+## Content identity
+
+`Upload.Hash()` of a new upload is the lower-case hex SHA-256 of its content
+(`upload.ContentHash`), and so is its default slug. A tenant has one upload per
+hash. The same value is the `hash` field of `POST /api/uploads` and of the
+GraphQL uploads, and what `upload.FindParams.Hash` is compared with: a client
+that stores or compares these hashes sees 64 characters for new uploads and 32
+for older ones.
+
+Uploads stored by releases that used MD5 keep their hash, slug and path, and
+stay readable; there is no migration. When their content is uploaded again,
+`Create`, `CreateKeeping`, `CreateMany` and `AdoptLocalFile` return the existing
+upload, as for a new one. `CreatePrivate` and `AdoptLocalFilePrivate` return the
+private upload under the same slug; without a slug they also look for the
+default slug of those releases, the MD5, in the same private namespace.
+
+The MD5 only finds the candidate: the stored file is read and compared with
+SHA-256. The record keeps its MD5, so its file is read again each time the same
+content is uploaded. If the bytes differ, the file is gone, or it is in an
+object store or a bucket the deployment is not configured for, the candidate is
+not used: the content gets an upload of its own, or `ErrUploadSlugConflict` when
+a call that does not replace slugs names the candidate's slug. Any other read
+error fails the call, which can be repeated.
+
+A store that answers "access denied" for a missing object, as S3 does without
+the permission to list the bucket, looks like such an error: grant the upload
+credentials `s3:ListBucket`.
+
+Calls that store a public file (`Create`, `CreateKeeping`, `CreateMany` and
+`AdoptLocalFile`) prefer a public upload when the tenant has the content both
+publicly and privately. They do not use a private upload with an MD5, unless the
+call names its slug: the content gets a public upload of its own. A private
+upload with a SHA-256 is returned as it is, because the hash is unique per
+tenant; if the call would have to give it the slug of another upload, it fails
+with `ErrUploadSlugConflict`. The address of a private upload is not served
+publicly, see [Stored files](#stored-files).
+
+For the same reason `CreatePrivate` and `AdoptLocalFilePrivate` cannot store a
+content again that the tenant has only as a public upload with a SHA-256. They
+fail with `ErrUploadSlugConflict` if the slug is the one the public upload has,
+which without a slug is its default slug; otherwise the insert fails with a
+unique violation. A public upload with an MD5 is an obstacle only if the call
+names its slug: otherwise the content gets a private upload of its own.
+
+When an upload takes the slug of another one whose file is gone, the other one
+still gives the slug up. If the file is in an object store or a bucket the
+deployment is not configured for, the other one gives the slug up too and keeps
+its path.
+
+When the file of an upload with an MD5 is gone and the same content arrives
+under its slug in a call that does not replace slugs, such as `CreatePrivate`,
+the bytes are written to the path of the upload, and the upload is returned. The
+same goes for the default slug of those releases in a private call without one.
+A file that is there but damaged is not repaired: its content differs, so the
+slug is a conflict.
+
+To look for a stored upload by content, call
+`UploadService.GetByContent(ctx, reader)`. It finds uploads of both kinds with
+the same comparison and returns `persistence.ErrUploadNotFound` otherwise.
+
+Code that computes an MD5 itself has to change:
+
+```go
+// before: finds nothing for uploads stored from this release on
+sum := md5.Sum(content)
+existing, err := uploads.GetByHash(ctx, hex.EncodeToString(sum[:]))
+
+// after
+existing, err := uploads.GetByContent(ctx, bytes.NewReader(content))
+```
+
+The same goes for code that compares `Upload.Hash()` with its own MD5, or
+expects a hash or a default slug of 32 characters: use `upload.ContentHash`, and
+allow 64. `UploadService.GetByHash` is deprecated; for a hash read from an
+upload use `GetPaginated` with `FindParams.Hash`.
+
+Releases that use MD5 do not recognize a SHA-256 hash. While both run during a
+rolling deployment, and after a rollback, the older one answers
+`ErrUploadSlugConflict` for a private file under a fixed slug that the newer one
+stored, and a content uploaded publicly to both can get two uploads. Keep the
+overlap short.
 
 ## Stored files
 
@@ -121,9 +205,9 @@ Replacing the content of an upload keeps its path, unless the extension or the
 directory changes or another upload has the same path. When an upload takes the
 slug of another one, both files stay in the directories they are in.
 
-A tenant has one upload per content. When it has the content only as a private
-upload, a call that stores a public file returns that upload: it stays private,
-and its address is not served publicly. Check the result with
+A tenant has one upload per content hash, so a call that stores a public file can
+return a private upload of the same content ([Content identity](#content-identity)):
+it stays private, and its address is not served publicly. Check the result with
 `UploadService.DownloadableByRoute(upload.Path())` before publishing its
 address. Such a call never gives the slug of another upload to a private one: it
 fails with `ErrUploadSlugConflict`, and nothing changes.
