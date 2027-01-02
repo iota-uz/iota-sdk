@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"upload.CheckSVG refuses an element that repeats an attribute (same name and namespace, including two prefixes bound to one namespace) as svg_malformed; an unsafe copy is still refused as svg_unsafe."}
