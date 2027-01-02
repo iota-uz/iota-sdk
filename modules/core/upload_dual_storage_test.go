@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -550,6 +551,26 @@ func (r *swapRepo) GetByHash(_ context.Context, hash string) (upload.Upload, err
 	return nil, persistence.ErrUploadNotFound
 }
 
+// PathInUse looks at the other rows, as the SQL repository does.
+func (r *swapRepo) PathInUse(_ context.Context, paths []string, except ...uint) (bool, error) {
+	for _, entity := range r.bySlug {
+		if slices.Contains(paths, entity.Path()) && !slices.Contains(except, entity.ID()) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *swapRepo) Create(ctx context.Context, entity upload.Upload) (upload.Upload, error) {
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	created := upload.NewWithID(uint(len(r.bySlug)+1), tenantID, entity.Hash(), entity.Path(), entity.Name(), entity.Slug(), entity.Size().Bytes(), entity.Mimetype(), entity.Type(), time.Now(), time.Now())
+	r.bySlug[created.Slug()], r.byHash[created.Hash()] = created, created
+	return created, nil
+}
+
 func (r *swapRepo) Update(_ context.Context, entity upload.Upload) error {
 	r.updates++
 	r.lastWritten = entity
@@ -559,13 +580,16 @@ func (r *swapRepo) Update(_ context.Context, entity upload.Upload) error {
 	return nil
 }
 
-// failingRename fails the Nth Rename and passes everything else through.
-type failingRename struct {
+// withoutPathCheck is a repository without upload.PathUsageRepository.
+type withoutPathCheck struct{ upload.Repository }
+
+// failingMove fails the Nth Rename or Copy and passes everything else through.
+type failingMove struct {
 	*persistence.RoutedStorage
 	failAt, calls int
 }
 
-func (s *failingRename) Rename(ctx context.Context, oldPath, newPath string) error {
+func (s *failingMove) Rename(ctx context.Context, oldPath, newPath string) error {
 	s.calls++
 	if s.calls == s.failAt {
 		return errors.New("rename failed")
@@ -573,48 +597,71 @@ func (s *failingRename) Rename(ctx context.Context, oldPath, newPath string) err
 	return s.RoutedStorage.Rename(ctx, oldPath, newPath)
 }
 
+func (s *failingMove) Copy(ctx context.Context, sourcePath, targetPath string) error {
+	s.calls++
+	if s.calls == s.failAt {
+		return errors.New("copy failed")
+	}
+	return s.RoutedStorage.Copy(ctx, sourcePath, targetPath)
+}
+
 func TestUploadService_FailedSlugMoveKeepsObjectsWhereRowsPoint(t *testing.T) {
 	holderBytes := []byte("%PDF-1.7\nslug holder")
 	movedBytes := []byte("%PDF-1.7\nexisting content")
 	tests := []struct {
 		name          string
-		failRename    int
+		holderFile    string // the name of the holder's file, if not the one a new file gets
+		noPathCheck   bool   // the files are copied
+		failMove      int
 		failUpdate    int
 		wantRowWrites int
 	}{
-		{name: "second rename fails", failRename: 2, wantRowWrites: 0},
+		{name: "second rename fails", failMove: 2, wantRowWrites: 0},
 		{name: "first row update fails", failUpdate: 1, wantRowWrites: 1},
 		{name: "second row update fails", failUpdate: 2, wantRowWrites: 3},
+		{name: "second row update fails, other file name", holderFile: "report.pdf", failUpdate: 2, wantRowWrites: 3},
+		{name: "second copy fails", noPathCheck: true, failMove: 2, wantRowWrites: 0},
+		{name: "first row update fails after copies", noPathCheck: true, failUpdate: 1, wantRowWrites: 1},
+		{name: "second row update fails after copies", noPathCheck: true, failUpdate: 2, wantRowWrites: 3},
+		{name: "second row update fails after copies, other file name", holderFile: "report.pdf", noPathCheck: true, failUpdate: 2, wantRowWrites: 3},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newDualStorageFixture(t, true)
-			holderKey := f.root + "/report.pdf"
+			keyOf := func(slug string) string { return f.root + "/" + upload.StoredFileName(testTenantID, slug, ".pdf") }
+			holderKey := keyOf("report")
+			if tt.holderFile != "" {
+				holderKey = f.root + "/" + tt.holderFile
+			}
 			f.s3.put(holderKey, holderBytes, "application/pdf")
-			holderEntity := newUploadEntity(t, 1, upload.S3Path(testBucket, holderKey), holderBytes)
-			holderEntity.SetSlug("report")
-			require.Equal(t, upload.S3Path(testBucket, holderKey), holderEntity.Path())
+			content := newUploadEntity(t, 1, "unused.pdf", holderBytes)
+			holderEntity := upload.NewWithID(1, testTenantID, content.Hash(), upload.S3Path(testBucket, holderKey), "report.pdf", "report", len(holderBytes), content.Mimetype(), content.Type(), time.Now(), time.Now())
 
 			moved := newUploadEntity(t, 2, upload.S3Path(testBucket, f.root+"/x.pdf"), movedBytes)
 			moved.SetSlug(moved.Hash())
-			movedKey := f.root + "/" + moved.Hash() + ".pdf"
+			movedKey := keyOf(moved.Hash())
 			f.s3.put(movedKey, movedBytes, "application/pdf")
 
-			repo := &swapRepo{
+			rows := &swapRepo{
 				bySlug:     map[string]upload.Upload{"report": holderEntity, moved.Hash(): moved},
 				byHash:     map[string]upload.Upload{holderEntity.Hash(): holderEntity, moved.Hash(): moved},
 				failUpdate: tt.failUpdate,
 			}
-			storage := &failingRename{RoutedStorage: f.storage, failAt: tt.failRename}
+			var repo upload.Repository = rows
+			if tt.noPathCheck {
+				repo = withoutPathCheck{rows}
+			}
+			storage := &failingMove{RoutedStorage: f.storage, failAt: tt.failMove}
 			service := services.NewConfiguredUploadService(repo, storage, eventbus.NewEventPublisher(logrus.New()), f.cfg)
 
 			_, err := service.Create(t.Context(), &upload.CreateDTO{File: bytes.NewReader(movedBytes), Name: "report.pdf", Slug: "report", Size: len(movedBytes)})
 			require.Error(t, err)
 
-			require.Equal(t, tt.wantRowWrites, repo.updates)
-			if tt.wantRowWrites > 0 {
-				require.Same(t, holderEntity, repo.lastWritten)
+			require.Equal(t, tt.wantRowWrites, rows.updates)
+			if tt.wantRowWrites > 1 {
+				require.Same(t, holderEntity, rows.lastWritten, "the row of the holder is written back")
 			}
+			require.Equal(t, upload.S3Path(testBucket, holderKey), holderEntity.Path())
 			require.Equal(t, "report", holderEntity.Slug())
 			require.Equal(t, moved.Hash(), moved.Slug())
 			got, ok := f.s3.object(holderKey)
@@ -623,8 +670,9 @@ func TestUploadService_FailedSlugMoveKeepsObjectsWhereRowsPoint(t *testing.T) {
 			got, ok = f.s3.object(movedKey)
 			require.True(t, ok)
 			require.Equal(t, movedBytes, got)
-			_, ok = f.s3.object(f.root + "/" + holderEntity.Hash() + ".pdf")
+			_, ok = f.s3.object(keyOf(holderEntity.Hash()))
 			require.False(t, ok, "parked copy must be undone")
+			require.Len(t, f.s3.objects, 2)
 		})
 	}
 }
@@ -651,7 +699,7 @@ func TestUploadService_SlugMoveNeverOverwritesAnotherObject(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newDualStorageFixture(t, true)
-			keyOf := func(slug string) string { return f.root + "/" + slug + ".pdf" }
+			keyOf := func(slug string) string { return f.root + "/" + upload.StoredFileName(testTenantID, slug, ".pdf") }
 			add := func(id uint, slug string, content []byte) upload.Upload {
 				entity := newUploadEntity(t, id, upload.S3Path(testBucket, keyOf("x")), content)
 				entity.SetSlug(slug)
@@ -686,5 +734,28 @@ func TestUploadService_SlugMoveNeverOverwritesAnotherObject(t *testing.T) {
 				require.Equal(t, thirdBytes, got)
 			}
 		})
+	}
+}
+
+func TestUploadService_TenantsNeverShareAnS3Object(t *testing.T) {
+	f := newDualStorageFixture(t, true)
+	stored := map[string][]byte{}
+	for _, tenantID := range []uuid.UUID{testTenantID, uuid.New()} {
+		repo := &swapRepo{bySlug: map[string]upload.Upload{}, byHash: map[string]upload.Upload{}}
+		service := services.NewConfiguredUploadService(repo, f.storage, eventbus.NewEventPublisher(logrus.New()), f.cfg)
+		content := []byte("%PDF-1.7\nreport of " + tenantID.String())
+		ctx := composables.WithTenantID(t.Context(), tenantID)
+
+		created, err := service.Create(ctx, &upload.CreateDTO{File: bytes.NewReader(content), Name: "report.pdf", Slug: "report", Size: len(content)})
+		require.NoError(t, err)
+		_, key, err := upload.ParseS3Path(created.Path())
+		require.NoError(t, err)
+		stored[key] = content
+	}
+	require.Len(t, stored, 2)
+	for key, want := range stored {
+		got, ok := f.s3.object(key)
+		require.True(t, ok, key)
+		require.Equal(t, want, got)
 	}
 }

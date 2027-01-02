@@ -48,7 +48,8 @@ Refused under every profile:
 - names with control characters.
 
 The stored file's name is checked as well as the display name: it is
-`<slug><extension of the name>`, and with no slug the slug is the content hash.
+`<tenant id>-<slug><extension of the name>` ([Stored files](#stored-files)),
+and with no slug the slug is the content hash.
 
 A caller-chosen slug (`CreateDTO.Slug`) must be ASCII letters, digits, `-` and
 `_`, at most 128 bytes (`upload.ValidateSlug`); anything else (a dot, a
@@ -92,6 +93,64 @@ XHTML, SVG, XML and every XML dialect, JavaScript).
 A file named as a raster image (`png jpg jpeg gif webp bmp tiff heic avif ico`)
 must contain a raster image. One raster type under another raster extension
 (PNG bytes in `photo.jpg`) is accepted.
+
+## Stored files
+
+An upload of one tenant never replaces, moves or removes the stored file of an
+upload of another tenant. This holds for every `Create*` and `AdoptLocalFile*`
+call, resumable uploads included, on the filesystem and on S3, for public and
+private files:
+
+- A new file is stored as `<tenant id>-<slug><extension>` in the uploads
+  directory of the call (`upload.StoredFileName`), so two tenants never get the
+  same path. An extension of more than 64 bytes is left out of the stored name.
+  The address of a new public file therefore contains the UUID of the tenant.
+- Before the service writes, renames or removes a stored file it asks the
+  repository whether another upload, of any tenant, has that path. It does not
+  write there: the call fails with `services.ErrUploadPathInUse`, or the content
+  goes to the tenant's own path. A file that several uploads are stored at is
+  copied instead of renamed.
+- The check compares paths as text, in their relative and absolute forms. It
+  does not resolve symbolic links, so do not reach one uploads directory under
+  two names.
+- `UploadService.Delete` deletes the record and leaves the file.
+
+The guarantee holds once every running instance has this release. Files stored by
+earlier releases keep their path and URL, and no file is moved.
+Replacing the content of an upload keeps its path, unless the extension or the
+directory changes or another upload has the same path. When an upload takes the
+slug of another one, both files stay in the directories they are in.
+
+A tenant has one upload per content. When it has the content only as a private
+upload, a call that stores a public file returns that upload: it stays private,
+and its address is not served publicly. Check the result with
+`UploadService.DownloadableByRoute(upload.Path())` before publishing its
+address. Such a call never gives the slug of another upload to a private one: it
+fails with `ErrUploadSlugConflict`, and nothing changes.
+
+Private files have to be stored below `uploadsconfig.Config.PrivatePath()`, and
+the uploads root has to be written the same way, relative or absolute, as in the
+stored paths. A file kept elsewhere is not recognized as private.
+
+Take the path of a file from `Upload.Path()` and its address from
+`Upload.URL()`; do not build them from the slug.
+
+`upload.PathUsageRepository` is the optional interface behind the path check,
+and the repository of the SDK implements it. A custom `upload.Repository` should
+implement it too: without it the tenant in the file name still separates new
+files, but the service cannot tell whether another upload has a path. It then
+writes replaced content to the tenant's own path and copies instead of renaming,
+which leaves the old file behind.
+
+A custom `upload.Storage` over an object store should implement
+`upload.CopyingStorage`, which copies an object on the server. Without it the
+service reads the source and writes the target.
+
+The check reads `uploads` by `path`. Migration
+`changes-1798888000-uploads-path-index.sql` adds the index `uploads_path_idx`
+for it, without blocking writes. An application that keeps its own copies of the
+SDK migrations has to add this one; without the index the check works, but
+reads the whole table on every upload.
 
 ## Profiles
 

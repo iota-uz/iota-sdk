@@ -39,8 +39,12 @@ const (
 
 	deleteUploadQuery = `DELETE FROM uploads WHERE id = $1 AND tenant_id = $2`
 
+	pathInUseQuery = `SELECT EXISTS(SELECT 1 FROM uploads WHERE path = ANY($1) AND NOT (id = ANY($2)))`
+
 	existsUploadQuery = `SELECT EXISTS(SELECT 1 FROM uploads WHERE id = $1 AND tenant_id = $2)`
 )
+
+var _ upload.PathUsageRepository = (*GormUploadRepository)(nil)
 
 type GormUploadRepository struct {
 	fieldMap map[upload.Field]string
@@ -247,6 +251,24 @@ func (g *GormUploadRepository) Exists(ctx context.Context, id uint) (bool, error
 		return false, err
 	}
 	return exists, nil
+}
+
+// PathInUse implements upload.PathUsageRepository. It deliberately looks at the
+// uploads of every tenant and tells nothing but whether there is one.
+func (g *GormUploadRepository) PathInUse(ctx context.Context, paths []string, except ...uint) (bool, error) {
+	pool, err := composables.UseTx(ctx)
+	if err != nil {
+		return false, err
+	}
+	excepted := make([]int64, 0, len(except))
+	for _, id := range except {
+		excepted = append(excepted, int64(id))
+	}
+	var inUse bool
+	if err := pool.QueryRow(ctx, pathInUseQuery, paths, excepted).Scan(&inUse); err != nil {
+		return false, err
+	}
+	return inUse, nil
 }
 
 func (g *GormUploadRepository) Create(ctx context.Context, data upload.Upload) (upload.Upload, error) {

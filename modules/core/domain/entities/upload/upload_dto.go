@@ -10,6 +10,7 @@ import (
 	"context"
 
 	"github.com/gabriel-vasile/mimetype"
+	"github.com/google/uuid"
 	"github.com/iota-uz/go-i18n/v2/i18n"
 
 	"github.com/go-playground/validator/v10"
@@ -77,6 +78,9 @@ type CreateDTO struct {
 	// StorageLocation is set by the service from the primary storage backend
 	// ("" for the filesystem, "s3://<bucket>" for S3).
 	StorageLocation string
+	// TenantID is set by the service from the context and names the stored
+	// file (StoredFileName).
+	TenantID uuid.UUID `json:"-" form:"-" validate:"-"`
 }
 
 func (d *CreateDTO) Ok(ctx context.Context) (map[string]string, bool) {
@@ -125,7 +129,7 @@ func (d *CreateDTO) ToEntity() (Upload, []byte, error) {
 	}
 	u := New(
 		hash,
-		LocatePath(d.StorageLocation, filepath.Join(uploadsPath, d.Slug+ext)),
+		LocatePath(d.StorageLocation, filepath.Join(uploadsPath, StoredFileName(d.TenantID, d.Slug, ext))),
 		d.Name,
 		d.Slug,
 		d.Size,
@@ -133,6 +137,7 @@ func (d *CreateDTO) ToEntity() (Upload, []byte, error) {
 		WithUploadsPath(uploadsPath),
 		WithDomain(domain),
 		WithScheme(scheme),
+		WithTenantID(d.TenantID),
 	)
 	if d.GeoPoint != nil {
 		u.SetGeoPoint(geopoint.New(d.GeoPoint.Lat, d.GeoPoint.Lng))
