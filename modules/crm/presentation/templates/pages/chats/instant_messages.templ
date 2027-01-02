@@ -3,6 +3,7 @@ package chatsui
 import (
 	icons "github.com/iota-uz/icons/phosphor"
 	"github.com/iota-uz/iota-sdk/components/base/button"
+	"github.com/iota-uz/iota-sdk/modules/crm/permissions"
 	"github.com/iota-uz/iota-sdk/modules/crm/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
@@ -77,11 +78,13 @@ templ InstantMessagesDialog(props InstantMessagesDialogProps) {
 						<p class="text-base-600">
 							{ pageCtx.T("MessageTemplates.Dialog.Empty") }
 						</p>
-						@button.Primary(button.Props{
-							Size: button.SizeSM,
-							Href: "/crm/instant-messages/new",
-						}) {
-							{ pageCtx.T("MessageTemplates.Dialog.NewTemplate") }
+						if composables.CanUser(ctx, permissions.MessageTemplateCreate) == nil {
+							@button.Primary(button.Props{
+								Size: button.SizeSM,
+								Href: "/crm/instant-messages/new",
+							}) {
+								{ pageCtx.T("MessageTemplates.Dialog.NewTemplate") }
+							}
 						}
 					}
 				</article>

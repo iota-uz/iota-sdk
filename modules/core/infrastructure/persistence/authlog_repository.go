@@ -129,12 +129,10 @@ func (g *GormAuthLogRepository) Create(ctx context.Context, data authlog.AuthLog
 		return err
 	}
 
-	if err := tx.QueryRow(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO authentication_logs (user_id, ip, user_agent, tenant_id) VALUES ($1, $2, $3, $4)
-	`, data.UserID(), data.IP(), data.UserAgent(), tenantID.String()).Scan(); err != nil {
-		return err
-	}
-	return nil
+	`, data.UserID(), data.IP(), data.UserAgent(), tenantID.String())
+	return err
 }
 
 func (g *GormAuthLogRepository) Update(ctx context.Context, data authlog.AuthLog) error {

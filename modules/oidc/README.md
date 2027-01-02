@@ -27,6 +27,7 @@ This creates the following tables:
 - `oidc_clients` - OAuth2/OIDC client applications
 - `oidc_auth_requests` - Authorization requests (temporary storage)
 - `oidc_refresh_tokens` - Refresh tokens
+- `oidc_access_tokens` - Issued access tokens and their revocation
 - `oidc_signing_keys` - RSA signing keys (encrypted)
 
 ### 2. Configure Environment
@@ -228,7 +229,8 @@ See [API Reference](https://iota-sdk.dev/oidc/api) for detailed endpoint documen
 
 ### Token Security
 
-- Access tokens are short-lived (default: 1 hour)
+- Access tokens are short-lived (default: 1 hour) and can be revoked earlier,
+  see [Access Token Revocation](https://iota-sdk.dev/oidc/configuration#access-token-revocation)
 - Refresh tokens are long-lived (default: 30 days)
 - Authorization codes expire quickly (default: 5 minutes)
 - All tokens are JWTs signed with RS256

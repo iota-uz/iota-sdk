@@ -72,15 +72,26 @@ func (s *UserService) SessionUser(ctx context.Context) (user.User, error) {
 	return s.repo.GetByID(ctx, sess.UserID())
 }
 
+func canReadIdentity(ctx context.Context) error {
+	err := composables.CanUser(ctx, permissions.UserRead)
+	if errors.Is(err, composables.ErrNoUserFound) {
+		return nil
+	}
+	return err
+}
+
+// GetByID needs User.Read when ctx carries a user. Without one it stays allowed:
+// this is how a verified session or token is resolved to the user it belongs to.
 func (s *UserService) GetByID(ctx context.Context, id uint) (user.User, error) {
-	if err := composables.CanUser(ctx, permissions.UserRead); err != nil {
+	if err := canReadIdentity(ctx); err != nil {
 		return nil, err
 	}
 	return s.repo.GetByID(ctx, id)
 }
 
+// GetByIDs follows the rule of GetByID.
 func (s *UserService) GetByIDs(ctx context.Context, ids []uint) ([]user.User, error) {
-	if err := composables.CanUser(ctx, permissions.UserRead); err != nil {
+	if err := canReadIdentity(ctx); err != nil {
 		return nil, err
 	}
 	return s.repo.GetByIDs(ctx, ids)
@@ -337,10 +348,12 @@ func (s *UserService) ChangePassword(ctx context.Context, currentPassword, newPa
 
 	updatedEvent := user.NewUpdatedEvent(composables.WithoutTx(ctx), updated)
 	updatedEvent.Result = updated
-	if err := composables.AfterCommit(ctx, func() { s.publisher.Publish(updatedEvent) }); err != nil {
-		return err
-	}
-	return nil
+	return composables.AfterCommit(ctx, func() {
+		s.publisher.Publish(updatedEvent)
+		for _, e := range updated.Events() {
+			s.publisher.Publish(e)
+		}
+	})
 }
 
 // performUpdate executes the common update logic for both Update and UpdateSelf

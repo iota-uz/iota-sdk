@@ -64,13 +64,6 @@ func wrapResponseWriter(w http.ResponseWriter) *responseCaptureWriter {
 	}
 }
 
-func getRealIP(r *http.Request, cfg *headers.Config) string {
-	if len(r.Header.Get(cfg.RealIP)) > 0 {
-		return r.Header.Get(cfg.RealIP)
-	}
-	return r.RemoteAddr
-}
-
 func getRequestID(r *http.Request, cfg *headers.Config) string {
 	if len(r.Header.Get(cfg.RequestID)) > 0 {
 		return r.Header.Get(cfg.RequestID)
@@ -179,12 +172,16 @@ func shouldLogBody(contentType string) bool {
 }
 
 func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) mux.MiddlewareFunc {
+	resolver := clientIPResolver(cfg)
+	warnings := &forwardedWarnings{logger: logger, cfg: cfg, resolver: resolver}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
 				r, redactKeys := requestWithRedactionKeys(r, opts.RedactKeys)
 				start := time.Now()
 				requestID := getRequestID(r, cfg)
+				clientIP := resolver.Resolve(r)
+				warnings.check(r, clientIP)
 
 				fieldsLogger := logger.WithFields(logrus.Fields{
 					"request-id": requestID,
@@ -195,7 +192,7 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 				fieldsLogger.WithFields(logrus.Fields{
 					"timestamp":       start.UnixNano(),
 					"host":            r.Host,
-					"ip":              getRealIP(r, cfg),
+					"ip":              clientIP,
 					"user-agent":      r.UserAgent(),
 					"request-headers": formatHeaders(r.Header, opts.RedactHeaders...),
 				}).Info("request started")
@@ -253,13 +250,14 @@ func WithLogger(logger *logrus.Logger, opts LoggerOptions, cfg *headers.Config) 
 						attribute.String("http.user_agent", r.UserAgent()),
 						attribute.String("http.request_id", requestID),
 						attribute.String("net.host.name", r.Host),
-						attribute.String("net.peer.ip", getRealIP(r, cfg)),
+						attribute.String("net.peer.ip", clientIP),
 					),
 				)
 				defer span.End()
 
 				ctx = context.WithValue(ctx, constants.LoggerKey, fieldsLogger)
 				ctx = context.WithValue(ctx, constants.RequestStart, start)
+				ctx = context.WithValue(ctx, clientIPKey{}, clientIP)
 
 				propagator.Inject(ctx, propagation.HeaderCarrier(w.Header()))
 

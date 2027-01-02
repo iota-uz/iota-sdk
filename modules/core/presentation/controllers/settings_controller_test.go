@@ -546,7 +546,7 @@ func TestSettingsLogoController_GetLogo_WithNonExistentUploads(t *testing.T) {
 	require.NoError(t, err)
 
 	// Now delete the upload to simulate missing file
-	_, err = uploadService.Delete(suite.Environment().Ctx, tempUpload.ID())
+	_, err = uploadService.Delete(composables.WithTenantID(suite.Environment().Ctx, testTenant.ID()), tempUpload.ID())
 	require.NoError(t, err)
 
 	// Simulate user context for the request

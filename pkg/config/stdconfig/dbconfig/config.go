@@ -6,6 +6,7 @@ package dbconfig
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,11 +27,16 @@ type PoolTuning struct {
 // Config holds all database connection and pool-tuning settings.
 // Env prefix: "db" (e.g. DB_HOST → db.host, DB_POOL_MAX_CONNS → db.pool.maxconns).
 type Config struct {
-	Name          string     `koanf:"name"          default:"iota_erp"`
-	Host          string     `koanf:"host"          default:"localhost"`
-	Port          string     `koanf:"port"          default:"5432"`
-	User          string     `koanf:"user"          default:"postgres"`
-	Password      string     `koanf:"password"      default:"postgres"  secret:"true"`
+	Name     string `koanf:"name"          default:"iota_erp"`
+	Host     string `koanf:"host"          default:"localhost"`
+	Port     string `koanf:"port"          default:"5432"`
+	User     string `koanf:"user"          default:"postgres"`
+	Password string `koanf:"password"      default:"postgres"  secret:"true"`
+	// SSLMode is the libpq sslmode: disable, allow, prefer, require, verify-ca or verify-full.
+	// Only verify-full proves the identity of the server.
+	SSLMode string `koanf:"sslmode" default:"disable"`
+	// SSLRootCert is the path of the CA certificate for verify-ca and verify-full.
+	SSLRootCert   string     `koanf:"sslrootcert"`
 	MigrationsDir string     `koanf:"migrationsdir" default:"migrations"`
 	Pool          PoolTuning `koanf:"pool"`
 }
@@ -38,12 +44,29 @@ type Config struct {
 // ConfigPrefix returns the koanf prefix for dbconfig ("db").
 func (Config) ConfigPrefix() string { return "db" }
 
-// ConnectionString returns a libpq-style connection string.
+// ConnectionString returns a libpq-style connection string. An empty SSLMode is "disable".
 func (c *Config) ConnectionString() string {
-	return fmt.Sprintf(
-		"host=%s port=%s user=%s dbname=%s password=%s sslmode=disable",
-		c.Host, c.Port, c.User, c.Name, c.Password,
+	mode := c.SSLMode
+	if mode == "" {
+		mode = "disable"
+	}
+	conn := fmt.Sprintf(
+		"host=%s port=%s user=%s dbname=%s password=%s sslmode=%s",
+		quote(c.Host), quote(c.Port), quote(c.User), quote(c.Name), quote(c.Password), quote(mode),
 	)
+	if c.SSLRootCert != "" {
+		conn += " sslrootcert=" + quote(c.SSLRootCert)
+	}
+	return conn
+}
+
+// quote leaves plain values as they are. An unquoted empty value or one with a
+// space would swallow the settings that follow it.
+func quote(value string) string {
+	if value != "" && !strings.ContainsAny(value, " \t\r\n\v\f'\\") {
+		return value
+	}
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
 }
 
 // PoolConfig returns a fully configured *pgxpool.Config derived from the

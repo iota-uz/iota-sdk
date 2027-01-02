@@ -4,6 +4,7 @@ package controllers
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -108,6 +109,8 @@ func (c *OIDCController) Register(r *mux.Router) {
 		providerConfig,
 		c.storage,
 		op.StaticIssuer(c.oidcCfg.IssuerURL),
+		op.WithAccessTokenKeySet(c.storage.AccessTokenKeySet()),
+		op.WithCrypto(codeCrypto{op.NewAESCrypto(cryptoKey)}),
 		// op.WithAllowInsecure() can be added for development without HTTPS
 	)
 	if err != nil {
@@ -159,6 +162,16 @@ func (c *OIDCController) Register(r *mux.Router) {
 
 	// Register catch-all OIDC provider routes last, wrapped to extract RFC 8707 resource indicators.
 	r.PathPrefix("/oidc/").Handler(c.withResourceIndicators(http.StripPrefix("/oidc", provider)))
+}
+
+// codeCrypto encrypts authorization codes only. The library decrypts a token
+// to recognize an opaque access token, without authentication: a refresh token
+// may decrypt to something that looks like one. Every access token is a JWT,
+// so nothing is decrypted.
+type codeCrypto struct{ op.Crypto }
+
+func (codeCrypto) Decrypt(string) (string, error) {
+	return "", errors.New("opaque access tokens are not issued")
 }
 
 func (c *OIDCController) handleDiscovery(w http.ResponseWriter, r *http.Request) {

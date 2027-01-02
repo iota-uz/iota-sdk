@@ -26,8 +26,10 @@ sessions, err := services.NewRestrictedBrowserSessions(browserSessions,
 
 Pass `server.WithRestrictedBrowserSessions(sessions)` to `server.New`. The SDK
 installs the guard outside the router and supplies database access. When enabled,
-the server rate limit runs before the guard and keys requests by the TCP peer
-IP. Requests from a reverse proxy share its peer IP. On a custom
+the server rate limit runs before the guard and keys requests by the
+[client IP](client-ip.md). It also runs before the application's own middleware:
+if that middleware strips or rewrites the client-IP header, set
+`HTTP_TRUSTED_PROXIES` or clean the header outside the server handler. On a custom
 server, wrap the entire handler in `sessions.Middleware(handler)` and provide
 database access in an outer context middleware. The guard must run before route
 matching, authentication, dispatch to public or private handlers, and any

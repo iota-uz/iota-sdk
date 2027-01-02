@@ -798,6 +798,7 @@ func (g *PgUserRepository) Delete(ctx context.Context, id uint) error {
 }
 
 func (g *PgUserRepository) queryUsers(ctx context.Context, query string, args ...interface{}) ([]user.User, error) {
+	const op serrors.Op = "PgUserRepository.queryUsers"
 	tx, err := composables.UseTx(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get transaction")
@@ -875,7 +876,12 @@ func (g *PgUserRepository) queryUsers(ctx context.Context, query string, args ..
 
 		var avatar upload.Upload
 		if u.AvatarID.Valid {
-			avatar, err = g.uploadRepo.GetByID(ctx, uint(u.AvatarID.Int32))
+			tenantID, parseErr := uuid.Parse(u.TenantID)
+			if parseErr != nil {
+				return nil, serrors.Wrap(op, fmt.Errorf("failed to parse tenant of user ID: %d: %w", u.ID, parseErr))
+			}
+			// Sign-in and session lookups run before the context has a tenant.
+			avatar, err = g.uploadRepo.GetByID(composables.WithTenantID(ctx, tenantID), uint(u.AvatarID.Int32))
 			if err != nil && !errors.Is(err, ErrUploadNotFound) {
 				return nil, errors.Wrap(err, fmt.Sprintf("failed to get avatar for user ID: %d", u.ID))
 			}

@@ -1066,6 +1066,14 @@
         "Label": "管理客户",
         "_Description": "完整的客户管理功能"
       },
+      "MessageTemplateView": {
+        "Label": "查看消息模板",
+        "_Description": "仅查看消息模板"
+      },
+      "MessageTemplateManage": {
+        "Label": "管理消息模板",
+        "_Description": "完整的消息模板管理功能"
+      },
       "PayoutView": {
         "Label": "查看支付",
         "_Description": "查看支付信息"

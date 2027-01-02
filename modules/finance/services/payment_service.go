@@ -227,19 +227,9 @@ func (s *PaymentService) AttachFileToPayment(ctx context.Context, paymentID uuid
 		return fmt.Errorf("failed to find payment: %w", err)
 	}
 
-	// Validate upload exists and belongs to same tenant
-	upload, err := s.uploadRepo.GetByID(ctx, uploadID)
-	if err != nil {
+	// The repository finds only uploads of the tenant in the context.
+	if _, err := s.uploadRepo.GetByID(ctx, uploadID); err != nil {
 		return fmt.Errorf("failed to find upload: %w", err)
-	}
-
-	// Check tenant isolation
-	tenantID, err := composables.UseTenantID(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to get tenant ID: %w", err)
-	}
-	if upload.TenantID() != tenantID {
-		return serrors.NewPermissionDenied("upload does not belong to this tenant").WithReason("TENANT_MISMATCH").WithPublic(serrors.Message{ID: "upload.tenant_mismatch"})
 	}
 
 	return composables.InTx(ctx, func(txCtx context.Context) error {

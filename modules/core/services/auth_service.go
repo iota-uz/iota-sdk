@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -168,14 +169,37 @@ func (s *AuthService) CookieGoogleAuthenticate(ctx context.Context, code string)
 	return cookie, nil
 }
 
+// Authorize accepts an unexpired session without an audience, whatever its
+// status. A session issued for an audience belongs to another application
+// surface and gets ErrAudienceMismatch, except for local agent sign-in and for
+// the restricted browser session the request was admitted with.
 func (s *AuthService) Authorize(ctx context.Context, token string) (session.Session, error) {
-	sess, err := s.authorize(ctx, token)
-	if err == nil {
-		s.recordSessionActivity(ctx, sess)
-	}
-	return sess, err
+	return s.AuthorizeAudiences(ctx, token)
 }
 
+// AuthorizeAudiences accepts the sessions of Authorize and those issued for one
+// of audiences. Use AuthorizeWithAudience to accept one audience only.
+func (s *AuthService) AuthorizeAudiences(ctx context.Context, token string, audiences ...session.SessionAudience) (session.Session, error) {
+	sess, err := s.authorize(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if !s.acceptsAudience(ctx, sess, audiences) {
+		return nil, ErrAudienceMismatch
+	}
+	s.recordSessionActivity(ctx, sess)
+	return sess, nil
+}
+
+func (s *AuthService) acceptsAudience(ctx context.Context, sess session.Session, audiences []session.SessionAudience) bool {
+	if sess.Audience() == "" || slices.Contains(audiences, sess.Audience()) || agentsession.Is(sess, s.appCfg.Environment) {
+		return true
+	}
+	_, guarded := restrictedBrowserSession(ctx)
+	return guarded
+}
+
+// authorize checks everything except the audience an endpoint accepts.
 func (s *AuthService) authorize(ctx context.Context, token string) (session.Session, error) {
 	restricted, guarded := restrictedBrowserSession(ctx)
 	if guarded {
@@ -203,15 +227,8 @@ func (s *AuthService) authorize(ctx context.Context, token string) (session.Sess
 		return nil, ErrAudienceMismatch
 	}
 
-	// Validate IP binding if configured
-	if s.ipBindingMode != IPBindingDisabled {
-		if err := s.validateIPBinding(ctx, sess); err != nil {
-			if s.ipBindingMode == IPBindingStrict {
-				return nil, err
-			}
-			// Log warning but allow access in warn mode
-			s.logger.Warnf("IP binding validation warning for session: %v", err)
-		}
+	if err := s.ValidateSessionAddress(ctx, sess); err != nil {
+		return nil, err
 	}
 
 	return sess, nil
@@ -241,32 +258,6 @@ func (s *AuthService) recordSessionActivity(ctx context.Context, sess session.Se
 	if err := s.sessionService.RecordActivity(ctx, sess, time.Now()); err != nil {
 		s.logger.WithError(err).Warn("failed to record session activity")
 	}
-}
-
-// validateIPBinding checks if the request IP matches the session IP
-func (s *AuthService) validateIPBinding(ctx context.Context, sess session.Session) error {
-	currentIP, ok := composables.UseIP(ctx)
-	if !ok {
-		// Handle case when current IP cannot be retrieved
-		switch s.ipBindingMode {
-		case IPBindingStrict:
-			// In strict mode, fail if we can't get the IP
-			return ErrIPUnavailable
-		case IPBindingWarn:
-			// In warn mode, log warning and allow
-			s.logger.Warnf("IP binding validation: unable to retrieve current IP address")
-		case IPBindingDisabled:
-			// In disabled mode, allow the request
-		}
-		return nil
-	}
-
-	// Validate IP match
-	if currentIP != sess.IP() {
-		return ErrIPMismatch
-	}
-
-	return nil
 }
 
 func (s *AuthService) Logout(ctx context.Context, token string) error {
