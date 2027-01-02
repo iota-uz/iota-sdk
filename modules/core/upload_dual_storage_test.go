@@ -580,13 +580,16 @@ func (r *swapRepo) Update(_ context.Context, entity upload.Upload) error {
 	return nil
 }
 
-// failingRename fails the Nth Rename and passes everything else through.
-type failingRename struct {
+// withoutPathCheck is a repository without upload.PathUsageRepository.
+type withoutPathCheck struct{ upload.Repository }
+
+// failingMove fails the Nth Rename or Copy and passes everything else through.
+type failingMove struct {
 	*persistence.RoutedStorage
 	failAt, calls int
 }
 
-func (s *failingRename) Rename(ctx context.Context, oldPath, newPath string) error {
+func (s *failingMove) Rename(ctx context.Context, oldPath, newPath string) error {
 	s.calls++
 	if s.calls == s.failAt {
 		return errors.New("rename failed")
@@ -594,18 +597,30 @@ func (s *failingRename) Rename(ctx context.Context, oldPath, newPath string) err
 	return s.RoutedStorage.Rename(ctx, oldPath, newPath)
 }
 
+func (s *failingMove) Copy(ctx context.Context, sourcePath, targetPath string) error {
+	s.calls++
+	if s.calls == s.failAt {
+		return errors.New("copy failed")
+	}
+	return s.RoutedStorage.Copy(ctx, sourcePath, targetPath)
+}
+
 func TestUploadService_FailedSlugMoveKeepsObjectsWhereRowsPoint(t *testing.T) {
 	holderBytes := []byte("%PDF-1.7\nslug holder")
 	movedBytes := []byte("%PDF-1.7\nexisting content")
 	tests := []struct {
 		name          string
-		failRename    int
+		noPathCheck   bool // the files are copied
+		failMove      int
 		failUpdate    int
 		wantRowWrites int
 	}{
-		{name: "second rename fails", failRename: 2, wantRowWrites: 0},
+		{name: "second rename fails", failMove: 2, wantRowWrites: 0},
 		{name: "first row update fails", failUpdate: 1, wantRowWrites: 1},
 		{name: "second row update fails", failUpdate: 2, wantRowWrites: 3},
+		{name: "second copy fails", noPathCheck: true, failMove: 2, wantRowWrites: 0},
+		{name: "first row update fails after copies", noPathCheck: true, failUpdate: 1, wantRowWrites: 1},
+		{name: "second row update fails after copies", noPathCheck: true, failUpdate: 2, wantRowWrites: 3},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -622,20 +637,24 @@ func TestUploadService_FailedSlugMoveKeepsObjectsWhereRowsPoint(t *testing.T) {
 			movedKey := keyOf(moved.Hash())
 			f.s3.put(movedKey, movedBytes, "application/pdf")
 
-			repo := &swapRepo{
+			rows := &swapRepo{
 				bySlug:     map[string]upload.Upload{"report": holderEntity, moved.Hash(): moved},
 				byHash:     map[string]upload.Upload{holderEntity.Hash(): holderEntity, moved.Hash(): moved},
 				failUpdate: tt.failUpdate,
 			}
-			storage := &failingRename{RoutedStorage: f.storage, failAt: tt.failRename}
+			var repo upload.Repository = rows
+			if tt.noPathCheck {
+				repo = withoutPathCheck{rows}
+			}
+			storage := &failingMove{RoutedStorage: f.storage, failAt: tt.failMove}
 			service := services.NewConfiguredUploadService(repo, storage, eventbus.NewEventPublisher(logrus.New()), f.cfg)
 
 			_, err := service.Create(t.Context(), &upload.CreateDTO{File: bytes.NewReader(movedBytes), Name: "report.pdf", Slug: "report", Size: len(movedBytes)})
 			require.Error(t, err)
 
-			require.Equal(t, tt.wantRowWrites, repo.updates)
+			require.Equal(t, tt.wantRowWrites, rows.updates)
 			if tt.wantRowWrites > 0 {
-				require.Same(t, holderEntity, repo.lastWritten)
+				require.Same(t, holderEntity, rows.lastWritten)
 			}
 			require.Equal(t, "report", holderEntity.Slug())
 			require.Equal(t, moved.Hash(), moved.Slug())
@@ -647,6 +666,7 @@ func TestUploadService_FailedSlugMoveKeepsObjectsWhereRowsPoint(t *testing.T) {
 			require.Equal(t, movedBytes, got)
 			_, ok = f.s3.object(keyOf(holderEntity.Hash()))
 			require.False(t, ok, "parked copy must be undone")
+			require.Len(t, f.s3.objects, 2)
 		})
 	}
 }

@@ -51,8 +51,7 @@ func tenantDTO(name, slug, content string) *upload.CreateDTO {
 	return &upload.CreateDTO{File: strings.NewReader(content), Name: name, Size: len(content), Slug: slug}
 }
 
-// record stores a row, and the file unless content is empty, at a path of an
-// earlier release: the slug alone names the file.
+// record stores a row, and the file unless content is empty, at the path.
 func (e tenantStorageEnv) record(t *testing.T, ctx context.Context, path, slug, hash, content string) upload.Upload {
 	t.Helper()
 	if content != "" {
@@ -149,9 +148,8 @@ func TestUploadService_SlugMoveTouchesOnlyTheTenantsFiles(t *testing.T) {
 	e.requireContent(t, e.b, ofB.ID(), "file of B")
 }
 
-// Uploads of earlier releases may be recorded at one path. Whatever one tenant
-// does, the file at that path stays as it is.
-func TestUploadService_SharedPathOfEarlierReleasesIsNeverWritten(t *testing.T) {
+// A call for one upload leaves the stored file of every other upload as it is.
+func TestUploadService_KeepsFilesOfOtherUploads(t *testing.T) {
 	t.Run("replaced content", func(t *testing.T) {
 		e := newTenantStorageEnv(t)
 		shared := filepath.Join(e.root, "brand.txt")
@@ -181,7 +179,7 @@ func TestUploadService_SharedPathOfEarlierReleasesIsNeverWritten(t *testing.T) {
 		assert.Equal(t, shared, e.requireContent(t, e.b, rowB.ID(), "shared file").Path())
 	})
 
-	t.Run("recorded relative and absolute", func(t *testing.T) {
+	t.Run("relative and absolute path", func(t *testing.T) {
 		e := newTenantStorageEnv(t)
 		shared := filepath.Join(e.root, "brand.txt")
 		workDir, err := os.Getwd()
@@ -223,7 +221,7 @@ func TestUploadService_RefusesAPathOfAnotherUpload(t *testing.T) {
 }
 
 // A page that links a file by a fixed slug keeps its URL when the content is
-// replaced, for uploads of earlier releases too.
+// replaced, whatever the file is called.
 func TestUploadService_ReplacedContentKeepsItsPath(t *testing.T) {
 	e := newTenantStorageEnv(t)
 	legacy := e.record(t, e.a, filepath.Join(e.root, "brand.txt"), "brand", "hash-a", "first")

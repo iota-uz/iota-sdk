@@ -721,12 +721,11 @@ func (s *UploadService) replacement(ctx context.Context, up, entity upload.Uploa
 }
 
 // relocate moves a stored file from source to target and returns how to undo
-// it. A file that another upload than the excepted ones is stored at too is
-// copied and stays where it is.
+// it. A file that another upload than the excepted ones is stored at too, or
+// may be, is copied and stays where it is.
 func (s *UploadService) relocate(ctx context.Context, source, target string, except ...uint) (func(context.Context) error, error) {
-	nothing := func(context.Context) error { return nil }
 	if source == target {
-		return nothing, nil
+		return func(context.Context) error { return nil }, nil
 	}
 	inUse, known, err := s.pathInUse(ctx, source, except...)
 	if err != nil {
@@ -736,12 +735,13 @@ func (s *UploadService) relocate(ctx context.Context, source, target string, exc
 		undo := func(ctx context.Context) error { return s.storage.Rename(ctx, target, source) }
 		return undo, s.storage.Rename(ctx, source, target)
 	}
-	body, info, err := persistence.OpenUploadReader(ctx, s.storage, source)
-	if err != nil {
-		return nil, err
+	undo := func(ctx context.Context) error {
+		if deleter, ok := s.storage.(upload.DeletingStorage); ok {
+			return deleter.Delete(ctx, target)
+		}
+		return nil
 	}
-	defer func() { _ = body.Close() }()
-	return nothing, persistence.SaveUploadReader(ctx, s.storage, target, body, info.Size, info.ContentType)
+	return undo, persistence.CopyUpload(ctx, s.storage, source, target)
 }
 
 // reuseTargets are the uploads create would reuse instead of storing a new
@@ -958,6 +958,11 @@ func (s *UploadService) moveSlugToExisting(ctx context.Context, holder, existing
 	if err != nil {
 		restoreEntities()
 		return serrors.Wrap(op, err)
+	}
+	if existingTarget == holderPath {
+		// existing is written over the file of holder, so a copy of it has to
+		// go back.
+		undoHolder = func(ctx context.Context) error { return s.storage.Rename(ctx, holderTarget, holderPath) }
 	}
 	undoExisting, err := s.relocate(ctx, existingPath, existingTarget, holder.ID(), existing.ID())
 	if err != nil {

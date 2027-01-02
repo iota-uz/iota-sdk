@@ -25,6 +25,7 @@ var (
 	_ upload.Storage               = (*RoutedStorage)(nil)
 	_ upload.StreamingStorage      = (*RoutedStorage)(nil)
 	_ upload.StreamingWriteStorage = (*RoutedStorage)(nil)
+	_ upload.CopyingStorage        = (*RoutedStorage)(nil)
 	_ upload.DeletingStorage       = (*RoutedStorage)(nil)
 	_ upload.PresigningStorage     = (*RoutedStorage)(nil)
 	_ upload.LocatingStorage       = (*RoutedStorage)(nil)
@@ -144,6 +145,24 @@ func (s *RoutedStorage) Rename(ctx context.Context, oldPath, newPath string) err
 	return backend.Rename(ctx, oldPath, newPath)
 }
 
+// Copy implements upload.CopyingStorage. Between the two backends the content
+// is streamed.
+func (s *RoutedStorage) Copy(ctx context.Context, sourcePath, targetPath string) error {
+	const op serrors.Op = "persistence.RoutedStorage.Copy"
+	source, err := s.backend(sourcePath)
+	if err != nil {
+		return serrors.Wrap(op, err)
+	}
+	if upload.IsS3Path(sourcePath) == upload.IsS3Path(targetPath) {
+		return CopyUpload(ctx, source, sourcePath, targetPath)
+	}
+	target, err := s.backend(targetPath)
+	if err != nil {
+		return serrors.Wrap(op, err)
+	}
+	return streamUpload(ctx, source, sourcePath, target, targetPath)
+}
+
 func (s *RoutedStorage) Delete(ctx context.Context, fileName string) error {
 	const op serrors.Op = "persistence.RoutedStorage.Delete"
 	backend, err := s.backend(fileName)
@@ -198,4 +217,22 @@ func SaveUploadReader(ctx context.Context, storage upload.Storage, fileName stri
 		return err
 	}
 	return storage.Save(ctx, fileName, data)
+}
+
+// CopyUpload copies inside storage when it supports it and otherwise reads the
+// source and writes the target.
+func CopyUpload(ctx context.Context, storage upload.Storage, sourcePath, targetPath string) error {
+	if copying, ok := storage.(upload.CopyingStorage); ok {
+		return copying.Copy(ctx, sourcePath, targetPath)
+	}
+	return streamUpload(ctx, storage, sourcePath, storage, targetPath)
+}
+
+func streamUpload(ctx context.Context, source upload.Storage, sourcePath string, target upload.Storage, targetPath string) error {
+	body, info, err := OpenUploadReader(ctx, source, sourcePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = body.Close() }()
+	return SaveUploadReader(ctx, target, targetPath, body, info.Size, info.ContentType)
 }
