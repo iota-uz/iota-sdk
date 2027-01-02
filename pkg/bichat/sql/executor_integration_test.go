@@ -470,3 +470,36 @@ func TestQueryExecutorSchemaLister_ListsMoreRelationsThanTheRowCap(t *testing.T)
 		})
 	}
 }
+
+func TestQueryExecutorSchemaLister_CountsTheViewsOfALargeSchema(t *testing.T) {
+	pool := requirePostgresPool(t)
+	ctx := context.Background()
+
+	schema := "bichat_view_counts_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	if _, err := pool.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+	})
+	const views = 130
+	for i := range views {
+		if _, err := pool.Exec(ctx, fmt.Sprintf("CREATE VIEW %s.v%03d AS SELECT generate_series(1, 3) AS id", schema, i)); err != nil {
+			t.Fatalf("create view %d: %v", i, err)
+		}
+	}
+
+	executor := bichatsql.NewSafeQueryExecutor(pool, bichatsql.BIChatDefaults(nil)...)
+	tables, err := bichatsql.NewQueryExecutorSchemaLister(executor, bichatsql.WithSchemaAllowlist([]string{schema})).SchemaList(ctx)
+	if err != nil {
+		t.Fatalf("SchemaList: %v", err)
+	}
+	if len(tables) != views {
+		t.Fatalf("SchemaList returned %d relations, want %d", len(tables), views)
+	}
+	for _, ti := range tables {
+		if ti.RowCount != 3 {
+			t.Fatalf("%s has row count %d, want 3", ti.Name, ti.RowCount)
+		}
+	}
+}

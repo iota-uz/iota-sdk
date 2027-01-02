@@ -315,7 +315,14 @@ func (l *QueryExecutorSchemaLister) evictStaleLocked() {
 	}
 }
 
-// fetchViewCounts runs a batch count(*) query for the given views.
+// viewCountBatch bounds one count query: a UNION ALL over every view of a large
+// schema would not fit the executor's query length limit.
+const viewCountBatch = 40
+
+// viewCountTimeout bounds all the count queries of one listing together.
+const viewCountTimeout = 30 * time.Second
+
+// fetchViewCounts runs batched count(*) queries for the given views.
 func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema string, views []string) map[string]int64 {
 	const limit = 1_000_001
 
@@ -343,20 +350,25 @@ func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema 
 		return nil
 	}
 
-	batchSQL := strings.Join(parts, " UNION ALL ")
-	result, err := l.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, batchSQL), batchSQL, nil, 30*time.Second)
-	if err != nil {
-		return nil // graceful degradation
-	}
-
-	counts := make(map[string]int64, len(result.Rows))
-	for _, row := range result.Rows {
-		if len(row) < 2 {
-			continue
+	ctx, cancel := context.WithTimeout(ctx, viewCountTimeout)
+	defer cancel()
+	counts := make(map[string]int64, len(parts))
+	for batch := range slices.Chunk(parts, viewCountBatch) {
+		batchSQL := strings.Join(batch, " UNION ALL ")
+		result, err := l.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, batchSQL), batchSQL, nil, viewCountTimeout)
+		if err != nil {
+			break // graceful degradation: the views counted so far keep their counts
 		}
-		name, _ := row[0].(string)
-		cnt := parseIntColumn(row[1])
-		counts[name] = cnt
+		for _, row := range result.Rows {
+			if len(row) < 2 {
+				continue
+			}
+			name, _ := row[0].(string)
+			counts[name] = parseIntColumn(row[1])
+		}
+	}
+	if len(counts) == 0 {
+		return nil
 	}
 	return counts
 }
