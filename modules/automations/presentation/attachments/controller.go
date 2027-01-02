@@ -20,6 +20,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/pkg/application"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/listext"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 )
@@ -100,6 +101,7 @@ func (c *Controller) Download(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	ctx = composables.WithTenantID(ctx, tenantID)
 	entity, err := c.uploads.GetByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, persistence.ErrUploadNotFound) {

@@ -15,7 +15,8 @@ type Config struct {
 	// Enabled controls whether rate limiting is active.
 	// Pointer so explicit `false` from env distinguishes from absent.
 	// Use IsEnabled() to read.
-	Enabled   *bool  `koanf:"enabled"   default:"true"`
+	Enabled *bool `koanf:"enabled"   default:"true"`
+	// GlobalRPS is the number of requests per second one client address may make.
 	GlobalRPS int    `koanf:"globalrps" default:"1000"`
 	Storage   string `koanf:"storage"   default:"memory"`
 	RedisURL  string `koanf:"redisurl"`

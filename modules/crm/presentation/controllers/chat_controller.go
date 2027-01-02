@@ -288,8 +288,13 @@ func (c *ChatController) onMessageAdded(event *chat.MessagedAddedEvent) {
 	}
 }
 
+// messageTemplates are the templates the chat offers. A user who may not read
+// them gets none: the chat itself needs no permission.
 func (c *ChatController) messageTemplates(ctx context.Context) ([]*viewmodels.MessageTemplate, error) {
 	templates, err := c.templateService.GetAll(ctx)
+	if errors.Is(err, composables.ErrForbidden) {
+		return []*viewmodels.MessageTemplate{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

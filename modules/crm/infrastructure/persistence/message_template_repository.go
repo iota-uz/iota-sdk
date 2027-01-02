@@ -24,22 +24,24 @@ const (
 			template,
 			created_at
 		FROM message_templates
+		WHERE tenant_id = $1
 	`
 
-	countMessageTemplateQuery = `SELECT COUNT(*) as count FROM message_templates`
+	countMessageTemplateQuery = `SELECT COUNT(*) as count FROM message_templates WHERE tenant_id = $1`
 
 	insertMessageTemplateQuery = `
 		INSERT INTO message_templates (
+			tenant_id,
 			template,
 			created_at
-		) VALUES ($1, $2) RETURNING id`
+		) VALUES ($1, $2, $3) RETURNING id`
 
 	updateMessageTemplateQuery = `
 		UPDATE message_templates 
 		SET template = $1 
-		WHERE id = $2`
+		WHERE id = $2 AND tenant_id = $3`
 
-	deleteMessageTemplateQuery = `DELETE FROM message_templates WHERE id = $1`
+	deleteMessageTemplateQuery = `DELETE FROM message_templates WHERE id = $1 AND tenant_id = $2`
 )
 
 type MessageTemplateRepository struct {
@@ -49,16 +51,21 @@ func NewMessageTemplateRepository() messagetemplate.Repository {
 	return &MessageTemplateRepository{}
 }
 
+// queryMessageTemplates runs query with the tenant of ctx as $1 and args after it.
 func (r *MessageTemplateRepository) queryMessageTemplates(
 	ctx context.Context,
 	query string, args ...interface{},
 ) ([]messagetemplate.MessageTemplate, error) {
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	pool, err := composables.UseTx(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	rows, err := pool.Query(ctx, query, args...)
+	rows, err := pool.Query(ctx, query, append([]interface{}{tenantID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -91,19 +98,24 @@ func (r *MessageTemplateRepository) GetPaginated(
 	return r.queryMessageTemplates(
 		ctx,
 		repo.Join(
-			selectClientQuery,
+			selectMessageTemplateQuery,
+			"ORDER BY id",
 			repo.FormatLimitOffset(params.Limit, params.Offset),
 		),
 	)
 }
 
 func (r *MessageTemplateRepository) Count(ctx context.Context) (int64, error) {
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return 0, err
+	}
 	pool, err := composables.UseTx(ctx)
 	if err != nil {
 		return 0, err
 	}
 	var count int64
-	if err := pool.QueryRow(ctx, countMessageTemplateQuery).Scan(&count); err != nil {
+	if err := pool.QueryRow(ctx, countMessageTemplateQuery, tenantID).Scan(&count); err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -116,7 +128,7 @@ func (r *MessageTemplateRepository) GetAll(ctx context.Context) ([]messagetempla
 func (r *MessageTemplateRepository) GetByID(
 	ctx context.Context, id uint,
 ) (messagetemplate.MessageTemplate, error) {
-	templates, err := r.queryMessageTemplates(ctx, selectMessageTemplateQuery+` WHERE id = $1`, id)
+	templates, err := r.queryMessageTemplates(ctx, selectMessageTemplateQuery+` AND id = $2`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +139,10 @@ func (r *MessageTemplateRepository) GetByID(
 }
 
 func (r *MessageTemplateRepository) Create(ctx context.Context, data messagetemplate.MessageTemplate) (messagetemplate.MessageTemplate, error) {
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	tx, err := composables.UseTx(ctx)
 	if err != nil {
 		return nil, err
@@ -136,6 +152,7 @@ func (r *MessageTemplateRepository) Create(ctx context.Context, data messagetemp
 	if err := tx.QueryRow(
 		ctx,
 		insertMessageTemplateQuery,
+		tenantID,
 		dbTemplate.Template,
 		dbTemplate.CreatedAt,
 	).Scan(&dbTemplate.ID); err != nil {
@@ -149,6 +166,10 @@ func (r *MessageTemplateRepository) Update(
 	ctx context.Context,
 	data messagetemplate.MessageTemplate,
 ) (messagetemplate.MessageTemplate, error) {
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	tx, err := composables.UseTx(ctx)
 	if err != nil {
 		return nil, err
@@ -160,6 +181,7 @@ func (r *MessageTemplateRepository) Update(
 		updateMessageTemplateQuery,
 		dbTemplate.Template,
 		dbTemplate.ID,
+		tenantID,
 	)
 	if err != nil {
 		return nil, err
@@ -173,12 +195,16 @@ func (r *MessageTemplateRepository) Update(
 }
 
 func (r *MessageTemplateRepository) Delete(ctx context.Context, id uint) error {
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return err
+	}
 	tx, err := composables.UseTx(ctx)
 	if err != nil {
 		return err
 	}
 
-	result, err := tx.Exec(ctx, deleteMessageTemplateQuery, id)
+	result, err := tx.Exec(ctx, deleteMessageTemplateQuery, id, tenantID)
 	if err != nil {
 		return err
 	}

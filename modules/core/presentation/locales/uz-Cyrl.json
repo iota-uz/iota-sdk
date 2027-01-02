@@ -1060,6 +1060,14 @@
         "Label": "Mijozlarni boshqarish",
         "_Description": "Mijozlarni to'liq boshqarish"
       },
+      "MessageTemplateView": {
+        "Label": "Хабар шаблонларини кўриш",
+        "_Description": "Хабар шаблонларини фақат кўриш"
+      },
+      "MessageTemplateManage": {
+        "Label": "Хабар шаблонларини бошқариш",
+        "_Description": "Хабар шаблонларини тўлиқ бошқариш"
+      },
       "PayoutView": {
         "Label": "To'lovlarni ko'rish",
         "_Description": "To'lov ma'lumotlarini ko'rish"

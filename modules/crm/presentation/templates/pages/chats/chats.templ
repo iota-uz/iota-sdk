@@ -11,8 +11,10 @@ import (
 	sdkhelp "github.com/iota-uz/iota-sdk/components/help"
 	"github.com/iota-uz/iota-sdk/components/loaders"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
+	"github.com/iota-uz/iota-sdk/modules/crm/permissions"
 	"github.com/iota-uz/iota-sdk/modules/crm/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/rbac"
 	"net/url"
 	"strconv"
 )
@@ -393,10 +395,12 @@ templ ChatLayout(props *IndexPageProps) {
 		<div
 			class="shrink-0 pt-5 px-4 flex flex-wrap gap-2 items-center justify-between border-r"
 		>
-			@button.Secondary(button.Props{
-				Href: "/crm/instant-messages",
-			}) {
-				{ pageCtx.T("Chats.InstantMessages") }
+			if composables.CanUserAny(ctx, rbac.Perm(permissions.MessageTemplateRead), rbac.Perm(permissions.ClientRead)) == nil {
+				@button.Secondary(button.Props{
+					Href: "/crm/instant-messages",
+				}) {
+					{ pageCtx.T("Chats.InstantMessages") }
+				}
 			}
 			@sdkhelp.Link(sdkhelp.LinkProps{Path: "modules/crm.md", Class: "ml-auto md:ml-0"})
 			@button.Primary(button.Props{

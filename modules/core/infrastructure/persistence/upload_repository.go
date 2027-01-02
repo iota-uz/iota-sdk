@@ -156,11 +156,19 @@ func (g *GormUploadRepository) Count(ctx context.Context) (int64, error) {
 }
 
 func (g *GormUploadRepository) GetAll(ctx context.Context) ([]upload.Upload, error) {
-	return g.queryUploads(ctx, selectUploadQuery)
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return g.queryUploads(ctx, repo.Join(selectUploadQuery, "WHERE tenant_id = $1"), tenantID.String())
 }
 
 func (g *GormUploadRepository) GetByID(ctx context.Context, id uint) (upload.Upload, error) {
-	uploads, err := g.queryUploads(ctx, selectUploadQuery+" WHERE id = $1", id)
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	uploads, err := g.queryUploads(ctx, repo.Join(selectUploadQuery, "WHERE id = $1 AND tenant_id = $2"), id, tenantID.String())
 	if err != nil {
 		return nil, err
 	}
