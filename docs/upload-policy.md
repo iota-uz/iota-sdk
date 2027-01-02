@@ -148,7 +148,8 @@ private files:
   copied instead of renamed.
 - `UploadService.Delete` deletes the record and leaves the file.
 
-Files stored by earlier releases keep their path and URL, and no file is moved.
+The guarantee holds once every running instance has this release. Files stored by
+earlier releases keep their path and URL, and no file is moved.
 Replacing the content of an upload keeps its path, unless the extension or the
 directory changes or another upload has the same path. When an upload takes the
 slug of another one, both files stay in the directories they are in.

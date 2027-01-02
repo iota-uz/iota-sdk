@@ -696,14 +696,13 @@ func (s *UploadService) located(ctx context.Context, data *upload.CreateDTO) *up
 }
 
 // pathInUse reports whether another upload than the excepted ones, of any
-// tenant, is stored at storedPath. known is false when the repository cannot
-// tell.
-func (s *UploadService) pathInUse(ctx context.Context, storedPath string, except ...uint) (inUse, known bool, err error) {
+// tenant, is stored at storedPath, and whether the repository can tell.
+func (s *UploadService) pathInUse(ctx context.Context, storedPath string, except ...uint) (bool, bool, error) {
 	usage, ok := s.repo.(upload.PathUsageRepository)
 	if !ok {
 		return false, false, nil
 	}
-	inUse, err = usage.PathInUse(ctx, pathSpellings(storedPath), except...)
+	inUse, err := usage.PathInUse(ctx, pathSpellings(storedPath), except...)
 	return inUse, true, err
 }
 
