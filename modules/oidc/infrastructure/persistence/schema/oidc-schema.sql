@@ -7,4 +7,5 @@
 -- - oidc_auth_requests
 -- - oidc_refresh_tokens
 -- - oidc_signing_keys
--- - oidc_revoked_access_tokens
+-- - oidc_access_tokens
+-- - oidc_revoked_access_tokens (unused, superseded by oidc_access_tokens)

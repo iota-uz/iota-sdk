@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	oidcpersistence "github.com/iota-uz/iota-sdk/modules/oidc/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/mcp/changes"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
@@ -184,6 +185,13 @@ func (s *PostgresConnectionStore) db(ctx context.Context) repo.Tx {
 		return tx
 	}
 	return s.pool
+}
+
+func (s *PostgresConnectionStore) withDB(ctx context.Context) context.Context {
+	if _, err := composables.UseTx(ctx); err == nil {
+		return ctx
+	}
+	return composables.WithPool(ctx, s.pool)
 }
 
 func isMissingRelation(err error) bool {
@@ -384,14 +392,19 @@ func (s *PostgresConnectionStore) RevokeClient(ctx context.Context, tenantID uui
 	if err != nil {
 		return serrors.Wrap(op, err)
 	}
-	if _, rtErr := s.db(ctx).Exec(ctx, `
+	_, err = s.db(ctx).Exec(ctx, `
 		DELETE FROM oidc.refresh_tokens
 		WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3`,
 		tenantID, int64(userID), clientID,
-	); rtErr != nil && !isMissingRelation(rtErr) {
-		return serrors.Wrap(op, rtErr)
+	)
+	if isMissingRelation(err) {
+		return nil
 	}
-	return nil
+	if err != nil {
+		return serrors.Wrap(op, err)
+	}
+	return serrors.Wrap(op, oidcpersistence.NewAccessTokenRepository().
+		RevokeByUserAndClient(s.withDB(ctx), int(userID), clientID))
 }
 
 func (s *PostgresConnectionStore) Touch(ctx context.Context, tenantID uuid.UUID, userID uint, clientID, clientName, ip, userAgent string, at time.Time) error {

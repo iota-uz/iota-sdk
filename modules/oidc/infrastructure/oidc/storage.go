@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,6 +27,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/oidc/domain/entities/authrequest"
 	"github.com/iota-uz/iota-sdk/modules/oidc/domain/entities/client"
 	"github.com/iota-uz/iota-sdk/modules/oidc/domain/entities/token"
+	"github.com/iota-uz/iota-sdk/modules/oidc/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
@@ -44,6 +44,7 @@ type Storage struct {
 	clientRepo           client.Repository
 	authRequestRepo      authrequest.Repository
 	tokenRepo            token.Repository
+	accessTokenRepo      token.AccessTokenRepository
 	userRepo             user.Repository
 	db                   *pgxpool.Pool
 	cryptoKey            string
@@ -145,6 +146,7 @@ func NewStorage(
 		clientRepo:           clientRepo,
 		authRequestRepo:      authRequestRepo,
 		tokenRepo:            tokenRepo,
+		accessTokenRepo:      persistence.NewAccessTokenRepository(),
 		userRepo:             userRepo,
 		db:                   db,
 		cryptoKey:            cryptoKey,
@@ -369,58 +371,42 @@ func (s *Storage) DeleteAuthRequest(ctx context.Context, id string) error {
 	return s.authRequestRepo.Delete(ctx, authID)
 }
 
-// CreateAccessToken generates a new access token
+// CreateAccessToken records a new access token and returns its ID; the library
+// builds the JWT and carries the ID as jti.
 func (s *Storage) CreateAccessToken(ctx context.Context, req op.TokenRequest) (string, time.Time, error) {
-	accessLifetime, _ := s.resolveTokenLifetimes(ctx, req)
-	return s.createAccessToken(ctx, req, accessLifetime)
-}
-
-func (s *Storage) createAccessToken(ctx context.Context, req op.TokenRequest, lifetime time.Duration) (string, time.Time, error) {
 	const operation serrors.Op = "Storage.CreateAccessToken"
 
-	if err := s.ensureUserMayReceiveTokens(ctx, req.GetSubject()); err != nil {
-		return "", time.Time{}, serrors.Wrap(operation, err)
-	}
-
-	resources, err := s.validateRequestedResources(ctx)
+	accessLifetime, _ := s.resolveTokenLifetimes(ctx, req)
+	tokenID, record, err := s.prepareAccessToken(ctx, req, accessLifetime)
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	aud := MergeAudience(req.GetAudience(), resources)
+	if err := s.accessTokenRepo.Create(s.withDB(ctx), record); err != nil {
+		return "", time.Time{}, serrors.Wrap(operation, err)
+	}
+	return tokenID, record.ExpiresAt, nil
+}
 
-	// Get signing key
-	privateKey, keyID, err := s.activeSigningKey(ctx)
+func (s *Storage) prepareAccessToken(ctx context.Context, req op.TokenRequest, lifetime time.Duration) (string, token.AccessToken, error) {
+	const operation serrors.Op = "Storage.prepareAccessToken"
+
+	if err := s.ensureUserMayReceiveTokens(ctx, req.GetSubject()); err != nil {
+		return "", token.AccessToken{}, serrors.Wrap(operation, err)
+	}
+	if _, err := s.validateRequestedResources(ctx); err != nil {
+		return "", token.AccessToken{}, err
+	}
+	// The library signs after this returns: without a key it would fail only
+	// once the presented refresh token is consumed.
+	if _, _, err := s.activeSigningKey(ctx); err != nil {
+		return "", token.AccessToken{}, serrors.Wrap(operation, fmt.Errorf("failed to get signing key: %w", err))
+	}
+	userID, err := parseUserID(req.GetSubject())
 	if err != nil {
-		return "", time.Time{}, serrors.Wrap(operation, fmt.Errorf("failed to get signing key: %w", err))
+		return "", token.AccessToken{}, serrors.Wrap(operation, err)
 	}
-
-	// Calculate expiration using resolved per-client or configured lifetime
-	now := time.Now()
-	expiresAt := now.Add(lifetime)
-
-	// Create JWT claims
-	claims := jwt.MapClaims{
-		"iss":   s.issuerURL,
-		"sub":   req.GetSubject(),
-		"aud":   aud,
-		"exp":   expiresAt.Unix(),
-		"iat":   now.Unix(),
-		"scope": req.GetScopes(),
-	}
-	if clientID := tokenRequestClientID(req); clientID != "" {
-		claims["client_id"] = clientID
-	}
-
-	// Create and sign token
-	jwtToken := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-	jwtToken.Header["kid"] = keyID
-
-	tokenString, err := jwtToken.SignedString(privateKey)
-	if err != nil {
-		return "", time.Time{}, serrors.Wrap(operation, fmt.Errorf("failed to sign token: %w", err))
-	}
-
-	return tokenString, expiresAt, nil
+	tokenID, record := newAccessToken(userID, tokenRequestClientID(req), lifetime)
+	return tokenID, record, nil
 }
 
 func (s *Storage) activeSigningKey(ctx context.Context) (*rsa.PrivateKey, string, error) {
@@ -476,7 +462,7 @@ func (s *Storage) resolveTokenLifetimes(ctx context.Context, req op.TokenRequest
 	return accessLifetime, refreshLifetime
 }
 
-// CreateAccessAndRefreshTokens generates the access token and a new refresh
+// CreateAccessAndRefreshTokens returns a new access token ID and a new refresh
 // token. currentRefreshToken is empty for the authorization code grant and
 // holds the presented token for the refresh grant; a presented token is
 // consumed (rotation), so it cannot be replayed after a successful refresh.
@@ -489,7 +475,7 @@ func (s *Storage) CreateAccessAndRefreshTokens(
 
 	accessLifetime, refreshLifetime := s.resolveTokenLifetimes(ctx, req)
 
-	accessToken, expiresAt, err := s.createAccessToken(ctx, req, accessLifetime)
+	accessTokenID, accessToken, err := s.prepareAccessToken(ctx, req, accessLifetime)
 	if err != nil {
 		return "", "", time.Time{}, serrors.Wrap(operation, err)
 	}
@@ -544,11 +530,14 @@ func (s *Storage) CreateAccessAndRefreshTokens(
 	// concurrent redemptions only the one that consumes the row succeeds. The
 	// consumed token stays with a link to its replacement, so a later reuse
 	// revokes the chain (TokenRequestByRefreshToken).
-	if err := s.inTx(ctx, func(ctx context.Context) error {
+	if err := s.inTx(s.withDB(ctx), func(ctx context.Context) error {
 		// Rotation and reuse revocation of one grant never interleave: a
 		// revoke that started first sees this replacement only after it
 		// commits, which the lock guarantees by making the revoke wait.
 		if err := s.tokenRepo.LockGrant(ctx, int(userID), clientID); err != nil {
+			return err
+		}
+		if err := s.accessTokenRepo.Create(ctx, accessToken); err != nil {
 			return err
 		}
 		if err := s.tokenRepo.Create(ctx, domainToken); err != nil {
@@ -562,7 +551,7 @@ func (s *Storage) CreateAccessAndRefreshTokens(
 		return "", "", time.Time{}, serrors.Wrap(operation, err)
 	}
 
-	return accessToken, refreshToken, expiresAt, nil
+	return accessTokenID, refreshToken, accessToken.ExpiresAt, nil
 }
 
 // inTx runs fn in the caller's transaction, or in its own one when the
@@ -610,11 +599,15 @@ func (s *Storage) TokenRequestByRefreshToken(ctx context.Context, refreshToken s
 	if err != nil {
 		// A consumed token presented again means it leaked: whoever redeemed
 		// it first holds the replacement. Revoke the whole rotation chain
-		// (RFC 9700 4.14.2) and commit that before refusing.
+		// (RFC 9700 4.14.2) with the grant's access tokens, and commit that
+		// before refusing.
 		if serrors.CodeOf(err) == serrors.NotFound {
 			if revokeErr := s.inTx(ctx, func(ctx context.Context) error {
-				_, err := s.tokenRepo.RevokeReused(ctx, tokenHash)
-				return err
+				reused, err := s.tokenRepo.RevokeReused(ctx, tokenHash)
+				if err != nil || !reused {
+					return err
+				}
+				return s.accessTokenRepo.RevokeByRefreshTokenHash(ctx, tokenHash)
 			}); revokeErr != nil {
 				return nil, serrors.Wrap(operation, revokeErr)
 			}
@@ -648,8 +641,9 @@ func (s *Storage) TokenRequestByRefreshToken(ctx context.Context, refreshToken s
 	return &refreshTokenRequest{token: t, resources: resources}, nil
 }
 
-// GetRefreshTokenInfo retrieves user and token IDs from a refresh token
-// This method is used for token revocation and validation
+// GetRefreshTokenInfo retrieves user and token IDs from a refresh token. A
+// value that is not a refresh token of this client fails with
+// op.ErrInvalidRefreshToken, which makes the library try it as an access token.
 func (s *Storage) GetRefreshTokenInfo(ctx context.Context, clientID string, tokenValue string) (string, string, error) {
 	const operation serrors.Op = "Storage.GetRefreshTokenInfo"
 
@@ -659,73 +653,20 @@ func (s *Storage) GetRefreshTokenInfo(ctx context.Context, clientID string, toke
 
 	// Get token from repository (transaction handled by composables.UseTx)
 	t, err := s.tokenRepo.GetByTokenHash(ctx, tokenHash)
+	if serrors.HasCode(err, serrors.NotFound) {
+		return "", "", serrors.Wrap(operation, op.ErrInvalidRefreshToken)
+	}
 	if err != nil {
 		return "", "", serrors.Wrap(operation, err)
 	}
 
 	// Verify client ID matches
 	if t.ClientID() != clientID {
-		return "", "", serrors.NewUnauthenticated("client ID mismatch").WithOp(operation)
+		return "", "", serrors.NewUnauthenticated("client ID mismatch").WithOp(operation).WithCause(op.ErrInvalidRefreshToken)
 	}
 
 	// Return user ID and token ID
 	return fmt.Sprintf("%d", t.UserID()), t.ID().String(), nil
-}
-
-// RevokeToken revokes a token (access or refresh)
-func (s *Storage) RevokeToken(ctx context.Context, tokenOrTokenID string, userID string, clientID string) *oidc.Error {
-	// If userID is provided, this is an access token ID
-	// If userID is empty, this is a refresh token value
-	if userID != "" {
-		// Access token revocation - tokenOrTokenID is the token ID
-		// JWTs cannot be revoked server-side without a blacklist
-		// This would require implementing a token blacklist in the database
-		// For now, we rely on short token lifetimes
-		return nil
-	}
-
-	// Refresh token revocation - tokenOrTokenID is the token value
-	// Hash the refresh token to look up in database
-	hash := sha256.Sum256([]byte(tokenOrTokenID))
-	tokenHash := hex.EncodeToString(hash[:])
-
-	// Get token from repository (transaction handled by composables.UseTx)
-	t, err := s.tokenRepo.GetByTokenHash(ctx, tokenHash)
-	if err != nil {
-		// Return OIDC error for invalid token
-		return oidc.ErrInvalidGrant().WithDescription("invalid refresh token")
-	}
-
-	// Verify client ID matches
-	if t.ClientID() != clientID {
-		return oidc.ErrInvalidGrant().WithDescription("client ID mismatch")
-	}
-
-	// Delete the refresh token
-	if err := s.tokenRepo.Delete(ctx, t.ID()); err != nil {
-		// Return generic server error without exposing internal details
-		return oidc.ErrServerError()
-	}
-
-	return nil
-}
-
-// TerminateSession terminates a user's session for a specific client
-func (s *Storage) TerminateSession(ctx context.Context, userID string, clientID string) error {
-	const operation serrors.Op = "Storage.TerminateSession"
-
-	// Parse user ID
-	uid, err := parseUserID(userID)
-	if err != nil {
-		return serrors.New(serrors.Invalid, "invalid user ID").WithOp(operation).WithCause(err)
-	}
-
-	// Delete all refresh tokens for this user + client combination
-	if err := s.tokenRepo.DeleteByUserAndClient(ctx, int(uid), clientID); err != nil {
-		return serrors.Wrap(operation, err)
-	}
-
-	return nil
 }
 
 // SigningKey returns the active signing key for JWT signing
@@ -892,13 +833,17 @@ func (s *Storage) SetUserinfoFromScopes(
 	return nil
 }
 
-// SetUserinfoFromToken sets userinfo claims from a token
+// SetUserinfoFromToken sets userinfo claims from a token CheckAccessToken accepts
 func (s *Storage) SetUserinfoFromToken(
 	ctx context.Context,
 	userinfo *oidc.UserInfo,
 	tokenID, subject, origin string,
 ) error {
 	const op serrors.Op = "Storage.SetUserinfoFromToken"
+
+	if err := s.CheckAccessToken(ctx, tokenID); err != nil {
+		return serrors.Wrap(op, err)
+	}
 
 	// Parse user ID from subject
 	uid, err := parseUserID(subject)
@@ -934,12 +879,17 @@ func (s *Storage) SetUserinfoFromToken(
 }
 
 // SetIntrospectionFromToken sets introspection response from a token
+// CheckAccessToken accepts; on an error the library answers active=false.
 func (s *Storage) SetIntrospectionFromToken(
 	ctx context.Context,
 	introspection *oidc.IntrospectionResponse,
 	tokenID, subject, clientID string,
 ) error {
 	const op serrors.Op = "Storage.SetIntrospectionFromToken"
+
+	if err := s.CheckAccessToken(ctx, tokenID); err != nil {
+		return serrors.Wrap(op, err)
+	}
 
 	// Parse user ID from subject
 	uid, err := parseUserID(subject)

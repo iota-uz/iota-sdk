@@ -122,6 +122,59 @@ WHERE client_id = 'my-client-id';
 - Web apps: 7-30 days
 - Backend services: No refresh tokens (use client credentials)
 
+## Access Token Revocation
+
+Every access token carries a random `jti`. The server keeps one row per issued
+token in `oidc.access_tokens` (the SHA-256 of the `jti`, user, client, expiry),
+and removes rows after the token expires. A token is refused once its row is
+revoked, and a token without a row is not accepted as an access token.
+
+| Event | Access tokens revoked |
+|-------|-----------------------|
+| `POST /oidc/revoke` with an access token | that token |
+| `POST /oidc/revoke` with a refresh token | the user's tokens for that client |
+| `/oidc/end_session` | the user's tokens for that client |
+| Reuse of a rotated refresh token | the user's tokens for that client |
+| MCP connection revoked in `/mcp-ui` | the user's tokens for that client |
+| Password change | all of the user's tokens |
+
+"The user's tokens for that client" includes other devices signed in through
+the same client. Their refresh tokens stay valid, so they obtain a new access
+token on the next refresh.
+
+### Resource servers
+
+Userinfo and introspection check revocation themselves. A resource server that
+validates tokens only by signature (JWKS) does not see a revocation and accepts
+the token until it expires, unless it does one of the following:
+
+- In the same application, call `Storage.CheckAccessToken` with the `jti` of the
+  verified token. `mcpgateway` has a hook for it:
+
+  ```go
+  gateway := mcpgateway.OAuth{
+      // ...
+      KeySet: storage.GetKeySet,
+      RevocationChecker: func(ctx context.Context, _ mcp.Principal, meta mcpgateway.TokenMeta) error {
+          return storage.CheckAccessToken(ctx, meta.JTI)
+      },
+  }
+  ```
+
+  The SDK does not mount the gateway, so the application sets the checker. An
+  existing checker should call `CheckAccessToken` in addition to its own rules.
+- In another process, use the introspection endpoint or keep access token
+  lifetimes short.
+
+Refuse the token on any error from `CheckAccessToken`: it also fails when the
+state cannot be read.
+
+Code that builds its own provider on `Storage` passes
+`op.WithAccessTokenKeySet(storage.AccessTokenKeySet())` to apply the same check
+to every endpoint that accepts an access token, token exchange included. Code
+that revokes access by deleting `oidc.refresh_tokens` rows directly should also
+call `AccessTokenRepository.RevokeByUserAndClient` or `RevokeByUserID`.
+
 ## Multi-Tenant Considerations
 
 ### Tenant Isolation
