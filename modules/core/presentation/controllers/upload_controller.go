@@ -69,7 +69,7 @@ func (c *UploadController) Descriptor() application.ControllerDescriptor {
 
 func (c *UploadController) Register(r *mux.Router) {
 	router := r.PathPrefix(c.basePath).Subrouter()
-	router.Use(middleware.Authorize(), middleware.RequireAuthorization(), middleware.ProvideUser())
+	router.Use(middleware.Authorize(), middleware.ProvideUser())
 	router.HandleFunc("", c.Create).Methods(http.MethodPost)
 	router.HandleFunc("/avatar", c.createAvatar).Methods(http.MethodPost)
 
@@ -98,13 +98,6 @@ func (c *UploadController) Register(r *mux.Router) {
 }
 
 func (c *UploadController) Create(w http.ResponseWriter, r *http.Request) {
-	if c.authorizer != nil {
-		if err := c.authorizer.CanUploadFile(r.Context()); err != nil {
-			composables.UseLogger(r.Context()).WithError(err).Warn("upload not permitted")
-			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
-			return
-		}
-	}
 	c.create(w, r, false)
 }
 
@@ -118,6 +111,17 @@ func (c *UploadController) create(w http.ResponseWriter, r *http.Request, avatar
 			_ = r.MultipartForm.RemoveAll()
 		}
 	}()
+	if _, err := composables.UseUser(r.Context()); err != nil {
+		writeUploadDenialText(w, r, http.StatusUnauthorized, "UploadPolicy.SignInRequired")
+		return
+	}
+	if !avatar && c.authorizer != nil {
+		if err := c.authorizer.CanUploadFile(uploadsAuthorizerContext(r.Context())); err != nil {
+			composables.UseLogger(r.Context()).WithError(err).Warn("upload not permitted")
+			writeUploadDenialText(w, r, http.StatusForbidden, "UploadPolicy.NotPermitted")
+			return
+		}
+	}
 	if err := r.ParseMultipartForm(c.cfg.MaxMemory); err != nil {
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusBadRequest, nil)
 		return

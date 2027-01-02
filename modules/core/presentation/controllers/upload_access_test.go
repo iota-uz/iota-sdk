@@ -6,9 +6,11 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"io"
 	"net/http"
 	"testing"
 
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/stretchr/testify/require"
 
 	"github.com/iota-uz/iota-sdk/modules/core"
@@ -43,6 +45,10 @@ func TestUploadController_FormAccess(t *testing.T) {
 		return user.New("Form", "Access", internet.MustParseEmail("form-access@example.test"), user.UILanguageEN, user.WithPermissions(perms))
 	}
 	restricted := uploadCreators{authorizers.NewDefaultUploadsAuthorizer()}
+	denials := map[int]string{
+		http.StatusUnauthorized: "Sign in to upload files.",
+		http.StatusForbidden:    "You do not have permission to upload files.",
+	}
 
 	for _, tt := range []struct {
 		name         string
@@ -69,7 +75,12 @@ func TestUploadController_FormAccess(t *testing.T) {
 			post := func(path string) int {
 				data := itf.NewMultipart().AddFile("file", "photo.png", photo.Bytes()).AddField("_name", "File")
 				response := suite.POST(path).MultipartData(data).Expect(t).Raw()
+				body, err := io.ReadAll(response.Body)
+				require.NoError(t, err)
 				require.NoError(t, response.Body.Close())
+				if text, ok := denials[response.StatusCode]; ok {
+					require.Equal(t, text, string(body))
+				}
 				return response.StatusCode
 			}
 			require.Equal(t, tt.form, post("/uploads"))
@@ -78,6 +89,30 @@ func TestUploadController_FormAccess(t *testing.T) {
 			require.Equal(t, tt.form == http.StatusOK, len(stored) == 1, "a refused file is not stored")
 			require.Equal(t, tt.avatar, post("/uploads/avatar"))
 		})
+	}
+}
+
+// graphqlAuthorizer reports its refusals the way GraphQL authorizers do.
+type graphqlAuthorizer struct{ types.UploadsAuthorizer }
+
+func (graphqlAuthorizer) CanUploadFile(ctx context.Context) error {
+	graphql.AddError(ctx, errors.New("no uploads today"))
+	return errors.New("no uploads today")
+}
+
+func TestUploadRoutes_GraphQLAuthorizer(t *testing.T) {
+	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
+		PermissionSchema: defaults.PermissionSchema(),
+	})).Build()
+	suite.AsUser(user.New("Form", "Access", internet.MustParseEmail("form-access@example.test"), user.UILanguageEN))
+	env := suite.Environment()
+	uploads, cfg := itf.GetService[services.UploadService](env), itf.GetService[uploadsconfig.Config](env)
+	authorizer := graphqlAuthorizer{authorizers.NewDefaultUploadsAuthorizer()}
+	suite.Register(controllers.NewUploadController(uploads, cfg, controllers.WithUploadsAuthorizer(authorizer)))
+	suite.Register(controllers.NewUploadAPIController(uploads, cfg, controllers.WithAPIUploadsAuthorizer(authorizer)))
+	for _, path := range []string{"/uploads", "/api/uploads"} {
+		data := itf.NewMultipart().AddFile("file", "note.txt", []byte("note"))
+		suite.POST(path).MultipartData(data).Expect(t).Status(http.StatusForbidden)
 	}
 }
 

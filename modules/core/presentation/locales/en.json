@@ -2244,6 +2244,8 @@
 		"Empty": "Nothing found: totals are zero. Change the period or filters."
 	},
 	"UploadPolicy": {
+		"SignInRequired": "Sign in to upload files.",
+		"NotPermitted": "You do not have permission to upload files.",
 		"Refused": "This file type cannot be uploaded.",
 		"NotImage": "The file must be a PNG, JPEG, GIF or WebP image.",
 		"NotImageSVG": "The file must be a PNG, JPEG, GIF or WebP image or an SVG.",

@@ -2248,6 +2248,8 @@
 		"Empty": "Nada encontrado: os totais são zero. Altere o período ou os filtros."
 	},
 	"UploadPolicy": {
+		"SignInRequired": "Entre para enviar arquivos.",
+		"NotPermitted": "Você não tem permissão para enviar arquivos.",
 		"Refused": "Este tipo de arquivo não pode ser enviado.",
 		"NotImage": "O arquivo deve ser uma imagem PNG, JPEG, GIF ou WebP.",
 		"NotImageSVG": "O arquivo deve ser uma imagem PNG, JPEG, GIF, WebP ou um SVG.",

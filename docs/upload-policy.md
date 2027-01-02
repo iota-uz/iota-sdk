@@ -8,11 +8,18 @@ anything is written. The SDK's upload routes (`POST /uploads`,
 consumer module that calls it directly. Files of the public uploads root are
 served with protective headers.
 
-The form routes need a signed-in user and answer `401` otherwise.
-`POST /uploads` also asks `CanUploadFile` of `core.ModuleOptions.UploadsAuthorizer`
-when the application sets one, and answers `403` on refusal.
-`POST /uploads/avatar` does not ask it: every user may change their own picture.
-Public uploads belong on `POST /api/uploads`.
+Who may upload:
+
+| Entry point | Signed-in user | Authorizer |
+| --- | --- | --- |
+| `POST /uploads` | required, `401` otherwise | `CanUploadFile` of `core.ModuleOptions.UploadsAuthorizer`, when set; `403` on refusal |
+| `POST /uploads/avatar` | required, `401` otherwise | not asked: every user may change their own picture |
+| `POST /api/uploads` | not required by itself | `CanUploadFile`, or `CanUploadFileWithSlug` for a request with a slug, of the same authorizer; `403` on refusal. Without one the default authorizer allows every upload without a slug |
+| GraphQL `uploadFile`, `uploadFileWithSlug` | not required by itself | the GraphQL resolver's own authorizer, set with `controllers.WithResolverOptions(graph.WithUploadsAuthorizer(...))`, not `core.ModuleOptions.UploadsAuthorizer` |
+
+`POST /api/uploads` exists only in an application that sets
+`core.ModuleOptions.UploadsAuthorizer` or `DefaultTenantID`. Public uploads
+belong there, not on the form routes.
 
 The types live in `modules/core/domain/entities/upload` (`policy.go`,
 `policy_svg.go`).

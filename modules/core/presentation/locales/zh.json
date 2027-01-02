@@ -2244,6 +2244,8 @@
 		"Empty": "未找到内容：合计为零。请更改期间或筛选条件。"
 	},
 	"UploadPolicy": {
+		"SignInRequired": "请登录后再上传文件。",
+		"NotPermitted": "您没有上传文件的权限。",
 		"Refused": "无法上传此类型的文件。",
 		"NotImage": "文件必须是 PNG、JPEG、GIF 或 WebP 图片。",
 		"NotImageSVG": "文件必须是 PNG、JPEG、GIF、WebP 图片或 SVG。",
