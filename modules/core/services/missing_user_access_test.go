@@ -11,6 +11,8 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/group"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/userposition"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
+	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/core/interfaces/graph/authorizers"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
@@ -27,6 +29,11 @@ func TestServicesRefuseContextWithoutUser(t *testing.T) {
 	groups := itf.GetService[services.GroupService](f)
 	departments := itf.GetService[services.DepartmentService](f)
 	positions := itf.GetService[services.UserPositionService](f)
+	tenantID, err := composables.UseTenantID(f.Ctx)
+	require.NoError(t, err)
+	stored, err := persistence.NewUserRepository(persistence.NewUploadRepository()).Create(f.Ctx, user.New(
+		"Stored", "User", internet.MustParseEmail("stored@example.com"), user.UILanguageEN, user.WithTenantID(tenantID)))
+	require.NoError(t, err)
 	usersAuthorizer := authorizers.NewDefaultUsersAuthorizer(users)
 
 	reads := map[string]func(ctx context.Context) error{
@@ -59,7 +66,7 @@ func TestServicesRefuseContextWithoutUser(t *testing.T) {
 			return err
 		},
 		"GraphQL user": func(ctx context.Context) error {
-			return usersAuthorizer.CanQueryUser(ctx, int64(f.User.ID()))
+			return usersAuthorizer.CanQueryUser(ctx, int64(stored.ID()))
 		},
 	}
 	withoutUser := composables.WithUser(f.Ctx, nil)
@@ -67,16 +74,16 @@ func TestServicesRefuseContextWithoutUser(t *testing.T) {
 		require.NoError(t, read(f.Ctx), name)
 		require.ErrorIs(t, read(withoutUser), composables.ErrNoUserFound, name)
 	}
-	_, err := departments.GetAll(composables.WithSystemAccess(withoutUser))
+	_, err = departments.GetAll(composables.WithSystemAccess(withoutUser))
 	require.NoError(t, err)
 
 	require.ErrorIs(t, departments.Delete(withoutUser, uuid.New()), composables.ErrNoUserFound)
 	require.ErrorIs(t, positions.Delete(withoutUser, uuid.New()), composables.ErrNoUserFound)
 
-	sessionUser, err := users.GetByID(withoutUser, f.User.ID())
+	sessionUser, err := users.GetByID(withoutUser, stored.ID())
 	require.NoError(t, err)
-	require.Equal(t, f.User.ID(), sessionUser.ID())
-	found, err := users.GetByIDs(withoutUser, []uint{f.User.ID()})
+	require.Equal(t, stored.ID(), sessionUser.ID())
+	found, err := users.GetByIDs(withoutUser, []uint{stored.ID()})
 	require.NoError(t, err)
 	require.Len(t, found, 1)
 }
