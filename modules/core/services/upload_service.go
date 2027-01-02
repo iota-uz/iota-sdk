@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gabriel-vasile/mimetype"
@@ -39,6 +40,9 @@ type UploadService struct {
 	publisher   eventbus.EventBus
 	uploadsPath string
 	policy      upload.Policy
+
+	accessMu       sync.RWMutex
+	accessPolicies []UploadAccessPolicy
 }
 
 // NewConfiguredUploadService uses the same upload root as the mounted file controller.
@@ -429,6 +433,7 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 	if len(requiredPath) > 0 && !pathWithin(requiredPath[0], entity.Path()) {
 		return nil, serrors.Wrap(op, ErrPrivateUploadPathInvalid)
 	}
+	stampUploader(ctx, entity)
 
 	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, prefix, deduplicateByHash, false)
 	if err != nil {
@@ -496,6 +501,13 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 	}
 	s.publisher.Publish(createdEvent)
 	return createdEntity, nil
+}
+
+// stampUploader records the signed-in user as the uploader of a new upload.
+func stampUploader(ctx context.Context, entity upload.Upload) {
+	if u, err := composables.UseUser(ctx); err == nil && u != nil {
+		entity.SetUploadedBy(u.ID())
+	}
 }
 
 func sameLocalFile(a, b string) bool {
@@ -572,6 +584,7 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 	if len(requiredPath) > 0 && !pathWithin(requiredPath[0], entity.Path()) {
 		return nil, serrors.Wrap(op, ErrPrivateUploadPathInvalid)
 	}
+	stampUploader(ctx, entity)
 
 	targets, err := s.findReuseTargets(ctx, s.repo, profile, data, entity, bytes, deduplicateByHash, replaceSlug)
 	if err != nil {
@@ -659,6 +672,9 @@ func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLook
 			return reuseTargets{}, err
 		}
 	}
+	if targets.up != nil && targets.up.Visibility() != entity.Visibility() {
+		return reuseTargets{}, serrors.Wrap("UploadService.findReuseTargets", fmt.Errorf("%w: %s", upload.ErrVisibilityConflict, targets.up.Slug()))
+	}
 	switch {
 	case targets.up == nil:
 		return targets, nil
@@ -669,6 +685,9 @@ func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLook
 	}
 	if targets.existing, err = found(uploads.GetByHash(ctx, entity.Hash())); err != nil || targets.existing == nil {
 		return targets, err
+	}
+	if targets.existing.Visibility() != entity.Visibility() {
+		return reuseTargets{}, serrors.Wrap("UploadService.findReuseTargets", fmt.Errorf("%w: %s", upload.ErrVisibilityConflict, targets.existing.Slug()))
 	}
 	return targets, served(targets.existing)
 }

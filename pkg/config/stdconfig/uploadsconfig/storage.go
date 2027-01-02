@@ -19,7 +19,9 @@ const (
 // Env prefix: "upload" (e.g. UPLOAD_STORAGE_BACKEND → upload.storage.backend,
 // UPLOAD_S3_ENDPOINT → upload.s3.endpoint, UPLOAD_S3_ACCESS_KEY →
 // upload.s3.access.key, UPLOAD_S3_FORCE_PATH_STYLE → upload.s3.force.path.style,
-// UPLOAD_S3_PRESIGN_TTL_SECONDS → upload.s3.presign.ttl.seconds).
+// UPLOAD_S3_PRESIGN_TTL_SECONDS → upload.s3.presign.ttl.seconds,
+// UPLOAD_S3_PUBLIC_BUCKET → upload.s3.public.bucket,
+// UPLOAD_S3_PUBLIC_BASE_URL → upload.s3.public.base.url).
 type StorageConfig struct {
 	Storage StorageBackendConfig `koanf:"storage"`
 	S3      S3Config             `koanf:"s3"`
@@ -44,6 +46,25 @@ type S3Config struct {
 	Secure   bool             `koanf:"secure"`
 	Force    S3ForceConfig    `koanf:"force"`
 	Presign  S3PresignConfig  `koanf:"presign"`
+	Public   S3PublicConfig   `koanf:"public"`
+}
+
+// S3PublicConfig maps UPLOAD_S3_PUBLIC_BUCKET and UPLOAD_S3_PUBLIC_BASE_URL:
+// the bucket with anonymous read that holds published uploads, and the base
+// of their stable URLs (e.g. a CDN host). An empty bucket disables publishing.
+type S3PublicConfig struct {
+	Bucket string             `koanf:"bucket"`
+	Base   S3PublicBaseConfig `koanf:"base"`
+}
+
+// S3PublicBaseConfig maps UPLOAD_S3_PUBLIC_BASE_URL.
+type S3PublicBaseConfig struct {
+	URL string `koanf:"url"`
+}
+
+// PublicationEnabled reports whether uploads can be published.
+func (c S3Config) PublicationEnabled() bool {
+	return strings.TrimSpace(c.Public.Bucket) != ""
 }
 
 // S3CredentialPart maps the trailing "_KEY" of UPLOAD_S3_ACCESS_KEY and UPLOAD_S3_SECRET_KEY.
@@ -102,6 +123,16 @@ func (c *StorageConfig) Validate() error {
 		}
 	default:
 		return fmt.Errorf("unsupported UPLOAD_STORAGE_BACKEND %q: want %q or %q", c.Storage.Backend, BackendFS, BackendS3)
+	}
+	if c.S3.PublicationEnabled() {
+		switch {
+		case !c.S3.IsConfigured():
+			return fmt.Errorf("UPLOAD_S3_PUBLIC_BUCKET requires %s", c.S3.MissingFields())
+		case strings.TrimSpace(c.S3.Public.Bucket) == strings.TrimSpace(c.S3.Bucket):
+			return fmt.Errorf("UPLOAD_S3_PUBLIC_BUCKET must differ from UPLOAD_S3_BUCKET")
+		case strings.TrimSpace(c.S3.Public.Base.URL) == "":
+			return fmt.Errorf("UPLOAD_S3_PUBLIC_BUCKET requires UPLOAD_S3_PUBLIC_BASE_URL")
+		}
 	}
 	if c.S3.Presign.TTL.Seconds < 0 {
 		return fmt.Errorf("UPLOAD_S3_PRESIGN_TTL_SECONDS must not be negative")
