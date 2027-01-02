@@ -568,6 +568,7 @@ func (s *AuthService) checkPassword(ctx context.Context, u user.User, password s
 		return user.ErrTemporaryPasswordExhausted
 	}
 	if !u.CheckPassword(password) {
+		evenPasswordCheck(u.Password())
 		return composables.ErrInvalidPassword
 	}
 	if err := s.usersService.ReleaseTemporaryPasswordAttempt(userCtx, u.ID()); err != nil {
@@ -590,7 +591,11 @@ func spendPasswordCheck(cost int) {
 // one up to the one before the new add up to the difference.
 func evenPasswordCheck(hash string) {
 	cost, err := bcrypt.Cost([]byte(hash))
-	for ; err == nil && cost < user.PasswordHashCost; cost++ {
+	if err != nil { // not a hash, so the check did no work
+		spendPasswordCheck(user.PasswordHashCost)
+		return
+	}
+	for ; cost < user.PasswordHashCost; cost++ {
 		spendPasswordCheck(cost)
 	}
 }
