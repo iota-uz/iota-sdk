@@ -114,6 +114,9 @@ type ModuleOptions struct {
 	DashboardLinkPermissions    []permission.Permission
 	SettingsLinkPermissions     []permission.Permission
 	UserControllerOptions       []controllers.UserControllerOption
+	// AuthServiceOptions are applied after the configured ones, for example
+	// services.WithIPBindingMode overrides HTTP_SESSION_IPBINDING.
+	AuthServiceOptions []services.AuthServiceOption
 	// SkipAdminControllers suppresses registration of the admin-facing
 	// controllers (dashboard, users, roles, groups, settings, sessions,
 	// spotlight, websocket). Auth controllers (login, logout, two-factor,
@@ -426,12 +429,12 @@ func (c *component) Build(builder *composition.Builder) error {
 	}
 	composition.ProvideFunc(builder, services.NewSessionService)
 	composition.ProvideFunc(builder, newCoreUserService)
-	composition.ProvideFunc(builder, services.NewBrowserSessionService)
+	composition.ProvideFunc(builder, newCoreBrowserSessionService)
 	composition.ProvideFunc(builder, services.NewUserQueryService)
 	composition.ProvideFunc(builder, services.NewGroupQueryService)
 	composition.ProvideFunc(builder, services.NewRoleQueryService)
 	composition.ProvideFunc(builder, services.NewExcelExportService)
-	composition.ProvideFunc(builder, newCoreAuthService)
+	composition.ProvideFunc(builder, c.newCoreAuthService)
 	composition.ProvideFunc(builder, c.coreEnrollmentMethods)
 	composition.ProvideFunc(builder, c.newCoreAuthFlowService)
 	composition.ProvideFunc(builder, services.NewCurrencyService)
@@ -731,16 +734,38 @@ func (c *component) Build(builder *composition.Builder) error {
 // can call. The injector refuses variadic constructors because silently
 // dropping options is a footgun; call NewAuthService explicitly here and
 // return the result.
-func newCoreAuthService(
+//
+// AuthServiceOptions come last so that an explicit option overrides the config.
+func (c *component) newCoreAuthService(
 	usersService *services.UserService,
 	sessionService *services.SessionService,
 	googleCfg *googleoauthconfig.Config,
 	httpCfg *httpconfig.Config,
 	cookiesCfg *cookies.Config,
+	sessionCfg *httpsession.Config,
 	appCfg *appconfig.Config,
 	logger *logrus.Logger,
 ) *services.AuthService {
-	return services.NewAuthService(usersService, sessionService, googleCfg, httpCfg, cookiesCfg, appCfg, logger)
+	var options []services.AuthServiceOption
+	if sessionCfg.IPBinding != "" {
+		options = append(options, services.WithIPBindingMode(services.IPBindingMode(sessionCfg.IPBinding)))
+	}
+	options = append(options, c.options.AuthServiceOptions...)
+	return services.NewAuthService(usersService, sessionService, googleCfg, httpCfg, cookiesCfg, appCfg, logger, options...)
+}
+
+func newCoreBrowserSessionService(
+	sessionService *services.SessionService,
+	userRepo user.Repository,
+	httpCfg *httpconfig.Config,
+	cookiesCfg *cookies.Config,
+	appCfg *appconfig.Config,
+	authService *services.AuthService,
+) *services.BrowserSessionService {
+	browser := services.NewBrowserSessionService(sessionService, userRepo, cookiesCfg, appCfg)
+	browser.SetSessionAddressValidator(authService)
+	browser.SetSecureCookies(httpCfg.SecureCookies(appCfg))
+	return browser
 }
 
 // newCoreUserService injects the validator constructor inline since the

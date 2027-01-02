@@ -6,9 +6,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/iota-uz/iota-sdk/modules"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/oidc/domain/entities/token"
 	"github.com/iota-uz/iota-sdk/modules/oidc/services"
+	"github.com/iota-uz/iota-sdk/pkg/itf"
 )
 
 type recordingTokenRepository struct {
@@ -25,7 +27,8 @@ func TestTokenRevocationHandler_RevokesOnPasswordChange(t *testing.T) {
 	t.Parallel()
 	repo := &recordingTokenRepository{}
 
-	services.NewTokenRevocationHandler(nil, repo, nil).OnPasswordUpdated(&user.UpdatedPasswordEvent{UserID: 42})
+	env := itf.Setup(t, itf.WithComponents(modules.Components()...))
+	services.NewTokenRevocationHandler(env.Pool, repo, nil).OnPasswordUpdated(&user.UpdatedPasswordEvent{UserID: 42})
 
 	assert.Equal(t, []int{42}, repo.deletedUserIDs)
 }

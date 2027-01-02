@@ -5,7 +5,8 @@
     "Chats": "聊天"
   },
   "Resources": {
-    "client": "客户"
+    "client": "客户",
+    "message_template": "消息模板"
   },
   "Permissions": {
     "Client": {
@@ -13,6 +14,12 @@
       "Read": "查看客户",
       "Update": "编辑客户",
       "Delete": "删除客户"
+    },
+    "MessageTemplate": {
+      "Create": "创建消息模板",
+      "Read": "查看消息模板",
+      "Update": "编辑消息模板",
+      "Delete": "删除消息模板"
     }
   },
   "Clients": {

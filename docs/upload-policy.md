@@ -193,13 +193,45 @@ The profile sent with the upload is a client hint. Where an upload id is
 assigned to a typed field, the server checks the stored upload again:
 
 - `UploadService.VerifyAssignable(ctx, tenantID, id, profile)` loads the
-  upload, refuses one of a tenant other than the one whose field is written
-  (`wrong_tenant`), re-reads the stored bytes and checks
+  upload of that tenant, re-reads the stored bytes and checks
   them and the stored path's name (not the display name), including the SVG
-  check. The tenant logo page calls it for `LogoID` and
+  check. An upload of another tenant is `persistence.ErrUploadNotFound`, the
+  same answer as for an id that does not exist. The tenant logo page calls it for `LogoID` and
   `LogoCompactID` when the id changes.
 - Avatars are checked by the user repository on create and update by the type
   sniffed when the upload was stored; an unchanged legacy avatar stays usable.
+
+## Tenant scope
+
+`upload.Repository` and the reads and `Delete` of `UploadService` work on the
+uploads of the tenant in the context (`composables.WithTenantID`):
+
+- an upload of another tenant is `persistence.ErrUploadNotFound`, for `GetByID`
+  as for every other read;
+- without a tenant every call fails with `composables.ErrNoTenantIDFound`.
+  There is no unscoped read.
+
+Requests that pass `middleware.ProvideUser` have a tenant. Code that runs
+outside them (background handlers, scheduled jobs, CLI commands, public
+endpoints) must take the tenant from the record it works on and set it before
+it reads an upload:
+
+```go
+ctx = composables.WithTenantID(ctx, order.TenantID())
+file, err := uploads.GetByID(ctx, order.FileID())
+```
+
+A record and the upload it references must belong to the same tenant. Before
+upgrading, look for references that cross tenants: they now resolve to not
+found.
+
+```sql
+SELECT o.id FROM orders o JOIN uploads u ON u.id = o.file_id
+WHERE u.tenant_id IS DISTINCT FROM o.tenant_id;
+```
+
+The path-based calls (`Open`, `OpenReader`, `PresignGetURL`) do no
+authorization: pass the path of an upload read through the repository.
 
 ## SVG check
 

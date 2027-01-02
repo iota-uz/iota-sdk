@@ -63,10 +63,12 @@ const (
 			u.size,
 			u.mimetype,
 			u.created_at AS upload_created_at,
-			u.updated_at AS upload_updated_at
+			u.updated_at AS upload_updated_at,
+			u.tenant_id AS upload_tenant_id
 		FROM messages AS m
+		JOIN chats AS c ON m.chat_id = c.id
 		JOIN message_media AS mm ON m.id = mm.message_id
-		JOIN uploads AS u ON mm.upload_id = u.id
+		JOIN uploads AS u ON mm.upload_id = u.id AND u.tenant_id = c.tenant_id
 		WHERE m.id = $1
 	`
 
@@ -321,6 +323,7 @@ func (g *ChatRepository) queryMessages(ctx context.Context, query string, args .
 				&upload.Mimetype,
 				&upload.CreatedAt,
 				&upload.UpdatedAt,
+				&upload.TenantID,
 			); err != nil {
 				return nil, errors.Wrap(err, "failed to scan upload")
 			}

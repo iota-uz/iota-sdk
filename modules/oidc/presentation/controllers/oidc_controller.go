@@ -4,6 +4,7 @@ package controllers
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -22,6 +23,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/oidcconfig"
+	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/iota-uz/iota-sdk/pkg/shared"
 )
 
@@ -108,6 +110,8 @@ func (c *OIDCController) Register(r *mux.Router) {
 		providerConfig,
 		c.storage,
 		op.StaticIssuer(c.oidcCfg.IssuerURL),
+		op.WithAccessTokenKeySet(c.storage.AccessTokenKeySet()),
+		op.WithCrypto(codeCrypto{op.NewAESCrypto(cryptoKey)}),
 		// op.WithAllowInsecure() can be added for development without HTTPS
 	)
 	if err != nil {
@@ -153,12 +157,24 @@ func (c *OIDCController) Register(r *mux.Router) {
 	r.PathPrefix("/.well-known/").Handler(provider)
 
 	// Register custom handlers BEFORE catch-all /oidc/ handler to avoid being shadowed.
-	r.HandleFunc("/oidc/register", c.handleRegisterClient).Methods(http.MethodPost)
+	middleware.CSRFExemptRoute(r.HandleFunc("/oidc/register", c.handleRegisterClient).Methods(http.MethodPost))
 	r.HandleFunc("/oidc/authorize/callback", c.handleCallback).Methods(http.MethodGet)
 	r.HandleFunc("/oidc/authorize/select", c.handleAccountSelection).Methods(http.MethodPost)
 
 	// Register catch-all OIDC provider routes last, wrapped to extract RFC 8707 resource indicators.
-	r.PathPrefix("/oidc/").Handler(c.withResourceIndicators(http.StripPrefix("/oidc", provider)))
+	// Clients on other origins post to them (authorize, token, end_session); the provider identifies
+	// the caller by what the request carries and never by a browser session.
+	middleware.CSRFExemptRoute(r.PathPrefix("/oidc/").Handler(c.withResourceIndicators(http.StripPrefix("/oidc", provider))))
+}
+
+// codeCrypto encrypts authorization codes only. The library decrypts a token
+// to recognize an opaque access token, without authentication: a refresh token
+// may decrypt to something that looks like one. Every access token is a JWT,
+// so nothing is decrypted.
+type codeCrypto struct{ op.Crypto }
+
+func (codeCrypto) Decrypt(string) (string, error) {
+	return "", errors.New("opaque access tokens are not issued")
 }
 
 func (c *OIDCController) handleDiscovery(w http.ResponseWriter, r *http.Request) {

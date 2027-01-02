@@ -3,7 +3,6 @@ package handlers
 
 import (
 	"context"
-	"log"
 	"time"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/authlog"
@@ -12,7 +11,11 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/sirupsen/logrus"
 )
+
+// authLogTimeout bounds how long a sign-in can wait for its log entry.
+const authLogTimeout = 3 * time.Second
 
 type SessionEventsHandler struct {
 	pool           *pgxpool.Pool
@@ -34,7 +37,9 @@ func RegisterSessionEventHandlers(
 	return handler
 }
 
-func (h *SessionEventsHandler) onSessionCreated(event session.CreatedEvent) {
+// onSessionCreated writes the sign-in to the authentication log. A failure is
+// logged: the session already exists, and the sign-in must not depend on it.
+func (h *SessionEventsHandler) onSessionCreated(event *session.CreatedEvent) {
 	sess := event.Result
 	logEntity := authlog.New(
 		sess.IP(),
@@ -42,15 +47,13 @@ func (h *SessionEventsHandler) onSessionCreated(event session.CreatedEvent) {
 		authlog.WithUserID(sess.UserID()),
 		authlog.WithCreatedAt(time.Now()),
 	)
-	tx, err := h.pool.Begin(context.Background())
+	timeout, cancel := context.WithTimeout(context.Background(), authLogTimeout)
+	defer cancel()
+	ctx := composables.WithPool(composables.WithTenantID(timeout, sess.TenantID()), h.pool)
+	err := composables.InTx(ctx, func(txCtx context.Context) error {
+		return h.authLogService.Create(txCtx, logEntity)
+	})
 	if err != nil {
-		log.Fatalf("failed to begin transaction: %v", err)
-	}
-	ctx := composables.WithTx(context.Background(), tx)
-	if err := h.authLogService.Create(ctx, logEntity); err != nil {
-		log.Fatalf("failed to create auth log: %v", err)
-	}
-	if err := tx.Commit(context.Background()); err != nil {
-		log.Fatalf("failed to commit transaction: %v", err)
+		logrus.WithError(err).WithField("user_id", sess.UserID()).Error("failed to record the sign-in in the authentication log")
 	}
 }

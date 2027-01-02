@@ -138,6 +138,28 @@ func (s *ExpenseService) Delete(ctx context.Context, id uuid.UUID) (expense.Expe
 }
 ```
 
+### Work without a user
+
+`CanUser`, `CanUserAll` and `CanUserAny` refuse a context without a user with
+`composables.ErrNoUserFound` (code `Unauthenticated`), so a caller that lost the user does not
+get access. Work that runs outside a request chooses one of two contexts:
+
+```go
+// The work belongs to a person: run it with that person's permissions.
+ctx = composables.WithUser(ctx, actor)
+
+// No person started it: a schedule, a seed, a command-line tool.
+ctx = composables.WithSystemAccess(ctx)
+```
+
+`WithSystemAccess` counts only while the context has no user; a user in the context is always
+checked. Set it where the job starts, for the calls that need it, and never from request data.
+`pkg/periodics` tasks and the Spotlight index rebuild already run with it.
+`CanUserStrict` refuses it: use it for an action that needs a person.
+
+`UserService.GetByID` and `GetByIDs` still answer without a user, because authentication uses
+them to find the user of a verified session or token. Check the caller before you expose them.
+
 ### Permission Constants
 
 Define permissions in a dedicated file:
@@ -419,21 +441,9 @@ func (s *ExpenseService) AttachFileToExpense(
 		return fmt.Errorf("failed to find expense: %w", err)
 	}
 
-	// Validate upload exists
-	upload, err := s.uploadRepo.GetByID(ctx, uploadID)
-	if err != nil {
+	// The repository finds only uploads of the tenant in the context
+	if _, err := s.uploadRepo.GetByID(ctx, uploadID); err != nil {
 		return fmt.Errorf("failed to find upload: %w", err)
-	}
-
-	// Enforce tenant isolation
-	tenantID, err := composables.UseTenantID(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to get tenant: %w", err)
-	}
-	if upload.TenantID() != tenantID {
-		return serrors.NewPermissionDenied("upload does not belong to this tenant").
-            WithReason("TENANT_MISMATCH").
-            WithPublic(serrors.Message{ID: "upload.tenant_mismatch"})
 	}
 
 	// Execute attachment in transaction

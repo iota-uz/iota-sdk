@@ -3,6 +3,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
@@ -94,7 +95,13 @@ func (s *SessionService) Create(ctx context.Context, data *session.CreateDTO) er
 	if err != nil {
 		return err
 	}
-	s.publisher.Publish(createdEvent)
+	publish := func() { s.publisher.Publish(createdEvent) }
+	// A sign-in must not fail because the owner of the transaction did not declare itself.
+	if err := composables.AfterCommit(ctx, publish); errors.Is(err, composables.ErrNoCommitOwner) {
+		publish()
+	} else if err != nil {
+		return err
+	}
 	return nil
 }
 

@@ -110,20 +110,20 @@ func (s *UploadService) Check(ctx context.Context, data *upload.CreateDTO) error
 }
 
 // VerifyAssignable loads the upload a typed field of tenantID is about to
-// reference and checks it against the field's profile: it must belong to that
-// tenant and its stored content must pass the profile, including the SVG check.
+// reference and checks it against the field's profile: its stored content must
+// pass the profile, including the SVG check. An upload of another tenant is
+// persistence.ErrUploadNotFound, like one that does not exist.
 // The client-sent field name of the upload request is only a hint; this is
 // the check that decides.
 func (s *UploadService) VerifyAssignable(ctx context.Context, tenantID uuid.UUID, id uint, profile upload.Profile) (upload.Upload, error) {
 	const op serrors.Op = "UploadService.VerifyAssignable"
+	ctx = composables.WithTenantID(ctx, tenantID)
 	entity, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
-	if tenantID == uuid.Nil || entity.TenantID() != tenantID {
-		rejection := &upload.RejectionError{FileName: "", Profile: profile, Reason: upload.RejectWrongTenant, Rule: "upload of another tenant"}
-		logRejection(ctx, rejection)
-		return nil, rejection
+	if entity.TenantID() != tenantID {
+		return nil, serrors.Wrap(op, persistence.ErrUploadNotFound)
 	}
 	content, err := s.storage.Open(ctx, entity.Path())
 	if err != nil {
