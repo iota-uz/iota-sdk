@@ -33,7 +33,8 @@ These stop the application at startup:
 - an empty list in a configuration file (`proxies: []`), because it reads like
   "trust nobody": write `none`. A blank string and a key without a value mean
   not set;
-- a mapping in a configuration file (`proxies: {none: true}`);
+- a mapping in a configuration file (`proxies: {none: true}`), or a variable that
+  starts with `HTTP_TRUSTED_PROXIES_`;
 - the misspelled `HTTP_HEADERS_TRUSTEDPROXIES`, `HTTP_HEADERS_TRUSTED_PROXIES`
   and `HTTP_TRUSTEDPROXIES`.
 
@@ -50,12 +51,16 @@ when clients connect to the application directly from a private network.
 the connection from. A trusted proxy vouches for the whole header, so if it
 passes a client's `X-Real-IP` through unchanged, the client chooses its own
 address. A proxy that only appends to `X-Forwarded-For` needs
-`HTTP_HEADERS_REALIP=X-Forwarded-For`. A missing, repeated or invalid header
-falls back to the peer address.
+`HTTP_HEADERS_REALIP=X-Forwarded-For`. A header with a single address, such as
+`X-Real-IP`, falls back to the peer address when it is missing, repeated or
+invalid.
 
 With `HTTP_HEADERS_REALIP=X-Forwarded-For` the value is read as a list, from the
 right: the client is the first address that is not itself a trusted proxy. When
-every address is trusted, it is the left-most one. Every proxy in front of the
+every address is trusted, it is the left-most one. Repeated headers are joined in
+their order. An entry that is not an address ends the search, and the client is
+the last address accepted before it: a trusted proxy, or the peer when the
+right-most entry is invalid or the header is missing. Every proxy in front of the
 application must be in `HTTP_TRUSTED_PROXIES`.
 
 The request logger warns about a suspicious setup, each case once per process:
@@ -114,10 +119,11 @@ address the session was created from:
 Any other value stops the application at startup. The check covers every use of a
 browser session: signed-in requests, the accounts offered on the sign-in page,
 switching accounts and OpenID Connect authorization. The browser keeps a session
-that `strict` refuses: it works again from its own address, and signing out or
-signing in again to the same account ends it from any address. Another signed-in
-account does not take its place until the user chooses it. Sessions stored by earlier versions with a port in the address still
-match.
+that `strict` refuses, and it works again from its own address. Another signed-in
+account does not take its place until the user chooses it. From any address,
+signing out ends the active session; signing out of all accounts, or signing in
+again to the same account, also ends a refused one. Sessions stored by earlier
+versions with a port in the address still match.
 
 Keep `disabled` unless every user has one stable address. An address changes when
 a phone or laptop moves between mobile and Wi-Fi networks. It also changes

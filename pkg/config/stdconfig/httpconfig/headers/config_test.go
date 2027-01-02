@@ -149,4 +149,9 @@ func TestTrustedProxies_Providers(t *testing.T) {
 	if _, err = register("http:\n  headers:\n    trustedproxies: {none: true}\n", ""); err == nil {
 		t.Error("yaml mapping under a misspelled key: expected an error")
 	}
+
+	t.Setenv("HTTP_TRUSTED_PROXIES_EXTRA", "10.1.0.0/16")
+	if _, err = register("", ""); err == nil || !strings.Contains(err.Error(), "HTTP_TRUSTED_PROXIES_") {
+		t.Errorf("variable with a suffix: got error %v, want one that names HTTP_TRUSTED_PROXIES_", err)
+	}
 }

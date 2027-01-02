@@ -50,7 +50,7 @@ func (c *Config) LoadSource(src config.Source) error {
 	value, ok := src.Get(trustedProxiesKey)
 	// A mapping is flattened into its own keys; only an empty one keeps this key.
 	if src.HasPrefix(trustedProxiesKey) || reflect.ValueOf(value).Kind() == reflect.Map {
-		return fmt.Errorf("headersconfig: %s is a mapping; use a list of addresses or CIDRs, or %q to trust no proxy", trustedProxiesKey, clientip.TrustNone)
+		return fmt.Errorf("headersconfig: %s is a mapping, or a variable starts with HTTP_TRUSTED_PROXIES_; use one list of addresses or CIDRs, or %q to trust no proxy", trustedProxiesKey, clientip.TrustNone)
 	}
 	if !ok || value == nil {
 		return nil
