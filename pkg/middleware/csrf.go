@@ -47,11 +47,10 @@ func CSRFErrorHandler(h http.Handler) CSRFOption {
 	}
 }
 
-// CSRFOnlyWithCookies checks only requests that carry a cookie. A browser adds
-// cookies on its own, which is what a forged request relies on; a request
-// without them is authenticated by what its sender put into it (a bearer token,
-// a signature) or not at all, so webhooks, payment callbacks and API clients
-// on other origins need no exemption.
+// CSRFOnlyWithCookies checks only requests that carry a cookie, so webhooks and
+// API clients on other origins need no exemption. A handler that acts without
+// cookies has to authenticate the request by what its sender put into it (a
+// bearer token, a signature).
 func CSRFOnlyWithCookies() CSRFOption {
 	return func(c *csrfConfig) {
 		c.onlyCookies = true

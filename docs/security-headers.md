@@ -124,21 +124,30 @@ when the browser reports another origin: `Sec-Fetch-Site` is `same-site` or
 `cross-site`, or, in browsers without that header and on plain HTTP, `Origin`
 differs from `Host`. No token is involved, and forms need no change.
 
-- Requests without cookies are not checked: webhooks, payment callbacks and API
-  clients authenticate each request themselves.
+- Requests without cookies are not checked: webhooks, server-to-server payment
+  callbacks and API clients authenticate each request themselves.
 - The server's own origin (`HTTP_ORIGIN`, or `HTTP_DOMAIN`) and
   `HTTP_ALLOWEDORIGINS` are trusted, and so are the origins of
-  `server.WithCORS`. List an interface served from another origin there, a
-  sibling subdomain included.
-- The same origins may open the realtime websocket, whose handshake is a `GET`.
+  `server.WithCORS` that are named in full; a pattern such as
+  `https://*.example.com` is not. List an interface served from another origin,
+  a sibling subdomain included.
+- The realtime websocket, whose handshake is a `GET`, accepts the host of the
+  request, the server's own origin and `HTTP_ALLOWEDORIGINS`. It does not know
+  the origins of `server.WithCORS`: put them into `HTTP_ALLOWEDORIGINS` as well.
+- `EXTRUNTIME_TRUSTEDORIGINS` and the `TrustedOrigins` options of the modules
+  are checked after this check, so their origins belong in
+  `HTTP_ALLOWEDORIGINS` too.
 - `middleware.CSRFExemptRoute` exempts a route that never acts on the cookies of
-  a browser. The OpenID Connect provider's routes are exempt this way.
+  a browser, or that checks the origin itself. The OpenID Connect provider and
+  the endpoints of extension packages are exempt this way. Exempt a page that
+  another site opens with a form `POST`, such as the return from a payment page.
 - `server.WithCSRF(...)` adds options and `server.WithoutCSRF()` removes the
   check, for applications that mount `middleware.CSRF` themselves.
 
 A refusal is logged as `cross-origin request refused` with the origin and the
-host. Behind a proxy that changes the `Host` header on plain HTTP, set
-`HTTP_ORIGIN` to the address users open.
+host. Behind a proxy that changes the `Host` header, set `HTTP_ORIGIN` to the
+address users open, with its scheme and port: on plain HTTP forms depend on it,
+and the websocket depends on it on HTTPS as well.
 
 Applications that assemble their own middleware chain add
 `middleware.CSRFFromConfig(httpCfg, appCfg)` themselves.
