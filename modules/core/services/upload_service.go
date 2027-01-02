@@ -919,7 +919,7 @@ func (s *UploadService) lostFile(ctx context.Context, u upload.Upload, content c
 		return false, stored.Close()
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
-		return false, nil //nolint:nilerr // hasContent has reported every error that may pass
+		return false, nil // hasContent has reported every error that may pass
 	}
 	inUse, known, err := s.pathInUse(ctx, u.Path(), u.ID())
 	return known && !inUse, err
