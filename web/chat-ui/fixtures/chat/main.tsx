@@ -21,7 +21,7 @@ const source={
 } as unknown as ChatDataSource;
 function Fixture(){
  const [mounted,setMounted]=createSignal(true);
- const context={locale:{language:'en',translations:{'BiChat.Input.Placeholder':'Write a message','BiChat.Input.MessageInput':'Message','BiChat.Input.SendMessage':'Send','BiChat.Common.Cancel':'Stop','BiChat.Common.Retry':'Retry'}},config:{basePath:'/chat'},user:{permissions:[],firstName:'Fixture',lastName:'User'},tenant:{id:'fixture',name:'Fixture'}} as unknown as IotaContext;
+ const context={locale:{language:'en',translations:{'BiChat.Input.Placeholder':'Write a message','BiChat.Input.MessageInput':'Message','BiChat.Input.SendMessage':'Send','BiChat.Input.Stop':'Stop','BiChat.Input.AddToQueue':'Queue','BiChat.Common.Retry':'Retry'}},config:{basePath:'/chat'},user:{permissions:[],firstName:'Fixture',lastName:'User'},tenant:{id:'fixture',name:'Fixture'}} as unknown as IotaContext;
  return <IotaContextProvider context={context}><div style={{height:'100dvh',display:'flex','flex-direction':'column'}}>
  <div><button onClick={()=>{mode='wait'}}>Wait mode</button><button onClick={()=>{mode='error';stats.attempts=0}}>Error mode</button><button onClick={()=>setMounted(false)}>Leave chat</button></div>
  <Show when={mounted()} fallback={<p>Left conversation</p>}><ChatSession dataSource={source} sessionId="fixture"/></Show>

@@ -359,6 +359,7 @@ export const FrameSchema: z.ZodType<Contract.Frame> = z.lazy(() => z.object({
   columns: z.array(z.lazy(() => ColumnSchema)),
   rows: z.array(z.array(z.unknown())),
   children: z.array(z.lazy(() => NodeSchema)).optional(),
+  caption: z.string().optional(),
   total: z.number().optional(),
   presentation: z.lazy(() => PresentationSchema).optional(),
   colors: z.array(z.string()).optional(),
@@ -726,6 +727,7 @@ export const PresentationSchema: z.ZodType<Contract.Presentation> = z.lazy(() =>
   expandable: z.boolean().optional(),
   exportable: z.boolean().optional(),
   rowGroupField: z.string().optional(),
+  pinnedBottomIds: z.array(z.string()).optional(),
   focus: z.lazy(() => FocusModeSchema).optional(),
   stack: z.boolean().optional(),
   lineSeries: z.array(z.string()).optional(),
@@ -814,6 +816,8 @@ export const SparklineSchema: z.ZodType<Contract.Sparkline> = z.object({
 
 export const StatusToneSchema: z.ZodType<Contract.StatusTone> = z.enum(["neutral", "positive", "warning"])
 
+export const TableActionIconSchema: z.ZodType<Contract.TableActionIcon> = z.enum(["briefcase", "external", "files", "folder", "list"])
+
 export const TableAffordanceSchema: z.ZodType<Contract.TableAffordance> = z.enum(["pill", "quiet"])
 
 export const TableAlignSchema: z.ZodType<Contract.TableAlign> = z.enum(["left", "right"])
@@ -829,7 +833,7 @@ export const TableCellKindSchema: z.ZodType<Contract.TableCellKind> = z.enum(["b
 
 export const TableCellLayoutSchema: z.ZodType<Contract.TableCellLayout> = z.enum(["stacked"])
 
-export const TableColumnSchema: z.ZodType<Contract.TableColumn> = z.object({
+export const TableColumnSchema: z.ZodType<Contract.TableColumn> = z.lazy(() => z.object({
   field: z.string(),
   label: z.string(),
   align: z.lazy(() => TableAlignSchema).optional(),
@@ -845,6 +849,16 @@ export const TableColumnSchema: z.ZodType<Contract.TableColumn> = z.object({
   minSampleSize: z.number().int().optional(),
   total: z.boolean().optional(),
   shareOf: z.string().optional(),
+  formula: z.lazy(() => FormulaSchema).optional(),
+  secondaryAction: z.lazy(() => TableColumnSecondaryActionSchema).optional(),
+  group: z.string().optional(),
+  hidden: z.boolean().optional(),
+}).strict())
+
+export const TableColumnSecondaryActionSchema: z.ZodType<Contract.TableColumnSecondaryAction> = z.object({
+  label: z.string(),
+  icon: z.lazy(() => TableActionIconSchema),
+  action: z.lazy(() => ActionSchema),
 }).strict()
 
 export const TableOptionsSchema: z.ZodType<Contract.TableOptions> = z.object({

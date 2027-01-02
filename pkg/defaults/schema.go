@@ -110,6 +110,14 @@ func buildModulePermissionSets() []rbac.PermissionSet {
 			Description: "NotificationSettings.PermissionManageDescription", Module: "Core",
 			Permissions: []permission.Permission{corePerms.NotificationRulesRead, corePerms.NotificationRulesManage},
 		},
+		core.viewSet("RuntimeSettings", corePerms.RuntimeSettingsRead),
+		rbac.PermissionSet{
+			Key:         "runtime_settings_manage",
+			Label:       "PermissionSets.Core.RuntimeSettingsManage.Label",
+			Description: "PermissionSets.Core.RuntimeSettingsManage._Description",
+			Module:      "Core",
+			Permissions: []permission.Permission{corePerms.RuntimeSettingsRead, corePerms.RuntimeSettingsUpdate},
+		},
 		core.viewSet("Extensions", corePerms.ExtensionsRead),
 		rbac.PermissionSet{
 			Key: "extensions_author", Label: "PermissionSets.Core.ExtensionsAuthor.Label",

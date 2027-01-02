@@ -15,7 +15,7 @@ export const PRESETS: { mode: 'auto' | 'auto_guarded' | 'approve'; recommended?:
 
 /** The auto_guarded thresholds a tenant starts with (pkg/mcp/changes.DefaultAutoGuardedConfig). */
 export const GUARDED_DEFAULTS: Required<Pick<PolicyDefaults, 'max_batch_size' | 'max_amount_minor_by_currency' | 'approval_ops'>> = {
-  max_batch_size: 10,
+  max_batch_size: 100,
   max_amount_minor_by_currency: { UZS: 1_000_000_000, USD: 100_000 },
   approval_ops: ['delete'],
 }

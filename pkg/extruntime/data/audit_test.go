@@ -10,6 +10,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/data"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/manifest"
 	"github.com/iota-uz/iota-sdk/pkg/extruntime/spi"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 )
 
 const (
@@ -129,7 +130,7 @@ func TestRefPathFilterIntoAnEntityWhoseReadRuleUsesARefPath(t *testing.T) {
 	// claim filter walks "policy.number" and "policy.holder.name".
 	sc := e.scope("v1", owner)
 	where := &manifest.Filter{Fields: map[string]manifest.Condition{
-		"policy.number":      {Like: ptr("P-%")},
+		"policy.number":      {Like: mapping.Ptr("P-%")},
 		"policy.holder.name": {Ne: raw("zzz")},
 	}}
 	list := decodeList(t, mustFind(t, e, sc, claimID, spi.FindQuery{Where: where, OrderBy: []spi.Order{{Field: "policy.number"}}}))

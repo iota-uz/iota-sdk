@@ -18,7 +18,7 @@ for (const width of [360, 390, 430]) {
   await expect(drawer.getByRole('button',{name:'Collapse sidebar',exact:true})).toHaveCount(0);
   await expect(drawer.getByRole('button',{name:'Expand sidebar',exact:true})).toHaveCount(0);
   await expect(drawer.locator('aside')).toHaveCSS('width','256px');
-  const panelWidth = await drawer.locator('aside').evaluate(el=>el.parentElement!.parentElement!.getBoundingClientRect().width);
+  const panelWidth = await drawer.locator('aside').evaluate(el=>el.closest('.bichat-drawer')!.getBoundingClientRect().width);
   expect(panelWidth).toBe(256);
   await drawer.getByRole('button',{name:'Close sidebar',exact:true}).click();
   await expect(drawer).toHaveCount(0);

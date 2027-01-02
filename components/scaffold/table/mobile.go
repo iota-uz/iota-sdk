@@ -3,10 +3,14 @@ package table
 import (
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/a-h/templ"
+
+	"github.com/iota-uz/iota-sdk/pkg/filterq"
+	"github.com/iota-uz/iota-sdk/pkg/types"
 )
 
 // MobileRoleColumn is implemented by columns that declare a card-layout role.
@@ -206,8 +210,12 @@ func hasActiveQuery(cfg *TableConfig, query url.Values) bool {
 		return true
 	}
 	for key, values := range query {
+		if slices.Contains(cfg.Empty.IgnoreParams, key) {
+			continue
+		}
 		switch key {
-		case QueryParamPage, QueryParamLimit, QueryParamSort, QueryParamOrder:
+		case QueryParamPage, QueryParamLimit, QueryParamSort, QueryParamOrder,
+			filterq.PresenceParam: // the filter form was sent, maybe with nothing chosen
 			continue
 		}
 		for _, v := range values {
@@ -217,6 +225,15 @@ func hasActiveQuery(cfg *TableConfig, query url.Values) bool {
 		}
 	}
 	return false
+}
+
+// emptyDescription is the text under the title of an empty table. The standard
+// text belongs to the standard title only.
+func emptyDescription(cfg *TableConfig, pageCtx types.PageContext) string {
+	if cfg.Empty.Description == "" && cfg.Empty.Title == "" {
+		return pageCtx.T("Scaffold.Table.NoDataDescription")
+	}
+	return cfg.Empty.Description
 }
 
 // formTriggerGuard keeps a filter-builder popover's draft controls from
@@ -276,4 +293,20 @@ func (c *TableConfig) sortableColumns() []TableColumn {
 		}
 	}
 	return cols
+}
+
+// hasToolbarControls reports whether the table toolbar renders any control
+// besides the standalone column-settings gear button.
+func (c *TableConfig) hasToolbarControls() bool {
+	if c.StackedToolbar {
+		return !c.WithoutSearch || len(c.Filters) > 0
+	}
+	return !c.WithoutSearch || len(c.Filters) > 0 || len(c.Actions) > 0
+}
+
+// hasInlineHeaderSettings reports whether the column-settings gear should
+// attach compactly to the table header instead of rendering an empty toolbar
+// strip above the table.
+func (c *TableConfig) hasInlineHeaderSettings() bool {
+	return c.Configurable && !c.settingsInToolbar && !c.hasToolbarControls() && c.FilterBar == nil
 }

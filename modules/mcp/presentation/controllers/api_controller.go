@@ -225,8 +225,8 @@ type apiPolicyDefaults struct {
 	Mode                     string           `json:"mode"`
 	MaxBatchSize             *int             `json:"max_batch_size,omitempty"`
 	MaxAmountMinorByCurrency map[string]int64 `json:"max_amount_minor_by_currency,omitempty"`
-	ApprovalOps              []string         `json:"approval_ops,omitempty"`
-	ApprovalCategories       []string         `json:"approval_categories,omitempty"`
+	ApprovalOps              []string         `json:"approval_ops"`
+	ApprovalCategories       []string         `json:"approval_categories"`
 }
 
 type apiStandingGrant struct {

@@ -111,7 +111,7 @@ func TestMoneyAccountController_History_ShowsBothSidesOfTheAccount(t *testing.T)
 	require.Contains(t, outgoing.Element(historyItems+"[2]").Text(), "+$100.00")
 
 	incoming := f.history(t, destination, "")
-	require.Len(t, incoming.Elements(historyItems), 2)
+	require.Len(t, incoming.Elements(historyItems), 1)
 	require.Contains(t, incoming.Element(historyItems+"[1]").Text(), "+$30.00")
 	require.Contains(t, incoming.Element(historyItems+"[1]").Text(), "Source")
 
@@ -125,7 +125,7 @@ func TestMoneyAccountController_History_ShowsBothSidesOfTheAccount(t *testing.T)
 		Expect(t).
 		Status(200).
 		HTML()
-	require.Len(t, allOfDestination.Elements("//table//tbody//tr[@hx-get]"), 2)
+	require.Len(t, allOfDestination.Elements("//table//tbody//tr[@hx-get]"), 1)
 }
 
 func TestMoneyAccountController_History_LoadsNextPage(t *testing.T) {
@@ -160,7 +160,7 @@ func TestMoneyAccountController_History_LoadsNextPage(t *testing.T) {
 func TestMoneyAccountController_History_OpensPrimaryDocument(t *testing.T) {
 	t.Parallel()
 	f := newAccountCardFixture(t)
-	account := f.createAccount(t, "Payments", 0)
+	account := f.createAccount(t, "Payments", 10)
 
 	category := createPaymentCategory(t, f.env.Ctx, itf.GetService[services.PaymentCategoryService](f.env), paymentCategoryEntity.New(
 		"Sales",

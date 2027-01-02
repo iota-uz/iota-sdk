@@ -30,13 +30,32 @@ var _ NotificationEnqueuer = (*NotificationDispatchService)(nil)
 // delivery, so the notice and the dispatch job commit with the delivery
 // receipt: a crash after the business commit only delays the notification, and
 // a redelivery of the same outbox row never queues a second notice.
-func NewNotificationOutboxBridge(catalog *notifications.Catalog, dispatch NotificationEnqueuer) events.Consumer {
-	return &notificationOutboxBridge{catalog: catalog, dispatch: dispatch}
+func NewNotificationOutboxBridge(catalog *notifications.Catalog, dispatch NotificationEnqueuer, opts ...NotificationOutboxBridgeOption) events.Consumer {
+	b := &notificationOutboxBridge{catalog: catalog, dispatch: dispatch}
+	for _, o := range opts {
+		o(b)
+	}
+	return b
+}
+
+// NotificationOutboxBridgeOption configures the outbox bridge.
+type NotificationOutboxBridgeOption func(*notificationOutboxBridge)
+
+// WithNotificationCutovers makes the bridge leave a tenant's rows after its
+// cutover (notifications.Cutover) to the tenant's notification graphs: a row
+// of an event the graphs deliver (routed) that the cutover handed over is
+// delivered by the rules up to the event's position and skipped after it.
+// Rows of other events, and every row without this option, are delivered by
+// the rules.
+func WithNotificationCutovers(cutovers notifications.CutoverRepository, routed notifications.GraphRoutedEvents) NotificationOutboxBridgeOption {
+	return func(b *notificationOutboxBridge) { b.cutovers, b.routed = cutovers, routed }
 }
 
 type notificationOutboxBridge struct {
 	catalog  *notifications.Catalog
 	dispatch NotificationEnqueuer
+	cutovers notifications.CutoverRepository
+	routed   notifications.GraphRoutedEvents
 }
 
 func (b *notificationOutboxBridge) ID() string { return NotificationOutboxConsumerID }
@@ -63,6 +82,28 @@ func (b *notificationOutboxBridge) Deliver(ctx context.Context, _ pgx.Tx, ev eve
 	definition, ok := b.catalog.Get(ev.Event)
 	if !ok || definition.Event == nil {
 		return nil // the definition was removed: nothing to deliver
+	}
+	routed := false
+	if b.cutovers != nil && b.routed != nil {
+		var err error
+		if routed, err = b.routed.GraphRouted(ctx, ev.Event); err != nil {
+			return serrors.Wrap(op, err)
+		}
+	}
+	if routed {
+		// Read in the delivery's transaction: a cutover committed before it is
+		// seen, and one committed after was drawn at a seq at or above every
+		// row this transaction can see unless the row's own transaction was
+		// still open then, which the seq comparison settles either way.
+		cutover, found, err := b.cutovers.Get(ctx, ev.TenantID)
+		if err != nil {
+			return serrors.Wrap(op, err)
+		}
+		// An event the cutover has not handed over (it became one a graph can start on after the migration)
+		// stays on the rules until a trigger delivering it is enabled.
+		if found && cutover.GraphsDeliver(ev.Event, ev.Seq) {
+			return nil // the tenant's notification graphs deliver it
+		}
 	}
 	data, err := definition.DataOf(ev.Payload)
 	if err != nil {

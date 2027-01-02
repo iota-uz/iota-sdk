@@ -40,6 +40,12 @@ func (e *ReportExecutor) ValidateQuery(ctx context.Context, query string) error 
 }
 
 func (e *ReportExecutor) ExecuteQuery(ctx context.Context, query string, params []any, timeout time.Duration) (*bichatsql.QueryResult, error) {
+	return e.executeWithIDs(ctx, query, params, timeout, nil)
+}
+
+// executeWithIDs keeps a long number in the given columns as its exact text:
+// these identifiers make links and are written to no workbook.
+func (e *ReportExecutor) executeWithIDs(ctx context.Context, query string, params []any, timeout time.Duration, ids map[string]bool) (*bichatsql.QueryResult, error) {
 	r, err := e.source.ExecuteQuery(ctx, query, params, timeout)
 	if err != nil {
 		return nil, err
@@ -82,6 +88,10 @@ func (e *ReportExecutor) ExecuteQuery(ctx context.Context, query string, params 
 				// Excel stores 15 significant decimal digits. Reject rounding rather
 				// than silently corrupting money or turning it back into text.
 				if math.IsInf(f, 0) || !decimal.NewFromFloat(f).Equal(d) || len(strings.TrimRight(d.Abs().Coefficient().String(), "0")) > 15 {
+					if ids[r.Columns[j]] {
+						copyResult.Rows[i][j] = d.String()
+						continue
+					}
 					return nil, fmt.Errorf("%w: row %d column %s", ErrExcelPrecision, i+1, r.Columns[j])
 				}
 				copyResult.Rows[i][j] = f

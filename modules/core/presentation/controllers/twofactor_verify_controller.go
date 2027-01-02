@@ -2,6 +2,7 @@
 package controllers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/gorilla/mux"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/twofactorsetup"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/twofactorverify"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
@@ -21,7 +23,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/iota-uz/iota-sdk/pkg/security"
 	"github.com/iota-uz/iota-sdk/pkg/serrors/serrorhttp"
-	"github.com/iota-uz/iota-sdk/pkg/shared"
+
 	pkgtwofactor "github.com/iota-uz/iota-sdk/pkg/twofactor"
 )
 
@@ -82,6 +84,8 @@ func (c *TwoFactorVerifyController) Register(r *mux.Router) {
 	verifyRouter := r.PathPrefix("/login/2fa/verify").Subrouter()
 	verifyRouter.Use(
 		middleware.AuthorizeAnySession(),
+		factorRequests(),
+		middleware.ProvideUser(),
 		middleware.WithPageContext(),
 	)
 
@@ -123,37 +127,42 @@ func (c *TwoFactorVerifyController) GetVerify(w http.ResponseWriter, r *http.Req
 	}
 
 	// Get user
-	u, err := c.userService.GetByID(r.Context(), sess.UserID())
+	u, err := c.userService.SessionUser(r.Context())
 	if err != nil {
 		logger.Error("failed to get user", "error", err)
 		http.Error(w, "user not found", http.StatusNotFound)
 		return
 	}
 
-	// Begin verification (generates OTP if SMS/Email)
-	challenge, err := c.twoFactorService.BeginVerification(r.Context(), sess.UserID())
-	if err != nil {
-		logger.Error("failed to begin 2FA verification", "error", err)
-		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.Error")))
-		http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
-		return
-	}
-
-	errorMessage, err := composables.UseFlash(w, r, "error")
+	errorMessage, err := verifyFlash.take(w, r, "error")
 	if err != nil {
 		logger.Error("failed to read error flash", "error", err)
 	}
-	successMessage, err := composables.UseFlash(w, r, "success")
+	successMessage, err := verifyFlash.take(w, r, "success")
 	if err != nil {
 		logger.Error("failed to read success flash", "error", err)
 	}
 
+	if !u.Has2FAEnabled() {
+		http.Redirect(w, r, "/login/2fa/setup?next="+url.QueryEscape(nextURL), http.StatusFound)
+		return
+	}
+	if !c.twoFactorService.PrimaryAvailable(u) {
+		http.Redirect(w, r, "/login/2fa/verify/recovery?next="+url.QueryEscape(nextURL), http.StatusFound)
+		return
+	}
+	if len(errorMessage) == 0 && len(successMessage) == 0 {
+		if _, err := c.twoFactorService.BeginVerification(r.Context(), sess.UserID()); err != nil {
+			errorMessage = []byte(intl.MustT(r.Context(), "TwoFactor.Setup.ResendFailed"))
+		}
+	}
 	// Render verification form
 	method := u.TwoFactorMethod()
 	if err := twofactorverify.Verify(&twofactorverify.VerifyProps{
 		Method:         string(method),
+		Digits:         c.twoFactorService.CodeLength(method),
 		NextURL:        nextURL,
-		Destination:    challenge.Destination,
+		Destination:    maskedDestination(c.twoFactorService.Contact(u, method), method),
 		ErrorMessage:   string(errorMessage),
 		SuccessMessage: string(successMessage),
 	}).Render(r.Context(), w); err != nil {
@@ -199,7 +208,7 @@ func (c *TwoFactorVerifyController) PostVerify(w http.ResponseWriter, r *http.Re
 	}
 
 	// Verify the code
-	err = c.twoFactorService.Verify(r.Context(), sess.UserID(), code)
+	sessionCookie, _, err := c.verifyAndActivate(r, sess, code, false)
 	if err != nil {
 		logger.Error("failed to verify 2FA code", "error", err)
 		var errorMsg string
@@ -208,41 +217,14 @@ func (c *TwoFactorVerifyController) PostVerify(w http.ResponseWriter, r *http.Re
 		} else {
 			errorMsg = "TwoFactor.Verify.Error"
 		}
-		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), errorMsg)))
+		verifyFlash.set(w, r, "error", []byte(intl.MustT(r.Context(), errorMsg)))
 		http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
 		return
 	}
 
-	// Update session to Active status with full session duration
-	// Pending sessions have 10-minute TTL, active sessions get full duration
-	updatedSession := session.New(
-		sess.Token(),
-		sess.UserID(),
-		sess.TenantID(),
-		sess.IP(),
-		sess.UserAgent(),
-		session.WithStatus(session.StatusActive),
-		session.WithAudience(sess.Audience()),
-		session.WithExpiresAt(time.Now().Add(c.sessionCfg.Duration)),
-		session.WithCreatedAt(sess.CreatedAt()),
-	)
-
-	if err := c.sessionService.Update(r.Context(), updatedSession); err != nil {
-		logger.Error("failed to update session to active", "error", err)
-		http.Error(w, "failed to activate session", http.StatusInternalServerError)
-		return
-	}
-
-	sessionCookie, err := c.browserSessions.AddFromRequest(r.Context(), r, updatedSession)
-	if err != nil {
-		logger.Error("failed to update browser session cookie", "error", err)
-		http.Error(w, "failed to activate session", http.StatusInternalServerError)
-		return
-	}
 	http.SetCookie(w, sessionCookie)
 
 	// Redirect to next URL (already validated earlier)
-	shared.SetFlash(w, "success", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.Success")))
 	http.Redirect(w, r, nextURL, http.StatusFound)
 }
 
@@ -270,11 +252,11 @@ func (c *TwoFactorVerifyController) GetRecovery(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	errorMessage, err := composables.UseFlash(w, r, "error")
+	errorMessage, err := verifyFlash.take(w, r, "error")
 	if err != nil {
 		logger.Error("failed to read error flash", "error", err)
 	}
-	successMessage, err := composables.UseFlash(w, r, "success")
+	successMessage, err := verifyFlash.take(w, r, "success")
 	if err != nil {
 		logger.Error("failed to read success flash", "error", err)
 	}
@@ -327,44 +309,28 @@ func (c *TwoFactorVerifyController) PostRecovery(w http.ResponseWriter, r *http.
 	}
 
 	// Verify the recovery code
-	err = c.twoFactorService.VerifyRecovery(r.Context(), sess.UserID(), code)
+	sessionCookie, codes, err := c.verifyAndActivate(r, sess, code, true)
 	if err != nil {
 		logger.Error("failed to verify recovery code", "error", err)
-		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.InvalidRecoveryCode")))
+		verifyFlash.set(w, r, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.InvalidRecoveryCode")))
 		http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify/recovery?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
 		return
 	}
 
-	// Update session to Active status with full session duration
-	// Pending sessions have 10-minute TTL, active sessions get full duration
-	updatedSession := session.New(
-		sess.Token(),
-		sess.UserID(),
-		sess.TenantID(),
-		sess.IP(),
-		sess.UserAgent(),
-		session.WithStatus(session.StatusActive),
-		session.WithAudience(sess.Audience()),
-		session.WithExpiresAt(time.Now().Add(c.sessionCfg.Duration)),
-		session.WithCreatedAt(sess.CreatedAt()),
-	)
-
-	if err := c.sessionService.Update(r.Context(), updatedSession); err != nil {
-		logger.Error("failed to update session to active", "error", err)
-		http.Error(w, "failed to activate session", http.StatusInternalServerError)
-		return
-	}
-
-	sessionCookie, err := c.browserSessions.AddFromRequest(r.Context(), r, updatedSession)
-	if err != nil {
-		logger.Error("failed to update browser session cookie", "error", err)
-		http.Error(w, "failed to activate session", http.StatusInternalServerError)
-		return
-	}
 	http.SetCookie(w, sessionCookie)
 
+	if len(codes) != 0 {
+		if err := twofactorsetup.SetupComplete(&twofactorsetup.SetupCompleteProps{
+			RecoveryCodes: codes,
+			NextURL:       nextURL,
+			Reissued:      true,
+		}).Render(r.Context(), w); err != nil {
+			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
+		}
+		return
+	}
+
 	// Redirect to next URL (already validated earlier)
-	shared.SetFlash(w, "success", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.Success")))
 	http.Redirect(w, r, nextURL, http.StatusFound)
 }
 
@@ -400,7 +366,7 @@ func (c *TwoFactorVerifyController) PostResend(w http.ResponseWriter, r *http.Re
 	}
 
 	// Get user to check method
-	u, err := c.userService.GetByID(r.Context(), sess.UserID())
+	u, err := c.userService.SessionUser(r.Context())
 	if err != nil {
 		logger.Error("failed to get user", "error", err)
 		http.Error(w, "user not found", http.StatusNotFound)
@@ -419,7 +385,7 @@ func (c *TwoFactorVerifyController) PostResend(w http.ResponseWriter, r *http.Re
 	_, err = c.twoFactorService.BeginVerification(r.Context(), sess.UserID())
 	if err != nil {
 		logger.Error("failed to resend OTP", "error", err)
-		shared.SetFlash(w, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.ResendError")))
+		verifyFlash.set(w, r, "error", []byte(intl.MustT(r.Context(), "TwoFactor.Verify.ResendError")))
 		http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
 		return
 	}
@@ -437,6 +403,38 @@ func (c *TwoFactorVerifyController) PostResend(w http.ResponseWriter, r *http.Re
 		// Unknown method, use default message
 	}
 
-	shared.SetFlash(w, "success", []byte(intl.MustT(r.Context(), successMsg)))
+	verifyFlash.set(w, r, "success", []byte(intl.MustT(r.Context(), successMsg)))
 	http.Redirect(w, r, fmt.Sprintf("/login/2fa/verify?next=%s", url.QueryEscape(nextURL)), http.StatusFound)
+}
+
+func (c *TwoFactorVerifyController) verifyAndActivate(r *http.Request, sess session.Session, code string, recovery bool) (*http.Cookie, []string, error) {
+	// Update session to Active status with full session duration
+	// Pending sessions have 10-minute TTL, active sessions get full duration
+	updatedSession := session.New(
+		sess.Token(),
+		sess.UserID(),
+		sess.TenantID(),
+		sess.IP(),
+		sess.UserAgent(),
+		session.WithStatus(session.StatusActive),
+		session.WithAudience(sess.Audience()),
+		session.WithExpiresAt(time.Now().Add(c.sessionCfg.Duration)),
+		session.WithCreatedAt(sess.CreatedAt()),
+	)
+
+	var cookie *http.Cookie
+	activate := func(tx context.Context) error {
+		if err := c.sessionService.Update(tx, updatedSession); err != nil {
+			return err
+		}
+		var err error
+		cookie, err = c.browserSessions.AddFromRequest(tx, r, updatedSession)
+		return err
+	}
+	if recovery {
+		codes, err := c.twoFactorService.VerifyRecoveryLogin(r.Context(), sess.UserID(), code, activate)
+		return cookie, codes, err
+	}
+	err := c.twoFactorService.VerifyLogin(r.Context(), sess.UserID(), code, false, activate)
+	return cookie, nil, err
 }

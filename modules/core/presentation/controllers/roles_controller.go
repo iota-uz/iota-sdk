@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/role"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
@@ -92,7 +93,14 @@ func (c *RolesController) modulePermissionGroups(
 	ctx context.Context,
 	selected ...permission.Permission,
 ) []*viewmodels.ModulePermissionGroup {
-	return BuildModulePermissionGroups(grantablePermissionSchema(ctx, c.permissionSchema), selected...)
+	actor, err := composables.UseUser(ctx)
+	if err != nil {
+		return nil
+	}
+	held := user.EffectivePermissions(actor)
+	return buildModulePermissionGroups(c.permissionSchema, func(candidate permission.Permission) bool {
+		return services.Dominates(held, []permission.Permission{candidate})
+	}, selected...)
 }
 
 func (c *RolesController) List(
@@ -103,7 +111,7 @@ func (c *RolesController) List(
 	policy *services.PrivilegeGrantPolicy,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.RoleRead); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleRead)
 		return
 	}
 
@@ -184,7 +192,7 @@ func (c *RolesController) GetEdit(
 	policy *services.PrivilegeGrantPolicy,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.RoleRead); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleRead)
 		return
 	}
 
@@ -214,10 +222,14 @@ func (c *RolesController) GetEdit(
 	canManage := policy.CanManageRole(actor, roleEntity)
 	roleViewModel.CanUpdate = roleViewModel.CanUpdate && canManage
 	roleViewModel.CanDelete = roleViewModel.CanDelete && canManage
+	groups := c.modulePermissionGroups(r.Context(), roleEntity.Permissions()...)
 	props := &roles.EditFormProps{
 		Role:                   roleViewModel,
-		ModulePermissionGroups: c.modulePermissionGroups(r.Context(), roleEntity.Permissions()...),
+		ModulePermissionGroups: groups,
 		Errors:                 map[string]string{},
+	}
+	if roleViewModel.CanUpdate {
+		props.KeptPermissions = permissionNames(permissionsNotShown(groups, roleEntity.Permissions()))
 	}
 	templ.Handler(roles.Edit(props), templ.WithStreaming()).ServeHTTP(w, r)
 }
@@ -235,7 +247,7 @@ func (c *RolesController) Delete(
 	}
 
 	if err := composables.CanUser(r.Context(), permissions.RoleDelete); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleDelete)
 		return
 	}
 
@@ -267,7 +279,7 @@ func (c *RolesController) Update(
 	}
 
 	if err := composables.CanUser(r.Context(), permissions.RoleUpdate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleUpdate)
 		return
 	}
 
@@ -288,10 +300,14 @@ func (c *RolesController) Update(
 		return
 	}
 
+	groups := c.modulePermissionGroups(r.Context(), roleEntity.Permissions()...)
+	kept := permissionsNotShown(groups, roleEntity.Permissions())
+
 	if validationErrors, ok := dto.Ok(r.Context()); !ok {
 		props := &roles.EditFormProps{
 			Role:                   mappers.RoleToViewModel(roleEntity),
-			ModulePermissionGroups: c.modulePermissionGroups(r.Context(), roleEntity.Permissions()...),
+			ModulePermissionGroups: groups,
+			KeptPermissions:        permissionNames(kept),
 			Errors:                 validationErrors,
 		}
 		templ.Handler(roles.EditForm(props), templ.WithStreaming()).ServeHTTP(w, r)
@@ -303,6 +319,8 @@ func (c *RolesController) Update(
 		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
+
+	updatedEntity = updatedEntity.SetPermissions(mergePermissions(updatedEntity.Permissions(), kept))
 
 	if err := roleService.Update(r.Context(), updatedEntity); err != nil {
 		if errors.Is(err, persistence.ErrRoleNotFound) {
@@ -326,7 +344,7 @@ func (c *RolesController) GetNew(
 	logger *logrus.Entry,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.RoleCreate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleCreate)
 		return
 	}
 	props := &roles.CreateFormProps{
@@ -344,7 +362,7 @@ func (c *RolesController) Create(
 	roleService *services.RoleService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.RoleCreate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.RoleCreate)
 		return
 	}
 	dto, err := composables.UseForm(&dtos.CreateRoleDTO{}, r)

@@ -14,7 +14,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	lru "github.com/hashicorp/golang-lru/v2"
@@ -137,15 +136,27 @@ func WithLogger(l *slog.Logger) EngineOption {
 	}
 }
 
+type sandboxRuntime interface {
+	Instance(context.Context, ...kafig.InstanceOption) (*kafig.Instance, error)
+	Compile(context.Context, string, ...kafig.EvalOption) ([]byte, error)
+	Close(context.Context) error
+}
+
 type engine struct {
-	rt        *kafig.Runtime
+	rt        sandboxRuntime
 	cache     wazero.CompilationCache
 	jsHeap    uint32
 	logger    *slog.Logger
 	global    *semaphore.Weighted
 	perTenant int64
 	queueWait time.Duration
-	closed    atomic.Bool
+
+	shutdown  context.Context
+	stop      context.CancelFunc
+	active    sync.WaitGroup
+	closeOnce sync.Once
+	closeDone chan struct{}
+	closeErr  error
 
 	mu      sync.Mutex
 	tenants map[string]*tenantSlot
@@ -210,6 +221,7 @@ func NewEngine(ctx context.Context, opts ...EngineOption) (Engine, error) {
 		_ = rt.Close(ctx)
 		return nil, serrors.Wrap(op, err)
 	}
+	shutdown, stop := context.WithCancel(context.Background())
 	return &engine{
 		bytecode:  bytecode,
 		rt:        rt,
@@ -219,6 +231,9 @@ func NewEngine(ctx context.Context, opts ...EngineOption) (Engine, error) {
 		global:    semaphore.NewWeighted(int64(o.maxRuns)),
 		perTenant: int64(o.tenantRuns),
 		queueWait: o.queueTimeout,
+		shutdown:  shutdown,
+		stop:      stop,
+		closeDone: make(chan struct{}),
 		tenants:   map[string]*tenantSlot{},
 		compiling: map[string]*compileCall{},
 	}, nil
@@ -226,20 +241,39 @@ func NewEngine(ctx context.Context, opts ...EngineOption) (Engine, error) {
 
 func (e *engine) Close(ctx context.Context) error {
 	const op = serrors.Op("automation.code.Engine.Close")
-	if !e.closed.CompareAndSwap(false, true) {
-		return nil
+	e.closeOnce.Do(func() {
+		// Stop admission under the same lock Run uses to add to active.
+		e.mu.Lock()
+		e.stop()
+		e.mu.Unlock()
+		go func() {
+			defer close(e.closeDone)
+			e.active.Wait()
+			cleanupCtx := context.WithoutCancel(ctx)
+			e.closeErr = e.rt.Close(cleanupCtx)
+			if e.cache != nil {
+				e.closeErr = errors.Join(e.closeErr, e.cache.Close(cleanupCtx))
+			}
+		}()
+	})
+	select {
+	case <-e.closeDone:
+		return serrors.Wrap(op, e.closeErr)
+	case <-ctx.Done():
+		return serrors.Wrap(op, ctx.Err())
 	}
-	err := e.rt.Close(ctx)
-	if e.cache != nil {
-		err = errors.Join(err, e.cache.Close(ctx))
-	}
-	if err != nil {
-		return serrors.Wrap(op, err)
-	}
-	return nil
 }
 
 var errClosed = errors.New("the code engine is closed")
+
+func (e *engine) withShutdown(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(e.shutdown, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
+}
 
 // acquire takes a slot of the tenant, then one of the engine; release gives both back.
 func (e *engine) acquire(ctx context.Context, tenant string) (func(), error) {
@@ -277,7 +311,7 @@ func (e *engine) acquire(ctx context.Context, tenant string) (func(), error) {
 
 func (e *engine) Run(ctx context.Context, script *Compiled, in RunInput) (*RunResult, error) {
 	const op = serrors.Op("automation.code.Engine.Run")
-	if e.closed.Load() {
+	if e.shutdown.Err() != nil {
 		return nil, serrors.Wrap(op, errClosed)
 	}
 	if script == nil || script.Script == "" {
@@ -325,34 +359,48 @@ func (e *engine) Run(ctx context.Context, script *Compiled, in RunInput) (*RunRe
 		return nil, serrors.Wrap(op, err)
 	}
 
-	queueCtx, queueCancel := context.WithTimeout(ctx, e.queueWait)
+	workCtx, stopWork := e.withShutdown(ctx)
+	defer stopWork()
+	queueCtx, queueCancel := context.WithTimeout(workCtx, e.queueWait)
 	release, err := e.acquire(queueCtx, in.Tenant)
 	queueCancel()
 	if err != nil {
-		if ctx.Err() == nil {
+		if e.shutdown.Err() != nil {
+			err = errClosed
+		} else if ctx.Err() == nil {
 			err = ErrBusy
 		}
 		return nil, serrors.Wrap(op, err)
 	}
+	e.mu.Lock()
+	if e.shutdown.Err() != nil {
+		e.mu.Unlock()
+		release()
+		return nil, serrors.Wrap(op, errClosed)
+	}
+	e.active.Add(1)
+	e.mu.Unlock()
+
 	// A compile this run started and left unfinished keeps the run's slots until it ends: the compile holds
 	// a sandbox of its own, which the engine's memory budget must still count.
 	var keepSlots <-chan struct{}
+	finish := func() {
+		release()
+		e.active.Done()
+	}
 	defer func() {
 		if keepSlots == nil {
-			release()
+			finish()
 			return
 		}
 		go func() {
 			<-keepSlots
-			release()
+			finish()
 		}()
 	}()
-	if e.closed.Load() {
-		return nil, serrors.Wrap(op, errClosed)
-	}
 
 	start := time.Now()
-	runCtx, cancel := context.WithTimeout(ctx, limits.Timeout)
+	runCtx, cancel := context.WithTimeout(workCtx, limits.Timeout)
 	defer cancel()
 	evalCtx, stop := context.WithCancel(runCtx)
 	defer stop()
@@ -366,11 +414,15 @@ func (e *engine) Run(ctx context.Context, script *Compiled, in RunInput) (*RunRe
 		kafig.WithInterruptCallback(func(uint64, uint64) bool { return !time.Now().Before(dl) }),
 	)
 	if err != nil {
+		if e.shutdown.Err() != nil {
+			return nil, serrors.Wrap(op, errClosed)
+		}
 		if ctx.Err() != nil {
 			return nil, serrors.Wrap(op, ctx.Err())
 		}
 		return nil, serrors.Wrap(op, err)
 	}
+	defer func() { _ = inst.Close(context.WithoutCancel(ctx)) }()
 	program := driverJS + script.Script
 	var evalErr error
 	bc, unfinished := e.compiled(evalCtx, program)
@@ -398,9 +450,8 @@ func (e *engine) Run(ctx context.Context, script *Compiled, in RunInput) (*RunRe
 		call.WriteString(")")
 		_, evalErr = inst.Eval(evalCtx, call.String(), kafig.WithAsync())
 	}
-	_ = inst.Close(context.WithoutCancel(ctx))
 	duration := time.Since(start)
-	if e.closed.Load() {
+	if e.shutdown.Err() != nil {
 		return nil, serrors.Wrap(op, errClosed)
 	}
 
@@ -434,7 +485,9 @@ func (e *engine) compiled(ctx context.Context, program string) ([]byte, <-chan s
 		call = &compileCall{done: make(chan struct{})}
 		e.compiling[key] = call
 		go func() {
-			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), compileTimeout)
+			compileCtx, stop := e.withShutdown(context.WithoutCancel(ctx))
+			defer stop()
+			cctx, cancel := context.WithTimeout(compileCtx, compileTimeout)
 			defer cancel()
 			if out, err := e.rt.Compile(cctx, program); err == nil {
 				call.bc = out

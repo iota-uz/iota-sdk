@@ -262,10 +262,11 @@ func DefaultTranslations() Translations {
 			"Welcome.TryAsking":   "Try asking",
 
 			// Chat header
-			"Chat.NewChat":  "New Chat",
-			"Chat.Archived": "Archived",
-			"Chat.Pinned":   "Pinned",
-			"Chat.GoBack":   "Go back",
+			"Chat.UntitledSession": "Untitled Session",
+			"Chat.NewChat":         "New Chat",
+			"Chat.Archived":        "Archived",
+			"Chat.Pinned":          "Pinned",
+			"Chat.GoBack":          "Go back",
 
 			// Message input
 			"Input.Placeholder":    "Type a message...",

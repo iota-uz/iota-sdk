@@ -2,7 +2,7 @@
 // step the outcome, error, input, output and logs. Logs arrive masked from the server; they are filtered
 // here and shown as text.
 import { createEffect, createMemo, createSignal, For, on, Show, type JSX } from 'solid-js'
-import { catalogNode, findItem } from '../graph'
+import { catalogNode, findItem, outcomeLabel } from '../graph'
 import { Icon } from '../icons'
 import { describeItem } from '../names'
 import { strings } from '../strings'
@@ -19,6 +19,8 @@ export interface NodeDrawerProps {
   node: string
   state?: ItemState
   locale: EditorLocale
+  /** The IANA zone timestamps are shown in; absent → the browser's own. */
+  timeZone?: string
   onClose(): void
   /** A bottom sheet on phones. */
   sheet?: boolean
@@ -47,7 +49,7 @@ export function NodeDrawer(props: NodeDrawerProps): JSX.Element {
     const parts: string[] = []
     if (items().size > 1) parts.push(t().node.item(items().get(s.token_id) ?? 1))
     if (s.attempt > 1 || steps().some((o) => o.token_id === s.token_id && o.attempt > 1)) parts.push(t().node.attempt(s.attempt))
-    return parts.join(' · ') || shortTime(s.started_at, props.locale)
+    return parts.join(' · ') || shortTime(s.started_at, props.locale, props.timeZone)
   }
   const icon = () => name().icon ?? (findItem(props.graph, props.node)?.kind === 'trigger' ? 'event' : catalogNode(props.catalog, (findItem(props.graph, props.node)?.item as { type?: string } | undefined)?.type ?? '')?.behavior ?? 'node')
   // Follows the node shown: a drawer kept through its exit and reopened on another node labels that one.
@@ -77,7 +79,7 @@ export function NodeDrawer(props: NodeDrawerProps): JSX.Element {
               <p class="ae-run-node__wait" role="status">
                 <Icon name="waiting" size={14} />
                 <span>{t().node.waiting[w.kind]}</span>
-                <Show when={w.timeout_at}>{(at) => <time class="ae-muted" datetime={at()}>{t().node.until(absoluteTime(at(), props.locale))}</time>}</Show>
+                <Show when={w.timeout_at}>{(at) => <time class="ae-muted" datetime={at()}>{t().node.until(absoluteTime(at(), props.locale, props.timeZone))}</time>}</Show>
               </p>
             )}
           </For>
@@ -94,7 +96,7 @@ export function NodeDrawer(props: NodeDrawerProps): JSX.Element {
                 </For>
               </div>
             </Show>
-            <Show when={step()}>{(s) => <StepView step={s()} locale={props.locale} />}</Show>
+            <Show when={step()}>{(s) => <StepView step={s()} locale={props.locale} timeZone={props.timeZone} outcomeLabel={(code) => outcomeLabel(code, props.catalog.outcome_labels)} />}</Show>
           </Show>
         </div>
       </div>
@@ -102,7 +104,7 @@ export function NodeDrawer(props: NodeDrawerProps): JSX.Element {
   )
 }
 
-function StepView(props: { step: RunStep; locale: EditorLocale }): JSX.Element {
+function StepView(props: { step: RunStep; locale: EditorLocale; timeZone?: string | undefined; outcomeLabel: (code: string) => string }): JSX.Element {
   const t = () => runStrings(props.locale).node
   const took = () => duration(props.step.started_at, props.step.ended_at, props.locale)
   const present = (v: unknown) => v !== undefined && v !== null && !(typeof v === 'object' && Object.keys(v as object).length === 0)
@@ -110,10 +112,10 @@ function StepView(props: { step: RunStep; locale: EditorLocale }): JSX.Element {
     <div class="ae-panel__stack" data-testid="run-step">
       <p class="ae-facts">
         <Show when={props.step.outcome}>
-          {(o) => <span>{t().outcome}: <span class="ae-outcome">{o()}</span></span>}
+          {(o) => <span>{t().outcome}: <span class="ae-outcome">{props.outcomeLabel(o())}</span></span>}
         </Show>
         <span class="ae-muted">
-          <time datetime={props.step.started_at} title={absoluteTime(props.step.started_at, props.locale)}>{shortTime(props.step.started_at, props.locale)}</time>
+          <time datetime={props.step.started_at} title={absoluteTime(props.step.started_at, props.locale, props.timeZone)}>{shortTime(props.step.started_at, props.locale, props.timeZone)}</time>
           <Show when={took()}>{(d) => <span> · {t().duration(d())}</span>}</Show>
         </span>
       </p>

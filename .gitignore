@@ -33,6 +33,10 @@ pkg/lens/render/solid/dist/*
 # consumer needs no Node build (modules/automations/presentation/integrations/assets.go).
 !modules/automations/presentation/integrations/dist/
 !modules/automations/presentation/integrations/dist/**
+# The runtime settings page's bundle is committed the same way: the core module embeds and serves it
+# (modules/core/presentation/runtimesettings/assets.go).
+!modules/core/presentation/runtimesettings/dist/
+!modules/core/presentation/runtimesettings/dist/**
 
 
 # Applet embedded assets are build output; keep only a placeholder for go:embed.

@@ -18,6 +18,7 @@ func widgetDefinitions() []Definition {
 		{Name: "title", LabelKey: "Widgets.Title", Type: ValueString},
 		{Name: "price", LabelKey: "Widgets.Price", Type: ValueMoney},
 		{Name: "due", LabelKey: "Widgets.Due", Type: ValueDate},
+		{Name: "phone", LabelKey: "Widgets.Phone", Type: ValueString, Redact: true},
 	}})
 }
 
@@ -102,6 +103,29 @@ func TestRecordMutation_DistinctUpdatesInOneOperation(t *testing.T) {
 	require.NoError(t, RecordMutation(ctx, w, update("b", "c")), "a retried update is the same event")
 
 	require.Len(t, repo.events, 2)
+}
+
+func TestRecordMutation_EventIDDoesNotDependOnARedactedValue(t *testing.T) {
+	t.Parallel()
+	record := func(before, after Snapshot) uuid.UUID {
+		t.Helper()
+		repo := &memoryRepository{events: map[uuid.UUID]businessevent.Event{}}
+		w := newTestWriter(t, repo)
+		require.NoError(t, w.registry.Register(widgetDefinitions()...))
+		ctx := testContext(t, &Execution{Channel: businessevent.ChannelUI, OperationID: "op-1"})
+		require.NoError(t, RecordMutation(ctx, w, Mutation{Type: "test.widget.updated", Version: 1, Resource: "test.widget", ID: "1", Before: before, After: after}))
+		require.Len(t, repo.events, 1)
+		for id := range repo.events {
+			return id
+		}
+		return uuid.Nil
+	}
+
+	first := record(Snapshot{}, Snapshot{"phone": "+15550000001"})
+	require.Equal(t, first, record(Snapshot{}, Snapshot{"phone": "+15550000002"}), "the ID would let a reader test candidate numbers")
+	require.NotEqual(t, first, record(Snapshot{"phone": "+15550000001"}, Snapshot{}), "removing the value is another change")
+	// The ID of an update without redacted fields as recorded by earlier releases: a retry must match it.
+	require.Equal(t, "e6512f6f-a921-5c8b-9947-fa0e8ae84e4b", record(Snapshot{"title": "a"}, Snapshot{"title": "b"}).String())
 }
 
 func TestMinorUnits_Format(t *testing.T) {

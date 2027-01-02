@@ -991,6 +991,10 @@ type Presentation struct {
 	// synthetic expander row for the group named by its prefix; any other tag
 	// marks a collapsed member, hidden until its toggle is expanded.
 	RowGroupField string `json:"rowGroupField,omitempty"`
+	// PinnedBottomIDs lists row IDs (values of the panel's id encoding) that a
+	// table keeps after every other ordinary row whatever the sort, and above
+	// any collapsed RowGroupField groups — a summary or total row.
+	PinnedBottomIDs []string `json:"pinnedBottomIds,omitempty"`
 	// Focus, when set on a drill-hosting panel, opts its drill flow into focus
 	// chrome. Absent keeps today's in-card drill rendering.
 	Focus FocusMode `json:"focus,omitempty"`
@@ -1010,7 +1014,7 @@ type Presentation struct {
 // Presentation uncomparable, so the check is spelled out rather than compared
 // against a zero value.
 func (p Presentation) isZero() bool {
-	return len(p.LineSeries) == 0 && !p.DataLabels &&
+	return len(p.LineSeries) == 0 && len(p.PinnedBottomIDs) == 0 && !p.DataLabels &&
 		p.Legend == "" && p.LegendValue == "" && p.SliceLabels == "" &&
 		p.TotalBadge == "" && !p.KeepTotalBadge && p.ColorBy == "" && p.ValueSpreadThreshold == 0 && !p.Fill && p.BarWidthPx == 0 &&
 		p.BridgeLayout == "" && p.Sortable == nil && p.Expandable == nil &&
@@ -1048,6 +1052,35 @@ type TableColumn struct {
 	// ShareOf names the numeric source field whose filtered total is this
 	// percentage column's denominator.
 	ShareOf string `json:"shareOf,omitempty"`
+	// Formula is the column's methodology. The header shows its definition;
+	// each data cell resolves field and measure variables against its own row.
+	Formula *Formula `json:"formula,omitempty"`
+	// SecondaryAction is a compact icon link beside the cell's primary content.
+	SecondaryAction *TableColumnSecondaryAction `json:"secondaryAction,omitempty"`
+	// Group names the section of the column picker this column is listed under.
+	Group string `json:"group,omitempty"`
+	// Hidden leaves the column out of the reader's first view. The column picker
+	// offers it, and exports carry it regardless.
+	Hidden bool `json:"hidden,omitempty"`
+}
+
+// TableActionIcon names a built-in glyph for a column's secondary action.
+type TableActionIcon string
+
+const (
+	TableActionIconBriefcase TableActionIcon = "briefcase"
+	TableActionIconFolder    TableActionIcon = "folder"
+	TableActionIconFiles     TableActionIcon = "files"
+	TableActionIconExternal  TableActionIcon = "external"
+	TableActionIconList      TableActionIcon = "list"
+)
+
+// TableColumnSecondaryAction is an icon link rendered beside a column's cell.
+// A row whose action resolves no URL (a total or group row) renders nothing.
+type TableColumnSecondaryAction struct {
+	Label  string          `json:"label"`
+	Icon   TableActionIcon `json:"icon"`
+	Action Action          `json:"action"`
 }
 
 type TableOptions struct {
@@ -1188,10 +1221,8 @@ type FieldFormat struct {
 	// server formatter uses a dot in every locale, so a document that must
 	// match it byte for byte sets "." here.
 	DecimalSeparator string `json:"decimalSeparator,omitempty"`
-	// Symbol is the currency's display grapheme (UZS → "so’m"), taken from the
-	// same pkg/money definition the server formatter uses. When set, money
-	// renders as "<amount> <symbol>" instead of the locale's own currency
-	// display for the ISO code.
+	// Symbol is the currency label resolved for the document locale. When
+	// provided, the renderer displays it after the amount.
 	Symbol string `json:"symbol,omitempty"`
 }
 
@@ -1360,6 +1391,8 @@ type Frame struct {
 	Columns  []Column `json:"columns"`
 	Rows     [][]any  `json:"rows"`
 	Children []Node   `json:"children,omitempty"`
+	// Caption carries the executed panel description when a level is served as a frame.
+	Caption string `json:"caption,omitempty"`
 	// Total is the authoritative whole this frame's rows are shares of, as
 	// the producer computed it — not the sum of the rows shipped here.
 	//

@@ -144,11 +144,11 @@ func (p *PrivilegeGrantPolicy) actor(ctx context.Context, additionalUserIDs ...u
 		return nil, err
 	}
 	for _, groupID := range actor.GroupIDs() {
-		assignedGroup, err := p.groups.GetByID(ctx, groupID)
+		assignedGroup, err := p.groups.GetAccess(ctx, groupID)
 		if err != nil {
 			return nil, err
 		}
-		for _, assignedRole := range assignedGroup.Roles() {
+		for _, assignedRole := range assignedGroup.Roles {
 			roleIDs = append(roleIDs, assignedRole.ID())
 		}
 	}
@@ -211,7 +211,7 @@ func (p *PrivilegeGrantPolicy) resolveRoles(ctx context.Context, actor user.User
 	return resolved, nil
 }
 
-func (p *PrivilegeGrantPolicy) resolveGroups(ctx context.Context, actor user.User, requested []uuid.UUID, action, targetType, targetID string) ([]group.Group, error) {
+func (p *PrivilegeGrantPolicy) resolveGroups(ctx context.Context, actor user.User, requested []uuid.UUID, action, targetType, targetID string) ([]group.Access, error) {
 	seen := make(map[uuid.UUID]struct{}, len(requested))
 	for _, id := range requested {
 		if id == uuid.Nil {
@@ -225,13 +225,13 @@ func (p *PrivilegeGrantPolicy) resolveGroups(ctx context.Context, actor user.Use
 	if err := p.locks.LockGroups(ctx, requested...); err != nil {
 		return nil, err
 	}
-	resolved := make([]group.Group, 0, len(requested))
+	resolved := make([]group.Access, 0, len(requested))
 	for _, id := range requested {
-		entity, err := p.groups.GetByID(ctx, id)
+		entity, err := p.groups.GetAccess(ctx, id)
 		if err != nil {
 			return nil, p.deny(actor, action, targetType, targetID, "invalid_selection", denialInvalidChoice)
 		}
-		if entity.Type() == group.TypeSystem && !actor.Can(corepermissions.GroupAssignSystem) {
+		if entity.Type == group.TypeSystem && !actor.Can(corepermissions.GroupAssignSystem) {
 			return nil, p.deny(actor, action, targetType, targetID, "system_group", denialSystemGroup)
 		}
 		resolved = append(resolved, entity)
@@ -267,10 +267,10 @@ func permissionsForRoles(roles []role.Role) []permission.Permission {
 	return result
 }
 
-func permissionsForGroups(groups []group.Group) []permission.Permission {
+func permissionsForGroups(groups []group.Access) []permission.Permission {
 	result := make([]permission.Permission, 0)
 	for _, entity := range groups {
-		result = append(result, permissionsForRoles(entity.Roles())...)
+		result = append(result, permissionsForRoles(entity.Roles)...)
 	}
 	return result
 }
@@ -328,10 +328,38 @@ func (p *PrivilegeGrantPolicy) AuthorizeUserUpdate(ctx context.Context, desired 
 	if err != nil {
 		return nil, err
 	}
+	canonical = preserveFactorContact(canonical, current)
 	if !containsPasswordChange(desired.Events()) {
 		canonical = canonical.SetPasswordUnsafe(current.Password())
 	}
 	return canonical, nil
+}
+
+// lockGrantTarget takes the locks of an administrative change of userID and
+// returns the user as they are now. It judges nobody's privileges but refuses
+// the accounts no approval may change: another tenant's, a system account, a
+// blocked one, and the actor's own.
+func (p *PrivilegeGrantPolicy) lockGrantTarget(ctx context.Context, userID uint) (user.User, error) {
+	const action = "user.grant_approved"
+	targetID := strconv.FormatUint(uint64(userID), 10)
+	actor, err := p.actor(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	target, err := p.users.GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.validateTenant(ctx, actor, target.TenantID(), action, "user", targetID); err != nil {
+		return nil, err
+	}
+	if actor.ID() == target.ID() {
+		return nil, p.deny(actor, action, "user", targetID, "self_admin_route", denialSelfAdmin)
+	}
+	if target.Type() == user.TypeSystem || target.IsBlocked() || actor.IsBlocked() {
+		return nil, p.deny(actor, action, "user", targetID, "target_dominance", denialTargetDominance)
+	}
+	return target, nil
 }
 
 func containsPasswordChange(events []interface{}) bool {
@@ -609,11 +637,11 @@ func canGrantAssignment(actor user.User, candidateType, systemType string, syste
 }
 
 func (p *PrivilegeGrantPolicy) CanGrantGroupID(ctx context.Context, actor user.User, id uuid.UUID) (bool, error) {
-	candidate, err := p.groups.GetByID(ctx, id)
+	candidate, err := p.groups.GetAccess(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	return p.CanGrantGroup(actor, candidate), nil
+	return p.CanGrantGroupOption(actor, candidate.Type, permissionsForRoles(candidate.Roles)), nil
 }
 
 func (p *PrivilegeGrantPolicy) CanManageUser(actor user.User, target user.User) bool {
@@ -624,10 +652,7 @@ func (p *PrivilegeGrantPolicy) CanManageUser(actor user.User, target user.User) 
 }
 
 func (p *PrivilegeGrantPolicy) CanManageUserProjection(actor user.User, targetID uint, targetTenantID uuid.UUID, targetType user.Type, targetPermissions []permission.Permission) bool {
-	if actor == nil || actor.ID() == targetID || targetType == user.TypeSystem {
-		return false
-	}
-	return actor.TenantID() == targetTenantID && Dominates(user.EffectivePermissions(actor), targetPermissions)
+	return p.ExplainUserProjectionDenial(actor, targetID, targetTenantID, targetType, targetPermissions) == nil
 }
 
 func (p *PrivilegeGrantPolicy) CanManageRole(actor user.User, target role.Role) bool {

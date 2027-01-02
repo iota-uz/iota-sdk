@@ -10,9 +10,13 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import (
 	"context"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
 	"github.com/iota-uz/iota-sdk/pkg/crud"
 	"github.com/iota-uz/iota-sdk/pkg/crud/models"
 )
+
+var multilangScriptOnce = templ.NewOnceHandle()
+var multilangScriptURL = "/assets/" + assets.HashFS.HashName("js/multilang-input.js")
 
 // FormInput renders a MultiLang field as an editable form input with custom label
 // Provides separate inputs for each language with add/remove functionality
@@ -44,20 +48,20 @@ func FormInputWithLabel(ctx context.Context, field crud.Field, ml models.MultiLa
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 13, Col: 64}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 17, Col: 64}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</legend><div class=\"multilang-inputs space-y-3\" data-field=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</legend><div class=\"multilang-inputs space-y-3\" inert data-field=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var3 string
 		templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(field.Name())
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 14, Col: 67}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 18, Col: 73}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 		if templ_7745c5c3_Err != nil {
@@ -83,22 +87,24 @@ func FormInputWithLabel(ctx context.Context, field crud.Field, ml models.MultiLa
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		for locale, value := range ml.GetAll() {
-			if locale != "en" && locale != "ru" && locale != "uz" && locale != "uz-cyrl" && value != "" {
-				templ_7745c5c3_Err = LocaleInput(ctx, locale, value, true).Render(ctx, templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
+		if ml != nil {
+			for locale, value := range ml.GetAll() {
+				if locale != "en" && locale != "ru" && locale != "uz" && locale != "uz-cyrl" && value != "" {
+					templ_7745c5c3_Err = LocaleInput(ctx, locale, value, true).Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
 				}
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</div><div class=\"mt-3\"><button type=\"button\" class=\"add-locale-btn text-sm text-blue-600 hover:text-blue-800\" onclick=\"addLocaleInput(this)\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</div><div class=\"mt-3\"><button type=\"button\" disabled class=\"add-locale-btn text-sm text-blue-600 hover:text-blue-800\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(localizeWithDefault(ctx, "multilang.add_language", "+ Add Language"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 33, Col: 74}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 39, Col: 74}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 		if templ_7745c5c3_Err != nil {
@@ -111,7 +117,7 @@ func FormInputWithLabel(ctx context.Context, field crud.Field, ml models.MultiLa
 		var templ_7745c5c3_Var5 string
 		templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(field.Name())
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 39, Col: 22}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 45, Col: 22}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 		if templ_7745c5c3_Err != nil {
@@ -124,13 +130,48 @@ func FormInputWithLabel(ctx context.Context, field crud.Field, ml models.MultiLa
 		var templ_7745c5c3_Var6 string
 		templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(getJSONValue(ml))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 41, Col: 27}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 47, Col: 27}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "\"></fieldset>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Var7 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+			templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+			if !templ_7745c5c3_IsBuffer {
+				defer func() {
+					templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err == nil {
+						templ_7745c5c3_Err = templ_7745c5c3_BufErr
+					}
+				}()
+			}
+			ctx = templ.InitializeContext(ctx)
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<script src=\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var8 string
+			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(multilangScriptURL)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 51, Col: 34}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "\"></script>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			return nil
+		})
+		templ_7745c5c3_Err = multilangScriptOnce.Once().Render(templ.WithChildren(ctx, templ_7745c5c3_Var7), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -155,45 +196,19 @@ func LocaleInput(ctx context.Context, locale, value string, removable bool) temp
 			}()
 		}
 		ctx = templ.InitializeContext(ctx)
-		templ_7745c5c3_Var7 := templ.GetChildren(ctx)
-		if templ_7745c5c3_Var7 == nil {
-			templ_7745c5c3_Var7 = templ.NopComponent
+		templ_7745c5c3_Var9 := templ.GetChildren(ctx)
+		if templ_7745c5c3_Var9 == nil {
+			templ_7745c5c3_Var9 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<div class=\"locale-row flex items-center space-x-2\"><input type=\"text\" class=\"locale-code w-16 px-2 py-1 text-xs border border-default rounded uppercase\" value=\"")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		var templ_7745c5c3_Var8 string
-		templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(locale)
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 52, Col: 17}
-		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "\" placeholder=\"")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		var templ_7745c5c3_Var9 string
-		templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(locale)
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 53, Col: 23}
-		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "\" maxlength=\"5\" onchange=\"validateAndUpdateJSON(this)\" onblur=\"validateLocaleCode(this)\"> <input type=\"text\" class=\"locale-value flex-1 px-3 py-2 border border-default rounded-md focus:ring-primary-500 focus:border-brand\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<div class=\"locale-row flex items-center space-x-2\"><input type=\"text\" class=\"locale-code w-16 px-2 py-1 text-xs border border-default rounded uppercase\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var10 string
-		templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(value)
+		templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(locale)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 61, Col: 16}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 61, Col: 17}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
 		if templ_7745c5c3_Err != nil {
@@ -204,43 +219,69 @@ func LocaleInput(ctx context.Context, locale, value string, removable bool) temp
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var11 string
-		templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(localizeWithDefault(ctx, "multilang.text_placeholder", "Enter text in this language"))
+		templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(locale)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 62, Col: 102}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 62, Col: 23}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\" onchange=\"updateMultilangJSON(this)\" oninput=\"updateMultilangJSON(this)\"> ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\" maxlength=\"5\"> <input type=\"text\" class=\"locale-value flex-1 px-3 py-2 border border-default rounded-md focus:ring-primary-500 focus:border-brand\" value=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var12 string
+		templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(value)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 68, Col: 16}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "\" placeholder=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var13 string
+		templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(localizeWithDefault(ctx, "multilang.text_placeholder", "Enter text in this language"))
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 69, Col: 102}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "\"> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if removable {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "<button type=\"button\" class=\"remove-locale-btn text-red-600 hover:text-red-800 text-sm font-bold w-6 h-6\" onclick=\"removeLocaleInput(this)\" title=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "<button type=\"button\" class=\"remove-locale-btn text-red-600 hover:text-red-800 text-sm font-bold w-6 h-6\" title=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var12 string
-			templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(localizeWithDefault(ctx, "multilang.remove_language", "Remove this language"))
+			var templ_7745c5c3_Var14 string
+			templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(localizeWithDefault(ctx, "multilang.remove_language", "Remove this language"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 71, Col: 89}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `components/multilang/form_input.templ`, Line: 75, Col: 89}
 			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "\">×</button>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "\">×</button>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "<div class=\"w-6\"></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "<div class=\"w-6\"></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -262,257 +303,6 @@ func getJSONValue(ml models.MultiLang) string {
 	return string(jsonBytes)
 }
 
-// Enhanced JavaScript helpers with validation and UX improvements
-func multilangHelpers() templ.ComponentScript {
-	return templ.ComponentScript{
-		Name: `__templ_multilangHelpers_1e1b`,
-		Function: `function __templ_multilangHelpers_1e1b(){// Common language codes with validation
-	const commonLanguages = ['en', 'ru', 'uz', 'uz-cyrl', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ar'];
-	
-	// Get existing locale codes to avoid duplicates
-	function getExistingLocales(container) {
-		const localeInputs = container.querySelectorAll('.locale-code');
-		return Array.from(localeInputs).map(input => input.value.toLowerCase().trim()).filter(Boolean);
-	}
-
-	// Validate locale code format and check for duplicates
-	window.validateLocaleCode = function(input) {
-		const locale = input.value.toLowerCase().trim();
-		const container = input.closest('.multilang-inputs');
-		const currentRow = input.closest('.locale-row');
-		
-		// Remove current input from comparison
-		const otherLocales = Array.from(container.querySelectorAll('.locale-code'))
-			.filter(inp => inp.closest('.locale-row') !== currentRow)
-			.map(inp => inp.value.toLowerCase().trim());
-		
-		// Check for duplicates
-		if (otherLocales.includes(locale)) {
-			input.classList.add('border-red-500');
-			input.title = 'This language code is already used';
-			showValidationError(input, 'Duplicate language code');
-		}
-		// Check format (2-5 characters, letters and dash, like uz-cyrl)
-		else if (locale && !/^[a-z]{2,5}(-[a-z]{2,8})?$/.test(locale)) {
-			input.classList.add('border-red-500');
-			input.title = 'Language code should be 2-5 lowercase letters, optionally with variant (e.g., en, ru, uz-cyrl)';
-			showValidationError(input, 'Invalid format');
-		}
-		else {
-			input.classList.remove('border-red-500');
-			input.title = '';
-			clearValidationError(input);
-		}
-		
-		input.value = locale;
-	}
-
-	// Show validation error
-	function showValidationError(input, message) {
-		clearValidationError(input);
-		const error = document.createElement('div');
-		error.className = 'validation-error text-xs text-red-600 mt-1';
-		error.textContent = message;
-		input.closest('.locale-row').appendChild(error);
-	}
-
-	// Clear validation error
-	function clearValidationError(input) {
-		const existing = input.closest('.locale-row').querySelector('.validation-error');
-		if (existing) existing.remove();
-	}
-
-	// Validate and update JSON
-	window.validateAndUpdateJSON = function(input) {
-		window.validateLocaleCode(input);
-		window.updateMultilangJSON(input);
-	}
-
-	// Safely escape HTML to prevent XSS
-	function escapeHtml(text) {
-		const div = document.createElement('div');
-		div.textContent = text;
-		return div.innerHTML;
-	}
-
-	// Add a new locale input row using safe DOM manipulation
-	window.addLocaleInput = function(button) {
-		const container = button.closest('.multilang-field').querySelector('.multilang-inputs');
-		const existingLocales = getExistingLocales(container);
-		
-		// Suggest next available common language - validate it's safe
-		const suggestedLocale = commonLanguages.find(lang => 
-			!existingLocales.includes(lang) && /^[a-z]{2,5}(-[a-z]{2,8})?$/.test(lang)
-		) || '';
-		
-		// Create row container
-		const row = document.createElement('div');
-		row.className = 'locale-row flex items-center space-x-2';
-		
-		// Create locale code input with safe value setting
-		const localeInput = document.createElement('input');
-		localeInput.type = 'text';
-		localeInput.className = 'locale-code w-16 px-2 py-1 text-xs border border-default rounded uppercase';
-		localeInput.placeholder = 'en';
-		localeInput.maxLength = 5;
-		localeInput.value = suggestedLocale; // Safe - no HTML injection possible
-		localeInput.onchange = function() { validateAndUpdateJSON(this); };
-		localeInput.onblur = function() { validateLocaleCode(this); };
-		
-		// Create locale value input
-		const valueInput = document.createElement('input');
-		valueInput.type = 'text';
-		valueInput.className = 'locale-value flex-1 px-3 py-2 border border-default rounded-md focus:ring-primary-500 focus:border-brand';
-		valueInput.placeholder = 'Enter text in this language';
-		valueInput.onchange = function() { updateMultilangJSON(this); };
-		valueInput.oninput = function() { updateMultilangJSON(this); };
-		
-		// Create remove button
-		const removeBtn = document.createElement('button');
-		removeBtn.type = 'button';
-		removeBtn.className = 'remove-locale-btn text-red-600 hover:text-red-800 text-sm font-bold w-6 h-6';
-		removeBtn.textContent = '×'; // Safe text content assignment
-		removeBtn.title = 'Remove this language';
-		removeBtn.onclick = function() { removeLocaleInput(this); };
-		
-		// Assemble the row safely
-		row.appendChild(localeInput);
-		row.appendChild(valueInput);
-		row.appendChild(removeBtn);
-		
-		container.appendChild(row);
-		
-		// Focus on value input if locale is pre-filled, otherwise focus on locale input
-		if (suggestedLocale) {
-			valueInput.focus();
-		} else {
-			localeInput.focus();
-		}
-		
-		window.updateMultilangJSON(localeInput);
-	}
-
-	// Remove a locale input row with confirmation for non-empty values
-	window.removeLocaleInput = function(button) {
-		const row = button.closest('.locale-row');
-		const valueInput = row.querySelector('.locale-value');
-		
-		// Confirm removal if there's content
-		if (valueInput.value.trim() && !confirm('Remove this translation?')) {
-			return;
-		}
-		
-		const field = button.closest('.multilang-field');
-		row.remove();
-		
-		// Update JSON after removal - find any remaining input in the field
-		const remainingInput = field.querySelector('.locale-code, .locale-value');
-		if (remainingInput) {
-			window.updateMultilangJSON(remainingInput);
-		} else {
-			// No inputs left, clear the hidden field
-			const hiddenField = field.querySelector('.multilang-json');
-			if (hiddenField) {
-				hiddenField.value = '{}';
-			}
-		}
-	}
-
-	// Sanitize input to prevent XSS and injection attacks
-	function sanitizeInput(input, maxLength = 1000) {
-		if (typeof input !== 'string') return '';
-		
-		// Trim and limit length
-		let sanitized = input.trim().substring(0, maxLength);
-		
-		// Remove null bytes and control characters except newlines and tabs
-		sanitized = sanitized.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
-		
-		return sanitized;
-	}
-
-	// Validate locale code format
-	function isValidLocaleCode(locale) {
-		return typeof locale === 'string' && /^[a-z]{2,5}(-[a-z]{2,8})?$/.test(locale);
-	}
-
-	// Update the hidden JSON field when inputs change
-	window.updateMultilangJSON = function(input) {
-		const field = input.closest('.multilang-field');
-		const rows = field.querySelectorAll('.locale-row');
-		const data = {};
-		let hasErrors = false;
-		
-		rows.forEach(row => {
-			const localeInput = row.querySelector('.locale-code');
-			const valueInput = row.querySelector('.locale-value');
-			const rawLocale = localeInput.value.toLowerCase().trim();
-			const rawValue = valueInput.value;
-			
-			// Check for validation errors
-			if (localeInput.classList.contains('border-red-500')) {
-				hasErrors = true;
-				return;
-			}
-			
-			// Sanitize inputs
-			const locale = sanitizeInput(rawLocale, 10); // Locale codes are short
-			const value = sanitizeInput(rawValue, 1000); // Reasonable limit for translations
-			
-			// Additional validation
-			if (locale && value && isValidLocaleCode(locale)) {
-				data[locale] = value;
-			}
-		});
-		
-		const hiddenField = field.querySelector('.multilang-json');
-		
-		// Only update if no validation errors
-		if (!hasErrors) {
-			try {
-				// Use JSON.stringify safely - it handles escaping automatically
-				const jsonString = JSON.stringify(data);
-				// Additional safety check - ensure result is valid JSON
-				JSON.parse(jsonString);
-				hiddenField.value = jsonString;
-			} catch (e) {
-				console.warn('Failed to create valid JSON from multilang data:', e);
-				// Don't update the field if JSON creation fails
-			}
-		}
-		
-		// Always keep add button enabled - no restrictions
-		const addButton = field.querySelector('.add-locale-btn');
-		if (addButton) {
-			addButton.disabled = false;
-			addButton.classList.remove('opacity-50', 'cursor-not-allowed');
-		}
-	}
-
-	// Initialize validation on page load
-	document.addEventListener('DOMContentLoaded', function() {
-		document.querySelectorAll('.multilang-field').forEach(field => {
-			// Always enable the add button
-			const addButton = field.querySelector('.add-locale-btn');
-			if (addButton) {
-				addButton.disabled = false;
-				addButton.classList.remove('opacity-50', 'cursor-not-allowed');
-			}
-			
-			field.querySelectorAll('.locale-code').forEach(input => {
-				window.validateLocaleCode(input);
-			});
-			if (field.querySelector('input')) {
-				window.updateMultilangJSON(field.querySelector('input'));
-			}
-		});
-	});
-}`,
-		Call:       templ.SafeScript(`__templ_multilangHelpers_1e1b`),
-		CallInline: templ.SafeScriptInline(`__templ_multilangHelpers_1e1b`),
-	}
-}
-
 // FormInput renders a MultiLang field with fallback label (for backward compatibility)
 func FormInput(ctx context.Context, field crud.Field, ml models.MultiLang) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -530,9 +320,9 @@ func FormInput(ctx context.Context, field crud.Field, ml models.MultiLang) templ
 			}()
 		}
 		ctx = templ.InitializeContext(ctx)
-		templ_7745c5c3_Var13 := templ.GetChildren(ctx)
-		if templ_7745c5c3_Var13 == nil {
-			templ_7745c5c3_Var13 = templ.NopComponent
+		templ_7745c5c3_Var15 := templ.GetChildren(ctx)
+		if templ_7745c5c3_Var15 == nil {
+			templ_7745c5c3_Var15 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
 		templ_7745c5c3_Err = FormInputWithLabel(ctx, field, ml, getFieldLabel(ctx, field)).Render(ctx, templ_7745c5c3_Buffer)
@@ -560,16 +350,12 @@ func FormInputWithJS(ctx context.Context, field crud.Field, ml models.MultiLang)
 			}()
 		}
 		ctx = templ.InitializeContext(ctx)
-		templ_7745c5c3_Var14 := templ.GetChildren(ctx)
-		if templ_7745c5c3_Var14 == nil {
-			templ_7745c5c3_Var14 = templ.NopComponent
+		templ_7745c5c3_Var16 := templ.GetChildren(ctx)
+		if templ_7745c5c3_Var16 == nil {
+			templ_7745c5c3_Var16 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
 		templ_7745c5c3_Err = FormInput(ctx, field, ml).Render(ctx, templ_7745c5c3_Buffer)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = multilangHelpers().Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -594,16 +380,12 @@ func FormInputWithJSAndLabel(ctx context.Context, field crud.Field, ml models.Mu
 			}()
 		}
 		ctx = templ.InitializeContext(ctx)
-		templ_7745c5c3_Var15 := templ.GetChildren(ctx)
-		if templ_7745c5c3_Var15 == nil {
-			templ_7745c5c3_Var15 = templ.NopComponent
+		templ_7745c5c3_Var17 := templ.GetChildren(ctx)
+		if templ_7745c5c3_Var17 == nil {
+			templ_7745c5c3_Var17 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
 		templ_7745c5c3_Err = FormInputWithLabel(ctx, field, ml, label).Render(ctx, templ_7745c5c3_Buffer)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = multilangHelpers().Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

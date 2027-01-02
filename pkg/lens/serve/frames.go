@@ -2,6 +2,7 @@ package serve
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/iota-uz/iota-sdk/pkg/lens"
 	"github.com/iota-uz/iota-sdk/pkg/lens/document"
@@ -22,6 +23,9 @@ func wireFrame(
 	const op serrors.Op = "lens/serve.wireFrame"
 	if result == nil || result.Frames == nil || result.Frames.Primary() == nil {
 		return document.Frame{}, serrors.Wrap(op, fmt.Errorf("frame %q has no primary frame", ref))
+	}
+	if strings.TrimSpace(result.Panel.Description) != "" {
+		spec.Description = result.Panel.Description
 	}
 	wire, err := document.ProjectPanelFrame(spec, result.Frames.Primary(), dynamicChildren)
 	if err != nil {

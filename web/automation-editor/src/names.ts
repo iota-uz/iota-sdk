@@ -1,9 +1,9 @@
 // One function names every item by meaning (C3), shared by the canvas, the outline, the panel and
 // the palette: a trigger is "Every day at 20:00" or the event's title, a step is its catalog title.
 import { describeSchedule, nextRuns } from './cron'
-import { catalogEvent, findItem, nodeSpec } from './graph'
+import { catalogEvent, findItem, nodeSpec, outcomeLabel } from './graph'
 import { intlLocale } from './locale'
-import type { AutomationGraph, EditorCatalog, EditorLocale } from './types'
+import type { AutomationGraph, CatalogNode, EditorCatalog, EditorLocale, GraphNode } from './types'
 
 export type ItemName = { title: string; subtitle: string; kind: 'trigger' | 'node'; icon?: string; group?: string }
 
@@ -55,13 +55,17 @@ export function describeItem(graph: AutomationGraph, catalog: EditorCatalog, id:
       group: event?.group,
     }
   }
-  const spec = nodeSpec(catalog, ref.item)
-  if (!spec) return { title: ref.item.type, subtitle: ref.item.id, kind: 'node' }
+  return describeNode(ref.item, nodeSpec(catalog, ref.item), catalog.outcome_labels)
+}
+
+function describeNode(node: GraphNode, spec: CatalogNode | undefined, labels?: Record<string, string>): ItemName {
+  if (!spec) return { title: node.type, subtitle: node.id, kind: 'node' }
   const summaryParam = spec.expressions[0]?.param ?? spec.templates[0]
-  const summary = summaryParam ? ref.item.params[summaryParam] : undefined
+  const summary = summaryParam ? node.params[summaryParam] : undefined
+  const subtitle = spec.behavior === 'end' ? outcomeLabel(node.id, labels) : node.id
   return {
     title: spec.title,
-    subtitle: typeof summary === 'string' && summary.trim() ? short(summary, 48) : ref.item.id,
+    subtitle: typeof summary === 'string' && summary.trim() ? short(summary, 48) : subtitle,
     kind: 'node',
     icon: spec.icon,
     group: spec.group,
@@ -73,21 +77,6 @@ export function describeAll(graph: AutomationGraph, catalog: EditorCatalog, loca
   const out = new Map<string, ItemName>()
   const nodes = new Map(catalog.nodes.map((n) => [n.type, n]))
   for (const trigger of graph.triggers) out.set(trigger.id, describeItem({ ...graph, nodes: [], triggers: [trigger] }, catalog, trigger.id, locale, now))
-  for (const node of graph.nodes) {
-    const spec = nodes.get(node.type)
-    if (!spec) {
-      out.set(node.id, { title: node.type, subtitle: node.id, kind: 'node' })
-      continue
-    }
-    const summaryParam = spec.expressions[0]?.param ?? spec.templates[0]
-    const summary = summaryParam ? node.params[summaryParam] : undefined
-    out.set(node.id, {
-      title: spec.title,
-      subtitle: typeof summary === 'string' && summary.trim() ? short(summary, 48) : node.id,
-      kind: 'node',
-      icon: spec.icon,
-      group: spec.group,
-    })
-  }
+  for (const node of graph.nodes) out.set(node.id, describeNode(node, nodes.get(node.type), catalog.outcome_labels))
   return out
 }

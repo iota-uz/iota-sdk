@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@solidjs/testing-library'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { DashboardDocument, Frame, LayoutGroup, LayoutItem, Panel } from './contract'
 import { DashboardPanels } from './DashboardPanels'
@@ -296,6 +296,26 @@ describe('metric group context', () => {
   })
 })
 
+describe('metric strip figures', () => {
+  it('sizes every figure of a strip by the longest one', async () => {
+    const group: LayoutGroup = { id: 'hero', kind: 'metrics', span: 12, layout: 'columns' }
+    const { container } = renderDocument(documentWith(
+      [statPanel('metric-a', 'Metric A'), statPanel('metric-b', 'Metric B')],
+      { 'metric-a:root': statFrame(1_248_210_554), 'metric-b:root': statFrame(3) },
+      { rows: [{ panels: [
+        { panelId: 'metric-a', span: 6, groups: [group] },
+        { panelId: 'metric-b', span: 6, groups: [group] },
+      ] }] },
+    ))
+
+    await waitFor(() => {
+      const figures = [...container.querySelectorAll<HTMLElement>('.lens-stat-metric-value')]
+      expect(figures.map((figure) => figure.style.getPropertyValue('--lens-figure-ch')))
+        .toEqual([String('1,248,210,554'.length), String('1,248,210,554'.length)])
+    })
+  })
+})
+
 describe('mixed grouped and ungrouped items in one row', () => {
   it('renders a tabs group and a bare panel side by side', () => {
     const items: LayoutItem[] = [
@@ -346,30 +366,14 @@ function spansOf(container: HTMLElement, strip: number): Array<string | null> {
 }
 
 describe('metric strip grid', () => {
-  it('draws every strip on the widest strip\'s column count', () => {
-    const { container } = renderStrips(3, 4)
+  it('gives each strip up to six equal columns based on its own card count', () => {
+    const { container } = renderStrips(1, 5, 6)
+    const rows = container.querySelectorAll('.lens-metric-row')
 
-    expect(container.querySelector('.lens-dashboard')).toHaveStyle({ '--lens-metric-columns': '4' })
-    // Four cells, one column each; the seams land at 1/4, 2/4 and 3/4.
-    expect(spansOf(container, 1)).toEqual(['1', '1', '1', '1'])
-  })
-
-  it('spreads a short last row across the leftover columns', () => {
-    const { container } = renderStrips(3, 4)
-
-    // Three cells on a four-column grid: the row still reaches the card's edge
-    // and its one seam falls on a column line the four-cell strip also uses.
-    expect(spansOf(container, 0)).toEqual(['2', '1', '1'])
-  })
-
-  it('sizes the grid to the widest strip, so that strip never wraps', () => {
-    const { container } = renderStrips(4, 5)
-
-    expect(container.querySelector('.lens-dashboard')).toHaveStyle({ '--lens-metric-columns': '5' })
-    expect(spansOf(container, 1)).toEqual(['1', '1', '1', '1', '1'])
-    // The four-member strip above it spreads over the same five columns rather
-    // than dividing its own width by four and missing every seam.
-    expect(spansOf(container, 0)).toEqual(['2', '1', '1', '1'])
+    for (const [index, count] of [1, 5, 6].entries()) {
+      expect(rows[index]).toHaveStyle({ '--lens-metric-columns': String(count) })
+      expect(spansOf(container, index)).toEqual(Array(count).fill('1'))
+    }
   })
 
   it('gives a lone trailing cell the whole row rather than half a row of white', () => {

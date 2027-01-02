@@ -1,0 +1,78 @@
+//go:build dev
+
+package components
+
+import (
+	"github.com/iota-uz/iota-sdk/components/scaffold/filterbuilder"
+	"github.com/iota-uz/iota-sdk/pkg/filterq"
+	"net/url"
+	"time"
+)
+
+// FilterBuilderExample is the state of the filter builder example: the filters
+// decoded from the page URL and the clock their relative periods resolve against.
+type FilterBuilderExample struct {
+	Registry *filterbuilder.Registry
+	Filters  filterq.FilterSet
+	Now      time.Time
+}
+
+// NewFilterBuilderExample decodes the example's filters from the page query.
+// A fresh page starts with a "this month" period.
+func NewFilterBuilderExample(q url.Values, now time.Time) FilterBuilderExample {
+	registry := filterbuilder.NewRegistry(
+		// Presets is nil: the field offers every ready period.
+		filterbuilder.FieldDef{Key: "received_at", Type: filterq.FieldTypeDate, Label: "Received on", Group: "Dates", Nullable: true},
+		// The consumer chooses its own set and operators.
+		filterbuilder.FieldDef{
+			Key: "report_period", Type: filterq.FieldTypeDate, Label: "Report period", Group: "Dates",
+			Operators: []filterq.Operator{filterq.OpBetween},
+			Presets:   []filterq.DatePreset{filterq.PresetThisQuarter, filterq.PresetLastQuarter, filterq.PresetThisYear},
+		},
+		filterbuilder.FieldDef{
+			Key: "state", Type: filterq.FieldTypeReference, Label: "State", Group: "References",
+			Options: []filterbuilder.Option{filterbuilder.Opt("new", "New"), filterbuilder.Opt("matched", "Matched")},
+		},
+	)
+	filters := registry.Decode(q)
+	if len(filters) == 0 && !filterq.HasPresence(q) {
+		filters = filterq.FilterSet{{
+			Field: "received_at", Op: filterq.OpBetween, Values: []string{filterq.PresetThisMonth.Value()},
+		}}
+	}
+	return FilterBuilderExample{Registry: registry, Filters: filters, Now: now}
+}
+
+// resolved shows what a condition means today.
+func (e FilterBuilderExample) resolved(c filterq.Condition) string {
+	from, to, ok := c.DateRange(e.Now)
+	if !ok {
+		return "—"
+	}
+	return from.Format(filterq.DateLayout) + " … " + to.Format(filterq.DateLayout)
+}
+
+// FilterBuilder keeps the chips in the page URL: every change reloads the
+// example through HTMX and pushes the shareable address.
+templ FilterBuilder(example FilterBuilderExample) {
+	<form
+		id="filter-builder-example"
+		class="flex min-h-[30rem] flex-col gap-4"
+		hx-get="/_dev/components/form"
+		hx-trigger="filter-changed"
+		hx-target="this"
+		hx-select="#filter-builder-example"
+		hx-swap="outerHTML"
+		hx-push-url="true"
+	>
+		@filterbuilder.Builder(filterbuilder.Props{Registry: example.Registry, Filters: example.Filters, ID: "example-filters", Now: example.Now})
+		<dl class="text-sm text-200" data-testid="filter-builder-conditions">
+			for _, condition := range example.Filters {
+				<div class="flex flex-wrap gap-x-3">
+					<dt class="font-mono">{ filterq.EncodeCondition(condition) }</dt>
+					<dd class="tabular-nums">{ example.resolved(condition) }</dd>
+				</div>
+			}
+		</dl>
+	</form>
+}

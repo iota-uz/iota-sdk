@@ -18,9 +18,11 @@ import (
 	"github.com/iota-uz/iota-sdk/modules"
 	"github.com/iota-uz/iota-sdk/modules/automations"
 	"github.com/iota-uz/iota-sdk/modules/automations/services"
+	"github.com/iota-uz/iota-sdk/modules/automations/tasks"
 	"github.com/iota-uz/iota-sdk/modules/core/notifications"
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
+	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/didox"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/email"
 	"github.com/iota-uz/iota-sdk/pkg/clienthost"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
@@ -91,13 +93,29 @@ func TestComponentWiresConnectionsAndTheSettingsPage(t *testing.T) {
 			components = append(components, c)
 		}
 	}
-	components = append(components, automations.NewComponent(automations.WithConnectors(noop{}), automations.WithHostManifest(manifest)))
+	customDidox := didox.New(didox.Config{Platform: didox.PlatformConfig{
+		BaseURL: "https://didox.example", PartnerToken: "test-partner",
+	}})
+	components = append(components, automations.NewComponent(automations.WithConnectors(noop{}, customDidox), automations.WithHostManifest(manifest)))
 	f := itf.Setup(t, itf.WithComponents(components...), itf.WithUser(itf.User()), itf.WithSource(src))
 
 	dir, err := composition.Resolve[connectors.Directory](f.Container)
 	require.NoError(t, err)
 	_, ok := dir.Get("noop")
 	require.True(t, ok)
+	linked, ok := dir.Get(didox.Kind)
+	require.True(t, ok)
+	require.Same(t, customDidox, linked)
+	forms, err := composition.Resolve[*tasks.Forms](f.Container)
+	require.NoError(t, err)
+	_, ok, err = forms.Form(didox.SignKind)
+	require.NoError(t, err)
+	require.True(t, ok)
+	var hasDidoxController bool
+	for _, controller := range f.Container.Controllers() {
+		hasDidoxController = hasDidoxController || controller.Descriptor().ID == "automations.didox"
+	}
+	assert.True(t, hasDidoxController)
 	reg, err := composition.Resolve[catalog.Registry](f.Container)
 	require.NoError(t, err)
 	// The notification nodes of graphs and their definition come with the module.

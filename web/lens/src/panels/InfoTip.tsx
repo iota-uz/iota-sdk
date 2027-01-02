@@ -59,6 +59,17 @@ export function positionInfoTip(
   return { left, top, side: fitsBelow ? 'below' : 'above' }
 }
 
+/**
+ * The tallest bubble that still fits wholly above or wholly below its
+ * trigger. A taller one fits neither side and `positionInfoTip` clamps it over
+ * the trigger itself, where it swallows the click meant for the trigger.
+ */
+export function infoTipMaxHeight(anchor: Pick<DOMRect, 'top' | 'bottom'>, viewportHeight: number): number {
+  const below = viewportHeight - viewportGutter - anchor.bottom - popoverGap
+  const above = anchor.top - popoverGap - viewportGutter
+  return Math.max(0, Math.floor(Math.max(below, above)))
+}
+
 /** Where the tail sits along the bubble's edge, so it points at its trigger. */
 export function infoTipTailOffset(anchorCenter: number, bubbleLeft: number, bubbleWidth: number): number {
   return Math.min(Math.max(anchorCenter - bubbleLeft, tailInset), Math.max(tailInset, bubbleWidth - tailInset))

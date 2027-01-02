@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Add finance accruals and M:N payment allocations (accruals, payment_allocations) with automatic revenue recognition on signed project acceptance documents"
+}

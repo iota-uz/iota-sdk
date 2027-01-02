@@ -1,7 +1,5 @@
 package selects
 
-import "fmt"
-
 type Value struct {
 	Value string
 	Label string
@@ -27,7 +25,8 @@ templ SearchOptions(props *SearchOptionsProps) {
 	}
 	for _, option := range props.Options {
 		<li
-			x-on:click={ fmt.Sprintf("selectResult('%s', %s)", option.Label, option.Value) }
+			data-option-value={ option.Value }
+			x-on:click="selectResult($el.textContent, $el.dataset.optionValue)"
 			class="p-2 hover:bg-gray-100 cursor-pointer"
 		>
 			{ option.Label }
@@ -37,7 +36,7 @@ templ SearchOptions(props *SearchOptionsProps) {
 
 templ SearchSelect(props *SearchSelectProps) {
 	<div
-		x-data="{ open: false, query: '', selectedId: '' }"
+		x-data="searchSelect"
 		@click.away="open = false"
 		class="relative"
 		id="search-select"
@@ -49,7 +48,7 @@ templ SearchSelect(props *SearchSelectProps) {
 			placeholder={ props.Placeholder }
 			x-model="query"
 			@input.debounce.300ms="fetchResults"
-			@focus="open = true"
+			@focus="openResults"
 			class="border p-2 w-full mt-1"
 			disabled?={ props.Attrs["readonly"] == true || props.Attrs["disabled"] == true }
 			{ props.Attrs... }
@@ -58,36 +57,10 @@ templ SearchSelect(props *SearchSelectProps) {
 		<ul
 			x-show="open"
 			id="results-container"
+			x-ref="results"
 			class="absolute border bg-white w-full mt-1 max-h-60 overflow-auto"
 		>
 			<!-- Server-rendered results will be injected here -->
 		</ul>
 	</div>
-	<script nonce={ templ.GetNonce(ctx) }>
-        function fetchResults() {
-            const endpoint = document.getElementById('search-select').getAttribute('endpoint');
-            if (this.query.length < 2) {
-                document.getElementById('results-container').innerHTML = '<li class="p-2 text-gray-300">No results found.</li>';
-                return;
-            }
-            fetch(`${endpoint}?q=${encodeURIComponent(this.query)}`)
-                .then((response) => response.text())
-                .then((html) => {
-                    document.getElementById('results-container').innerHTML = html;
-                })
-                .catch((error) => {
-                    console.error('Error fetching results:', error);
-                    document.getElementById('results-container').innerHTML = '<li class="p-2 text-gray-300">Error loading results.</li>';
-                });
-        }
-
-        function selectResult(name, id) {
-            const input = document.querySelector('[x-model="query"]');
-            input.value = name;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            this.selectedId = id;
-            this.open = false;
-            // Handle further actions, such as navigating or updating the UI.
-        }
-    </script>
 }

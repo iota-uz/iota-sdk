@@ -556,6 +556,28 @@ func TestPgGroupRepository_CRUD(t *testing.T) {
 		assert.GreaterOrEqual(t, count, int64(8), "Total count should be at least 8 groups")
 	})
 
+	t.Run("GetAccess", func(t *testing.T) {
+		saved, err := groupRepository.Save(f.Ctx, group.New(
+			"Access Test Group",
+			group.WithUsers([]user.User{createdUser}),
+			group.WithRoles([]role.Role{roleEntity}),
+			group.WithTenantID(tenant),
+		))
+		require.NoError(t, err)
+
+		access, err := groupRepository.GetAccess(f.Ctx, saved.ID())
+		require.NoError(t, err)
+		assert.Equal(t, saved.ID(), access.ID)
+		assert.Equal(t, "Access Test Group", access.Name)
+		assert.Equal(t, group.TypeUser, access.Type)
+		require.Len(t, access.Roles, 1)
+		assert.Equal(t, roleEntity.ID(), access.Roles[0].ID())
+		assert.Len(t, access.Roles[0].Permissions(), 1)
+
+		_, err = groupRepository.GetAccess(composables.WithTenantID(f.Ctx, uuid.New()), saved.ID())
+		require.ErrorIs(t, err, persistence.ErrGroupNotFound)
+	})
+
 	t.Run("Delete", func(t *testing.T) {
 		// Create a group to delete
 		groupID := uuid.New()

@@ -253,8 +253,9 @@ templ ChatCard(chat *viewmodels.Chat) {
 			"flex items-center justify-start gap-2",
 			"cursor-pointer rounded-lg py-2 px-3 text-left w-full",
 		}
-		:class={ fmt.Sprintf("{ 'text-white bg-brand-500': selectedChatID === \"%s\"}", chat.ID) }
-		@click={ fmt.Sprintf("selectedChatID = \"%s\"; handleMobileNavigation()", chat.ID) }
+		data-chat-id={ chat.ID }
+		:class="{ 'text-white bg-brand-500': selectedChatID === $el.dataset.chatId }"
+		@click="selectChat($el.dataset.chatId)"
 		hx-get={ fmt.Sprintf("/crm/chats?chat_id=%s", chat.ID) }
 		hx-trigger="click"
 		hx-target="#chat-contents"
@@ -361,22 +362,6 @@ templ Index(props *IndexPageProps) {
 	@layouts.Authenticated(layouts.AuthenticatedProps{
 		BaseProps: layouts.BaseProps{Title: pageCtx.T("Chats.Meta.Title")},
 	}) {
-		<script nonce={ templ.GetNonce(ctx) }>
-			function handleMobileNavigation() {
-				// Use Tailwind's md breakpoint via media query
-				const isMobile = !window.matchMedia('(min-width: 768px)').matches;
-				if (isMobile) {
-					const chatList = document.querySelector('[data-chat-list]');
-					const chatContents = document.querySelector('[data-chat-contents]');
-					
-					if (chatList && chatContents) {
-						chatList.classList.add('hidden');
-						chatContents.classList.remove('hidden');
-						chatContents.classList.add('flex', 'flex-col');
-					}
-				}
-			}
-		</script>
 		<div class="md:p-6 h-[calc(100vh-4rem)]">
 			<div
 				id="chat"
@@ -460,7 +445,7 @@ templ ChatList(props *IndexPageProps) {
 	<ul
 		role="list"
 		id="chats-list"
-		x-data="{ selectedChatID: new URLSearchParams(window.location.search).get('chat_id') }"
+		x-data="crmChatList"
 	>
 		@ChatItems(props)
 	</ul>

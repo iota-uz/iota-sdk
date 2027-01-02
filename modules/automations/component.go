@@ -17,7 +17,9 @@
 // (set, code, http, start_automation, run_automation and the actions modules contribute through
 // pkg/automation/builtin/actions), the encrypted ConnectionStore
 // (keys from AUTOMATION_CONNECTIONS_KEYS, platform credentials from AUTOMATION_PLATFORM_CREDENTIALS),
-// the OAuth2 helper and the host.SecretResolver the extension runtime serves secrets.get with.
+// the OAuth2 helper and the host.SecretResolver the extension runtime serves secrets.get with. The values of
+// the tenants' secrets live in the sealed store, or in OpenBao KV v2 with AUTOMATION_SECRETS_STORE=openbao
+// (automationconfig.SecretsConfig: a writer and a reader identity of their own).
 package automations
 
 import (
@@ -30,6 +32,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -54,6 +57,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/automation/builtin/notify"
 	"github.com/iota-uz/iota-sdk/pkg/automation/catalog"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors"
+	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/didox"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/httpapi"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/jev"
 	"github.com/iota-uz/iota-sdk/pkg/automation/connectors/mcp"
@@ -122,6 +126,12 @@ func WithAutomationsPath(p string) Option {
 	return func(c *component) { c.automationsPath = p }
 }
 
+// WithTimeZone is the IANA zone (Asia/Tashkent) the automations screens show timestamps in. Default: empty,
+// the browser's own zone.
+func WithTimeZone(name string) Option {
+	return func(c *component) { c.timeZone = name }
+}
+
 // NewComponent is the automations module.
 func NewComponent(opts ...Option) composition.Component {
 	c := &component{}
@@ -138,7 +148,9 @@ type component struct {
 	connectors      []connectors.Connector
 	host            *clienthost.Manifest
 	automationsPath string
-	engineTune      []func(*engine.Config)
+	// timeZone is the IANA zone of the screens' timestamps (WithTimeZone); empty: the browser's.
+	timeZone   string
+	engineTune []func(*engine.Config)
 	// subjectLinks are the pages of subjects by entity (WithSubjectLink); links is their registry, built
 	// over the configured origin: the run view's «Open <subject>» and a run context's subject.url.
 	subjectLinks map[string]engine.SubjectURLResolver
@@ -151,6 +163,8 @@ type component struct {
 	subjectNames tasks.SubjectResolver
 	// historySources are the modules' history sources of backtests (WithHistorySources).
 	historySources []backtest.HistorySource
+	// noRuleMigration keeps the notification rule migration from running here (#1351).
+	noRuleMigration bool
 }
 
 func (c *component) Descriptor() composition.Descriptor {
@@ -162,7 +176,9 @@ func (c *component) LocaleFS() []*embed.FS { return []*embed.FS{&localeFiles} }
 // settings is the configuration the component reads: the automation section and, for the screen's
 // host bundle and the OAuth2 redirect, the extension runtime's UI and the HTTP origin.
 type settingsCfg struct {
-	automation automationconfig.Config
+	automation  automationconfig.Config
+	didox       didox.PlatformConfig
+	development bool
 	// openai and jev are the platform keys of the AI connectors the environment configures
 	// (automation.openai.*, automation.jev.*).
 	openai openaiconfig.Config
@@ -191,6 +207,11 @@ func (c *component) readConfig(b *composition.Builder) (settingsCfg, error) {
 		return out, err
 	}
 	out.automation = *a
+	didoxCfg, err := config.Register[didox.PlatformConfig](reg)
+	if err != nil {
+		return out, err
+	}
+	out.didox = *didoxCfg
 	openaiCfg, err := config.Register[openaiconfig.Config](reg)
 	if err != nil {
 		return out, err
@@ -235,6 +256,7 @@ func (c *component) readConfig(b *composition.Builder) (settingsCfg, error) {
 		return out, err
 	}
 	out.origin = httpCfg.Origin(appCfg)
+	out.development = appCfg.IsDevelopment()
 	out.telegramToken = strings.TrimSpace(appCfg.TelegramBotToken)
 	return out, nil
 }
@@ -324,6 +346,13 @@ func (c *component) Build(b *composition.Builder) error {
 	})
 	c.buildEngine(b)
 	c.buildTasks(b)
+	hasDidox := slices.ContainsFunc(c.connectors, func(conn connectors.Connector) bool {
+		linked, ok := conn.(*didox.Connector)
+		return ok && linked != nil
+	})
+	if cfg.didox.IsConfigured() || hasDidox {
+		c.contributeDidox(b, cfg.origin)
+	}
 	c.contributeMCP(b, c.pages(cfg.origin))
 	composition.ProvideDefault[connectors.Directory](b, func(container *composition.Container) (connectors.Directory, error) {
 		reg, err := composition.Resolve[catalog.Registry](container)
@@ -348,6 +377,9 @@ func (c *component) Build(b *composition.Builder) error {
 			jev.New(jev.WithPlatformConfig(&cfg.jev), jev.WithConnectionStatus(status), jev.WithProviders(lazyProviders{container: container})),
 			sms.NewEskiz(sms.WithConnectionStatus(status)), sms.NewTwilio(sms.WithConnectionStatus(status)),
 			httpapi.New(),
+		}
+		if cfg.didox.IsConfigured() {
+			sdk = append(sdk, c.newDidox(container, cfg))
 		}
 		if !c.noMCP {
 			sdk = append(sdk, mcp.New())
@@ -408,8 +440,18 @@ func (c *component) Build(b *composition.Builder) error {
 		connectors.BindStore(dir, st)
 		return st, nil
 	})
-	// The built-in «Secret» connector: values behind the storage port (an application replaces the Store with
-	// an OpenBao adapter), records and resolution over it.
+	// The built-in «Secret» connector: values behind the storage port, records and resolution over it. The
+	// manager gets only the Writer and the resolver only the Reader: with secrets.store = openbao they are
+	// two OpenBao identities (the writer's policy does not read values). Otherwise both are parts of the
+	// sealed Store (an application may replace the Store, or a part, with its own adapter).
+	backend, openBao, err := cfg.automation.SecretBackend()
+	if err != nil {
+		return serrors.Wrap(op, err)
+	}
+	locator, err := cfg.automation.SecretLocator()
+	if err != nil {
+		return serrors.Wrap(op, err)
+	}
 	composition.ProvideDefault[secrets.Store](b, func(container *composition.Container) (secrets.Store, error) {
 		db, err := composition.Resolve[*pgxpool.Pool](container)
 		if err != nil {
@@ -417,15 +459,33 @@ func (c *component) Build(b *composition.Builder) error {
 		}
 		return connectors.NewSealedSecrets(db, keys), nil
 	})
+	composition.ProvideDefault[secrets.Writer](b, func(container *composition.Container) (secrets.Writer, error) {
+		if openBao {
+			return backend.Writer, nil
+		}
+		return composition.Resolve[secrets.Store](container)
+	})
+	composition.ProvideDefault[secrets.Reader](b, func(container *composition.Container) (secrets.Reader, error) {
+		if openBao {
+			return backend.Reader, nil
+		}
+		return composition.Resolve[secrets.Store](container)
+	})
+	composition.ProvideDefault[secrets.MetadataReader](b, func(container *composition.Container) (secrets.MetadataReader, error) {
+		if openBao {
+			return backend.Metadata, nil
+		}
+		return composition.Resolve[secrets.Store](container)
+	})
 	composition.ProvideDefault[secrets.Locator](b, func(*composition.Container) (secrets.Locator, error) {
-		return secrets.DefaultLocator(""), nil
+		return locator, nil
 	})
 	composition.ProvideDefault[secrets.Manager](b, func(container *composition.Container) (secrets.Manager, error) {
 		db, err := composition.Resolve[*pgxpool.Pool](container)
 		if err != nil {
 			return nil, err
 		}
-		store, err := composition.Resolve[secrets.Store](container)
+		writer, err := composition.Resolve[secrets.Writer](container)
 		if err != nil {
 			return nil, err
 		}
@@ -433,18 +493,18 @@ func (c *component) Build(b *composition.Builder) error {
 		if err != nil {
 			return nil, err
 		}
-		return secrets.NewManager(db, store, locator), nil
+		return secrets.NewManager(db, writer, locator), nil
 	})
 	composition.ProvideDefault[secrets.Resolver](b, func(container *composition.Container) (secrets.Resolver, error) {
 		db, err := composition.Resolve[*pgxpool.Pool](container)
 		if err != nil {
 			return nil, err
 		}
-		store, err := composition.Resolve[secrets.Store](container)
+		reader, err := composition.Resolve[secrets.Reader](container)
 		if err != nil {
 			return nil, err
 		}
-		return secrets.NewResolver(db, store), nil
+		return secrets.NewResolver(db, reader), nil
 	})
 	composition.Provide[connectors.ConnectionStore](b, func(container *composition.Container) (connectors.ConnectionStore, error) {
 		return composition.Resolve[connectors.Store](container)
@@ -530,6 +590,9 @@ func (c *component) Build(b *composition.Builder) error {
 
 	c.contributeNotifyNodes(b, cfg.origin)
 	c.contributeTelegramChannel(b, cfg.origin)
+	// A worker without the API delivers the outbox and migrates the rules as well.
+	c.provideNotificationGraphs(b)
+	c.contributeRuleMigration(b)
 
 	if !b.Context().HasCapability(composition.CapabilityAPI) {
 		return nil
@@ -566,6 +629,7 @@ func (c *component) Build(b *composition.Builder) error {
 		return []application.Controller{attachments.NewController(uploads)}, nil
 	})
 	c.buildPages(b)
+	c.provideNotificationGraphsPage(b)
 	if hostManifest != nil {
 		composition.AddSettings(b, settings.OrganizationSection(IntegrationsSettingsPage()))
 	} else if logger := b.Context().Logger(); logger != nil {
@@ -605,7 +669,28 @@ func (c *component) contributeNotifyNodes(b *composition.Builder, origin string)
 				return nil, err
 			}
 		}
-		return nil, notify.Register(reg, notify.Config{Sender: sender, Catalog: definitions, Pool: db, BaseURL: origin, Channels: channels})
+		// notifications.deliver_rule queues through core's dispatch service, the outbox bridge's own; a row the
+		// bridge delivers by the rules (its event not handed to the graphs before it) queues nothing (#1351).
+		var rules notifications.RuleSender
+		if composition.Has[*coreservices.NotificationDispatchService](container) {
+			dispatch, err := composition.Resolve[*coreservices.NotificationDispatchService](container)
+			if err != nil {
+				return nil, err
+			}
+			rules = dispatch
+			if composition.Has[notifications.CutoverRepository](container) && composition.Has[notifications.GraphRoutedEvents](container) {
+				cutovers, err := composition.Resolve[notifications.CutoverRepository](container)
+				if err != nil {
+					return nil, err
+				}
+				routed, err := composition.Resolve[notifications.GraphRoutedEvents](container)
+				if err != nil {
+					return nil, err
+				}
+				rules = coreservices.NewHandedOverRuleSender(dispatch, cutovers, routed)
+			}
+		}
+		return nil, notify.Register(reg, notify.Config{Sender: sender, Catalog: definitions, Pool: db, BaseURL: origin, Channels: channels, Rules: rules})
 	})
 }
 
@@ -742,10 +827,10 @@ const graphsPrefix = "Automations.Graphs."
 func MessageKeys() ([]string, error) { return messageKeysUnder(messagePrefix) }
 
 // GraphsMessageKeys are the locale keys the automations screens read: every key below
-// Automations.Graphs of the English locale file.
-func GraphsMessageKeys() ([]string, error) { return messageKeysUnder(graphsPrefix) }
+// Automations.Graphs and the shared connection form messages from the English locale file.
+func GraphsMessageKeys() ([]string, error) { return messageKeysUnder(graphsPrefix, messagePrefix) }
 
-func messageKeysUnder(messagePrefix string) ([]string, error) {
+func messageKeysUnder(prefixes ...string) ([]string, error) {
 	raw, err := localeFiles.ReadFile("presentation/locales/en.json")
 	if err != nil {
 		return nil, err
@@ -767,8 +852,11 @@ func messageKeysUnder(messagePrefix string) ([]string, error) {
 				walk(p, child)
 			}
 		case string:
-			if strings.HasPrefix(prefix, messagePrefix) {
-				keys = append(keys, prefix)
+			for _, root := range prefixes {
+				if strings.HasPrefix(prefix, root) {
+					keys = append(keys, prefix)
+					break
+				}
 			}
 		}
 	}
@@ -836,12 +924,9 @@ func (c *component) buildPages(b *composition.Builder) {
 		if err != nil {
 			return nil, err
 		}
-		host, assets := c.host, http.Handler(nil)
-		if host == nil {
-			bundle, err := graphs.DefaultBundle()
-			if err == nil {
-				host, assets = &bundle.Manifest, bundle.Handler
-			} else if logger := b.Context().Logger(); logger != nil {
+		host, assets, err := c.graphsHost()
+		if err != nil {
+			if logger := b.Context().Logger(); logger != nil {
 				logger.Warnf("automations: the embedded automations bundle is unavailable: %v", err)
 			}
 		}
@@ -861,11 +946,15 @@ func (c *component) buildPages(b *composition.Builder) {
 		if bt != nil {
 			backtests = bt
 		}
+		section, err := c.notificationsSection(container)
+		if err != nil {
+			return nil, err
+		}
 		ctrl, err := graphs.NewController(graphs.Config{
 			Engine: graphs.Engine{Service: rt.Service(), Authoring: rt.Authoring(), Operations: rt.Operations(), Memory: rt.Memory()}, Backtests: backtests,
 			Catalog: reg, Users: persistence.NewUserNames(db), Host: host, Assets: assets, Path: path,
 			IntegrationsPath: integrations.DefaultPath, MessageKeys: keys, Logger: slog.Default(), MCPTools: tools, Links: c.links,
-			Options: connectionOptions{store: store, dir: dir},
+			Options: connectionOptions{store: store, dir: dir}, Notifications: section, TimeZone: c.timeZone,
 		})
 		if err != nil {
 			return nil, err

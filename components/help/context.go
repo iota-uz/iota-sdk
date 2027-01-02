@@ -1,6 +1,7 @@
 package help
 
 import (
+	"context"
 	"strings"
 
 	"github.com/a-h/templ"
@@ -38,11 +39,11 @@ type HintProps struct {
 	Class any
 }
 
-func contextLabel(props ContextProps) string {
+func contextLabel(ctx context.Context, props ContextProps) string {
 	if strings.TrimSpace(props.Label) != "" {
 		return props.Label
 	}
-	return defaultLabel
+	return defaultHelpArticleLabel(ctx)
 }
 
 // withClass joins base with extra for templ's class processor, which rejects

@@ -131,7 +131,7 @@ test.describe('automations: my tasks', () => {
 			await o.page.goto('/notifications');
 			await expect(o.page.getByTestId('notification').filter({ hasText: title })).toHaveCount(1, { timeout: 1000 });
 		}).toPass({ timeout: 60_000 });
-		await o.page.getByTestId('notification').filter({ hasText: title }).locator(`a[href$="${taskURL}"]`).first().click();
+		await o.page.getByTestId('notification').filter({ hasText: title }).getByRole('link').click();
 		await expect(o.page).toHaveURL(new RegExp(`${taskURL}$`));
 		await expect(o.page.getByTestId('automations-task-via')).toContainText(`Passed from ${gleb.name}`);
 		await expectNoA11yViolations(o.page, { include: ['#automations-tasks'] });

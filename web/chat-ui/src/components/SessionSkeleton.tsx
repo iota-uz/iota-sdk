@@ -1,19 +1,10 @@
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+import { Index } from 'solid-js';
 interface SessionSkeletonProps {
     count?: number;
 }
-export default function SessionSkeleton(solidProps1Input: SessionSkeletonProps) {
-    const solidProps1 = mergeProps({ count: 5 } as const, solidProps1Input);
-    return (<div class="space-y-1 px-2">
-      {Array.from({ length: solidProps1.count }).map((_, index) => (<div class="animate-pulse px-3 py-2 rounded-lg">
-          <div class="flex items-center gap-2">
-            {/* Icon placeholder */}
-            <div class="w-5 h-5 bg-gray-300 dark:bg-gray-700 rounded"/>
-            {/* Text placeholder */}
-            <div class="flex-1">
-              <div class="h-4 bg-gray-300 dark:bg-gray-700 rounded w-3/4"/>
-            </div>
-          </div>
-        </div>))}
+const WIDTHS = ['78%', '54%', '86%', '62%', '70%'];
+export default function SessionSkeleton(props: SessionSkeletonProps) {
+    return (<div class="space-y-4 px-2.5 py-3" aria-hidden="true">
+      <Index each={Array.from({ length: props.count ?? 5 })}>{(_, index) => <div class="bichat-skeleton h-3.5" style={{ width: WIDTHS[index % WIDTHS.length] }}/>}</Index>
     </div>);
 }

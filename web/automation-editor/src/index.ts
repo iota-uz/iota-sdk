@@ -8,5 +8,5 @@ export { GRID, snap, snapXY, cardGeometry, CARD_HEIGHT, type CardGeometry } from
 export { tidyLayout, ensureLayout, placeNew } from './layout'
 export { createHistory, record, amend, undo, redo, canUndo, canRedo, type History, type Snapshot } from './history'
 export { copyItems, serializeClip, parseClip, pasteClip, CLIPBOARD_KIND, type Clip } from './clipboard'
-export { connect, disconnect, setIgnore, removeItems, nodeOutcomes, reachabilityOrder, uniqueId, IGNORE, FIRED } from './graph'
+export { connect, disconnect, setIgnore, removeItems, nodeOutcomes, nodeSpec, reachabilityOrder, uniqueId, IGNORE, FIRED } from './graph'
 export { describeItem, type ItemName } from './names'

@@ -36,6 +36,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/health"
+	"github.com/iota-uz/iota-sdk/pkg/runtimesettings"
 	"github.com/iota-uz/iota-sdk/pkg/spotlight"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sirupsen/logrus"
@@ -90,6 +91,14 @@ func installAutoProviders(container *Container, ctx BuildContext) error {
 	// Lazy-init on access via (&ctx).CapabilityRegistry() ensures we always
 	// hand out the same instance that gate helpers wrote into.
 	registerAutoValue[health.CapabilityRegistry](container, "auto:capabilityregistry", (&ctx).CapabilityRegistry())
+	if container.runtimeSettingsRegistry != nil {
+		registerAutoValue[*runtimesettings.Registry](container, "auto:runtimesettingsregistry", container.runtimeSettingsRegistry)
+	}
+	if container.runtimeSettingsStore != nil {
+		registerAutoValue[*runtimesettings.PostgresStore](container, "auto:runtimesettingspgstore", container.runtimeSettingsStore)
+		registerAutoValue[runtimesettings.Store](container, "auto:runtimesettingsstore", container.runtimeSettingsStore)
+		registerAutoValue[runtimesettings.Reader](container, "auto:runtimesettingsreader", container.runtimeSettingsStore)
+	}
 
 	// Typed stdconfig auto-registration from config.Source.
 	// When no Source is attached, consumers must call composition.ProvideConfig[T] explicitly.

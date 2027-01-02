@@ -152,7 +152,7 @@ export function fieldErrorText(t: Translator, code: string): string {
 
 /** A provider's refusal in words with the step to fix it; never the provider's own text. */
 export function reasonText(t: Translator, reason: string | null | undefined): string {
-  const r = reason && ['auth', 'network', 'rate_limit', 'config', 'reauth', 'unknown'].includes(reason) ? reason : 'unknown'
+  const r = reason && ['auth', 'network', 'rate_limit', 'config', 'reauth', 'unknown', 'didox_reauth', 'account_locked'].includes(reason) ? reason : 'unknown'
   return `${t(`Reasons.${r}.Text`)}. ${t(`Reasons.${r}.Fix`)}`
 }
 

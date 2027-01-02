@@ -29,27 +29,27 @@ templ Content[C Card](cfg *Config[C]) {
 		cardTriggerFormID := CardTriggerFormID(cfg.Board.Key())
 	}}
 	<div x-data="kanban" class="contents">
-		<div class="hidden" id={ columnTriggerID } hx-post={ cfg.ColumnChangeURL } hx-trigger="columnChanged" hx-swap="none" hx-push-url="false" hx-include="this">
+		<div class="hidden" id={ columnTriggerID } hx-post={ cfg.ColumnChangeURL } hx-trigger="columnChanged" hx-swap="none" @htmx:before-request="sent($event)" @htmx:response-error="refused($event)" @htmx:send-error="refused($event)" @htmx:timeout="refused($event)" hx-push-url="false" hx-include="this">
 			<input type="hidden" name={ FormParamColumnKey } form={ columnTriggerFormID } x-model="col.key"/>
 			<input type="hidden" name={ FormParamColumnOldIndex } form={ columnTriggerFormID } x-model="col.oldIndex"/>
 			<input type="hidden" name={ FormParamColumnNewIndex } form={ columnTriggerFormID } x-model="col.newIndex"/>
 		</div>
-		<div class="hidden" id={ cardTriggerID } hx-post={ cfg.CardChangeURL } hx-trigger="cardChanged" hx-swap="none" hx-push-url="false" hx-include="this">
+		<div class="hidden" id={ cardTriggerID } hx-post={ cfg.CardChangeURL } hx-trigger="cardChanged" hx-swap="none" @htmx:before-request="sent($event)" @htmx:response-error="refused($event)" @htmx:send-error="refused($event)" @htmx:timeout="refused($event)" hx-push-url="false" hx-include="this">
 			<input type="hidden" name={ FormParamCardKey } form={ cardTriggerFormID } x-model="card.key"/>
 			<input type="hidden" name={ FormParamCardOldColumn } form={ cardTriggerFormID } x-model="card.oldCol"/>
 			<input type="hidden" name={ FormParamCardNewColumn } form={ cardTriggerFormID } x-model="card.newCol"/>
 			<input type="hidden" name={ FormParamCardOldIndex } form={ cardTriggerFormID } x-model="card.oldIndex"/>
 			<input type="hidden" name={ FormParamCardNewIndex } form={ cardTriggerFormID } x-model="card.newIndex"/>
 		</div>
-		<div class="flex bg-gray-200 rounded-lg h-full overflow-hidden">
-			<div class="w-full overflow-x-auto overscroll-x-contain [touch-action:pan-x_pinch-zoom] [-webkit-overflow-scrolling:touch]">
+		<div class="flex min-w-0 bg-surface-400 rounded-lg h-full overflow-hidden">
+			<div class="w-full min-w-0 overflow-x-auto overscroll-x-contain [touch-action:pan-x_pinch-zoom] [-webkit-overflow-scrolling:touch]">
 				<ol
-					class="flex w-max min-w-full divide-x divide-subtle"
+					class="flex divide-x divide-subtle"
 					x-sort.ghost
 					x-sort:config={ columnSortConfig(columnTriggerID) }
 				>
 					for _, c := range cfg.Board.Columns() {
-						<li data-col-key={ c.Key() } x-sort:item class="flex w-72 shrink-0 flex-col gap-2 p-3">
+						<li data-col-key={ c.Key() } x-sort:item class="flex min-w-0 basis-72 shrink-0 flex-col gap-2 p-3">
 							<header class="font-medium">
 								@c.Title()
 							</header>

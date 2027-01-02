@@ -37,8 +37,7 @@
     "UnknownActor": "Não registrado",
     "AllEvents": "Todas as ações",
     "OnlyAccessible": "Exibindo ações às quais você tem acesso",
-    "Next": "Próximos eventos",
-    "First": "Voltar aos mais recentes",
+    "Next": "Mostrar mais",
     "Meta": {
       "Title": "Registro de ações",
       "Subtitle": "Ações de negócio nos recursos aos quais você tem acesso"
@@ -71,7 +70,8 @@
       "Loading": "Carregando ações…",
       "Empty": {
         "Title": "Nenhuma ação encontrada",
-        "Text": "Nada corresponde ao escopo e aos filtros selecionados."
+        "Text": "Nada corresponde ao escopo e aos filtros selecionados.",
+        "ShowAll": "Mostrar todos os eventos"
       },
       "Denied": {
         "Title": "Sem acesso",
@@ -102,7 +102,20 @@
       "Operation": "Operação",
       "Request": "Requisição",
       "Run": "Execução",
-      "Event": "Evento"
+      "Event": "Evento",
+      "Technical": "Detalhes técnicos"
+    },
+    "Search": "Número ou ID do objeto",
+    "Today": "Hoje",
+    "Yesterday": "Ontem",
+    "Tabs": {
+      "people": "Pessoas",
+      "api": "Site e API",
+      "auto": "Automação",
+      "all": "Tudo"
+    },
+    "Currencies": {
+      "UZS": "UZS"
     }
   },
   "NavigationLinks": {
