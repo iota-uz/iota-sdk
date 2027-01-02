@@ -10,11 +10,17 @@ export class PublicationVerificationError extends Error {
   }
 }
 
-// npm has taken 4-6 minutes to expose a fresh version with provenance; at the
-// 5 s pause used by publish-sdk.mjs this waits up to 10 minutes.
-export const VISIBILITY_ATTEMPTS = 120
+// npm has taken 4-6 minutes to expose a fresh version with provenance. The
+// pauses grow from 5 to 30 s, so a fast registry is noticed early, and add up
+// to at least 10 minutes.
+export const VISIBILITY_WAIT_MS = 10 * 60_000
+export const VISIBILITY_PAUSES_MS = []
+for (let pause = 5_000, waited = 0; waited < VISIBILITY_WAIT_MS; pause = Math.min(pause + 1_000, 30_000)) {
+  VISIBILITY_PAUSES_MS.push(pause)
+  waited += pause
+}
 
-export async function publishSDK({ sha, version, manifest, bytes, api, registry, publish, verifyGo, pause, attempts = VISIBILITY_ATTEMPTS }) {
+export async function publishSDK({ sha, version, manifest, bytes, api, registry, publish, verifyGo, pause, pauses = VISIBILITY_PAUSES_MS }) {
   if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version ?? '')) {
     throw new Error('Invalid release identity')
   }
@@ -47,21 +53,21 @@ export async function publishSDK({ sha, version, manifest, bytes, api, registry,
   checkConflict(published)
   if (!published) await publish(manifest.file)
   let registryFailure
-  for (let attempt = 0; attempt < attempts; attempt++) {
+  for (let attempt = 0; attempt <= pauses.length; attempt++) {
     try {
       published = await registry(version)
       registryFailure = undefined
     } catch (error) {
       if (!(error instanceof RetryableRegistryError)) throw error
       registryFailure = error
-      if (attempt < attempts - 1) await pause()
+      if (attempt < pauses.length) await pause(pauses[attempt])
       continue
     }
     const actualIntegrity = published?.dist?.integrity
     checkConflict(published)
     const predicate = published?.dist?.attestations?.provenance?.predicateType
     if (actualIntegrity && predicate) break
-    if (attempt < attempts - 1) await pause()
+    if (attempt < pauses.length) await pause(pauses[attempt])
   }
   if (registryFailure) throw new PublicationVerificationError('npm_registry_timeout', version, integrity, published?.dist?.integrity, registryFailure)
   if (published?.dist?.integrity !== integrity || published?.dist?.attestations?.provenance?.predicateType !== 'https://slsa.dev/provenance/v1') {

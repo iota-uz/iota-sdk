@@ -1,0 +1,1 @@
+{"bump":"none","summary":"The release waits at least ten minutes for npm to expose a published version, checking often at first and every 30 seconds later."}

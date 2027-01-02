@@ -39,6 +39,6 @@ const tag = await publishSDK({
       rmSync(dir, { recursive: true, force: true })
     }
   },
-  pause: () => new Promise(resolve => setTimeout(resolve, 5000)),
+  pause: ms => new Promise(resolve => setTimeout(resolve, ms)),
 })
 console.log(`Ready: ${tag}`)
