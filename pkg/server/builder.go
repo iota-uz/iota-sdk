@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
 	"path"
 
@@ -40,6 +39,7 @@ type options struct {
 	securityHeadersOff        bool
 }
 
+// RateLimitOptions limits each client address to GlobalRPS requests per second.
 type RateLimitOptions struct {
 	Enabled   bool
 	GlobalRPS int
@@ -197,17 +197,12 @@ func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 		rateConfig := middleware.RateLimitConfig{
 			RequestsPerPeriod: cfg.rateLimit.GlobalRPS,
 			Store:             store,
+			KeyFunc:           middleware.DefaultKeyFunc(headersCfg),
 		}
 		traceRateLimit := middleware.TracedMiddleware("rateLimit")
 		if cfg.restrictedBrowserSessions == nil {
 			stack = append(stack, traceRateLimit, middleware.RateLimit(rateConfig))
 		} else {
-			rateConfig.KeyFunc = func(r *http.Request) string {
-				if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-					return host
-				}
-				return r.RemoteAddr
-			}
 			rateLimit := middleware.RateLimit(rateConfig)
 			preRouterRateLimit = func(next http.Handler) http.Handler {
 				return traceRateLimit(rateLimit(next))

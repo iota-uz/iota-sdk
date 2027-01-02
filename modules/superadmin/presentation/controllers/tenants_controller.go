@@ -469,6 +469,7 @@ func (c *TenantsController) ResetUserPassword(
 	}
 
 	// Audit log
+	ip, _ := composables.UseIP(r.Context())
 	logger.WithFields(logrus.Fields{
 		"admin_id":    currentAdmin.ID(),
 		"admin_email": currentAdmin.Email().Value(),
@@ -476,7 +477,7 @@ func (c *TenantsController) ResetUserPassword(
 		"user_id":     userID,
 		"user_email":  existingUser.Email().Value(),
 		"action":      "password_reset",
-		"ip_address":  r.RemoteAddr,
+		"ip_address":  ip,
 	}).Info("SuperAdmin password reset successful")
 
 	// Return success response

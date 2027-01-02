@@ -43,6 +43,10 @@ type BrowserSession struct {
 	Session session.Session
 	User    coreuser.User
 	Active  bool
+	// addressRejected marks a session that may not be used from the client
+	// address of the request. It stays in the cookie so that it can still be
+	// revoked, and never leaves this service.
+	addressRejected bool
 }
 
 type browserAccountKey struct {
@@ -77,6 +81,7 @@ type BrowserSessionService struct {
 	appCfg                *appconfig.Config
 	now                   func() time.Time
 	authorizationRequests AuthorizationRequestValidator
+	addresses             SessionAddressValidator
 }
 
 type AuthorizationRequestValidator interface {
@@ -85,6 +90,14 @@ type AuthorizationRequestValidator interface {
 
 func (s *BrowserSessionService) SetAuthorizationRequestValidator(validator AuthorizationRequestValidator) {
 	s.authorizationRequests = validator
+}
+
+// SetSessionAddressValidator rejects sessions used from another address in
+// Resolve, Active and Activate. The browser keeps a rejected session, so it works
+// again from its own address and can be signed out or replaced from any address.
+// Without a validator every address is accepted.
+func (s *BrowserSessionService) SetSessionAddressValidator(validator SessionAddressValidator) {
+	s.addresses = validator
 }
 
 func (s *BrowserSessionService) ValidateAuthorizationRequest(ctx context.Context, id string) error {
@@ -134,7 +147,7 @@ func (s *BrowserSessionService) Resolve(w http.ResponseWriter, r *http.Request) 
 	if changed && w != nil {
 		http.SetCookie(w, s.cookie(state, sessions))
 	}
-	return sessions, nil
+	return usableSessions(sessions), nil
 }
 
 func (s *BrowserSessionService) Active(w http.ResponseWriter, r *http.Request) (BrowserSession, error) {
@@ -218,7 +231,7 @@ func (s *BrowserSessionService) Activate(w http.ResponseWriter, r *http.Request,
 		return BrowserSession{}, serrors.Wrap(op, err)
 	}
 	for i, browserSession := range sessions {
-		if browserSession.Reference() != reference || !browserSession.Session.IsActive() {
+		if browserSession.addressRejected || browserSession.Reference() != reference || !browserSession.Session.IsActive() {
 			continue
 		}
 		state.Active = browserSession.Session.Token()
@@ -255,15 +268,12 @@ func (s *BrowserSessionService) RemoveCurrent(w http.ResponseWriter, r *http.Req
 	}
 	state.Entries = withoutEntry(state.Entries, activeToken)
 	sessions = withoutToken(sessions, activeToken)
-	state.Active = ""
-	if len(state.Entries) > 0 {
-		state.Active = state.Entries[0].Token
-	}
+	state.Active = nextActiveToken(sessions)
 	for i := range sessions {
 		sessions[i].Active = sessions[i].Session.Token() == state.Active
 	}
 	http.SetCookie(w, s.cookie(state, sessions))
-	return sessions, nil
+	return usableSessions(sessions), nil
 }
 
 func (s *BrowserSessionService) RemoveAll(w http.ResponseWriter, r *http.Request) error {
@@ -294,10 +304,13 @@ func (s *BrowserSessionService) resolveRequest(r *http.Request) (browserSessionS
 	return s.resolveValue(r.Context(), value)
 }
 
+// resolveValue returns the live sessions of a cookie, one for each entry of the
+// state. Callers must not accept a session marked addressRejected.
 func (s *BrowserSessionService) resolveValue(ctx context.Context, value string) (browserSessionState, []BrowserSession, bool, error) {
 	state, migrated := decodeBrowserSessionState(value, s.now())
 	if state.restricted {
 		if browser, ok := restrictedBrowserSession(ctx); ok && browser.Session.Token() == value && browser.Session.IsActive() {
+			browser.addressRejected = s.rejectsAddress(ctx, browser.Session)
 			return state, []BrowserSession{browser}, false, nil
 		}
 		return browserSessionState{}, nil, false, serrors.Wrap("core.BrowserSessionService.resolveValue", session.ErrRestrictedSession)
@@ -318,6 +331,11 @@ func (s *BrowserSessionService) resolveValue(ctx context.Context, value string) 
 		agentSession := agentsession.Is(sess, s.appCfg.Environment)
 		if (sess.Audience() != "" && !agentSession) || sess.IsExpired() || (!sess.IsActive() && !sess.IsPending() && !sess.IsPendingOnboarding()) {
 			changed = true
+			continue
+		}
+		if s.rejectsAddress(ctx, sess) {
+			validEntries = append(validEntries, entry)
+			resolved = append(resolved, BrowserSession{Session: sess, addressRejected: true})
 			continue
 		}
 		userCtx := composables.WithTenantID(ctx, sess.TenantID())
@@ -349,16 +367,39 @@ func (s *BrowserSessionService) resolveValue(ctx context.Context, value string) 
 	}
 	state.Entries = validEntries
 	if !containsToken(state.Entries, state.Active) {
-		state.Active = ""
-		if len(state.Entries) > 0 {
-			state.Active = state.Entries[0].Token
-		}
+		state.Active = nextActiveToken(resolved)
 		changed = true
 	}
 	for i := range resolved {
 		resolved[i].Active = resolved[i].Session.Token() == state.Active
 	}
 	return state, resolved, changed, nil
+}
+
+func (s *BrowserSessionService) rejectsAddress(ctx context.Context, sess session.Session) bool {
+	return s.addresses != nil && s.addresses.ValidateSessionAddress(ctx, sess) != nil
+}
+
+func usableSessions(sessions []BrowserSession) []BrowserSession {
+	usable := make([]BrowserSession, 0, len(sessions))
+	for _, browserSession := range sessions {
+		if !browserSession.addressRejected {
+			usable = append(usable, browserSession)
+		}
+	}
+	return usable
+}
+
+// nextActiveToken chooses the account that follows one that ended: the most
+// recent usable one, or the most recent one when the address allows none.
+func nextActiveToken(sessions []BrowserSession) string {
+	if usable := usableSessions(sessions); len(usable) > 0 {
+		return usable[0].Session.Token()
+	}
+	if len(sessions) > 0 {
+		return sessions[0].Session.Token()
+	}
+	return ""
 }
 
 func accountKey(sess session.Session) browserAccountKey {

@@ -51,12 +51,13 @@ func ContextKeyValue(key interface{}, constructor GenericConstructor) mux.Middle
 }
 
 func RequestParams(cfg *headers.Config) mux.MiddlewareFunc {
+	clientIP := clientIPResolver(cfg)
 	return ContextKeyValue(
 		constants.ParamsKey, func(r *http.Request, w http.ResponseWriter) interface{} {
 			return &composables.Params{
 				Request:   r,
 				Writer:    w,
-				IP:        getRealIP(r, cfg),
+				IP:        clientIP.Resolve(r),
 				UserAgent: r.UserAgent(),
 			}
 		},
