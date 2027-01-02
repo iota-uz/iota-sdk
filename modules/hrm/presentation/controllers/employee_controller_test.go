@@ -2,6 +2,7 @@ package controllers_test
 
 import (
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -99,6 +100,123 @@ func TestEmployeeController_List_FiltersByStatus(t *testing.T) {
 		Status(200).
 		Contains("Alice").
 		Contains("Bob")
+}
+
+func TestEmployeeController_List_FiltersByName(t *testing.T) {
+	t.Parallel()
+	suite, service := setupEmployees(t)
+
+	salary := 1000.0
+	hireDate := shared.DateOnly(time.Date(2024, 1, 10, 0, 0, 0, 0, time.UTC))
+	resignedDate := shared.DateOnly(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
+	for _, dto := range []*employee.CreateDTO{
+		{
+			FirstName:  "Aziz",
+			LastName:   "Karimov",
+			MiddleName: "Olimovich",
+			Email:      "aziz@example.com",
+			Phone:      "+998901112233",
+			Salary:     &salary,
+			HireDate:   hireDate,
+		},
+		{
+			FirstName:       "Dilnoza",
+			LastName:        "Rustamova",
+			MiddleName:      "Bahromovna",
+			Email:           "dilnoza@example.com",
+			Phone:           "+998904445566",
+			Salary:          &salary,
+			HireDate:        hireDate,
+			ResignationDate: resignedDate,
+		},
+		{
+			FirstName: "Bobur",
+			LastName:  "Saidov",
+			Email:     "bobur@example.com",
+			Phone:     "+998907778899",
+			Salary:    &salary,
+			HireDate:  hireDate,
+		},
+	} {
+		require.NoError(t, service.Create(suite.Env().Ctx, dto))
+	}
+
+	suite.GET(employeesPath + "?name=Aziz").
+		Expect(t).
+		Status(http.StatusOK).
+		Contains("Aziz").
+		NotContains("Dilnoza").
+		NotContains("Bobur")
+
+	suite.GET(employeesPath + "?name=Aziz").HTMX().
+		Expect(t).
+		Status(http.StatusOK).
+		Contains("Aziz").
+		NotContains("Dilnoza").
+		NotContains("Bobur")
+
+	suite.GET(employeesPath + "?name=Rustam").HTMX().
+		Expect(t).
+		Status(http.StatusOK).
+		Contains("Dilnoza").
+		NotContains("Aziz").
+		NotContains("Bobur")
+
+	suite.GET(employeesPath + "?name=Olim").HTMX().
+		Expect(t).
+		Status(http.StatusOK).
+		Contains("Aziz").
+		NotContains("Dilnoza").
+		NotContains("Bobur")
+
+	suite.GET(employeesPath + "?name=Aziz+Karimov").HTMX().
+		Expect(t).
+		Status(http.StatusOK).
+		Contains("Aziz").
+		NotContains("Dilnoza").
+		NotContains("Bobur")
+
+	suite.GET(employeesPath + "?name=bobur%40example.com").HTMX().
+		Expect(t).
+		Status(http.StatusOK).
+		Contains("Bobur").
+		NotContains("Aziz").
+		NotContains("Dilnoza")
+
+	suite.GET(employeesPath + "?name=Aziz&status=active").HTMX().
+		Expect(t).
+		Status(http.StatusOK).
+		Contains("Aziz").
+		NotContains("Bobur").
+		NotContains("Dilnoza")
+
+	suite.GET(employeesPath + "?name=Aziz&status=former").HTMX().
+		Expect(t).
+		Status(http.StatusOK).
+		NotContains("Aziz").
+		NotContains("Dilnoza").
+		NotContains("Bobur")
+
+	suite.GET(employeesPath + "?name=Rustam&status=former").HTMX().
+		Expect(t).
+		Status(http.StatusOK).
+		Contains("Dilnoza").
+		NotContains("Aziz").
+		NotContains("Bobur")
+
+	suite.GET(employeesPath + "?name=+++").HTMX().
+		Expect(t).
+		Status(http.StatusOK).
+		Contains("Aziz").
+		Contains("Dilnoza").
+		Contains("Bobur")
+
+	suite.GET(employeesPath + "?name=nobody").HTMX().
+		Expect(t).
+		Status(http.StatusOK).
+		NotContains("Aziz").
+		NotContains("Dilnoza").
+		NotContains("Bobur")
 }
 
 func TestEmployeeController_Edit_ShowsStatusAndSubmitsDates(t *testing.T) {

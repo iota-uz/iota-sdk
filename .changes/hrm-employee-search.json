@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Fix the HRM employees search box so typing filters employees by name, email, or phone, and restrict FindParams.Field to known searchable employee columns."}
