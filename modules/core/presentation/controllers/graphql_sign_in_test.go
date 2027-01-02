@@ -20,6 +20,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/iota-uz/iota-sdk/modules/core"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
@@ -326,6 +327,12 @@ func TestGraphQLAuthenticate_AppliesWebLoginRules(t *testing.T) {
 	})
 
 	exhausted := e.newUserWithExhaustedPassword(t)
+	oldHash, err := bcrypt.GenerateFromPassword([]byte(signInPassword), user.PasswordHashCost-2)
+	require.NoError(t, err)
+	withHash := func(hash string, opts ...user.Option) string {
+		u := user.New("Older", "Hash", internet.MustParseEmail(uuid.NewString()+"@example.com"), user.UILanguage("en"), opts...)
+		return e.create(t, u.SetPasswordUnsafe(hash)).Email().Value()
+	}
 	t.Run("every wrong sign-in takes as long as a wrong password", func(t *testing.T) {
 		auth := itf.GetService[services.AuthService](e.TestEnvironment)
 		fastest := func(email string) time.Duration {
@@ -339,8 +346,13 @@ func TestGraphQLAuthenticate_AppliesWebLoginRules(t *testing.T) {
 			return best
 		}
 		wrong := fastest(plain.Email().Value())
-		assert.Greater(t, fastest(uuid.NewString()+"@example.com"), wrong/4)
-		assert.Greater(t, fastest(exhausted.Email().Value()), wrong/4)
+		for name, email := range map[string]string{
+			"unknown email": uuid.NewString() + "@example.com", "exhausted password": exhausted.Email().Value(),
+			"older hash": withHash(string(oldHash)), "not a hash": withHash("!"),
+			"temporary password with an older hash": withHash(string(oldHash), user.WithPasswordExpiresAt(time.Now().Add(time.Hour))),
+		} {
+			assert.Greater(t, fastest(email), wrong/2, name)
+		}
 	})
 
 	t.Run("an unknown email and a wrong password look the same", func(t *testing.T) {
