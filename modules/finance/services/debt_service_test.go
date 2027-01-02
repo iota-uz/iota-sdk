@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -234,6 +235,18 @@ func TestDebtService_Settle_Refused(t *testing.T) {
 		})
 	}
 
+	for name, amount := range map[string]float64{"negative": -1, "less than a cent": 0.001, "infinite": math.Inf(1), "not a number": math.NaN()} {
+		t.Run(name, func(t *testing.T) {
+			created := create(t)
+			_, err := debtService.Settle(ctx, created.ID(), amount, nil)
+			require.ErrorIs(t, err, services.ErrDebtSettlementAmount)
+			stored, err := debtService.GetByID(ctx, created.ID())
+			require.NoError(t, err)
+			require.Equal(t, debt.DebtStatusPending, stored.Status())
+			require.EqualValues(t, 30010, stored.OutstandingAmount().Amount())
+		})
+	}
+
 	t.Run("exactly what is owed", func(t *testing.T) {
 		settled, err := debtService.Settle(ctx, create(t).ID(), 300.10, nil)
 		require.NoError(t, err)
@@ -256,6 +269,36 @@ func TestDebtService_Settle_Refused(t *testing.T) {
 			require.Equal(t, name, stored.Status())
 		})
 	}
+}
+
+// An edit made from a debt read before a settlement keeps what was paid since.
+func TestDebtService_Update_KeepsSettlementMadeMeanwhile(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t,
+		permissions.DebtCreate,
+		permissions.DebtRead,
+		permissions.DebtUpdate,
+	)
+	ctx := committedCtx(f)
+	counterparty := setupDebtTestData(t, f)
+	debtService := getDebtService(f)
+	tenantID, err := composables.UseTenantID(ctx)
+	require.NoError(t, err)
+	stale, err := debtService.Create(ctx, debt.New(
+		debt.DebtTypePayable,
+		money.New(30000, "USD"),
+		debt.WithTenantID(tenantID),
+		debt.WithCounterpartyID(counterparty.ID()),
+	))
+	require.NoError(t, err)
+	_, err = debtService.Settle(ctx, stale.ID(), 100, nil)
+	require.NoError(t, err)
+
+	updated, err := debtService.Update(ctx, stale.UpdateDescription("Corrected"))
+	require.NoError(t, err)
+	require.Equal(t, "Corrected", updated.Description())
+	require.EqualValues(t, 20000, updated.OutstandingAmount().Amount())
+	require.Equal(t, debt.DebtStatusPartial, updated.Status())
 }
 
 func TestDebtService_WriteOff(t *testing.T) {

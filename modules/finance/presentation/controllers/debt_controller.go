@@ -335,12 +335,16 @@ func debtSettleFormError(ctx context.Context, err error) (map[string]string, boo
 	}
 }
 
-// debtErrorStatus answers a project from another tenant as a bad request and
-// a status change of a closed debt as a conflict.
+// debtErrorStatus answers a project from another tenant and an impossible
+// settlement amount as a bad request, a change of a closed debt as a conflict
+// and a settlement larger than the debt as unprocessable.
 func debtErrorStatus(err error) int {
+	var overpayment *services.DebtOverpaymentError
 	switch {
-	case errors.Is(err, services.ErrDebtProject):
+	case errors.Is(err, services.ErrDebtProject), errors.Is(err, services.ErrDebtSettlementAmount):
 		return http.StatusBadRequest
+	case errors.As(err, &overpayment):
+		return http.StatusUnprocessableEntity
 	case errors.Is(err, services.ErrDebtNotOpen):
 		return http.StatusConflict
 	default:
@@ -510,6 +514,10 @@ func (c *DebtsController) Settle(w http.ResponseWriter, r *http.Request) {
 		}
 		if errorsMap, ok = debtSettleFormError(r.Context(), err); !ok {
 			serrorhttp.WriteTextContext(r.Context(), w, err, debtErrorStatus(err), nil)
+			return
+		}
+		if !htmx.IsHxRequest(r) {
+			http.Error(w, errorsMap["SettlementAmount"], debtErrorStatus(err))
 			return
 		}
 	}
