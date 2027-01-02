@@ -48,7 +48,8 @@ type LoginControllerOptions struct {
 	LoginAccessCheck func(ctx context.Context, u coreuser.User) error
 	// PasswordAttemptLimit limits POST /login and, in the core component, the
 	// GraphQL authenticate mutation; both count against one budget. Nil means 10
-	// attempts per minute per client address.
+	// attempts per minute per client address. The core component reads it when it
+	// is built.
 	PasswordAttemptLimit mux.MiddlewareFunc
 	// CustomizeGetMiddlewares receives default middleware for /login GET and OAuth callback routes
 	// and returns the final chain.
@@ -143,6 +144,12 @@ func (c *LoginController) SetTwoFactorService(service *twofactor.TwoFactorServic
 	c.twoFactorService = service
 }
 
+// SetPasswordAttemptLimit replaces the limit of POST /login, so that another
+// password sign-in can share its budget. Call it before Register.
+func (c *LoginController) SetPasswordAttemptLimit(limit mux.MiddlewareFunc) {
+	c.attemptLimit = limit
+}
+
 type LoginController struct {
 	authService      *services.AuthService
 	authFlowService  *services.AuthFlowService
@@ -153,6 +160,7 @@ type LoginController struct {
 	headersCfg       *headers.Config
 	googleCfg        *googleoauthconfig.Config
 	options          *LoginControllerOptions
+	attemptLimit     mux.MiddlewareFunc
 }
 
 func (c *LoginController) Descriptor() application.ControllerDescriptor {
@@ -203,6 +211,9 @@ func (c *LoginController) PostMiddlewares() []mux.MiddlewareFunc {
 }
 
 func (c *LoginController) passwordMiddlewares() []mux.MiddlewareFunc {
+	if c.attemptLimit != nil {
+		return c.postMiddlewares(c.attemptLimit)
+	}
 	if limit := c.optionsOrDefault().PasswordAttemptLimit; limit != nil {
 		return c.postMiddlewares(limit)
 	}

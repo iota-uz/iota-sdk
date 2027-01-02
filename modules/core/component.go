@@ -647,10 +647,14 @@ func (c *component) Build(builder *composition.Builder) error {
 			if err != nil && !composition.IsNotProvided(err) {
 				return nil, err
 			}
+			login := controllers.NewLoginControllerWithBrowserSessions(authService, authFlowService, browserSessions, httpCfg, cookiesCfg, headersCfg, googleCfg, opts.LoginControllerOptions)
+			if login, ok := login.(*controllers.LoginController); ok {
+				login.SetPasswordAttemptLimit(signIn.AttemptLimit)
+			}
 			// Auth and infrastructure controllers — always registered.
 			ctrls := []application.Controller{
 				controllers.NewHealthController(app),
-				controllers.NewLoginControllerWithBrowserSessions(authService, authFlowService, browserSessions, httpCfg, cookiesCfg, headersCfg, googleCfg, loginControllerOptions(opts.LoginControllerOptions, signIn)),
+				login,
 				controllers.NewTwoFactorSetupController(twoFactorService, sessionService, userService, httpCfg, sessionCfg, browserSessions),
 				controllers.NewTwoFactorVerifyController(twoFactorService, sessionService, userService, httpCfg, sessionCfg, browserSessions),
 				controllers.NewAccountControllerWithContactEligibility(app, userService, tenantService, uploadService, sessionService, cookiesCfg, opts.ContactEligibility),
@@ -799,9 +803,8 @@ func (c *component) newCoreAuthFlowService(
 
 // newCoreSignIn gives the GraphQL sign-in the rules of the login controller.
 func (c *component) newCoreSignIn(flow *services.AuthFlowService, headersCfg *headers.Config) *graph.SignIn {
-	signIn := &graph.SignIn{Flow: flow}
+	signIn := &graph.SignIn{Flow: flow, AccessCheck: c.loginAccessCheck}
 	if options := c.options.LoginControllerOptions; options != nil {
-		signIn.AccessCheck = options.LoginAccessCheck
 		signIn.AttemptLimit = options.PasswordAttemptLimit
 	}
 	if signIn.AttemptLimit == nil {
@@ -810,13 +813,14 @@ func (c *component) newCoreSignIn(flow *services.AuthFlowService, headersCfg *he
 	return signIn
 }
 
-func loginControllerOptions(configured *controllers.LoginControllerOptions, signIn *graph.SignIn) *controllers.LoginControllerOptions {
-	options := controllers.LoginControllerOptions{}
-	if configured != nil {
-		options = *configured
+// loginAccessCheck reads the option on every sign-in, as the login controller
+// does: an application may set it after the container is built.
+func (c *component) loginAccessCheck(ctx context.Context, u user.User) error {
+	options := c.options.LoginControllerOptions
+	if options == nil || options.LoginAccessCheck == nil {
+		return nil
 	}
-	options.PasswordAttemptLimit = signIn.AttemptLimit
-	return &options
+	return options.LoginAccessCheck(ctx, u)
 }
 
 func (c *component) coreEnrollmentMethods(

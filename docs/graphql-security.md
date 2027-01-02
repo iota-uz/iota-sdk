@@ -85,6 +85,13 @@ Over a WebSocket the mutation sets no cookie and leaves the sessions the browser
 already has as they are; a complete sign-in returns its token. A client that has
 to continue at `redirectUrl` must sign in over HTTP.
 
+The pending session and the session that replaces it exist only in the cookie,
+and `redirectUrl` is a path on the host of the SDK. A client that keeps the
+returned token instead of cookies, such as a mobile app, has to open that page
+in a web view or a browser and use the cookie from it. A separate frontend server
+must pass `Set-Cookie` on to the browser. Without this, users with a second
+factor, a required second factor or a temporary password cannot sign in there.
+
 Nothing has to be wired when the application uses the core component: the
 resolver takes the rules (`*graph.SignIn`) from the composition container. An
 application that
@@ -101,7 +108,9 @@ application that
 - signs its users in from a frontend server presents one address for all of them,
   so they share 10 attempts per minute. Make that server a
   [trusted proxy](client-ip.md#trusted-proxies) that writes the client address to
-  the configured header, or set a `PasswordAttemptLimit` with another key;
+  the configured header, or set a `PasswordAttemptLimit` with another key. For
+  the mutation the limit cannot see the email or the password: the body of the
+  request is already read;
 - builds `graph.NewResolver` without the core component must pass
   `graph.WithSignIn`, otherwise the mutation refuses every sign-in.
 

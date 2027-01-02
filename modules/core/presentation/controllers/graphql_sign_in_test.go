@@ -354,6 +354,24 @@ func TestGraphQLAuthenticate_AppliesWebLoginRules(t *testing.T) {
 	})
 }
 
+// An application may fill in the options it gave the component after the
+// container is built, when its check needs a service from it. Falsely green if
+// every sign-in failed: the same user signs in before the check is set.
+func TestSignIn_AccessCheckSetAfterComposition(t *testing.T) {
+	options := &controllers.LoginControllerOptions{}
+	e := newSignInEnv(t, options)
+	u := e.newUser(t)
+	email := u.Email().Value()
+	require.Empty(t, e.query(t, "192.0.2.30", signInMutation(email, signInPassword)).Errors)
+	require.Equal(t, "/", e.login(email, signInPassword, "192.0.2.30").Header().Get("Location"))
+	before := len(e.sessionStatuses(t, u))
+
+	options.LoginAccessCheck = func(context.Context, user.User) error { return errors.New("No access.") }
+	assert.Equal(t, graph.SignInCodeRefused, e.query(t, "192.0.2.30", signInMutation(email, signInPassword)).code())
+	assert.Contains(t, e.login(email, signInPassword, "192.0.2.30").Header().Get("Location"), "/login")
+	assert.Len(t, e.sessionStatuses(t, u), before)
+}
+
 // Falsely green if the limit refused every attempt: the tenth one still signs in.
 func TestGraphQLAuthenticate_AttemptLimit(t *testing.T) {
 	e := newSignInEnv(t, nil)
