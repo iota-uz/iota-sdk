@@ -59,7 +59,8 @@ The core mutation `authenticate(email, password)` follows the web login: the
 same `AuthFlowService` (two-factor enrollment and policy, onboarding), the
 `LoginAccessCheck` of `core.ModuleOptions.LoginControllerOptions` and the same
 attempt limit. `POST /login` and the mutation share one budget, 10 attempts per
-minute per IP unless `LoginControllerOptions.PasswordAttemptLimit` replaces it.
+minute per [client address](client-ip.md) unless
+`LoginControllerOptions.PasswordAttemptLimit` replaces it.
 Every attempt counts, also several in one operation or on one WebSocket
 connection.
 
@@ -98,9 +99,9 @@ application that
   `LoginAccessCheck` and a rule about the request into `PasswordAttemptLimit`,
   which refuses an attempt by not calling the next handler;
 - signs its users in from a frontend server presents one address for all of them,
-  so they share 10 attempts per minute. Forward the client address in the header
-  that `headers.Config` names as the real IP, or set a `PasswordAttemptLimit`
-  with another key;
+  so they share 10 attempts per minute. Make that server a
+  [trusted proxy](client-ip.md#trusted-proxies) that writes the client address to
+  the configured header, or set a `PasswordAttemptLimit` with another key;
 - builds `graph.NewResolver` without the core component must pass
   `graph.WithSignIn`, otherwise the mutation refuses every sign-in.
 

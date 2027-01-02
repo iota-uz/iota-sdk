@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -193,7 +194,7 @@ func (e *signInEnv) query(t *testing.T, ip, query string) signInResponse {
 	require.NoError(t, err)
 	r := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(string(body)))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Real-IP", ip)
+	r.RemoteAddr = net.JoinHostPort(ip, "1234")
 	w := httptest.NewRecorder()
 	e.handler.ServeHTTP(w, r)
 	response := signInResponse{cookies: w.Result().Cookies(), raw: w.Body.String()}
@@ -205,7 +206,7 @@ func (e *signInEnv) login(email, password, ip string) *httptest.ResponseRecorder
 	form := url.Values{"Email": {email}, "Password": {password}}
 	r := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("X-Real-IP", ip)
+	r.RemoteAddr = net.JoinHostPort(ip, "1234")
 	w := httptest.NewRecorder()
 	e.handler.ServeHTTP(w, r)
 	return w

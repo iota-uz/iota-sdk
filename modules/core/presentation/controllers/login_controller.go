@@ -48,7 +48,7 @@ type LoginControllerOptions struct {
 	LoginAccessCheck func(ctx context.Context, u coreuser.User) error
 	// PasswordAttemptLimit limits POST /login and, in the core component, the
 	// GraphQL authenticate mutation; both count against one budget. Nil means 10
-	// attempts per minute per IP.
+	// attempts per minute per client address.
 	PasswordAttemptLimit mux.MiddlewareFunc
 	// CustomizeGetMiddlewares receives default middleware for /login GET and OAuth callback routes
 	// and returns the final chain.
@@ -189,8 +189,9 @@ func (c *LoginController) GetMiddlewares() []mux.MiddlewareFunc {
 	return defaults
 }
 
-// DefaultPasswordAttemptLimit allows 10 attempts per minute per IP. Every call
-// returns a limit with its own budget.
+// DefaultPasswordAttemptLimit allows 10 attempts per minute per client
+// address, or per /64 network for IPv6. Every call returns a limit with its own
+// budget.
 func DefaultPasswordAttemptLimit(headersCfg *headers.Config) mux.MiddlewareFunc {
 	return middleware.IPRateLimitPeriod(10, time.Minute, headersCfg)
 }
