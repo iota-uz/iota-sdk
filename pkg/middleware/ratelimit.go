@@ -2,13 +2,17 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/mux"
 	redisClient "github.com/redis/go-redis/v9"
+	"github.com/sirupsen/logrus"
 	"github.com/ulule/limiter/v3"
 	"github.com/ulule/limiter/v3/drivers/store/memory"
 	"github.com/ulule/limiter/v3/drivers/store/redis"
@@ -111,7 +115,28 @@ func NewRedisStore(redisURL string) (limiter.Store, error) {
 	})
 }
 
-// RateLimit creates a rate limiting middleware with custom configuration
+// storeOutageLogInterval keeps an outage from writing a log line per request.
+const storeOutageLogInterval = time.Minute
+
+// storeOutage counts requests in memory while the configured store fails.
+type storeOutage struct {
+	local    *limiter.Limiter
+	reported atomic.Int64 // unix nanoseconds of the last log line
+}
+
+func (o *storeOutage) report(err error) {
+	if errors.Is(err, context.Canceled) {
+		return // the client went away, the store did not fail
+	}
+	now, last := time.Now().UnixNano(), o.reported.Load()
+	if now-last < int64(storeOutageLogInterval) || !o.reported.CompareAndSwap(last, now) {
+		return
+	}
+	logrus.WithError(err).Warn("rate limit store unavailable: this process counts requests in its own memory")
+}
+
+// RateLimit creates a rate limiting middleware with custom configuration. While
+// the store fails, each process applies the same limits on its own.
 func RateLimit(config RateLimitConfig) mux.MiddlewareFunc {
 	// Set defaults
 	if config.BurstSize == 0 {
@@ -137,24 +162,30 @@ func RateLimit(config RateLimitConfig) mux.MiddlewareFunc {
 	}
 
 	instance := limiter.New(config.Store, rate)
+	outage := &storeOutage{local: limiter.New(NewMemoryStore(), rate)}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Get the rate limit context
-			context, err := instance.Get(r.Context(), config.KeyFunc(r))
+			key := config.KeyFunc(r)
+			quota, err := instance.Get(r.Context(), key)
 			if err != nil {
-				// If we can't get rate limit info, allow the request (fail open)
-				next.ServeHTTP(w, r)
-				return
+				// The store is unavailable: this process counts on its own, so the
+				// limit still holds and nobody is locked out by the outage.
+				outage.report(err)
+				if quota, err = outage.local.Get(r.Context(), key); err != nil {
+					next.ServeHTTP(w, r)
+					return
+				}
 			}
 
 			// Set rate limit headers
-			w.Header().Set("X-Ratelimit-Limit", strconv.FormatInt(context.Limit, 10))
-			w.Header().Set("X-Ratelimit-Remaining", strconv.FormatInt(context.Remaining, 10))
-			w.Header().Set("X-Ratelimit-Reset", strconv.FormatInt(context.Reset, 10))
+			w.Header().Set("X-Ratelimit-Limit", strconv.FormatInt(quota.Limit, 10))
+			w.Header().Set("X-Ratelimit-Remaining", strconv.FormatInt(quota.Remaining, 10))
+			w.Header().Set("X-Ratelimit-Reset", strconv.FormatInt(quota.Reset, 10))
 
 			// Check if rate limit is exceeded
-			if context.Reached {
+			if quota.Reached {
 				config.OnLimitReached(w, r)
 				return
 			}

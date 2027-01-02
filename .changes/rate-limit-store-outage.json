@@ -1,0 +1,1 @@
+{"bump": "patch", "summary": "While the store of a rate limit (Redis) is unavailable, each process counts requests in its own memory with the same limits. Before, the limits did not apply until the store was back. The outage is logged at most once a minute."}
