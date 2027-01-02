@@ -90,8 +90,8 @@ func TestUploadService_DeduplicatedUploadIsCheckedByIncomingNameAndServedPath(t 
 
 		tenant := uuid.New()
 		stored := upload.NewWithID(9, tenant, earlier.Hash(), earlier.Path(), earlier.Name(), earlier.Slug(), logo.Len(), earlier.Mimetype(), earlier.Type(), earlier.CreatedAt(), earlier.UpdatedAt())
-		repo.On("GetByID", ctx, uint(9)).Return(stored, nil).Once()
-		storage.On("Open", ctx, earlier.Path()).Return(logo.Bytes(), nil).Once()
+		repo.On("GetByID", mock.Anything, uint(9)).Return(stored, nil).Once()
+		storage.On("Open", mock.Anything, earlier.Path()).Return(logo.Bytes(), nil).Once()
 		_, err = service.VerifyAssignable(ctx, tenant, 9, upload.ProfileImageOrSVG)
 		require.NoError(t, err)
 	})

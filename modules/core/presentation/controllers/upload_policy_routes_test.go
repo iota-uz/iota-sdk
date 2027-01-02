@@ -234,7 +234,15 @@ func TestUploadPolicyRoutes_LogoAssignmentIsVerified(t *testing.T) {
 	require.NoError(t, err)
 	foreign, err := uploadService.Create(composables.WithTenantID(ctx, other.ID()), &upload.CreateDTO{Name: "foreign.png", File: bytes.NewReader(pngImage(t)), Size: len(pngImage(t))})
 	require.NoError(t, err)
-	assert.Contains(t, save("LogoID", foreign.ID()), "This file type cannot be uploaded.")
+	refused := func(id uint) string {
+		t.Helper()
+		return suite.POST("/settings/logo").Form(url.Values{"LogoID": {fmt.Sprintf("%d", id)}}).Expect(t).Status(http.StatusBadRequest).Body()
+	}
+	assert.Equal(t, refused(foreign.ID()+1000), refused(foreign.ID()), "another tenant's upload answers like a missing one")
+	_, err = uploadService.VerifyAssignable(ctx, tenant.ID(), foreign.ID(), upload.ProfileImageOrSVG)
+	require.ErrorIs(t, err, persistence.ErrUploadNotFound)
+	_, err = uploadService.Delete(ctx, foreign.ID())
+	require.ErrorIs(t, err, persistence.ErrUploadNotFound)
 	full, _ = logoOf()
 	assert.Nil(t, full, "an upload of another tenant never becomes the logo")
 
