@@ -32,6 +32,10 @@ import (
 )
 
 var ErrUploadSlugConflict = errors.New("upload slug already belongs to different content")
+
+// ErrUploadPathInUse is returned instead of writing over the stored file of
+// another upload.
+var ErrUploadPathInUse = errors.New("upload path belongs to another upload")
 var ErrPrivateUploadPathRequired = errors.New("private upload path is required")
 var ErrPrivateUploadPathInvalid = errors.New("private upload path escapes namespace")
 
@@ -361,11 +365,7 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 		logRejection(ctx, err)
 		return nil, err
 	}
-	if location := s.storageLocation(); location != "" && data.StorageLocation == "" {
-		located := *data
-		located.StorageLocation = location
-		data = &located
-	}
+	data = s.located(ctx, data)
 	uploadsPath := data.UploadsPath
 	if uploadsPath == "" {
 		uploadsPath = "static"
@@ -438,7 +438,7 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 	detected := mimetype.Detect(prefix)
 	entity := upload.New(
 		hash,
-		upload.LocatePath(data.StorageLocation, filepath.Join(uploadsPath, slug+ext)),
+		upload.LocatePath(data.StorageLocation, filepath.Join(uploadsPath, upload.StoredFileName(data.TenantID, slug, ext))),
 		data.Name,
 		slug,
 		int(totalSize),
@@ -446,6 +446,7 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 		upload.WithUploadsPath(uploadsPath),
 		upload.WithDomain(data.Domain),
 		upload.WithScheme(data.Scheme),
+		upload.WithTenantID(data.TenantID),
 	)
 	if data.GeoPoint != nil {
 		entity.SetGeoPoint(geopoint.New(data.GeoPoint.Lat, data.GeoPoint.Lng))
@@ -466,6 +467,11 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 	if err != nil {
 		return nil, err
 	}
+	// The stored file of an upload is copied, not taken over.
+	sourceInUse, _, err := s.pathInUse(ctx, localPath)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
 	if up := targets.up; up != nil {
 		if len(requiredPath) > 0 && !pathWithin(requiredPath[0], up.Path()) {
 			return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
@@ -474,10 +480,13 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 			return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
 		}
 		closeFile()
-		if !sameLocalFile(localPath, up.Path()) {
+		if !sameLocalFile(localPath, up.Path()) && !sourceInUse {
 			deferRemoveLocalFile(ctx, localPath)
 		}
 		return up, nil
+	}
+	if err := s.requireFreePath(ctx, entity.Path()); err != nil {
+		return nil, serrors.Wrap(op, err)
 	}
 
 	_, txErr := composables.UseTx(ctx)
@@ -488,7 +497,7 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 	// Use O(1) atomic rename on fs only outside an uncommitted DB transaction;
 	// inside an explicit transaction stream-copy and defer source removal via
 	// AfterCommit so a commit failure leaves localPath intact for retry.
-	if !sameTarget && !upload.IsS3Path(entity.Path()) && !inTx {
+	if !sameTarget && !sourceInUse && !upload.IsS3Path(entity.Path()) && !inTx {
 		closeFile()
 		if err := s.storage.Rename(ctx, localPath, entity.Path()); err == nil {
 			moved = true
@@ -519,7 +528,7 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 		}
 		return nil, serrors.Wrap(op, err)
 	}
-	if !moved && !sameTarget {
+	if !moved && !sameTarget && !sourceInUse {
 		deferRemoveLocalFile(ctx, localPath)
 	}
 	createdEvent, err := upload.NewCreatedEvent(ctx, *data, createdEntity)
@@ -579,11 +588,7 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 		logRejection(ctx, err)
 		return nil, err
 	}
-	if location := s.storageLocation(); location != "" && data.StorageLocation == "" {
-		located := *data
-		located.StorageLocation = location
-		data = &located
-	}
+	data = s.located(ctx, data)
 	entity, bytes, err := data.ToEntity()
 	if err != nil {
 		return nil, err
@@ -623,8 +628,9 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 				}
 				up = existing
 			} else {
-				up.SetName(entity.Name())
-				entity.SetID(up.ID())
+				if entity, err = s.replacement(ctx, up, entity, data); err != nil {
+					return nil, serrors.Wrap(op, err)
+				}
 				if err := s.storage.Save(ctx, entity.Path(), bytes); err != nil {
 					return nil, err
 				}
@@ -635,8 +641,11 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 			}
 		}
 		if !keepExisting && data.UploadsPath != "" && !pathWithin(data.UploadsPath, up.Path()) {
-			rooted := upload.NewWithID(up.ID(), up.TenantID(), up.Hash(), upload.LocatePath(data.StorageLocation, filepath.Join(data.UploadsPath, filepath.Base(upload.LayoutPath(up.Path())))), up.Name(), up.Slug(), up.Size().Bytes(), up.Mimetype(), up.Type(), up.CreatedAt(), up.UpdatedAt(), upload.WithUploadsPath(data.UploadsPath))
+			rooted := upload.NewWithID(up.ID(), up.TenantID(), up.Hash(), upload.LocatePath(data.StorageLocation, filepath.Join(data.UploadsPath, upload.StoredFileName(data.TenantID, up.Slug(), filepath.Ext(upload.LayoutPath(up.Path()))))), up.Name(), up.Slug(), up.Size().Bytes(), up.Mimetype(), up.Type(), up.CreatedAt(), up.UpdatedAt(), upload.WithUploadsPath(data.UploadsPath))
 			rooted.SetGeoPoint(up.GeoPoint())
+			if err := s.requireFreePath(ctx, rooted.Path(), up.ID()); err != nil {
+				return nil, serrors.Wrap(op, err)
+			}
 			if err := s.storage.Save(ctx, rooted.Path(), bytes); err != nil {
 				return nil, err
 			}
@@ -646,6 +655,9 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 			up = rooted
 		}
 		return up, nil
+	}
+	if err := s.requireFreePath(ctx, entity.Path()); err != nil {
+		return nil, serrors.Wrap(op, err)
 	}
 	if err := s.storage.Save(ctx, entity.Path(), bytes); err != nil {
 		return nil, err
@@ -660,6 +672,109 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 	}
 	s.publisher.Publish(createdEvent)
 	return createdEntity, nil
+}
+
+// located is a copy of data with the storage backend and the tenant new files
+// are stored under. Without a tenant the repository refuses the upload before
+// anything is stored.
+func (s *UploadService) located(ctx context.Context, data *upload.CreateDTO) *upload.CreateDTO {
+	located := *data
+	if located.StorageLocation == "" {
+		located.StorageLocation = s.storageLocation()
+	}
+	located.TenantID = uuid.Nil
+	if tenantID, err := composables.UseTenantID(ctx); err == nil {
+		located.TenantID = tenantID
+	}
+	return &located
+}
+
+// pathInUse reports whether another upload than the excepted ones, of any
+// tenant, is stored at storedPath. known is false when the repository cannot
+// tell.
+func (s *UploadService) pathInUse(ctx context.Context, storedPath string, except ...uint) (inUse, known bool, err error) {
+	usage, ok := s.repo.(upload.PathUsageRepository)
+	if !ok {
+		return false, false, nil
+	}
+	inUse, err = usage.PathInUse(ctx, pathSpellings(storedPath), except...)
+	return inUse, true, err
+}
+
+// pathSpellings are the ways one local file may be recorded: the uploads root
+// may have been configured relative to the working directory or absolute.
+func pathSpellings(storedPath string) []string {
+	if upload.IsS3Path(storedPath) {
+		return []string{storedPath}
+	}
+	spellings := []string{storedPath, filepath.Clean(storedPath)}
+	if absolute, err := filepath.Abs(storedPath); err == nil {
+		spellings = append(spellings, absolute)
+		if workDir, err := os.Getwd(); err == nil {
+			if relative, err := filepath.Rel(workDir, absolute); err == nil {
+				spellings = append(spellings, relative)
+			}
+		}
+	}
+	return spellings
+}
+
+// requireFreePath refuses a path another upload is stored at.
+func (s *UploadService) requireFreePath(ctx context.Context, storedPath string, except ...uint) error {
+	inUse, _, err := s.pathInUse(ctx, storedPath, except...)
+	if err != nil {
+		return err
+	}
+	if inUse {
+		return ErrUploadPathInUse
+	}
+	return nil
+}
+
+// replacement is entity taking the place of up, which holds its slug. It keeps
+// the path of up, and so its URL, when the file there is up's alone and has the
+// same directory and extension.
+func (s *UploadService) replacement(ctx context.Context, up, entity upload.Upload, data *upload.CreateDTO) (upload.Upload, error) {
+	entity.SetID(up.ID())
+	current, next := up.Path(), entity.Path()
+	if current != next && path.Dir(filepath.ToSlash(current)) == path.Dir(filepath.ToSlash(next)) && path.Ext(current) == path.Ext(next) {
+		inUse, known, err := s.pathInUse(ctx, current, up.ID())
+		if err != nil {
+			return nil, err
+		}
+		if known && !inUse {
+			kept := upload.New(entity.Hash(), current, entity.Name(), entity.Slug(), entity.Size().Bytes(), entity.Mimetype(),
+				upload.WithUploadsPath(filepath.Dir(current)), upload.WithDomain(data.Domain), upload.WithScheme(data.Scheme), upload.WithTenantID(data.TenantID))
+			kept.SetGeoPoint(entity.GeoPoint())
+			kept.SetID(up.ID())
+			return kept, nil
+		}
+	}
+	return entity, s.requireFreePath(ctx, next, up.ID())
+}
+
+// relocate moves a stored file from source to target and returns how to undo
+// it. A file that another upload than the excepted ones is stored at too is
+// copied and stays where it is.
+func (s *UploadService) relocate(ctx context.Context, source, target string, except ...uint) (func(context.Context) error, error) {
+	nothing := func(context.Context) error { return nil }
+	if source == target {
+		return nothing, nil
+	}
+	inUse, known, err := s.pathInUse(ctx, source, except...)
+	if err != nil {
+		return nil, err
+	}
+	if known && !inUse {
+		undo := func(ctx context.Context) error { return s.storage.Rename(ctx, target, source) }
+		return undo, s.storage.Rename(ctx, source, target)
+	}
+	body, info, err := persistence.OpenUploadReader(ctx, s.storage, source)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = body.Close() }()
+	return nothing, persistence.SaveUploadReader(ctx, s.storage, target, body, info.Size, info.ContentType)
 }
 
 // reuseTargets are the uploads create would reuse instead of storing a new
@@ -865,9 +980,10 @@ func (p *batchPlan) storedPath(u upload.Upload) string {
 // withSlug is a copy of u under slug, stored where Upload.SetSlug would move it.
 func withSlug(u upload.Upload, slug string) upload.Upload {
 	ext := filepath.Ext(u.Name())
-	moved := filepath.Join(filepath.Dir(u.Path()), slug+ext)
+	fileName := upload.StoredFileName(u.TenantID(), slug, ext)
+	moved := filepath.Join(filepath.Dir(u.Path()), fileName)
 	if bucket, key, err := upload.ParseS3Path(u.Path()); err == nil {
-		moved = upload.S3Path(bucket, path.Join(path.Dir(key), slug+ext))
+		moved = upload.S3Path(bucket, path.Join(path.Dir(key), fileName))
 	}
 	return upload.NewWithID(u.ID(), u.TenantID(), u.Hash(), moved, u.Name(), slug, u.Size().Bytes(), u.Mimetype(), u.Type(), u.CreatedAt(), u.UpdatedAt())
 }
@@ -884,9 +1000,7 @@ func (s *UploadService) checkCreate(ctx context.Context, data *upload.CreateDTO,
 	if prepared.UploadsPath == "" {
 		prepared.UploadsPath = s.uploadsPath
 	}
-	if location := s.storageLocation(); location != "" && prepared.StorageLocation == "" {
-		prepared.StorageLocation = location
-	}
+	prepared = *s.located(ctx, &prepared)
 	entity, content, err := prepared.ToEntity()
 	if err != nil {
 		return err
@@ -943,19 +1057,25 @@ func (s *UploadService) moveSlugToExisting(ctx context.Context, holder, existing
 		return serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, slug))
 	}
 
-	if err := s.storage.Rename(ctx, holderPath, holderTarget); err != nil {
+	for _, target := range []string{holderTarget, existingTarget} {
+		if err := s.requireFreePath(ctx, target, holder.ID(), existing.ID()); err != nil {
+			restoreEntities()
+			return serrors.Wrap(op, err)
+		}
+	}
+
+	undoHolder, err := s.relocate(ctx, holderPath, holderTarget, holder.ID(), existing.ID())
+	if err != nil {
 		restoreEntities()
 		return serrors.Wrap(op, err)
 	}
-	if err := s.storage.Rename(ctx, existingPath, existingTarget); err != nil {
+	undoExisting, err := s.relocate(ctx, existingPath, existingTarget, holder.ID(), existing.ID())
+	if err != nil {
 		restoreEntities()
-		return serrors.Wrap(op, errors.Join(err, s.storage.Rename(undoCtx, holderTarget, holderPath)))
+		return serrors.Wrap(op, errors.Join(err, undoHolder(undoCtx)))
 	}
 	undoRenames := func() error {
-		return errors.Join(
-			s.storage.Rename(undoCtx, existingTarget, existingPath),
-			s.storage.Rename(undoCtx, holderTarget, holderPath),
-		)
+		return errors.Join(undoExisting(undoCtx), undoHolder(undoCtx))
 	}
 	if err := s.repo.Update(ctx, holder); err != nil {
 		restoreEntities()

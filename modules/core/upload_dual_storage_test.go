@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -550,6 +551,26 @@ func (r *swapRepo) GetByHash(_ context.Context, hash string) (upload.Upload, err
 	return nil, persistence.ErrUploadNotFound
 }
 
+// PathInUse looks at the other rows, as the SQL repository does.
+func (r *swapRepo) PathInUse(_ context.Context, paths []string, except ...uint) (bool, error) {
+	for _, entity := range r.bySlug {
+		if slices.Contains(paths, entity.Path()) && !slices.Contains(except, entity.ID()) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *swapRepo) Create(ctx context.Context, entity upload.Upload) (upload.Upload, error) {
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	created := upload.NewWithID(uint(len(r.bySlug)+1), tenantID, entity.Hash(), entity.Path(), entity.Name(), entity.Slug(), entity.Size().Bytes(), entity.Mimetype(), entity.Type(), time.Now(), time.Now())
+	r.bySlug[created.Slug()], r.byHash[created.Hash()] = created, created
+	return created, nil
+}
+
 func (r *swapRepo) Update(_ context.Context, entity upload.Upload) error {
 	r.updates++
 	r.lastWritten = entity
@@ -589,7 +610,8 @@ func TestUploadService_FailedSlugMoveKeepsObjectsWhereRowsPoint(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newDualStorageFixture(t, true)
-			holderKey := f.root + "/report.pdf"
+			keyOf := func(slug string) string { return f.root + "/" + upload.StoredFileName(testTenantID, slug, ".pdf") }
+			holderKey := keyOf("report")
 			f.s3.put(holderKey, holderBytes, "application/pdf")
 			holderEntity := newUploadEntity(t, 1, upload.S3Path(testBucket, holderKey), holderBytes)
 			holderEntity.SetSlug("report")
@@ -597,7 +619,7 @@ func TestUploadService_FailedSlugMoveKeepsObjectsWhereRowsPoint(t *testing.T) {
 
 			moved := newUploadEntity(t, 2, upload.S3Path(testBucket, f.root+"/x.pdf"), movedBytes)
 			moved.SetSlug(moved.Hash())
-			movedKey := f.root + "/" + moved.Hash() + ".pdf"
+			movedKey := keyOf(moved.Hash())
 			f.s3.put(movedKey, movedBytes, "application/pdf")
 
 			repo := &swapRepo{
@@ -623,7 +645,7 @@ func TestUploadService_FailedSlugMoveKeepsObjectsWhereRowsPoint(t *testing.T) {
 			got, ok = f.s3.object(movedKey)
 			require.True(t, ok)
 			require.Equal(t, movedBytes, got)
-			_, ok = f.s3.object(f.root + "/" + holderEntity.Hash() + ".pdf")
+			_, ok = f.s3.object(keyOf(holderEntity.Hash()))
 			require.False(t, ok, "parked copy must be undone")
 		})
 	}
@@ -651,7 +673,7 @@ func TestUploadService_SlugMoveNeverOverwritesAnotherObject(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newDualStorageFixture(t, true)
-			keyOf := func(slug string) string { return f.root + "/" + slug + ".pdf" }
+			keyOf := func(slug string) string { return f.root + "/" + upload.StoredFileName(testTenantID, slug, ".pdf") }
 			add := func(id uint, slug string, content []byte) upload.Upload {
 				entity := newUploadEntity(t, id, upload.S3Path(testBucket, keyOf("x")), content)
 				entity.SetSlug(slug)
@@ -686,5 +708,28 @@ func TestUploadService_SlugMoveNeverOverwritesAnotherObject(t *testing.T) {
 				require.Equal(t, thirdBytes, got)
 			}
 		})
+	}
+}
+
+func TestUploadService_TenantsNeverShareAnS3Object(t *testing.T) {
+	f := newDualStorageFixture(t, true)
+	stored := map[string][]byte{}
+	for _, tenantID := range []uuid.UUID{testTenantID, uuid.New()} {
+		repo := &swapRepo{bySlug: map[string]upload.Upload{}, byHash: map[string]upload.Upload{}}
+		service := services.NewConfiguredUploadService(repo, f.storage, eventbus.NewEventPublisher(logrus.New()), f.cfg)
+		content := []byte("%PDF-1.7\nreport of " + tenantID.String())
+		ctx := composables.WithTenantID(t.Context(), tenantID)
+
+		created, err := service.Create(ctx, &upload.CreateDTO{File: bytes.NewReader(content), Name: "report.pdf", Slug: "report", Size: len(content)})
+		require.NoError(t, err)
+		_, key, err := upload.ParseS3Path(created.Path())
+		require.NoError(t, err)
+		stored[key] = content
+	}
+	require.Len(t, stored, 2)
+	for key, want := range stored {
+		got, ok := f.s3.object(key)
+		require.True(t, ok, key)
+		require.Equal(t, want, got)
 	}
 }

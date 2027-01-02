@@ -186,6 +186,8 @@ CREATE TABLE sessions (
     created_at timestamp with time zone NOT NULL DEFAULT now()
 );
 
+CREATE INDEX uploads_path_idx ON uploads USING hash (path);
+
 CREATE INDEX users_tenant_id_idx ON users (tenant_id);
 
 CREATE INDEX users_first_name_idx ON users (first_name);

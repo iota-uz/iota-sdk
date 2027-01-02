@@ -30,7 +30,8 @@ Refused under every profile:
 - names with control characters.
 
 The stored file's name is checked as well as the display name: it is
-`<slug><extension of the name>`, and with no slug the slug is the content hash.
+`<tenant id>-<slug><extension of the name>` ([Stored files](#stored-files)),
+and with no slug the slug is the content hash.
 
 A caller-chosen slug (`CreateDTO.Slug`) must be ASCII letters, digits, `-` and
 `_`, at most 128 bytes (`upload.ValidateSlug`); anything else (a dot, a
@@ -110,6 +111,44 @@ existing, err := uploads.GetByContent(ctx, bytes.NewReader(content))
 The same goes for code that compares `Upload.Hash()` with its own MD5, or
 expects a hash or a default slug of 32 characters: use `upload.ContentHash`, and
 allow 64.
+
+## Stored files
+
+An upload of one tenant never replaces, moves or removes the stored file of an
+upload of another tenant. This holds for every `Create*` and `AdoptLocalFile*`
+call, resumable uploads included, on the filesystem and on S3, for public and
+private files:
+
+- A new file is stored as `<tenant id>-<slug><extension>` in the uploads
+  directory of the call (`upload.StoredFileName`), so two tenants never get the
+  same path. An extension of more than 64 bytes is left out of the stored name.
+- Before the service writes, renames or removes a stored file it asks the
+  repository whether another upload, of any tenant, has that path. It does not
+  write there: the call fails with `services.ErrUploadPathInUse`, or the content
+  goes to the tenant's own path. A file that several uploads are stored at is
+  copied instead of renamed.
+- `UploadService.Delete` deletes the record and leaves the file.
+
+Files stored by earlier releases keep their path and URL, and no file is moved.
+Replacing the content of an upload keeps its path, unless the extension or the
+directory changes or another upload has the same path. When an upload takes the
+slug of another one, both files stay in the directories they are in.
+
+Take the path of a file from `Upload.Path()` and its address from
+`Upload.URL()`; do not build them from the slug.
+
+`upload.PathUsageRepository` is the optional interface behind the path check,
+and the repository of the SDK implements it. A custom `upload.Repository` should
+implement it too: without it the tenant in the file name still separates new
+files, but the service cannot tell whether an older path is shared. It then
+writes replaced content to the tenant's own path and copies instead of renaming,
+which leaves the old file behind.
+
+The check reads `uploads` by `path`. Migration
+`changes-1798888000-uploads-path-index.sql` adds the index `uploads_path_idx`
+for it, without blocking writes. An application that keeps its own copies of the
+SDK migrations has to add this one; without the index the check works, but
+reads the whole table on every upload.
 
 ## Profiles
 
