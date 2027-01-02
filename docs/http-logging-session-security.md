@@ -61,11 +61,25 @@ All of them refuse a session after `expires_at`, whatever its status. A
 WebSocket is checked at the upgrade; a request with a refused session continues
 as an anonymous one and the route decides.
 
-An application that sent sessions with an audience to routes behind
-`Authorize()` has to name them. On its own routes, replace `Authorize()` with
-`AuthorizeAudiences("customer-site")`. For a route the SDK mounts, install
-`AuthorizeAudiences("customer-site")` in an outer middleware limited to that
-path: the session it attaches stays in the request context.
+An application that used sessions with an audience behind these APIs has to
+name the audience:
+
+- On its own routes, replace `Authorize()` with
+  `AuthorizeAudiences("customer-site")`, and `AuthorizeAnySession()` with
+  `AuthorizeAnySessionAudiences("customer-site")`.
+- Code that calls `AuthService.Authorize` and then checks the audience itself
+  now gets `ErrAudienceMismatch`. Call `AuthorizeWithAudience` when only that
+  audience is allowed, or `AuthorizeAudiences` when staff sessions are too.
+- For a route the SDK mounts, install `AuthorizeAudiences("customer-site")` in an
+  outer middleware limited to that path: the session it attaches stays in the
+  request context. Do not use `AuthorizeAnySessionAudiences` there. It also
+  attaches a session that still waits for the second factor or onboarding, and
+  the route's own `Authorize()` does not take away what an outer middleware
+  attached, so the route would treat the unfinished sign-in as a signed-in user.
+- The sign-in steps of the SDK serve only sessions without an audience: with
+  another one in the header `/login/2fa/*` answers 401 and `/onboarding`
+  redirects to `/login`. Sign-in with an audience finishes these steps on routes
+  of the application, behind `AuthorizeAnySessionAudiences`.
 
 ## Session migration and rollout
 

@@ -39,8 +39,9 @@ import (
 
 const customerAudience session.SessionAudience = "customer-site"
 
-// authorizationApp serves the real WebSocket and GraphQL controllers; the hub
-// only reports whether the upgrade request reached it signed in.
+// authorizationApp serves the real WebSocket, GraphQL, second-factor and
+// onboarding controllers; the hub only reports whether the upgrade request
+// reached it signed in.
 type authorizationApp struct{ application.Application }
 
 type signedInHub struct{ application.Huber }
@@ -53,7 +54,7 @@ func (a authorizationApp) Controllers() []application.Controller {
 	mounted := []application.Controller{controllers.NewWebSocketController(a)}
 	for _, controller := range a.Application.Controllers() {
 		switch controller.Descriptor().ID {
-		case "core.graphql", "test.authorization":
+		case "core.graphql", "core.twofactor_verify", "core.twofactor_setup", "core.onboarding", "test.authorization":
 			mounted = append(mounted, controller)
 		}
 	}
@@ -192,7 +193,34 @@ func TestSessionAuthorization_AudienceIsRefusedByDefault(t *testing.T) {
 	t.Run("a pending session of another audience", func(t *testing.T) {
 		assert.True(t, e.signedIn(t, "/test/any-session", e.newSession(t, "", session.StatusPending2FA, time.Hour), headerCredential))
 		assert.False(t, e.signedIn(t, "/test/any-session", e.newSession(t, customerAudience, session.StatusPending2FA, time.Hour), headerCredential))
-		assert.False(t, e.signedIn(t, "/test/authorize-audience", e.newSession(t, customerAudience, session.StatusPending2FA, time.Hour), headerCredential))
+		for _, path := range []string{"/test/authorize-audience", "/test/outer-audience"} {
+			assert.False(t, e.signedIn(t, path, e.newSession(t, customerAudience, session.StatusPending2FA, time.Hour), headerCredential), path)
+		}
+	})
+}
+
+// The sessions without an audience show that each page is mounted and lets a
+// caller it knows further.
+func TestSessionAuthorization_SignInStepsRefuseAnotherAudience(t *testing.T) {
+	e := newAuthorizationEnv(t)
+	get := func(path, token string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Header.Set("Authorization", token)
+		w := httptest.NewRecorder()
+		e.handler.ServeHTTP(w, r)
+		return w
+	}
+	for _, path := range []string{"/login/2fa/verify", "/login/2fa/setup"} {
+		t.Run(path, func(t *testing.T) {
+			assert.NotEqual(t, http.StatusUnauthorized, get(path, e.newSession(t, "", session.StatusPending2FA, time.Hour)).Code)
+			assert.Equal(t, http.StatusUnauthorized, get(path, e.newSession(t, customerAudience, session.StatusPending2FA, time.Hour)).Code)
+		})
+	}
+	t.Run(services.OnboardingPath, func(t *testing.T) {
+		assert.Equal(t, "/", get(services.OnboardingPath, e.newSession(t, "", session.StatusActive, time.Hour)).Header().Get("Location"))
+		refused := get(services.OnboardingPath, e.newSession(t, customerAudience, session.StatusActive, time.Hour))
+		assert.Equal(t, http.StatusFound, refused.Code)
+		assert.Equal(t, "/login", refused.Header().Get("Location"))
 	})
 }
 
