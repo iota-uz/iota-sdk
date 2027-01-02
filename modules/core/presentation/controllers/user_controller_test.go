@@ -322,6 +322,8 @@ func TestUsersController_Update_PersistsDirectPermissions(t *testing.T) {
 	assert.Equal(t, permissions.UploadRead.Name(), updatedUser.Permissions()[0].Name())
 }
 
+const onePixelGIF = "GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+
 // The edit form applies the chosen avatar, and the upload is still verified on
 // save: a non-image upload or an upload of another tenant is refused and the
 // stored avatar is left untouched.
@@ -356,11 +358,12 @@ func TestUsersController_Update_AppliesAvatar(t *testing.T) {
 	require.NoError(t, err)
 
 	userService := itf.GetService[services.UserService](suite.Env())
+	firstName := targetUser.FirstName()
 	save := func(avatarID uint) *itf.Response {
 		t.Helper()
 		return suite.POST(fmt.Sprintf("/users/%d", targetUser.ID())).
 			FormFields(map[string]interface{}{
-				"FirstName":  targetUser.FirstName(),
+				"FirstName":  firstName,
 				"LastName":   targetUser.LastName(),
 				"MiddleName": targetUser.MiddleName(),
 				"Email":      targetUser.Email().Value(),
@@ -384,6 +387,16 @@ func TestUsersController_Update_AppliesAvatar(t *testing.T) {
 
 	assert.Contains(t, save(foreign.ID()).Status(http.StatusOK).Body(), "The avatar must be an image")
 	assert.Equal(t, picture.ID(), avatarOf(), "an upload of another tenant never becomes the avatar")
+
+	// A form refused for another field keeps the avatar chosen on it.
+	replacement, err := uploadService.Create(ctx, &upload.CreateDTO{Profile: upload.ProfileRasterImage, Name: "new.gif", File: bytes.NewReader([]byte(onePixelGIF)), Size: len(onePixelGIF)})
+	require.NoError(t, err)
+	avatarField := func(id uint) string { return fmt.Sprintf(`name="AvatarID" value="%d"`, id) }
+	firstName = ""
+	assert.Contains(t, save(replacement.ID()).Status(http.StatusOK).Body(), avatarField(replacement.ID()))
+	assert.NotContains(t, save(0).Status(http.StatusOK).Body(), avatarField(picture.ID()))
+	assert.Contains(t, save(foreign.ID()).Status(http.StatusOK).Body(), avatarField(picture.ID()))
+	assert.Equal(t, picture.ID(), avatarOf(), "a refused form saves nothing")
 }
 
 func TestUsersController_Update_InvalidFormPreservesSubmittedPermissions(t *testing.T) {

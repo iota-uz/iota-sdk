@@ -1,8 +1,10 @@
 package controllers
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,7 +15,9 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	corepermissions "github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers/dtos"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/users"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
@@ -164,6 +168,7 @@ func (c *UsersController) Update(
 	userQueryService *services.UserQueryService,
 	roleQueryService *services.RoleQueryService,
 	groupQueryService *services.GroupQueryService,
+	uploadService *services.UploadService,
 	policy *services.PrivilegeGrantPolicy,
 ) {
 	id, err := shared.ParseID(r)
@@ -187,6 +192,7 @@ func (c *UsersController) Update(
 			respondUserError(w, r, err, corepermissions.UserRead)
 			return
 		}
+		props.User.Avatar = submittedAvatar(r.Context(), uploadService, props.User, dto.AvatarID)
 
 		if err := users.EditForm(props).Render(r.Context(), w); err != nil {
 			logger.WithError(err).Error("error rendering edit form")
@@ -245,6 +251,27 @@ func (c *UsersController) Update(
 	}
 
 	shared.Redirect(w, r, c.basePath)
+}
+
+// submittedAvatar is the avatar a refused edit form is rendered with: the one
+// chosen on it, so saving the corrected form applies it, or the stored one when
+// the chosen upload cannot be an avatar.
+func submittedAvatar(ctx context.Context, uploads *services.UploadService, u *viewmodels.User, id uint) *viewmodels.Upload {
+	if id == 0 {
+		return nil
+	}
+	if u.Avatar != nil && u.Avatar.ID == strconv.FormatUint(uint64(id), 10) {
+		return u.Avatar
+	}
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return u.Avatar
+	}
+	chosen, err := uploads.VerifyAssignable(ctx, tenantID, id, upload.ProfileRasterImage)
+	if err != nil {
+		return u.Avatar
+	}
+	return mappers.UploadToViewModel(chosen)
 }
 
 func (c *UsersController) Delete(
