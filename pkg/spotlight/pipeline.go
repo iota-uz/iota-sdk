@@ -83,8 +83,9 @@ func NewIndexerPipeline(registry *ProviderRegistry, engine IndexEngine, logger *
 }
 
 func (p *IndexerPipeline) Sync(ctx context.Context, tenantID uuid.UUID, language, query string, topK int, scope ScopeConfig) error {
-	// The index holds every document; search applies each document's access policy.
-	ctx = composables.WithSystemAccess(ctx)
+	// The index holds every document, whoever starts the run; search applies each
+	// document's access policy.
+	ctx = composables.WithSystemAccess(composables.WithUser(ctx, nil))
 	providers := p.registry.All()
 	syncStart := time.Now()
 	totalDocs := 0

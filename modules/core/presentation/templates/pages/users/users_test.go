@@ -185,9 +185,8 @@ func TestUsersTable_BodyMatchesCreatedEventTarget(t *testing.T) {
 }
 
 // TestBuildRegister_AddGating verifies the "Add" button is omitted for a user
-// without UserCreate and present with it. composables.CanUser treats an absent
-// user as permitted (fail-open for internal/system callers), so both branches
-// use an explicit user.
+// without UserCreate and present with it. Both branches use an
+// explicit user.
 func TestBuildRegister_AddGating(t *testing.T) {
 	t.Parallel()
 
