@@ -19,10 +19,8 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/modules/core/interfaces/graph/authorizers"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
-	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
-	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
 	"github.com/iota-uz/iota-sdk/pkg/defaults"
 	"github.com/iota-uz/iota-sdk/pkg/itf"
 	"github.com/iota-uz/iota-sdk/pkg/types"
@@ -36,6 +34,16 @@ func (uploadCreators) CanUploadFile(ctx context.Context) error {
 		return errors.New("no permission to upload")
 	}
 	return nil
+}
+
+// registerUploadRoutes mounts the upload controllers the core component built.
+func registerUploadRoutes(suite *itf.Suite) {
+	for _, controller := range suite.Environment().Container.Controllers() {
+		switch controller.Descriptor().ID {
+		case "core.upload", "core.upload_api":
+			suite.Register(controller)
+		}
+	}
 }
 
 func TestUploadController_FormAccess(t *testing.T) {
@@ -63,14 +71,15 @@ func TestUploadController_FormAccess(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
-				PermissionSchema: defaults.PermissionSchema(),
+				PermissionSchema:  defaults.PermissionSchema(),
+				UploadsAuthorizer: tt.authorizer,
 			})).Build()
 			if tt.user != nil {
 				suite.AsUser(tt.user)
 			}
+			registerUploadRoutes(suite)
 			env := suite.Environment()
 			uploads := itf.GetService[services.UploadService](env)
-			suite.Register(controllers.NewUploadController(uploads, itf.GetService[uploadsconfig.Config](env), controllers.WithUploadsAuthorizer(tt.authorizer)))
 
 			post := func(path string) int {
 				data := itf.NewMultipart().AddFile("file", "photo.png", photo.Bytes()).AddField("_name", "File")
@@ -102,14 +111,11 @@ func (graphqlAuthorizer) CanUploadFile(ctx context.Context) error {
 
 func TestUploadRoutes_GraphQLAuthorizer(t *testing.T) {
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
-		PermissionSchema: defaults.PermissionSchema(),
+		PermissionSchema:  defaults.PermissionSchema(),
+		UploadsAuthorizer: graphqlAuthorizer{authorizers.NewDefaultUploadsAuthorizer()},
 	})).Build()
 	suite.AsUser(user.New("Form", "Access", internet.MustParseEmail("form-access@example.test"), user.UILanguageEN))
-	env := suite.Environment()
-	uploads, cfg := itf.GetService[services.UploadService](env), itf.GetService[uploadsconfig.Config](env)
-	authorizer := graphqlAuthorizer{authorizers.NewDefaultUploadsAuthorizer()}
-	suite.Register(controllers.NewUploadController(uploads, cfg, controllers.WithUploadsAuthorizer(authorizer)))
-	suite.Register(controllers.NewUploadAPIController(uploads, cfg, controllers.WithAPIUploadsAuthorizer(authorizer)))
+	registerUploadRoutes(suite)
 	for _, path := range []string{"/uploads", "/api/uploads"} {
 		data := itf.NewMultipart().AddFile("file", "note.txt", []byte("note"))
 		suite.POST(path).MultipartData(data).Expect(t).Status(http.StatusForbidden)

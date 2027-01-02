@@ -15,11 +15,14 @@ Who may upload:
 | `POST /uploads` | required, `401` otherwise | `CanUploadFile` of `core.ModuleOptions.UploadsAuthorizer`, when set; `403` on refusal |
 | `POST /uploads/avatar` | required, `401` otherwise | not asked: every user may change their own picture |
 | `POST /api/uploads` | not required by itself | `CanUploadFile`, or `CanUploadFileWithSlug` for a request with a slug, of the same authorizer; `403` on refusal. Without one the default authorizer allows every upload without a slug |
-| GraphQL `uploadFile`, `uploadFileWithSlug` | not required by itself | the GraphQL resolver's own authorizer, set with `controllers.WithResolverOptions(graph.WithUploadsAuthorizer(...))`, not `core.ModuleOptions.UploadsAuthorizer` |
+| GraphQL `uploadFile` | not required by itself | `CanUploadFile` of the GraphQL resolver's own authorizer, set with `controllers.WithResolverOptions(graph.WithUploadsAuthorizer(...))`, not `core.ModuleOptions.UploadsAuthorizer` |
+| GraphQL `uploadFileWithSlug` | required | `CanUploadFileWithSlug` of the same GraphQL authorizer |
 
 `POST /api/uploads` exists only in an application that sets
 `core.ModuleOptions.UploadsAuthorizer` or `DefaultTenantID`. Public uploads
-belong there, not on the form routes.
+belong there, not on the form routes. It answers with JSON, while the
+`UploadInput` widget expects the HTML of the form route, so a public page sends
+the file with its own script.
 
 The types live in `modules/core/domain/entities/upload` (`policy.go`,
 `policy_svg.go`).
