@@ -735,6 +735,8 @@
     "Errors": {
 			"TemporaryPasswordExpired": "Vaqtinchalik parol endi amal qilmaydi. Administratordan yangisini so'rang.",
 			"OnboardingRequired": "Akkaunt sozlashni yakunlang: administrator bergan vaqtinchalik parol bilan kiring.",
+			"TwoFactorRequired": "Kirishni ikkinchi omil bilan tasdiqlang.",
+			"OnboardingIncomplete": "Kirish uchun akkaunt sozlashni yakunlang.",
       "PasswordInvalid": "Email yoki parol noto'g'ri",
       "OauthStateNotFound": "OAuth holati topilmadi. Iltimos, qayta urinib ko'ring.",
       "OauthStateInvalid": "OAuth holati yaroqsiz. Iltimos, qayta urinib ko'ring.",
@@ -2251,6 +2253,8 @@
 		"Empty": "Hech narsa topilmadi: summalar nolga teng. Davr yoki filtrlarni o'zgartiring."
 	},
 	"UploadPolicy": {
+		"SignInRequired": "Fayl yuklash uchun tizimga kiring.",
+		"NotPermitted": "Sizda fayl yuklash huquqi yo'q.",
 		"Refused": "Bu turdagi faylni yuklab bo'lmaydi.",
 		"NotImage": "Fayl PNG, JPEG, GIF yoki WebP rasm bo'lishi kerak.",
 		"NotImageSVG": "Fayl PNG, JPEG, GIF, WebP rasm yoki SVG bo'lishi kerak.",

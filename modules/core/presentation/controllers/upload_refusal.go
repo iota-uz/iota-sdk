@@ -1,12 +1,17 @@
 package controllers
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 
+	"github.com/99designs/gqlgen/graphql"
+	"github.com/iota-uz/go-i18n/v2/i18n"
+
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/upload"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/intl"
 )
 
 // UploadRefusalStatus is the status a refused upload or field assignment gets.
@@ -20,11 +25,33 @@ func writeUploadRefusalText(w http.ResponseWriter, r *http.Request, err error) b
 	if !ok {
 		return false
 	}
+	writeUploadText(w, UploadRefusalStatus, rejection.Message(r.Context()))
+	return true
+}
+
+func writeUploadText(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(UploadRefusalStatus)
-	_, _ = io.WriteString(w, rejection.Message(r.Context()))
-	return true
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, message)
+}
+
+// writeUploadDenialText tells a person who may not upload why, with the
+// translation of key. Without one it writes the text of the status.
+func writeUploadDenialText(w http.ResponseWriter, r *http.Request, status int, key string) {
+	message := http.StatusText(status)
+	if localizer, ok := intl.UseLocalizer(r.Context()); ok {
+		if text, err := localizer.Localize(&i18n.LocalizeConfig{MessageID: key}); err == nil && text != "" {
+			message = text
+		}
+	}
+	writeUploadText(w, status, message)
+}
+
+// uploadsAuthorizerContext lets the HTTP routes ask a types.UploadsAuthorizer
+// written for GraphQL: graphql.AddError panics without a response context.
+func uploadsAuthorizerContext(ctx context.Context) context.Context {
+	return graphql.WithResponseContext(ctx, graphql.DefaultErrorPresenter, graphql.DefaultRecover)
 }
 
 // UploadRefusalResponse is the JSON body of a refused upload.

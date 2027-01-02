@@ -128,12 +128,12 @@ func (c *UploadAPIController) Create(w http.ResponseWriter, r *http.Request) {
 
 	// Check authorization
 	if slug != "" {
-		if err := c.authorizer.CanUploadFileWithSlug(r.Context()); err != nil {
+		if err := c.authorizer.CanUploadFileWithSlug(uploadsAuthorizerContext(r.Context())); err != nil {
 			c.writeJSONError(r.Context(), w, http.StatusForbidden, "Unauthorized to upload file with custom slug")
 			return
 		}
 	} else {
-		if err := c.authorizer.CanUploadFile(r.Context()); err != nil {
+		if err := c.authorizer.CanUploadFile(uploadsAuthorizerContext(r.Context())); err != nil {
 			c.writeJSONError(r.Context(), w, http.StatusForbidden, "Unauthorized to upload file")
 			return
 		}
