@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/sirupsen/logrus"
 )
@@ -82,6 +83,8 @@ func NewIndexerPipeline(registry *ProviderRegistry, engine IndexEngine, logger *
 }
 
 func (p *IndexerPipeline) Sync(ctx context.Context, tenantID uuid.UUID, language, query string, topK int, scope ScopeConfig) error {
+	// The index holds every document; search applies each document's access policy.
+	ctx = composables.WithSystemAccess(ctx)
 	providers := p.registry.All()
 	syncStart := time.Now()
 	totalDocs := 0
