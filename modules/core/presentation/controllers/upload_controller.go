@@ -31,20 +31,36 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/iota-uz/iota-sdk/pkg/multifs"
 	"github.com/iota-uz/iota-sdk/pkg/serrors/serrorhttp"
+	"github.com/iota-uz/iota-sdk/pkg/types"
 )
 
 type UploadController struct {
 	uploadService *services.UploadService
+	authorizer    types.UploadsAuthorizer
 	cfg           *uploadsconfig.Config
 	basePath      string
 }
 
-func NewUploadController(uploadService *services.UploadService, cfg *uploadsconfig.Config) application.Controller {
-	return &UploadController{
+type UploadControllerOption func(*UploadController)
+
+// WithUploadsAuthorizer also asks CanUploadFile of auth before the upload form
+// stores a file. The avatar route asks only for a signed-in user.
+func WithUploadsAuthorizer(auth types.UploadsAuthorizer) UploadControllerOption {
+	return func(c *UploadController) {
+		c.authorizer = auth
+	}
+}
+
+func NewUploadController(uploadService *services.UploadService, cfg *uploadsconfig.Config, opts ...UploadControllerOption) application.Controller {
+	c := &UploadController{
 		uploadService: uploadService,
 		cfg:           cfg,
 		basePath:      "/uploads",
 	}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
 func (c *UploadController) Descriptor() application.ControllerDescriptor {
@@ -53,7 +69,7 @@ func (c *UploadController) Descriptor() application.ControllerDescriptor {
 
 func (c *UploadController) Register(r *mux.Router) {
 	router := r.PathPrefix(c.basePath).Subrouter()
-	router.Use(middleware.Authorize())
+	router.Use(middleware.Authorize(), middleware.RequireAuthorization(), middleware.ProvideUser())
 	router.HandleFunc("", c.Create).Methods(http.MethodPost)
 	router.HandleFunc("/avatar", c.createAvatar).Methods(http.MethodPost)
 
@@ -82,6 +98,13 @@ func (c *UploadController) Register(r *mux.Router) {
 }
 
 func (c *UploadController) Create(w http.ResponseWriter, r *http.Request) {
+	if c.authorizer != nil {
+		if err := c.authorizer.CanUploadFile(r.Context()); err != nil {
+			composables.UseLogger(r.Context()).WithError(err).Warn("upload not permitted")
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+			return
+		}
+	}
 	c.create(w, r, false)
 }
 

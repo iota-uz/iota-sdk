@@ -8,6 +8,12 @@ anything is written. The SDK's upload routes (`POST /uploads`,
 consumer module that calls it directly. Files of the public uploads root are
 served with protective headers.
 
+The form routes need a signed-in user and answer `401` otherwise.
+`POST /uploads` also asks `CanUploadFile` of `core.ModuleOptions.UploadsAuthorizer`
+when the application sets one, and answers `403` on refusal.
+`POST /uploads/avatar` does not ask it: every user may change their own picture.
+Public uploads belong on `POST /api/uploads`.
+
 The types live in `modules/core/domain/entities/upload` (`policy.go`,
 `policy_svg.go`).
 
