@@ -102,8 +102,25 @@ not used: the content gets an upload of its own, or `ErrUploadSlugConflict` when
 a call that does not replace slugs names the candidate's slug. Any other read
 error fails the call, which can be repeated.
 
+A store that answers "access denied" for a missing object, as S3 does without
+the permission to list the bucket, looks like such an error: grant the upload
+credentials `s3:ListBucket`.
+
+Calls that store a public file (`Create`, `CreateKeeping`, `CreateMany` and
+`AdoptLocalFile`) prefer a public upload when the tenant has the content both
+publicly and privately. They do not use a private upload with an MD5, unless the
+call names its slug: the content gets a public upload of its own. A private
+upload with a SHA-256 is returned as it is, in its private directory, because
+the hash is unique per tenant.
+
 When an upload takes the slug of another one whose file is gone, the other one
-still gives the slug up.
+still gives the slug up. If the file is in an object store or a bucket the
+deployment is not configured for, the other one gives the slug up too and keeps
+its path.
+
+When the file of an upload with an MD5 is gone and the same content arrives
+under its slug in a call that does not replace slugs, such as `CreatePrivate`,
+the bytes are written to the path of the upload, and the upload is returned.
 
 To look for a stored upload by content, call
 `UploadService.GetByContent(ctx, reader)`. It finds uploads of both kinds with
