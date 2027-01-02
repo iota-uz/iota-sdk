@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path"
 
+	csrf "filippo.io/csrf/gorilla"
 	"github.com/gorilla/mux"
 	"github.com/iota-uz/iota-sdk/internal/assets"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
@@ -14,6 +15,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/bootstrap"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/csp"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/headers"
@@ -38,6 +40,8 @@ type options struct {
 	rateLimit                 *RateLimitOptions
 	securityHeaders           *middleware.CSPOptions
 	securityHeadersOff        bool
+	csrf                      []middleware.CSRFOption
+	csrfOff                   bool
 }
 
 type RateLimitOptions struct {
@@ -119,6 +123,26 @@ func WithoutSecurityHeaders() Option {
 	}
 }
 
+// WithCSRF adds options to the default cross-origin protection, such as
+// middleware.CSRFExemptPrefixes or middleware.CSRFErrorHandler. An interface on
+// another origin goes into HTTP_ALLOWEDORIGINS; middleware.CSRFTrustedOrigins
+// here replaces the configured origins.
+func WithCSRF(opts ...middleware.CSRFOption) Option {
+	return func(o *options) {
+		o.csrf = append(o.csrf, opts...)
+		o.csrfOff = false
+	}
+}
+
+// WithoutCSRF removes the default cross-origin protection, for applications
+// that mount middleware.CSRF themselves.
+func WithoutCSRF() Option {
+	return func(o *options) {
+		o.csrf = nil
+		o.csrfOff = true
+	}
+}
+
 func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 	if rt == nil || rt.App == nil {
 		return nil, fmt.Errorf("bootstrap runtime with application is required")
@@ -152,7 +176,7 @@ func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 		}
 	}
 
-	stack := make([]mux.MiddlewareFunc, 0, len(cfg.before)+len(cfg.after)+11)
+	stack := make([]mux.MiddlewareFunc, 0, len(cfg.before)+len(cfg.after)+12)
 	stack = append(stack, cfg.before...)
 	if !cfg.securityHeadersOff {
 		defaults, err := defaultSecurityHeaders(rt.Container())
@@ -179,6 +203,13 @@ func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 		middleware.TracedMiddleware("cors"),
 		middleware.Cors(cfg.corsOrigins...),
 	)
+	if !cfg.csrfOff {
+		protect, err := defaultCSRF(rt.Container(), cfg)
+		if err != nil {
+			return nil, fmt.Errorf("server.New: %w", err)
+		}
+		stack = append(stack, protect)
+	}
 
 	var preRouterRateLimit mux.MiddlewareFunc
 	if cfg.rateLimit != nil && cfg.rateLimit.Enabled {
@@ -252,6 +283,39 @@ func New(rt *bootstrap.Runtime, opts ...Option) (*HTTPServer, error) {
 		)
 	}
 	return srv, nil
+}
+
+// defaultCSRF refuses a state-changing request that carries a cookie and comes
+// from an origin other than the server's own, HTTP_ALLOWEDORIGINS and the CORS
+// origins. Refusals are logged: a misconfigured origin shows up there.
+func defaultCSRF(container *composition.Container, o options) (mux.MiddlewareFunc, error) {
+	httpCfg, err := composition.Resolve[*httpconfig.Config](container)
+	if err != nil {
+		return nil, fmt.Errorf("resolve http config: %w", err)
+	}
+	appCfg, err := composition.Resolve[*appconfig.Config](container)
+	if err != nil {
+		return nil, fmt.Errorf("resolve app config: %w", err)
+	}
+	trusted := append(middleware.ConfiguredOrigins(httpCfg, appCfg), o.corsOrigins...)
+	csrfOpts := append([]middleware.CSRFOption{
+		middleware.CSRFOnlyWithCookies(),
+		middleware.CSRFTrustedOrigins(trusted...),
+		middleware.CSRFErrorHandler(refuseCrossOrigin(o.logger)),
+	}, o.csrf...)
+	return middleware.CSRF(nil, csrfOpts...), nil
+}
+
+func refuseCrossOrigin(logger *logrus.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		logger.WithFields(logrus.Fields{
+			"method": r.Method,
+			"path":   r.URL.Path,
+			"origin": r.Header.Get("Origin"),
+			"host":   r.Host,
+		}).Warn("cross-origin request refused: add its origin to HTTP_ALLOWEDORIGINS if it is yours")
+		http.Error(w, http.StatusText(http.StatusForbidden)+" - "+csrf.FailureReason(r).Error(), http.StatusForbidden)
+	})
 }
 
 // defaultSecurityHeaders resolves the optional csp and uploads configs for

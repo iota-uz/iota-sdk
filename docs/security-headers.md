@@ -116,6 +116,33 @@ authentication.
 
 `Strict-Transport-Security` is not set: it belongs to the TLS terminator.
 
+## Cross-origin requests
+
+`server.New` also mounts `middleware.CSRF`. A state-changing request (any
+method except `GET`, `HEAD` and `OPTIONS`) that carries a cookie gets `403`
+when the browser reports another origin: `Sec-Fetch-Site` is `same-site` or
+`cross-site`, or, in browsers without that header and on plain HTTP, `Origin`
+differs from `Host`. No token is involved, and forms need no change.
+
+- Requests without cookies are not checked: webhooks, payment callbacks and API
+  clients authenticate each request themselves.
+- The server's own origin (`HTTP_ORIGIN`, or `HTTP_DOMAIN`) and
+  `HTTP_ALLOWEDORIGINS` are trusted, and so are the origins of
+  `server.WithCORS`. List an interface served from another origin there, a
+  sibling subdomain included.
+- The same origins may open the realtime websocket, whose handshake is a `GET`.
+- `middleware.CSRFExemptRoute` exempts a route that never acts on the cookies of
+  a browser. The OpenID Connect provider's routes are exempt this way.
+- `server.WithCSRF(...)` adds options and `server.WithoutCSRF()` removes the
+  check, for applications that mount `middleware.CSRF` themselves.
+
+A refusal is logged as `cross-origin request refused` with the origin and the
+host. Behind a proxy that changes the `Host` header on plain HTTP, set
+`HTTP_ORIGIN` to the address users open.
+
+Applications that assemble their own middleware chain add
+`middleware.CSRFFromConfig(httpCfg, appCfg)` themselves.
+
 ## Moving to enforce mode
 
 1. Run in report-only mode and watch `csp_violations_total` and the
