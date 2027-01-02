@@ -116,8 +116,9 @@ func (acmeEvents) Events() []graph.EventSpec {
 	return []graph.EventSpec{
 		{Key: evMessage, Title: "Message", Subject: graph.SubjectConversation,
 			Payload: expr.Fields{{Name: "text", Field: expr.StringField}, {Name: "from", Field: expr.StringField}}},
+		// Published with the field choice; the catalog shows it as picked.
 		{Key: evAnswer, Title: "Answer", Subject: graph.SubjectConversation, NoTrigger: true,
-			Payload: expr.Fields{{Name: "choice", Field: expr.StringField}}},
+			Payload: expr.Fields{{Name: "picked", Field: expr.StringField}}, Rename: map[string]string{"choice": "picked"}},
 		{Key: evReceipt, Title: "Receipt", Subject: graph.SubjectConversation, NoTrigger: true,
 			Payload: expr.Fields{{Name: "choice", Field: expr.StringField}}},
 	}

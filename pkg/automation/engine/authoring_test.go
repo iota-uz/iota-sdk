@@ -328,6 +328,10 @@ func TestRunContextContractOverTheCatalog(t *testing.T) {
 			ae.publish(ae.tenant, orderPaid, "o-1", order{Amount: 2}, 0)
 		case evMessage:
 			ae.hook(h, ae.hookPath(), acmeSig, acmeUpdate{ID: "c-1", Text: "hello", From: "ann"})
+		case acceptanceSigned.ID():
+			ae.publishAcceptance(acceptanceSigned, "o-1", acceptance{Kind: "final"})
+		case acceptanceClosed.ID():
+			ae.publishAcceptance(acceptanceClosed, "o-1", acceptance{Kind: "final"})
 		default:
 			t.Fatalf("the contract test does not publish %s yet", key)
 		}

@@ -668,8 +668,9 @@ anything out and reports what the graph would have done for each of them.
   retention-window scans by the number of graphs of all tenants.
   `event.kind` is the key of the event, so a payload field called `kind` needs another name in
   the catalog: `native.EventSpec.CatalogNames` maps it (`{"kind": "document_kind"}`), a source
-  that builds `graph.EventSpec` itself sets `Rename`. Graphs, access rules and backtests use the
-  catalog name; the published payload and `StepContext.Trigger` keep the source's. An event
+  that builds `graph.EventSpec` itself sets `Rename`. Graphs, run history and backtests use
+  the catalog name; the published payload, `EventSpec.Sensitive` of a native event,
+  `StepContext.Trigger` and the payload of `Asker.Answer` keep the source's. An event
   whose `kind` has no such name is refused (a native one is left out of the catalog with a
   warning that names the field).
 - **Schedule** triggers use the engine scheduler.

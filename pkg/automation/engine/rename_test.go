@@ -60,6 +60,10 @@ func TestPayloadKindIsReadUnderItsCatalogName(t *testing.T) {
 	e, pick := newPickEnv(t)
 	p := e.proc()
 	a := e.human()
+	_, err := p.rt.Authoring().DryRun(context.Background(), a, engine.DryRunInput{Graph: json.RawMessage(acceptanceGraph),
+		Subject: engine.SubjectRef{Entity: "acme.order", Key: "o-1"},
+		Events:  []json.RawMessage{json.RawMessage(`{"kind": "acme.acceptance.signed.v1", "acceptance_kind": "partial", "amount": 7}`)}})
+	require.NoError(t, err)
 	am := e.create(p, a, acceptanceGraph)
 	e.publishAcceptance(acceptanceSigned, "o-1", acceptance{Kind: "other"})
 	e.publishAcceptance(acceptanceSigned, "o-1", acceptance{Kind: "partial", Amount: 7})
@@ -69,17 +73,18 @@ func TestPayloadKindIsReadUnderItsCatalogName(t *testing.T) {
 	p.until(func() bool { return e.status(p, run.RunID) == engine.RunDone }, "the run is done")
 	want := []string{"started:partial acme.acceptance.signed.v1", "woken:final"}
 	assert.Equal(t, want, e.effects(run.RunID))
-	require.Len(t, pick.steps(), 1)
-	trigger := pick.steps()[0].trigger
-	require.NotNil(t, trigger)
-	assert.Equal(t, "acme.acceptance.signed.v1", trigger.Key)
-	assert.JSONEq(t, `{"kind": "partial", "amount": 7}`, string(trigger.Payload))
 
 	ref, err := p.rt.Service().Restart(context.Background(), a, run.RunID, *am.EnabledVersion)
 	require.NoError(t, err)
 	p.until(func() bool { return e.status(p, ref.RunID) == engine.RunWaiting }, "the restarted run waits")
 	assert.Equal(t, want[:1], e.effects(ref.RunID))
-	assert.JSONEq(t, `{"kind": "partial", "amount": 7}`, string(pick.steps()[1].trigger.Payload))
+	steps := pick.steps()
+	require.Len(t, steps, 3, "the dry run, the run and the restarted run")
+	for _, s := range steps {
+		require.NotNil(t, s.trigger)
+		assert.Equal(t, "acme.acceptance.signed.v1", s.trigger.Key)
+		assert.JSONEq(t, `{"kind": "partial", "amount": 7}`, string(s.trigger.Payload))
+	}
 }
 
 // An event published while the wait's step is uncommitted is read again by the run itself.

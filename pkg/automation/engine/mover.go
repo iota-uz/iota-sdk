@@ -1377,7 +1377,8 @@ func (m *mover) answer(ctx context.Context, tok *tokenRow, w waitRow, gev graph.
 			payload[k] = v
 		}
 	}
-	raw, err := json.Marshal(payload)
+	// The node reads its connector's own event, so the payload has the names it was published with.
+	raw, err := json.Marshal(m.in().View().Published(gev.Kind(), payload))
 	if err != nil {
 		return err
 	}
