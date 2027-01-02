@@ -141,11 +141,15 @@ private files:
 - A new file is stored as `<tenant id>-<slug><extension>` in the uploads
   directory of the call (`upload.StoredFileName`), so two tenants never get the
   same path. An extension of more than 64 bytes is left out of the stored name.
+  The address of a new public file therefore contains the UUID of the tenant.
 - Before the service writes, renames or removes a stored file it asks the
   repository whether another upload, of any tenant, has that path. It does not
   write there: the call fails with `services.ErrUploadPathInUse`, or the content
   goes to the tenant's own path. A file that several uploads are stored at is
   copied instead of renamed.
+- The check compares paths as text, in their relative and absolute forms. It
+  does not resolve symbolic links, so do not reach one uploads directory under
+  two names.
 - `UploadService.Delete` deletes the record and leaves the file.
 
 The guarantee holds once every running instance has this release. Files stored by
@@ -160,9 +164,13 @@ Take the path of a file from `Upload.Path()` and its address from
 `upload.PathUsageRepository` is the optional interface behind the path check,
 and the repository of the SDK implements it. A custom `upload.Repository` should
 implement it too: without it the tenant in the file name still separates new
-files, but the service cannot tell whether an older path is shared. It then
+files, but the service cannot tell whether another upload has a path. It then
 writes replaced content to the tenant's own path and copies instead of renaming,
 which leaves the old file behind.
+
+A custom `upload.Storage` over an object store should implement
+`upload.CopyingStorage`, which copies an object on the server. Without it the
+service reads the source and writes the target.
 
 The check reads `uploads` by `path`. Migration
 `changes-1798888000-uploads-path-index.sql` adds the index `uploads_path_idx`

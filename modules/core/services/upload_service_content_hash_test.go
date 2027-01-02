@@ -355,3 +355,195 @@ func TestUploadService_SlugMovesAwayFromAnUploadWithoutItsFile(t *testing.T) {
 	assert.Equal(t, parked.Hash(), parked.Slug())
 	assert.NotEqual(t, got.Path(), parked.Path(), "the record without a file does not show the file of another upload")
 }
+
+// requireUnchanged reads the record again: it and its file are as they were.
+func (e contentHashEnv) requireUnchanged(t *testing.T, want upload.Upload, content []byte) {
+	t.Helper()
+	got, err := e.repo.GetByID(e.ctx, want.ID())
+	require.NoError(t, err)
+	require.Equal(t, []string{want.Hash(), want.Slug(), want.Path()}, []string{got.Hash(), got.Slug(), got.Path()})
+	e.requireStored(t, got, content)
+}
+
+// publicCalls are the calls that store a public file.
+func (e contentHashEnv) publicCalls(t *testing.T) map[string]func(slug string, content []byte) (upload.Upload, error) {
+	t.Helper()
+	return map[string]func(string, []byte) (upload.Upload, error){
+		"Create": func(slug string, content []byte) (upload.Upload, error) {
+			return e.svc.Create(e.ctx, uploadDTO("logo.txt", slug, content))
+		},
+		"CreateKeeping": func(slug string, content []byte) (upload.Upload, error) {
+			return e.svc.CreateKeeping(e.ctx, uploadDTO("logo.txt", slug, content))
+		},
+		"CreateMany": func(slug string, content []byte) (upload.Upload, error) {
+			many, err := e.svc.CreateMany(e.ctx, []*upload.CreateDTO{uploadDTO("logo.txt", slug, content)})
+			if err != nil {
+				return nil, err
+			}
+			return many[0], nil
+		},
+		"AdoptLocalFile": func(slug string, content []byte) (upload.Upload, error) {
+			source := filepath.Join(t.TempDir(), "staged")
+			if err := os.WriteFile(source, content, 0o600); err != nil {
+				return nil, err
+			}
+			return e.svc.AdoptLocalFile(e.ctx, source, &upload.CreateDTO{Name: "logo.txt", Slug: slug})
+		},
+	}
+}
+
+// A tenant can have a content as a public upload with an MD5 and as a private
+// one with a SHA-256. A call that stores a public file returns the public one.
+func TestUploadService_PublicCallsPreferThePublicUpload(t *testing.T) {
+	content := []byte("logo")
+	for _, privateSlug := range []string{"", "attachment"} {
+		for _, slug := range []string{"", "logo", "attachment"} {
+			t.Run("private slug "+privateSlug+", slug "+slug, func(t *testing.T) {
+				e := newContentHashEnv(t)
+				public := e.legacy(t, e.root, "logo.txt", "", content)
+				private, err := e.svc.CreatePrivate(e.ctx, uploadDTO("letter.txt", privateSlug, content), filepath.Join(e.root, uploadsconfig.PrivateDirectory))
+				require.NoError(t, err)
+				require.NotEqual(t, public.ID(), private.ID())
+
+				for name, call := range e.publicCalls(t) {
+					got, err := call(slug, content)
+					require.NoError(t, err, name)
+					require.Equal(t, public.ID(), got.ID(), name)
+					require.True(t, e.svc.DownloadableByRoute(got.Path()), name)
+				}
+				e.requireUnchanged(t, public, content)
+				e.requireUnchanged(t, private, content)
+			})
+		}
+	}
+
+	t.Run("slug of another upload", func(t *testing.T) {
+		e := newContentHashEnv(t)
+		public := e.legacy(t, e.root, "logo.txt", "", content)
+		private, err := e.svc.CreatePrivate(e.ctx, uploadDTO("letter.txt", "attachment", content), filepath.Join(e.root, uploadsconfig.PrivateDirectory))
+		require.NoError(t, err)
+		_, err = e.svc.Create(e.ctx, uploadDTO("old.txt", "brand", []byte("old logo")))
+		require.NoError(t, err)
+
+		got, err := e.svc.Create(e.ctx, uploadDTO("logo.txt", "brand", content))
+		require.NoError(t, err)
+		assert.Equal(t, public.ID(), got.ID())
+		assert.Equal(t, "brand", got.Slug())
+		assert.True(t, e.svc.DownloadableByRoute(got.Path()))
+		e.requireStored(t, got, content)
+		e.requireUnchanged(t, private, content)
+	})
+}
+
+func TestUploadService_PublicCallsLeaveAPrivateUploadPrivate(t *testing.T) {
+	content := []byte("letter")
+
+	// The hash is unique per tenant, so the content cannot be stored again.
+	t.Run("new upload", func(t *testing.T) {
+		e := newContentHashEnv(t)
+		private, err := e.svc.CreatePrivate(e.ctx, uploadDTO("letter.txt", "attachment", content), filepath.Join(e.root, uploadsconfig.PrivateDirectory))
+		require.NoError(t, err)
+		for name, call := range e.publicCalls(t) {
+			got, err := call("", content)
+			require.NoError(t, err, name)
+			require.Equal(t, private.ID(), got.ID(), name)
+		}
+		subdirectory := uploadDTO("letter.txt", "", content)
+		subdirectory.UploadsPath = filepath.Join(e.root, "logos")
+		require.NoError(t, os.Mkdir(subdirectory.UploadsPath, 0o700))
+		_, err = e.svc.Create(e.ctx, subdirectory)
+		require.NoError(t, err)
+		e.requireUnchanged(t, private, content)
+	})
+
+	t.Run("upload with an MD5", func(t *testing.T) {
+		e := newContentHashEnv(t)
+		private := e.legacy(t, filepath.Join(e.root, uploadsconfig.PrivateDirectory), "letter.txt", "attachment", content)
+		for name, call := range e.publicCalls(t) {
+			got, err := call("", content)
+			require.NoError(t, err, name)
+			require.NotEqual(t, private.ID(), got.ID(), name)
+			require.True(t, e.svc.DownloadableByRoute(got.Path()), name)
+		}
+		e.requireUnchanged(t, private, content)
+	})
+}
+
+// A file in an object store the deployment is not configured for cannot be
+// moved, so its record gives up the slug and keeps the path.
+func TestUploadService_SlugMovesAwayFromAnUnreachableUpload(t *testing.T) {
+	content := []byte("new brand")
+	for name, s3 := range map[string]upload.Storage{
+		"S3 is not configured": nil,
+		"another bucket":       persistence.NewS3StorageWithClient("current", nil, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newContentHashEnv(t)
+			existing, err := e.svc.Create(e.ctx, uploadDTO("new.txt", "", content))
+			require.NoError(t, err)
+			holder, err := e.repo.Create(e.ctx, upload.New(upload.ContentHash([]byte("old brand")), "s3://former/static/brand.txt", "old.txt", "brand", 9, mimetype.Detect([]byte("old brand"))))
+			require.NoError(t, err)
+			local, err := persistence.NewFSStorage(&uploadsconfig.Config{Path: e.root})
+			require.NoError(t, err)
+			routed, err := persistence.NewRoutedStorage(local, s3, false)
+			require.NoError(t, err)
+			service := services.NewConfiguredUploadService(e.repo, routed, eventbus.NewEventPublisher(logrus.New()), &uploadsconfig.Config{Path: e.root})
+
+			got, err := service.Create(e.ctx, uploadDTO("new.txt", "brand", content))
+			require.NoError(t, err)
+			assert.Equal(t, existing.ID(), got.ID())
+			assert.Equal(t, "brand", got.Slug())
+			e.requireStored(t, got, content)
+			parked, err := e.repo.GetByID(e.ctx, holder.ID())
+			require.NoError(t, err)
+			assert.Equal(t, holder.Hash(), parked.Slug())
+			assert.Equal(t, holder.Path(), parked.Path())
+		})
+	}
+}
+
+// The bytes of a private file that is gone are written again when they arrive
+// under its slug.
+func TestUploadService_LostPrivateFileIsWrittenAgain(t *testing.T) {
+	content := []byte("private letter")
+	setup := func(t *testing.T) (contentHashEnv, string, upload.Upload) {
+		t.Helper()
+		e := newContentHashEnv(t)
+		private := filepath.Join(e.root, uploadsconfig.PrivateDirectory)
+		lost := e.legacy(t, private, "letter.txt", "letter", content)
+		require.NoError(t, os.Remove(lost.Path()))
+		return e, private, lost
+	}
+
+	t.Run("CreatePrivate", func(t *testing.T) {
+		e, private, lost := setup(t)
+		got, err := e.svc.CreatePrivate(e.ctx, uploadDTO("letter.txt", "letter", content), private)
+		require.NoError(t, err)
+		assert.Equal(t, lost.ID(), got.ID())
+		e.requireUnchanged(t, lost, content)
+	})
+	t.Run("AdoptLocalFilePrivate", func(t *testing.T) {
+		e, private, lost := setup(t)
+		source := filepath.Join(e.root, "staged")
+		require.NoError(t, os.WriteFile(source, content, 0o600))
+		got, err := e.svc.AdoptLocalFilePrivate(e.ctx, source, &upload.CreateDTO{Name: "letter.txt", Slug: "letter"}, private)
+		require.NoError(t, err)
+		assert.Equal(t, lost.ID(), got.ID())
+		e.requireUnchanged(t, lost, content)
+		assert.NoFileExists(t, source)
+	})
+	t.Run("other content", func(t *testing.T) {
+		e, private, lost := setup(t)
+		_, err := e.svc.CreatePrivate(e.ctx, uploadDTO("letter.txt", "letter", []byte("another letter")), private)
+		require.ErrorIs(t, err, services.ErrUploadSlugConflict)
+		assert.NoFileExists(t, lost.Path())
+	})
+	t.Run("path of another upload too", func(t *testing.T) {
+		e, private, lost := setup(t)
+		_, err := e.repo.Create(e.ctx, upload.New("another hash", lost.Path(), "other.txt", "other", 1, lost.Mimetype()))
+		require.NoError(t, err)
+		_, err = e.svc.CreatePrivate(e.ctx, uploadDTO("letter.txt", "letter", content), private)
+		require.ErrorIs(t, err, services.ErrUploadSlugConflict)
+		assert.NoFileExists(t, lost.Path())
+	})
+}

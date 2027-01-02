@@ -162,16 +162,28 @@ func (s *S3Storage) SaveReader(ctx context.Context, fileName string, r io.Reader
 
 func (s *S3Storage) Rename(ctx context.Context, oldPath, newPath string) error {
 	const op serrors.Op = "persistence.S3Storage.Rename"
-	sourceKey, err := s.key(oldPath)
-	if err != nil {
-		return serrors.Wrap(op, err)
-	}
-	targetKey, err := s.key(newPath)
-	if err != nil {
-		return serrors.Wrap(op, err)
-	}
-	if sourceKey == targetKey {
+	if oldPath == newPath {
 		return nil
+	}
+	if err := s.Copy(ctx, oldPath, newPath); err != nil {
+		return serrors.Wrap(op, err)
+	}
+	if err := s.Delete(ctx, oldPath); err != nil {
+		return serrors.Wrap(op, err)
+	}
+	return nil
+}
+
+// Copy implements upload.CopyingStorage.
+func (s *S3Storage) Copy(ctx context.Context, sourcePath, targetPath string) error {
+	const op serrors.Op = "persistence.S3Storage.Copy"
+	sourceKey, err := s.key(sourcePath)
+	if err != nil {
+		return serrors.Wrap(op, err)
+	}
+	targetKey, err := s.key(targetPath)
+	if err != nil {
+		return serrors.Wrap(op, err)
 	}
 	_, err = s.client.CopyObject(ctx, &s3.CopyObjectInput{
 		Bucket:     aws.String(s.bucket),
@@ -182,9 +194,6 @@ func (s *S3Storage) Rename(ctx context.Context, oldPath, newPath string) error {
 		if isS3NotFound(err) {
 			err = fmt.Errorf("%w: %w", fs.ErrNotExist, err)
 		}
-		return serrors.Wrap(op, err)
-	}
-	if err := s.Delete(ctx, oldPath); err != nil {
 		return serrors.Wrap(op, err)
 	}
 	return nil

@@ -46,6 +46,13 @@ type StreamingWriteStorage interface {
 	SaveReader(ctx context.Context, fileName string, r io.Reader, size int64, contentType string) error
 }
 
+// CopyingStorage copies a stored object without passing its content through
+// this process, and leaves the source in place. An object store should
+// implement it: a download stream cannot always be used as an upload body.
+type CopyingStorage interface {
+	Copy(ctx context.Context, sourcePath, targetPath string) error
+}
+
 // DeletingStorage removes a stored object. Deleting a missing object is not an error.
 type DeletingStorage interface {
 	Delete(ctx context.Context, fileName string) error

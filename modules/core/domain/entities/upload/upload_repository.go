@@ -20,7 +20,9 @@ type SortByField = repo.SortByField[Field]
 type SortBy = repo.SortBy[Field]
 
 type FindParams struct {
-	ID       uint
+	ID uint
+	// Hash is compared with Upload.Hash(), which is the SHA-256 of the content
+	// and, for uploads of earlier releases, its MD5.
 	Hash     string
 	Slug     string
 	Limit    int

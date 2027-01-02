@@ -2,6 +2,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"crypto/md5"
 	"crypto/sha256"
@@ -262,7 +263,7 @@ func (s *UploadService) GetByContent(ctx context.Context, content io.ReadSeeker)
 	entity, err := s.findByContent(ctx, s.repo, contentHashes{
 		hash:   hex.EncodeToString(hasher.Sum(nil)),
 		legacy: hex.EncodeToString(legacyHasher.Sum(nil)),
-	})
+	}, nil)
 	if err != nil {
 		return nil, serrors.Wrap(op, err)
 	}
@@ -481,8 +482,16 @@ func (s *UploadService) adoptLocalFile(ctx context.Context, localPath string, da
 		if len(requiredPath) > 0 && !pathWithin(requiredPath[0], up.Path()) {
 			return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
 		}
-		if !targets.same {
+		if !targets.same && !targets.lost {
 			return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
+		}
+		if targets.lost {
+			if _, err := file.Seek(0, io.SeekStart); err != nil {
+				return nil, serrors.Wrap(op, err)
+			}
+			if err := persistence.SaveUploadReader(ctx, s.storage, up.Path(), file, totalSize, detected.String()); err != nil {
+				return nil, serrors.Wrap(op, err)
+			}
 		}
 		closeFile()
 		if !sameLocalFile(localPath, up.Path()) && !sourceInUse {
@@ -624,15 +633,20 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 		if len(requiredPath) > 0 && !pathWithin(requiredPath[0], up.Path()) {
 			return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
 		}
-		if !targets.same {
+		switch {
+		case targets.same:
+		case targets.lost:
+			if err := s.storage.Save(ctx, up.Path(), bytes); err != nil {
+				return nil, serrors.Wrap(op, err)
+			}
+		default:
 			if !replaceSlug {
 				return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, entity.Slug()))
 			}
 			if existing != nil {
-				if err := s.moveSlugToExisting(ctx, up, existing, entity.Slug()); err != nil {
+				if up, err = s.moveSlugToExisting(ctx, up, existing, entity.Slug()); err != nil {
 					return nil, err
 				}
-				up = existing
 			} else {
 				if entity, err = s.replacement(ctx, up, entity, data); err != nil {
 					return nil, serrors.Wrap(op, err)
@@ -646,7 +660,7 @@ func (s *UploadService) create(ctx context.Context, data *upload.CreateDTO, dedu
 				up = entity
 			}
 		}
-		if !keepExisting && data.UploadsPath != "" && !pathWithin(data.UploadsPath, up.Path()) {
+		if !keepExisting && data.UploadsPath != "" && !pathWithin(data.UploadsPath, up.Path()) && !s.publicRoot(data).hides(up) {
 			rooted := upload.NewWithID(up.ID(), up.TenantID(), up.Hash(), upload.LocatePath(data.StorageLocation, filepath.Join(data.UploadsPath, upload.StoredFileName(data.TenantID, up.Slug(), filepath.Ext(upload.LayoutPath(up.Path()))))), up.Name(), up.Slug(), up.Size().Bytes(), up.Mimetype(), up.Type(), up.CreatedAt(), up.UpdatedAt(), upload.WithUploadsPath(data.UploadsPath))
 			rooted.SetGeoPoint(up.GeoPoint())
 			if err := s.requireFreePath(ctx, rooted.Path(), up.ID()); err != nil {
@@ -759,12 +773,11 @@ func (s *UploadService) replacement(ctx context.Context, up, entity upload.Uploa
 }
 
 // relocate moves a stored file from source to target and returns how to undo
-// it. A file that another upload than the excepted ones is stored at too is
-// copied and stays where it is.
+// it. A file that another upload than the excepted ones is stored at too, or
+// may be, is copied and stays where it is.
 func (s *UploadService) relocate(ctx context.Context, source, target string, except ...uint) (func(context.Context) error, error) {
-	nothing := func(context.Context) error { return nil }
 	if source == target {
-		return nothing, nil
+		return func(context.Context) error { return nil }, nil
 	}
 	inUse, known, err := s.pathInUse(ctx, source, except...)
 	if err != nil {
@@ -774,22 +787,24 @@ func (s *UploadService) relocate(ctx context.Context, source, target string, exc
 		undo := func(ctx context.Context) error { return s.storage.Rename(ctx, target, source) }
 		return undo, s.storage.Rename(ctx, source, target)
 	}
-	body, info, err := persistence.OpenUploadReader(ctx, s.storage, source)
-	if err != nil {
-		return nil, err
+	undo := func(ctx context.Context) error {
+		if deleter, ok := s.storage.(upload.DeletingStorage); ok {
+			return deleter.Delete(ctx, target)
+		}
+		return nil
 	}
-	defer func() { _ = body.Close() }()
-	return nothing, persistence.SaveUploadReader(ctx, s.storage, target, body, info.Size, info.ContentType)
+	return undo, persistence.CopyUpload(ctx, s.storage, source, target)
 }
 
 // reuseTargets are the uploads create would reuse instead of storing a new
 // one: up, the upload holding the slug or (with hash deduplication) the
 // content, same, whether up has the same content, and existing, the upload of
 // the same content that takes the slug over from an up of other content (with
-// slug replacement).
+// slug replacement). lost is set when up has the slug and the MD5 of the
+// content, its file is gone and the slug is not replaced.
 type reuseTargets struct {
 	up, existing upload.Upload
-	same         bool
+	same, lost   bool
 }
 
 // contentHashes are the hashes the uploads of one content may be stored with.
@@ -813,21 +828,52 @@ func foundUpload(u upload.Upload, err error) (upload.Upload, error) {
 	return u, err
 }
 
-// findByContent finds the upload of the content, or nil.
-func (s *UploadService) findByContent(ctx context.Context, uploads uploadLookup, content contentHashes) (upload.Upload, error) {
-	u, err := foundUpload(uploads.GetByHash(ctx, content.hash))
-	if err != nil || u != nil {
-		return u, err
+// findByContent finds the upload of the content, or nil. With a public root it
+// prefers an upload the public routes serve. A private one is then found only
+// by its SHA-256, because a tenant cannot have a second upload with that hash.
+func (s *UploadService) findByContent(ctx context.Context, uploads uploadLookup, content contentHashes, public *publicRoot) (upload.Upload, error) {
+	current, err := foundUpload(uploads.GetByHash(ctx, content.hash))
+	if err != nil || (current != nil && public.serves(current)) {
+		return current, err
 	}
-	u, err = foundUpload(uploads.GetByHash(ctx, content.legacy))
-	if err != nil || u == nil {
+	legacy, err := foundUpload(uploads.GetByHash(ctx, content.legacy))
+	if err != nil {
 		return nil, err
 	}
-	same, err := s.hasContent(ctx, uploads, u, content)
-	if err != nil || !same {
+	if legacy == nil || (current != nil && !public.serves(legacy)) || public.hides(legacy) {
+		return current, nil
+	}
+	same, err := s.hasContent(ctx, uploads, legacy, content)
+	if err != nil {
 		return nil, err
 	}
-	return u, nil
+	if !same {
+		return current, nil
+	}
+	return legacy, nil
+}
+
+// publicRoot tells public uploads from private ones for a call that stores a
+// public file. A nil one makes no difference between them.
+type publicRoot struct {
+	service, call string // the uploads roots of the service and of the call
+}
+
+func (s *UploadService) publicRoot(data *upload.CreateDTO) *publicRoot {
+	service := cmp.Or(s.uploadsPath, data.UploadsPath, "static")
+	return &publicRoot{service: service, call: cmp.Or(data.UploadsPath, service)}
+}
+
+// serves reports whether u is a public upload.
+func (r *publicRoot) serves(u upload.Upload) bool {
+	return r == nil || PublicUploadPath(r.service, u.Path()) || PublicUploadPath(r.call, u.Path())
+}
+
+// hides reports whether u is in the private namespace of an uploads root. An
+// upload outside the roots is neither served nor hidden, and create stores it
+// in the root.
+func (r *publicRoot) hides(u upload.Upload) bool {
+	return r != nil && !r.serves(u) && (pathWithin(r.service, u.Path()) || pathWithin(r.call, u.Path()))
 }
 
 // unreachable reports an error that reading a stored file again does not solve:
@@ -862,6 +908,23 @@ func (s *UploadService) hasContent(ctx context.Context, uploads uploadLookup, u 
 	return hex.EncodeToString(hasher.Sum(nil)) == content.hash, nil
 }
 
+// lostFile reports whether u has the MD5 of the content and its file, which no
+// other upload has, is gone: the received bytes can be written there.
+func (s *UploadService) lostFile(ctx context.Context, u upload.Upload, content contentHashes) (bool, error) {
+	if u.Hash() != content.legacy {
+		return false, nil
+	}
+	stored, _, err := persistence.OpenUploadReader(ctx, s.storage, u.Path())
+	if err == nil {
+		return false, stored.Close()
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return false, nil //nolint:nilerr // hasContent has reported every error that may pass
+	}
+	inUse, known, err := s.pathInUse(ctx, u.Path(), u.ID())
+	return known && !inUse, err
+}
+
 // legacySlugNamespace is the private namespace to look for the default slug of
 // earlier releases in, or "" when the caller chose the slug or the upload is
 // public and found by its content.
@@ -891,6 +954,10 @@ func (s *UploadService) findByLegacySlug(ctx context.Context, uploads uploadLook
 // name is checked separately. legacySlugIn is legacySlugNamespace.
 func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLookup, profile upload.Profile, data *upload.CreateDTO, entity upload.Upload, legacyHash string, content []byte, legacySlugIn string, deduplicateByHash, replaceSlug bool) (reuseTargets, error) {
 	hashes := contentHashes{hash: entity.Hash(), legacy: legacyHash}
+	var public *publicRoot
+	if deduplicateByHash {
+		public = s.publicRoot(data)
+	}
 	served := func(u upload.Upload) error { return s.checkServedTarget(ctx, profile, data, u, content) }
 	var targets reuseTargets
 	var err error
@@ -901,8 +968,17 @@ func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLook
 		if targets.same, err = s.hasContent(ctx, uploads, targets.up, hashes); err != nil {
 			return reuseTargets{}, err
 		}
+		if targets.same && public.hides(targets.up) {
+			other, err := s.findByContent(ctx, uploads, hashes, public)
+			if err != nil {
+				return reuseTargets{}, err
+			}
+			if other != nil {
+				targets.up = other
+			}
+		}
 	} else if deduplicateByHash {
-		if targets.up, err = s.findByContent(ctx, uploads, hashes); err != nil {
+		if targets.up, err = s.findByContent(ctx, uploads, hashes, public); err != nil {
 			return reuseTargets{}, err
 		}
 		targets.same = targets.up != nil
@@ -918,9 +994,12 @@ func (s *UploadService) findReuseTargets(ctx context.Context, uploads uploadLook
 	case targets.same:
 		return targets, served(targets.up)
 	case !replaceSlug:
-		return targets, nil
+		if targets.lost, err = s.lostFile(ctx, targets.up, hashes); err != nil || !targets.lost {
+			return targets, err
+		}
+		return targets, served(targets.up)
 	}
-	if targets.existing, err = s.findByContent(ctx, uploads, hashes); err != nil || targets.existing == nil {
+	if targets.existing, err = s.findByContent(ctx, uploads, hashes, public); err != nil || targets.existing == nil {
 		return targets, err
 	}
 	return targets, served(targets.existing)
@@ -1026,7 +1105,14 @@ func withSlug(u upload.Upload, slug string) upload.Upload {
 	if bucket, key, err := upload.ParseS3Path(u.Path()); err == nil {
 		moved = upload.S3Path(bucket, path.Join(path.Dir(key), fileName))
 	}
-	return upload.NewWithID(u.ID(), u.TenantID(), u.Hash(), moved, u.Name(), slug, u.Size().Bytes(), u.Mimetype(), u.Type(), u.CreatedAt(), u.UpdatedAt())
+	return withSlugAt(u, slug, moved)
+}
+
+// withSlugAt is a copy of u under slug, stored at storedPath.
+func withSlugAt(u upload.Upload, slug, storedPath string) upload.Upload {
+	renamed := upload.NewWithID(u.ID(), u.TenantID(), u.Hash(), storedPath, u.Name(), slug, u.Size().Bytes(), u.Mimetype(), u.Type(), u.CreatedAt(), u.UpdatedAt(), upload.WithUploadsPath(filepath.Dir(u.Path())))
+	renamed.SetGeoPoint(u.GeoPoint())
+	return renamed
 }
 
 // checkCreate refuses a file Create would refuse for its policy, including an
@@ -1067,70 +1153,63 @@ func (s *UploadService) checkCreate(ctx context.Context, data *upload.CreateDTO,
 	return nil
 }
 
-// moveSlugToExisting gives slug to existing and parks holder under its own hash.
-// Objects move before the rows and every step is undone on failure, so a failed
-// step never leaves a row pointing at an object that has moved.
-func (s *UploadService) moveSlugToExisting(ctx context.Context, holder, existing upload.Upload, slug string) error {
+// moveSlugToExisting gives slug to existing, which it returns as it is then
+// stored, and parks holder under its own hash. Objects move before the rows and
+// every step is undone on failure, so a failed step never leaves a row pointing
+// at an object that has moved.
+func (s *UploadService) moveSlugToExisting(ctx context.Context, holder, existing upload.Upload, slug string) (upload.Upload, error) {
 	const op serrors.Op = "UploadService.moveSlugToExisting"
-	holderPath, existingPath := holder.Path(), existing.Path()
-	holderSlug, existingSlug := holder.Slug(), existing.Slug()
-	holder.SetSlug(holder.Hash())
-	existing.SetSlug(slug)
-	holderTarget, existingTarget := holder.Path(), existing.Path()
-	undoCtx := context.WithoutCancel(ctx)
-	restoreEntities := func() {
-		holder.SetSlug(holderSlug)
-		existing.SetSlug(existingSlug)
-	}
+	parked, renamed := withSlug(holder, holder.Hash()), withSlug(existing, slug)
 	// Objects move before the rows, so the unique slug constraint would fire too
 	// late: refuse any move that lands on an object another row still owns.
-	if holderTarget == existingPath || holderTarget == existingTarget {
-		restoreEntities()
-		return serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, slug))
+	if parked.Path() == existing.Path() || parked.Path() == renamed.Path() {
+		return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, slug))
 	}
 	occupant, err := s.repo.GetBySlug(ctx, holder.Hash())
 	if err != nil && !errors.Is(err, persistence.ErrUploadNotFound) {
-		restoreEntities()
-		return serrors.Wrap(op, err)
+		return nil, serrors.Wrap(op, err)
 	}
 	if occupant != nil && occupant.ID() != holder.ID() {
-		restoreEntities()
-		return serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, slug))
+		return nil, serrors.Wrap(op, fmt.Errorf("%w: %s", ErrUploadSlugConflict, slug))
 	}
 
-	for _, target := range []string{holderTarget, existingTarget} {
+	for _, target := range []string{parked.Path(), renamed.Path()} {
 		if err := s.requireFreePath(ctx, target, holder.ID(), existing.ID()); err != nil {
-			restoreEntities()
-			return serrors.Wrap(op, err)
+			return nil, serrors.Wrap(op, err)
 		}
 	}
 
-	undoHolder, err := s.relocate(ctx, holderPath, holderTarget, holder.ID(), existing.ID())
-	if errors.Is(err, fs.ErrNotExist) {
+	undoCtx := context.WithoutCancel(ctx)
+	undoHolder, err := s.relocate(ctx, holder.Path(), parked.Path(), holder.ID(), existing.ID())
+	nothing := func(context.Context) error { return nil }
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		// The file of holder is gone: there is nothing to move, only its row.
-		undoHolder, err = func(context.Context) error { return nil }, nil
+		undoHolder = nothing
+	case unreachable(err):
+		// The file of holder stays where it is, and its row keeps the path.
+		parked, undoHolder = withSlugAt(holder, holder.Hash(), holder.Path()), nothing
+	case err != nil:
+		return nil, serrors.Wrap(op, err)
+	case renamed.Path() == holder.Path():
+		// existing is written over the file of holder: put that one back, even
+		// if it was copied.
+		undoHolder = func(ctx context.Context) error { return s.storage.Rename(ctx, parked.Path(), holder.Path()) }
 	}
+	undoExisting, err := s.relocate(ctx, existing.Path(), renamed.Path(), holder.ID(), existing.ID())
 	if err != nil {
-		restoreEntities()
-		return serrors.Wrap(op, err)
+		return nil, serrors.Wrap(op, errors.Join(err, undoHolder(undoCtx)))
 	}
-	undoExisting, err := s.relocate(ctx, existingPath, existingTarget, holder.ID(), existing.ID())
-	if err != nil {
-		restoreEntities()
-		return serrors.Wrap(op, errors.Join(err, undoHolder(undoCtx)))
-	}
-	undoRenames := func() error {
+	undoMoves := func() error {
 		return errors.Join(undoExisting(undoCtx), undoHolder(undoCtx))
 	}
-	if err := s.repo.Update(ctx, holder); err != nil {
-		restoreEntities()
-		return serrors.Wrap(op, errors.Join(err, undoRenames()))
+	if err := s.repo.Update(ctx, parked); err != nil {
+		return nil, serrors.Wrap(op, errors.Join(err, undoMoves()))
 	}
-	if err := s.repo.Update(ctx, existing); err != nil {
-		restoreEntities()
-		return serrors.Wrap(op, errors.Join(err, s.repo.Update(undoCtx, holder), undoRenames()))
+	if err := s.repo.Update(ctx, renamed); err != nil {
+		return nil, serrors.Wrap(op, errors.Join(err, s.repo.Update(undoCtx, holder), undoMoves()))
 	}
-	return nil
+	return renamed, nil
 }
 
 // CreateMany checks every file, and every upload it would reuse (an existing
