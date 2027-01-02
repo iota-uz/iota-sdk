@@ -160,8 +160,7 @@ func TestRoleEditOfAnUnchangeableRoleOffersNothing(t *testing.T) {
 }
 
 // Rendered with no user in the context, the editor fragment gets the
-// read-only view: the strict check refuses what composables.CanUser would let
-// through.
+// read-only view.
 func TestRoleEditWithoutUserRendersNoForms(t *testing.T) {
 	t.Parallel()
 	role := &viewmodels.Role{ID: "7", Name: "Accountant", CanUpdate: true, CanDelete: true}

@@ -81,3 +81,24 @@ func TestOIDCClientLifetimeMigration(t *testing.T) {
 	assertLifetimes("after-down", 60, 43200)
 	require.Equal(t, []string{baselineID, lifetimeID}, appliedMigrationIDs(t, db.pool))
 }
+
+func TestOIDCAccessTokensMigration(t *testing.T) {
+	const baselineID = "changes-0001-baseline.sql"
+	const accessTokensID = "changes-1798887900-oidc-access-tokens.sql"
+	files := map[string]string{}
+	for _, id := range []string{baselineID, accessTokensID} {
+		body, err := os.ReadFile(filepath.Join(sdkMigrationsDir, id))
+		require.NoError(t, err)
+		files[id] = string(body)
+	}
+
+	ctx := context.Background()
+	db := newScratchDatabase(t, itf.LoadDBConfigFromEnv(), "oidc_access_tokens")
+	manager := newManager(db.pool, writeMigrations(t, files))
+	require.NoError(t, manager.Run(ctx))
+	require.True(t, relationExists(t, db.pool, "oidc.access_tokens"))
+	require.NoError(t, manager.Rollback(ctx, 1))
+	require.False(t, relationExists(t, db.pool, "oidc.access_tokens"))
+	require.NoError(t, manager.Run(ctx))
+	require.True(t, relationExists(t, db.pool, "oidc.access_tokens"))
+}

@@ -1,0 +1,1 @@
+{"bump":"major","summary":"Authorize and AuthorizeAnySession accept only sessions without an audience, from the Authorization header too. AuthService.Authorize returns ErrAudienceMismatch for the others. An application that used sessions with an audience behind these must name them with AuthorizeAudiences, AuthorizeAnySessionAudiences or AuthorizeWithAudience."}
