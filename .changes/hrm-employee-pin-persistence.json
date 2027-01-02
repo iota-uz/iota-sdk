@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"Read and update employee_meta.pin in the HRM employee repository so employee PINs are returned on queries and persisted on edit."}

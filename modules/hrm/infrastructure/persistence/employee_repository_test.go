@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/currency"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/country"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/tax"
 	corepersistence "github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
@@ -104,4 +105,79 @@ func TestEmployeeRepository_Update_ResignationDateChangesStatus(t *testing.T) {
 	got, err := repo.GetByID(f.Ctx, created.ID())
 	require.NoError(t, err)
 	assert.Equal(t, employee.StatusActive, got.Status())
+}
+
+func TestEmployeeRepository_PinRoundTrip(t *testing.T) {
+	t.Parallel()
+	f := setupTest(t)
+	require.NoError(t, corepersistence.NewCurrencyRepository().Create(f.Ctx, currency.USD))
+	repo := persistence.NewEmployeeRepository()
+
+	initialPin, err := tax.NewPin("12345678901234", country.Uzbekistan)
+	require.NoError(t, err)
+	updatedPin, err := tax.NewPin("98765432109876", country.Uzbekistan)
+	require.NoError(t, err)
+
+	email, err := internet.NewEmail("pin@example.com")
+	require.NoError(t, err)
+	created, err := repo.Create(f.Ctx, employee.New(
+		"Aziz", "Karimov", "", "+998901110002", email,
+		money.NewFromFloat(1000, string(currency.UsdCode)),
+		tax.NilTin, initialPin,
+		employee.NewLanguage("", ""),
+		time.Date(2024, 1, 10, 0, 0, 0, 0, time.UTC),
+	))
+	require.NoError(t, err)
+	assert.Equal(t, initialPin.Value(), created.Pin().Value())
+
+	byID, err := repo.GetByID(f.Ctx, created.ID())
+	require.NoError(t, err)
+	assert.Equal(t, initialPin.Value(), byID.Pin().Value())
+
+	all, err := repo.GetAll(f.Ctx)
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	assert.Equal(t, initialPin.Value(), all[0].Pin().Value())
+
+	paged, err := repo.GetPaginated(f.Ctx, &employee.FindParams{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, paged, 1)
+	assert.Equal(t, initialPin.Value(), paged[0].Pin().Value())
+
+	withPin := func(e employee.Employee, p tax.Pin) employee.Employee {
+		return employee.NewWithID(
+			e.ID(), e.TenantID(),
+			e.FirstName(), e.LastName(), e.MiddleName(), e.Phone(),
+			e.Email(), e.Salary(), e.Tin(), p,
+			e.Language(), e.HireDate(),
+		)
+	}
+
+	require.NoError(t, repo.Update(f.Ctx, withPin(byID, updatedPin)))
+	got, err := repo.GetByID(f.Ctx, created.ID())
+	require.NoError(t, err)
+	assert.Equal(t, updatedPin.Value(), got.Pin().Value())
+
+	all, err = repo.GetAll(f.Ctx)
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	assert.Equal(t, updatedPin.Value(), all[0].Pin().Value())
+
+	paged, err = repo.GetPaginated(f.Ctx, &employee.FindParams{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, paged, 1)
+	assert.Equal(t, updatedPin.Value(), paged[0].Pin().Value())
+
+	require.NoError(t, repo.Update(f.Ctx, withPin(got, tax.NilPin)))
+	cleared, err := repo.GetByID(f.Ctx, created.ID())
+	require.NoError(t, err)
+	assert.Empty(t, cleared.Pin().Value())
+
+	noPin := createEmployee(t, f.Ctx, repo, "NoPin", "nopin@example.com", nil)
+	assert.Empty(t, noPin.Pin().Value())
+
+	require.NoError(t, repo.Update(f.Ctx, withPin(noPin, initialPin)))
+	setLater, err := repo.GetByID(f.Ctx, noPin.ID())
+	require.NoError(t, err)
+	assert.Equal(t, initialPin.Value(), setLater.Pin().Value())
 }

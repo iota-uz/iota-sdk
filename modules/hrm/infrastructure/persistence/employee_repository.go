@@ -38,6 +38,7 @@ const (
 		       em.primary_language,
 		       em.secondary_language,
 		       em.tin,
+		       em.pin,
 		       em.notes,
 		       em.birth_date,
 		       em.hire_date,
@@ -72,9 +73,9 @@ const (
 
 	employeeUpdateMetaQuery = `
 		UPDATE employee_meta
-		   SET primary_language = $1, secondary_language = $2, tin = $3, notes = $4,
-		       birth_date = $5, hire_date = $6, resignation_date = $7
-		WHERE employee_id = $8`
+		   SET primary_language = $1, secondary_language = $2, tin = $3, pin = $4,
+		       notes = $5, birth_date = $6, hire_date = $7, resignation_date = $8
+		WHERE employee_id = $9`
 
 	employeeDeleteQuery     = `DELETE FROM employees WHERE id = $1 AND tenant_id = $2`
 	employeeMetaDeleteQuery = `DELETE FROM employee_meta WHERE employee_id = $1`
@@ -256,6 +257,7 @@ func (g *GormEmployeeRepository) Update(ctx context.Context, data employee.Emplo
 		dbMeta.PrimaryLanguage,
 		dbMeta.SecondaryLanguage,
 		dbMeta.Tin,
+		dbMeta.Pin,
 		dbMeta.Notes,
 		dbMeta.BirthDate,
 		dbMeta.HireDate,
@@ -308,6 +310,7 @@ func (g *GormEmployeeRepository) queryEmployees(ctx context.Context, query strin
 			&metaRow.PrimaryLanguage,
 			&metaRow.SecondaryLanguage,
 			&metaRow.Tin,
+			&metaRow.Pin,
 			&metaRow.Notes,
 			&metaRow.BirthDate,
 			&metaRow.HireDate,
