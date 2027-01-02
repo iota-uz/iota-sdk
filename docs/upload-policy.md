@@ -81,17 +81,29 @@ must contain a raster image. One raster type under another raster extension
 ## Content identity
 
 `Upload.Hash()` of a new upload is the lower-case hex SHA-256 of its content
-(`upload.ContentHash`), and so are its default slug and file name. A tenant has
-one upload per hash.
+(`upload.ContentHash`), and so is its default slug. A tenant has one upload per
+hash. The same value is the `hash` field of `POST /api/uploads` and of the
+GraphQL uploads, and what `upload.FindParams.Hash` is compared with: a client
+that stores or compares these hashes sees 64 characters for new uploads and 32
+for older ones.
 
 Uploads stored by releases that used MD5 keep their hash, slug and path, and
 stay readable; there is no migration. When their content is uploaded again,
 `Create`, `CreateKeeping`, `CreateMany` and `AdoptLocalFile` return the existing
-upload, as for a new one, and a private upload under the same slug resolves to
-it too. The MD5 only finds the candidate: the stored file is read and compared
-with SHA-256. If the bytes differ, or the file is gone, the candidate is not
-used: the content gets an upload of its own, or `ErrUploadSlugConflict` when a
-call that does not replace slugs names the candidate's slug.
+upload, as for a new one. `CreatePrivate` and `AdoptLocalFilePrivate` return the
+private upload under the same slug; without a slug they also look for the
+default slug of those releases, the MD5, in the same private namespace.
+
+The MD5 only finds the candidate: the stored file is read and compared with
+SHA-256. The record keeps its MD5, so its file is read again each time the same
+content is uploaded. If the bytes differ, the file is gone, or it is in an
+object store or a bucket the deployment is not configured for, the candidate is
+not used: the content gets an upload of its own, or `ErrUploadSlugConflict` when
+a call that does not replace slugs names the candidate's slug. Any other read
+error fails the call, which can be repeated.
+
+When an upload takes the slug of another one whose file is gone, the other one
+still gives the slug up.
 
 To look for a stored upload by content, call
 `UploadService.GetByContent(ctx, reader)`. It finds uploads of both kinds with
@@ -110,7 +122,14 @@ existing, err := uploads.GetByContent(ctx, bytes.NewReader(content))
 
 The same goes for code that compares `Upload.Hash()` with its own MD5, or
 expects a hash or a default slug of 32 characters: use `upload.ContentHash`, and
-allow 64.
+allow 64. `UploadService.GetByHash` is deprecated; for a hash read from an
+upload use `GetPaginated` with `FindParams.Hash`.
+
+Releases that use MD5 do not recognize a SHA-256 hash. While both run during a
+rolling deployment, and after a rollback, the older one answers
+`ErrUploadSlugConflict` for a private file under a fixed slug that the newer one
+stored, and a content uploaded publicly to both can get two uploads. Keep the
+overlap short.
 
 ## Stored files
 

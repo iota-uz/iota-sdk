@@ -179,6 +179,9 @@ func (s *S3Storage) Rename(ctx context.Context, oldPath, newPath string) error {
 		Key:        aws.String(targetKey),
 	})
 	if err != nil {
+		if isS3NotFound(err) {
+			err = fmt.Errorf("%w: %w", fs.ErrNotExist, err)
+		}
 		return serrors.Wrap(op, err)
 	}
 	if err := s.Delete(ctx, oldPath); err != nil {

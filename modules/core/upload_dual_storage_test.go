@@ -733,3 +733,27 @@ func TestUploadService_TenantsNeverShareAnS3Object(t *testing.T) {
 		require.Equal(t, want, got)
 	}
 }
+
+func TestUploadService_SlugMovesAwayFromAMissingS3Object(t *testing.T) {
+	f := newDualStorageFixture(t, true)
+	repo := &swapRepo{bySlug: map[string]upload.Upload{}, byHash: map[string]upload.Upload{}}
+	service := services.NewConfiguredUploadService(repo, f.storage, eventbus.NewEventPublisher(logrus.New()), f.cfg)
+	create := func(slug string, content []byte) (upload.Upload, error) {
+		ctx := composables.WithTenantID(t.Context(), testTenantID)
+		return service.Create(ctx, &upload.CreateDTO{File: bytes.NewReader(content), Name: "report.pdf", Slug: slug, Size: len(content)})
+	}
+	content := []byte("%PDF-1.7\nexisting content")
+	lost, err := create("report", []byte("%PDF-1.7\nslug holder"))
+	require.NoError(t, err)
+	existing, err := create("", content)
+	require.NoError(t, err)
+	require.NoError(t, f.storage.Delete(t.Context(), lost.Path()))
+
+	got, err := create("report", content)
+	require.NoError(t, err)
+	require.Equal(t, existing.ID(), got.ID())
+	require.Equal(t, "report", got.Slug())
+	stored, err := f.storage.Open(t.Context(), got.Path())
+	require.NoError(t, err)
+	require.Equal(t, content, stored)
+}

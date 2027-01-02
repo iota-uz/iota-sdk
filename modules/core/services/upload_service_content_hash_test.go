@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -86,7 +87,7 @@ func TestUploadService_NewUploadsAreKeyedBySHA256(t *testing.T) {
 	assert.Len(t, created.Hash(), 64)
 	assert.Equal(t, upload.ContentHash(content), created.Hash())
 	assert.Equal(t, created.Hash(), created.Slug())
-	assert.Equal(t, created.Hash()+".txt", filepath.Base(created.Path()))
+	assert.Equal(t, upload.StoredFileName(created.TenantID(), created.Hash(), ".txt"), filepath.Base(created.Path()))
 
 	again, err := e.svc.Create(e.ctx, uploadDTO("copy.txt", "", content))
 	require.NoError(t, err)
@@ -225,4 +226,132 @@ func TestUploadService_CreateManyFollowsAMovedLegacyUpload(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, want.Slug(), got.Slug(), "nothing moved before the refusal")
 	}
+}
+
+// A private upload of an earlier release that got no slug is found by the
+// default slug of that time.
+func TestUploadService_LegacyDefaultPrivateSlugResolvesToTheSameContent(t *testing.T) {
+	create := map[string]func(contentHashEnv, string, string, []byte) (upload.Upload, error){
+		"CreatePrivate": func(e contentHashEnv, private, slug string, content []byte) (upload.Upload, error) {
+			return e.svc.CreatePrivate(e.ctx, uploadDTO("letter.bin", slug, content), private)
+		},
+		"AdoptLocalFilePrivate": func(e contentHashEnv, private, slug string, content []byte) (upload.Upload, error) {
+			source := filepath.Join(e.root, "staged")
+			if err := os.WriteFile(source, content, 0o600); err != nil {
+				return nil, err
+			}
+			return e.svc.AdoptLocalFilePrivate(e.ctx, source, &upload.CreateDTO{Name: "letter.bin", Slug: slug}, private)
+		},
+	}
+	a, err := hex.DecodeString(sameMD5A)
+	require.NoError(t, err)
+	b, err := hex.DecodeString(sameMD5B)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		public  bool
+		slug    string
+		content []byte
+		same    bool
+	}{
+		{name: "same content", content: a, same: true},
+		{name: "same hash only", content: b},
+		{name: "slug of the caller", slug: "letter", content: a},
+		{name: "public upload", public: true, content: a},
+	}
+	for call, run := range create {
+		for _, tt := range tests {
+			t.Run(call+"/"+tt.name, func(t *testing.T) {
+				e := newContentHashEnv(t)
+				private := filepath.Join(e.root, uploadsconfig.PrivateDirectory)
+				require.NoError(t, os.MkdirAll(private, 0o700))
+				dir := private
+				if tt.public {
+					dir = e.root
+				}
+				legacy := e.legacy(t, dir, "letter.bin", "", a)
+
+				got, err := run(e, private, tt.slug, tt.content)
+				require.NoError(t, err)
+				assert.Equal(t, tt.same, got.ID() == legacy.ID())
+				assert.Equal(t, private, filepath.Dir(got.Path()))
+				e.requireStored(t, got, tt.content)
+				e.requireStored(t, legacy, a)
+			})
+		}
+	}
+}
+
+// readFails is a storage whose reads fail with err.
+type readFails struct {
+	upload.Storage
+	err error
+}
+
+func (s readFails) Open(context.Context, string) ([]byte, error) { return nil, s.err }
+
+// An upload in an object store the deployment is not configured for cannot be
+// compared, so the content is stored again. A read that may work later fails
+// the call instead of storing a second upload.
+func TestUploadService_LegacyUploadThatCannotBeRead(t *testing.T) {
+	content := []byte("archived elsewhere")
+	setup := func(t *testing.T, dir string) (contentHashEnv, *persistence.FSStorage) {
+		t.Helper()
+		e := newContentHashEnv(t)
+		storage, err := persistence.NewFSStorage(&uploadsconfig.Config{Path: e.root})
+		require.NoError(t, err)
+		_, err = e.repo.Create(e.ctx, upload.New(md5Hex(content), dir+"/"+md5Hex(content)+".txt", "a.txt", md5Hex(content), len(content), mimetype.Detect(content)))
+		require.NoError(t, err)
+		return e, storage
+	}
+	service := func(e contentHashEnv, storage upload.Storage) *services.UploadService {
+		return services.NewConfiguredUploadService(e.repo, storage, eventbus.NewEventPublisher(logrus.New()), &uploadsconfig.Config{Path: e.root})
+	}
+	for name, s3 := range map[string]upload.Storage{
+		"S3 is not configured": nil,
+		"another bucket":       persistence.NewS3StorageWithClient("current", nil, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, local := setup(t, "s3://former/uploads")
+			routed, err := persistence.NewRoutedStorage(local, s3, false)
+			require.NoError(t, err)
+
+			created, err := service(e, routed).Create(e.ctx, uploadDTO("a.txt", "", content))
+			require.NoError(t, err)
+			assert.Equal(t, upload.ContentHash(content), created.Hash())
+			e.requireStored(t, created, content)
+		})
+	}
+	t.Run("temporary error", func(t *testing.T) {
+		e, local := setup(t, "s3://former/uploads")
+		timeout := errors.New("connection timed out")
+
+		_, err := service(e, readFails{Storage: local, err: timeout}).Create(e.ctx, uploadDTO("a.txt", "", content))
+		require.ErrorIs(t, err, timeout)
+		_, err = e.repo.GetByHash(e.ctx, upload.ContentHash(content))
+		require.ErrorIs(t, err, persistence.ErrUploadNotFound)
+	})
+}
+
+// An upload whose file is gone does not keep its slug from another upload.
+func TestUploadService_SlugMovesAwayFromAnUploadWithoutItsFile(t *testing.T) {
+	e := newContentHashEnv(t)
+	lost, err := e.svc.Create(e.ctx, uploadDTO("old.txt", "brand", []byte("old brand")))
+	require.NoError(t, err)
+	content := []byte("new brand")
+	existing, err := e.svc.Create(e.ctx, uploadDTO("new.txt", "", content))
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(lost.Path()))
+
+	got, err := e.svc.Create(e.ctx, uploadDTO("new.txt", "brand", content))
+	require.NoError(t, err)
+	assert.Equal(t, existing.ID(), got.ID())
+	assert.Equal(t, "brand", got.Slug())
+	e.requireStored(t, got, content)
+
+	parked, err := e.repo.GetByID(e.ctx, lost.ID())
+	require.NoError(t, err)
+	assert.Equal(t, parked.Hash(), parked.Slug())
+	assert.NotEqual(t, got.Path(), parked.Path(), "the record without a file does not show the file of another upload")
 }
