@@ -1,12 +1,15 @@
 package oidc_test
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/iota-uz/iota-sdk/modules/oidc/infrastructure/oidc"
 )
@@ -87,6 +90,27 @@ func TestBootstrapKeys(t *testing.T) {
 		err = rsa.VerifyPKCS1v15(&privateKey.PublicKey, 0, hash, signature)
 		require.NoError(t, err)
 	})
+}
+
+// A lock left on a pooled connection would stop every later start.
+func TestBootstrapKeys_ConcurrentStartsLeaveNoLock(t *testing.T) {
+	t.Parallel()
+	env := setupTest(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	var starts errgroup.Group
+	for range 12 {
+		starts.Go(func() error { return oidc.BootstrapKeys(ctx, env.Pool, testCryptoKey) })
+	}
+	require.NoError(t, starts.Wait())
+
+	var keys, locks int
+	require.NoError(t, env.Pool.QueryRow(ctx, "SELECT COUNT(*) FROM oidc.signing_keys WHERE is_active").Scan(&keys))
+	require.Equal(t, 1, keys)
+	require.NoError(t, env.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+		WHERE d.datname = current_database() AND l.locktype = 'advisory' AND l.objid = 1 AND l.granted`).Scan(&locks))
+	require.Zero(t, locks)
 }
 
 func TestGetActiveSigningKey(t *testing.T) {

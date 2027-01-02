@@ -1,0 +1,1 @@
+{"bump": "patch", "summary": "OIDC: the lock around the creation of the first signing key belongs to a transaction. Before, instances that started together could each store a key, and the lock could stay on a pooled connection and make later starts wait until their timeout."}

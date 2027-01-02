@@ -14,6 +14,7 @@ import (
 	"io"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
@@ -42,43 +43,43 @@ const (
 )
 
 // BootstrapKeys generates RS256 keypair if oidc.signing_keys is empty.
-// Uses advisory lock to prevent race conditions when multiple processes start simultaneously.
+// An advisory lock keeps processes that start together from each storing a key; it
+// belongs to the transaction, so it cannot stay behind on a pooled connection.
 func BootstrapKeys(ctx context.Context, db *pgxpool.Pool, cryptoKey string) error {
 	const op serrors.Op = "oidc.BootstrapKeys"
 
-	// Acquire advisory lock to prevent race condition when multiple processes bootstrap concurrently
 	// Lock ID 1 is reserved for OIDC key bootstrap
 	const advisoryLockID = 1
-	_, err := db.Exec(ctx, "SELECT pg_advisory_lock($1)", advisoryLockID)
-	if err != nil {
-		return serrors.Wrap(op, fmt.Errorf("failed to acquire advisory lock: %w", err))
-	}
-	defer func() {
-		_, _ = db.Exec(ctx, "SELECT pg_advisory_unlock($1)", advisoryLockID)
-	}()
-
-	// Check if keys already exist (inside the lock)
-	var count int
-	err = db.QueryRow(ctx, checkActiveKeysQuery).Scan(&count)
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", advisoryLockID); err != nil {
+			return fmt.Errorf("failed to acquire advisory lock: %w", err)
+		}
+		var count int
+		if err := tx.QueryRow(ctx, checkActiveKeysQuery).Scan(&count); err != nil {
+			return err
+		}
+		if count > 0 {
+			return nil
+		}
+		return storeNewSigningKey(ctx, tx, cryptoKey)
+	})
 	if err != nil {
 		return serrors.Wrap(op, err)
 	}
+	return nil
+}
 
-	if count > 0 {
-		// Keys already exist, no need to bootstrap
-		return nil
-	}
-
+func storeNewSigningKey(ctx context.Context, tx pgx.Tx, cryptoKey string) error {
 	// Generate new RSA keypair
 	privateKey, err := rsa.GenerateKey(rand.Reader, rsaKeySize)
 	if err != nil {
-		return serrors.Wrap(op, fmt.Errorf("failed to generate RSA key: %w", err))
+		return fmt.Errorf("failed to generate RSA key: %w", err)
 	}
 
 	// Marshal private key to PKCS8 format
 	privateKeyBytes, err := x509.MarshalPKCS8PrivateKey(privateKey)
 	if err != nil {
-		return serrors.Wrap(op, fmt.Errorf("failed to marshal private key: %w", err))
+		return fmt.Errorf("failed to marshal private key: %w", err)
 	}
 
 	// PEM encode private key
@@ -90,13 +91,13 @@ func BootstrapKeys(ctx context.Context, db *pgxpool.Pool, cryptoKey string) erro
 	// Encrypt private key with AES-256
 	encryptedPrivateKey, err := encryptAES256(privateKeyPEM, cryptoKey)
 	if err != nil {
-		return serrors.Wrap(op, fmt.Errorf("failed to encrypt private key: %w", err))
+		return fmt.Errorf("failed to encrypt private key: %w", err)
 	}
 
 	// Marshal public key to PKIX format
 	publicKeyBytes, err := x509.MarshalPKIXPublicKey(&privateKey.PublicKey)
 	if err != nil {
-		return serrors.Wrap(op, fmt.Errorf("failed to marshal public key: %w", err))
+		return fmt.Errorf("failed to marshal public key: %w", err)
 	}
 
 	// PEM encode public key
@@ -109,7 +110,7 @@ func BootstrapKeys(ctx context.Context, db *pgxpool.Pool, cryptoKey string) erro
 	keyID := uuid.New().String()
 
 	// Store in database
-	_, err = db.Exec(
+	_, err = tx.Exec(
 		ctx,
 		insertSigningKeyQuery,
 		keyID,
@@ -119,7 +120,7 @@ func BootstrapKeys(ctx context.Context, db *pgxpool.Pool, cryptoKey string) erro
 		true,
 	)
 	if err != nil {
-		return serrors.Wrap(op, fmt.Errorf("failed to store signing key: %w", err))
+		return fmt.Errorf("failed to store signing key: %w", err)
 	}
 
 	return nil
