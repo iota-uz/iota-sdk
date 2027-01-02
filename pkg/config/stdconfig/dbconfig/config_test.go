@@ -217,6 +217,21 @@ func TestPoolConfig_TLS(t *testing.T) {
 		t.Error("verify-full must not fall back to another mode")
 	}
 
+	for _, password := range []string{"", "two words", `quote's \ back`, "tab\there"} {
+		cfg := load(t, "verify-full")
+		cfg.Password = password
+		poolCfg, err := cfg.PoolConfig()
+		if err != nil {
+			t.Fatalf("password %q: %v", password, err)
+		}
+		if poolCfg.ConnConfig.Password != password {
+			t.Errorf("password %q arrived as %q", password, poolCfg.ConnConfig.Password)
+		}
+		if poolCfg.ConnConfig.TLSConfig == nil || poolCfg.ConnConfig.TLSConfig.InsecureSkipVerify || len(poolCfg.ConnConfig.Fallbacks) != 0 {
+			t.Errorf("password %q must not change the TLS mode", password)
+		}
+	}
+
 	if _, err := load(t, "on").PoolConfig(); err == nil {
 		t.Error("an unknown sslmode must be refused")
 	}

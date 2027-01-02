@@ -52,12 +52,21 @@ func (c *Config) ConnectionString() string {
 	}
 	conn := fmt.Sprintf(
 		"host=%s port=%s user=%s dbname=%s password=%s sslmode=%s",
-		c.Host, c.Port, c.User, c.Name, c.Password, mode,
+		quote(c.Host), quote(c.Port), quote(c.User), quote(c.Name), quote(c.Password), quote(mode),
 	)
 	if c.SSLRootCert != "" {
-		conn += " sslrootcert='" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(c.SSLRootCert) + "'"
+		conn += " sslrootcert=" + quote(c.SSLRootCert)
 	}
 	return conn
+}
+
+// quote leaves plain values as they are. An unquoted empty value or one with a
+// space would swallow the settings that follow it.
+func quote(value string) string {
+	if value != "" && !strings.ContainsAny(value, " \t\r\n\v\f'\\") {
+		return value
+	}
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
 }
 
 // PoolConfig returns a fully configured *pgxpool.Config derived from the
