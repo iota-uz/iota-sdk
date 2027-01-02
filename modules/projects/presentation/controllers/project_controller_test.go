@@ -201,7 +201,9 @@ func TestProjectController_Create_Success(t *testing.T) {
 		Expect(t)
 
 	// Accept either successful redirect (302) or successful creation without redirect
-	statusCode := response.Raw().StatusCode
+	raw := response.Raw()
+	require.NoError(t, raw.Body.Close())
+	statusCode := raw.StatusCode
 	if statusCode != 302 && statusCode != 200 {
 		t.Fatalf("Expected status 200 or 302, got %d", statusCode)
 	}
