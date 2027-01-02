@@ -36,7 +36,7 @@ func (c *calculator) allocate(a *big.Int, r, s int64) *big.Int {
 		return big.NewInt(0)
 	}
 	result := new(big.Int).Mul(a, big.NewInt(r))
-	return result.Div(result, big.NewInt(s))
+	return result.Quo(result, big.NewInt(s))
 }
 
 func (c *calculator) absolute(a *big.Int) *big.Int {
