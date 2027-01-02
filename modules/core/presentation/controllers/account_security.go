@@ -23,7 +23,8 @@ func factorRequests() mux.MiddlewareFunc {
 	limited := middleware.RateLimitPeriod(15, time.Minute, func(r *http.Request) string {
 		sess, err := composables.UseSession(r.Context())
 		if err != nil {
-			return r.RemoteAddr
+			ip, _ := composables.UseIP(r.Context())
+			return ip
 		}
 		return fmt.Sprintf("%s:%d", sess.TenantID(), sess.UserID())
 	})

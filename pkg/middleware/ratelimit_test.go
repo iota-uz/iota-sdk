@@ -27,7 +27,7 @@ func TestDefaultKeyFunc(t *testing.T) {
 	req.RemoteAddr = "192.168.1.1:12345"
 
 	key := DefaultKeyFunc(cfg)(req)
-	assert.Equal(t, "192.168.1.1:12345", key)
+	assert.Equal(t, "192.168.1.1", key)
 }
 
 func TestDefaultKeyFuncWithRealIPHeader(t *testing.T) {
@@ -47,7 +47,7 @@ func TestEndpointKeyFunc(t *testing.T) {
 
 	keyFunc := EndpointKeyFunc(cfg, "/api/users")
 	key := keyFunc(req)
-	assert.Equal(t, "/api/users:192.168.1.1:12345", key)
+	assert.Equal(t, "/api/users:192.168.1.1", key)
 }
 
 func TestNewMemoryStore(t *testing.T) {

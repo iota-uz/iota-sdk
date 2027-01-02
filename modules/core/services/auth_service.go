@@ -13,6 +13,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	"github.com/iota-uz/iota-sdk/pkg/agentsession"
+	"github.com/iota-uz/iota-sdk/pkg/clientip"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/googleoauthconfig"
@@ -250,8 +251,8 @@ func (s *AuthService) validateIPBinding(ctx context.Context, sess session.Sessio
 		return nil
 	}
 
-	// Validate IP match
-	if currentIP != sess.IP() {
+	// Sessions stored by earlier versions can carry a port.
+	if clientip.Normalize(currentIP) != clientip.Normalize(sess.IP()) {
 		return ErrIPMismatch
 	}
 

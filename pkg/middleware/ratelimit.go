@@ -25,7 +25,8 @@ type RateLimitConfig struct {
 	BurstSize int
 	// Period defines the time window for rate limiting (optional, defaults to 1 second)
 	Period time.Duration
-	// KeyFunc defines how to generate keys for rate limiting (e.g., by IP, user, etc.)
+	// KeyFunc defines how to generate keys for rate limiting (e.g., by IP, user, etc.).
+	// Defaults to the client IP address.
 	KeyFunc func(r *http.Request) string
 	// Store defines the storage backend (memory or redis)
 	Store limiter.Store
@@ -33,10 +34,22 @@ type RateLimitConfig struct {
 	OnLimitReached func(w http.ResponseWriter, r *http.Request)
 }
 
-// DefaultKeyFunc returns a key function that extracts the real IP address for rate limiting.
+// DefaultKeyFunc returns a key function that resolves the client address for
+// rate limiting. The address has no port, and a header names it only when the
+// peer is one of cfg's trusted proxies.
 func DefaultKeyFunc(cfg *headers.Config) func(r *http.Request) string {
+	return clientIPResolver(cfg).Resolve
+}
+
+// requestIPKey keys by the client address RequestParams resolved, and by the
+// default trusted proxies outside of it.
+func requestIPKey() func(r *http.Request) string {
+	fallback := DefaultKeyFunc(&headers.Config{RealIP: "X-Real-IP"})
 	return func(r *http.Request) string {
-		return getRealIP(r, cfg)
+		if ip, ok := composables.UseIP(r.Context()); ok && ip != "" {
+			return ip
+		}
+		return fallback(r)
 	}
 }
 
@@ -98,7 +111,7 @@ func RateLimit(config RateLimitConfig) mux.MiddlewareFunc {
 		config.Period = time.Second
 	}
 	if config.KeyFunc == nil {
-		config.KeyFunc = func(r *http.Request) string { return r.RemoteAddr }
+		config.KeyFunc = requestIPKey()
 	}
 	if config.Store == nil {
 		config.Store = NewMemoryStore()
@@ -113,7 +126,7 @@ func RateLimit(config RateLimitConfig) mux.MiddlewareFunc {
 		Limit:  int64(config.RequestsPerPeriod),
 	}
 
-	instance := limiter.New(config.Store, rate, limiter.WithClientIPHeader("X-Real-IP"))
+	instance := limiter.New(config.Store, rate)
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
