@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
+	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/pkg/agentsession"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
@@ -20,6 +22,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
@@ -114,6 +117,9 @@ func NewAuthService(
 	return svc
 }
 
+// AuthenticateGoogle creates a full session for a Google account.
+// It applies no login access check, two-factor policy or attempt limit: a
+// sign-in endpoint must use AuthFlowService instead.
 func (s *AuthService) AuthenticateGoogle(ctx context.Context, code string) (user.User, session.Session, error) {
 	u, err := s.VerifyGoogle(ctx, code)
 	if err != nil {
@@ -126,7 +132,9 @@ func (s *AuthService) AuthenticateGoogle(ctx context.Context, code string) (user
 	return u, sess, nil
 }
 
-// AuthenticateGoogleWithAudience authenticates a user via Google OAuth and creates a session with a specific audience
+// AuthenticateGoogleWithAudience authenticates a user via Google OAuth and creates a session with a specific audience.
+// It applies no login access check, two-factor policy or attempt limit: a
+// sign-in endpoint must use AuthFlowService instead.
 func (s *AuthService) AuthenticateGoogleWithAudience(ctx context.Context, code string, audience session.SessionAudience) (user.User, session.Session, error) {
 	u, err := s.VerifyGoogle(ctx, code)
 	if err != nil {
@@ -139,6 +147,9 @@ func (s *AuthService) AuthenticateGoogleWithAudience(ctx context.Context, code s
 	return u, sess, nil
 }
 
+// CookieGoogleAuthenticate is AuthenticateGoogle with the session as a cookie.
+// It applies no login access check, two-factor policy or attempt limit: a
+// sign-in endpoint must use AuthFlowService instead.
 func (s *AuthService) CookieGoogleAuthenticate(ctx context.Context, code string) (*http.Cookie, error) {
 	_, sess, err := s.AuthenticateGoogle(ctx, code)
 	if err != nil {
@@ -272,7 +283,9 @@ func (s *AuthService) newSessionToken() (string, error) {
 	return encoded, nil
 }
 
-// CreateSession creates a new session for an already-authenticated user.
+// CreateSession creates a full session for an already-authenticated user.
+// It applies no login access check, two-factor policy or attempt limit: a
+// sign-in endpoint must use AuthFlowService instead.
 func (s *AuthService) CreateSession(ctx context.Context, u user.User) (session.Session, error) {
 	return s.authenticate(ctx, u, "")
 }
@@ -382,6 +395,9 @@ func (s *AuthService) createSession(
 	return sess.ToEntity(), nil
 }
 
+// AuthenticateWithUserID creates a full session for a user ID and password.
+// It applies no login access check, two-factor policy or attempt limit: a
+// sign-in endpoint must use AuthFlowService instead.
 func (s *AuthService) AuthenticateWithUserID(ctx context.Context, id uint, password string) (user.User, session.Session, error) {
 	u, err := s.usersService.GetByID(ctx, id)
 	if err != nil {
@@ -397,7 +413,9 @@ func (s *AuthService) AuthenticateWithUserID(ctx context.Context, id uint, passw
 	return u, sess, nil
 }
 
-// AuthenticateWithUserIDAndAudience authenticates a user by ID and password, creating a session with a specific audience
+// AuthenticateWithUserIDAndAudience authenticates a user by ID and password, creating a session with a specific audience.
+// It applies no login access check, two-factor policy or attempt limit: a
+// sign-in endpoint must use AuthFlowService instead.
 func (s *AuthService) AuthenticateWithUserIDAndAudience(ctx context.Context, id uint, password string, audience session.SessionAudience) (user.User, session.Session, error) {
 	u, err := s.usersService.GetByID(ctx, id)
 	if err != nil {
@@ -413,6 +431,9 @@ func (s *AuthService) AuthenticateWithUserIDAndAudience(ctx context.Context, id 
 	return u, sess, nil
 }
 
+// CookieAuthenticateWithUserID is AuthenticateWithUserID with the session as a cookie.
+// It applies no login access check, two-factor policy or attempt limit: a
+// sign-in endpoint must use AuthFlowService instead.
 func (s *AuthService) CookieAuthenticateWithUserID(ctx context.Context, id uint, password string) (*http.Cookie, error) {
 	_, sess, err := s.AuthenticateWithUserID(ctx, id, password)
 	if err != nil {
@@ -431,6 +452,9 @@ func (s *AuthService) CookieAuthenticateWithUserID(ctx context.Context, id uint,
 	return cookie, nil
 }
 
+// Authenticate creates a full session for an email and password.
+// It applies no login access check, two-factor policy or attempt limit: a
+// sign-in endpoint must use AuthFlowService instead.
 func (s *AuthService) Authenticate(ctx context.Context, email, password string) (user.User, session.Session, error) {
 	s.logger.Infof("Authentication attempt for email: %s", email)
 
@@ -451,7 +475,9 @@ func (s *AuthService) Authenticate(ctx context.Context, email, password string) 
 	return u, sess, nil
 }
 
-// AuthenticateWithAudience authenticates a user by email and password, creating a session with a specific audience
+// AuthenticateWithAudience authenticates a user by email and password, creating a session with a specific audience.
+// It applies no login access check, two-factor policy or attempt limit: a
+// sign-in endpoint must use AuthFlowService instead.
 func (s *AuthService) AuthenticateWithAudience(ctx context.Context, email, password string, audience session.SessionAudience) (user.User, session.Session, error) {
 	s.logger.Infof("Authentication attempt for email: %s, audience: %s", email, audience)
 
@@ -469,6 +495,9 @@ func (s *AuthService) AuthenticateWithAudience(ctx context.Context, email, passw
 	return u, sess, nil
 }
 
+// CookieAuthenticate is Authenticate with the session as a cookie.
+// It applies no login access check, two-factor policy or attempt limit: a
+// sign-in endpoint must use AuthFlowService instead.
 func (s *AuthService) CookieAuthenticate(ctx context.Context, email, password string) (*http.Cookie, error) {
 	_, sess, err := s.Authenticate(ctx, email, password)
 	if err != nil {
@@ -508,9 +537,14 @@ func (s *AuthService) VerifyGoogle(ctx context.Context, code string) (user.User,
 	return s.usersService.GetByEmail(ctx, p.EmailAddresses[0].Value)
 }
 
+// VerifyPassword checks an email and password without creating a session. An
+// unknown email takes as long to refuse as a wrong password.
 func (s *AuthService) VerifyPassword(ctx context.Context, email, password string) (user.User, error) {
 	u, err := s.usersService.GetByEmail(ctx, email)
 	if err != nil {
+		if errors.Is(err, persistence.ErrUserNotFound) {
+			compareDecoyPassword(password)
+		}
 		return nil, err
 	}
 	if err := s.checkPassword(ctx, u, password); err != nil {
@@ -523,6 +557,10 @@ func (s *AuthService) VerifyPassword(ctx context.Context, email, password string
 // and in attempts; an attempt is claimed before the comparison so parallel
 // guesses cannot exceed the limit.
 func (s *AuthService) checkPassword(ctx context.Context, u user.User, password string) error {
+	if u.Password() == "" {
+		compareDecoyPassword(password)
+		return composables.ErrInvalidPassword
+	}
 	if !u.HasTemporaryPassword() {
 		if !u.CheckPassword(password) {
 			return composables.ErrInvalidPassword
@@ -547,6 +585,18 @@ func (s *AuthService) checkPassword(ctx context.Context, u user.User, password s
 		return user.ErrTemporaryPasswordExpired
 	}
 	return nil
+}
+
+var decoyPasswordHash = sync.OnceValue(func() []byte {
+	hash, err := bcrypt.GenerateFromPassword([]byte("decoy"), bcrypt.DefaultCost)
+	if err != nil {
+		return nil
+	}
+	return hash
+})
+
+func compareDecoyPassword(password string) {
+	_ = bcrypt.CompareHashAndPassword(decoyPasswordHash(), []byte(password))
 }
 
 func (s *AuthService) generateStateOauthCookie() (*http.Cookie, error) {

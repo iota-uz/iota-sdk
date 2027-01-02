@@ -735,6 +735,8 @@
     "Errors": {
 			"TemporaryPasswordExpired": "A senha temporária não é mais válida. Peça uma nova ao administrador.",
 			"OnboardingRequired": "Conclua a configuração da conta: entre com a senha temporária fornecida pelo administrador.",
+			"TwoFactorRequired": "Confirme o acesso com o segundo fator.",
+			"OnboardingIncomplete": "Conclua a configuração da conta para entrar.",
       "PasswordInvalid": "E-mail ou senha inválidos",
       "OauthStateNotFound": "Estado oAuth não encontrado. Por favor, tente novamente.",
       "OauthStateInvalid": "Estado oAuth inválido. Por favor, tente novamente.",

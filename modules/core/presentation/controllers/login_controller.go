@@ -46,6 +46,10 @@ type MiddlewareChainCustomizer func(defaults []mux.MiddlewareFunc) []mux.Middlew
 type LoginControllerOptions struct {
 	// LoginAccessCheck runs after successful authentication and before session creation.
 	LoginAccessCheck func(ctx context.Context, u coreuser.User) error
+	// PasswordAttemptLimit limits POST /login and, in the core component, the
+	// GraphQL authenticate mutation; both count against one budget. Nil means 10
+	// attempts per minute per IP.
+	PasswordAttemptLimit mux.MiddlewareFunc
 	// CustomizeGetMiddlewares receives default middleware for /login GET and OAuth callback routes
 	// and returns the final chain.
 	CustomizeGetMiddlewares MiddlewareChainCustomizer
@@ -162,7 +166,7 @@ func (c *LoginController) Register(r *mux.Router) {
 	getRouter.HandleFunc("/oauth/google/callback", c.GoogleCallback).Methods(http.MethodGet)
 
 	postRouter := r.PathPrefix("/login").Subrouter()
-	postRouter.Use(c.PostMiddlewares()...)
+	postRouter.Use(c.passwordMiddlewares()...)
 	postRouter.HandleFunc("", c.Post).Methods(http.MethodPost)
 	postRouter.HandleFunc("/session", c.SelectSession).Methods(http.MethodPost)
 
@@ -185,11 +189,26 @@ func (c *LoginController) GetMiddlewares() []mux.MiddlewareFunc {
 	return defaults
 }
 
-// PostMiddlewares returns middleware used for login POST routes.
+// DefaultPasswordAttemptLimit allows 10 attempts per minute per IP. Every call
+// returns a limit with its own budget.
+func DefaultPasswordAttemptLimit(headersCfg *headers.Config) mux.MiddlewareFunc {
+	return middleware.IPRateLimitPeriod(10, time.Minute, headersCfg)
+}
+
+// PostMiddlewares returns middleware for the login POST routes of a method
+// provider, with an attempt budget of their own.
 func (c *LoginController) PostMiddlewares() []mux.MiddlewareFunc {
-	defaults := []mux.MiddlewareFunc{
-		middleware.IPRateLimitPeriod(10, time.Minute, c.headersCfg), // 10 login attempts per minute per IP
+	return c.postMiddlewares(DefaultPasswordAttemptLimit(c.headersCfg))
+}
+
+func (c *LoginController) passwordMiddlewares() []mux.MiddlewareFunc {
+	if limit := c.optionsOrDefault().PasswordAttemptLimit; limit != nil {
+		return c.postMiddlewares(limit)
 	}
+	return c.PostMiddlewares()
+}
+
+func (c *LoginController) postMiddlewares(defaults ...mux.MiddlewareFunc) []mux.MiddlewareFunc {
 	if c.optionsOrDefault().CustomizePostMiddlewares != nil {
 		return c.optionsOrDefault().CustomizePostMiddlewares(cloneMiddlewares(defaults))
 	}

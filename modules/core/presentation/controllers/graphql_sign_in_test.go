@@ -1,0 +1,418 @@
+package controllers_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/gorilla/mux"
+	"github.com/gorilla/websocket"
+	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/iota-uz/iota-sdk/modules/core"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/aggregates/user"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/internet"
+	"github.com/iota-uz/iota-sdk/modules/core/interfaces/graph"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
+	"github.com/iota-uz/iota-sdk/modules/core/services"
+	coretwofactor "github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
+	"github.com/iota-uz/iota-sdk/pkg/application"
+	"github.com/iota-uz/iota-sdk/pkg/bootstrap"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/composition"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig/cookies"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/uploadsconfig"
+	"github.com/iota-uz/iota-sdk/pkg/defaults"
+	"github.com/iota-uz/iota-sdk/pkg/itf"
+	"github.com/iota-uz/iota-sdk/pkg/middleware"
+	"github.com/iota-uz/iota-sdk/pkg/server"
+	"github.com/iota-uz/iota-sdk/pkg/twofactor"
+)
+
+const (
+	signInPassword = "fixture-example-password"
+	signedInRoute  = "/test/signed-in"
+)
+
+type signInApp struct{ application.Application }
+
+func (a signInApp) Controllers() []application.Controller {
+	var mounted []application.Controller
+	for _, controller := range a.Application.Controllers() {
+		switch controller.Descriptor().ID {
+		case "core.login", "core.graphql", "core.twofactor_verify", "core.onboarding", "test.signed-in":
+			mounted = append(mounted, controller)
+		}
+	}
+	return mounted
+}
+
+type signedInRoutes struct{}
+
+func (signedInRoutes) Descriptor() application.ControllerDescriptor {
+	return application.Descriptor("test.signed-in", 0)
+}
+
+func (signedInRoutes) Register(router *mux.Router) {
+	r := router.PathPrefix(signedInRoute).Subrouter()
+	r.Use(middleware.Authorize(), middleware.RequireAuthorization())
+	r.HandleFunc("", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+}
+
+type policyFunc func(twofactor.AuthAttempt) bool
+
+func (f policyFunc) Requires(_ context.Context, attempt twofactor.AuthAttempt) (bool, error) {
+	return f(attempt), nil
+}
+
+type signInEnv struct {
+	*itf.TestEnvironment
+	handler http.Handler
+	users   user.Repository
+}
+
+// newSignInEnv mounts the GraphQL controller the way an application built on
+// the SDK does, without passing it any sign-in rules.
+func newSignInEnv(t *testing.T, options *controllers.LoginControllerOptions, graphQLOptions ...controllers.GraphQLControllerOption) *signInEnv {
+	t.Helper()
+	env := itf.Setup(t, itf.WithComponents(core.NewComponent(&core.ModuleOptions{
+		PermissionSchema:       defaults.PermissionSchema(),
+		LoginControllerOptions: options,
+	})))
+	users, err := composition.Resolve[user.Repository](env.Container)
+	require.NoError(t, err)
+	env.Container.AppendControllers(signedInRoutes{}, controllers.NewGraphQLController(
+		env.App, itf.GetService[services.UserService](env), itf.GetService[services.UploadService](env),
+		itf.GetService[services.AuthService](env), itf.GetService[services.BrowserSessionService](env),
+		itf.GetService[httpconfig.Config](env), itf.GetService[cookies.Config](env),
+		itf.GetService[appconfig.Config](env), itf.GetService[uploadsconfig.Config](env), graphQLOptions...,
+	))
+	rt := &bootstrap.Runtime{App: signInApp{env.App}, Pool: env.Pool, Logger: logrus.New()}
+	require.NoError(t, rt.SetComposition(nil, env.Container))
+	srv, err := server.New(rt)
+	require.NoError(t, err)
+	handler := srv.Handler()
+	return &signInEnv{TestEnvironment: env, users: users, handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r.WithContext(itf.ScopeTx(r.Context(), env.Tx)))
+	})}
+}
+
+func (e *signInEnv) newUser(t *testing.T, opts ...user.Option) user.User {
+	t.Helper()
+	u, err := user.New("Sign", "In", internet.MustParseEmail(uuid.NewString()+"@example.com"), user.UILanguage("en"), opts...).SetPassword(signInPassword)
+	require.NoError(t, err)
+	return e.create(t, u)
+}
+
+func (e *signInEnv) newUserWithTemporaryPassword(t *testing.T) user.User {
+	t.Helper()
+	u, err := user.New("Sign", "In", internet.MustParseEmail(uuid.NewString()+"@example.com"), user.UILanguage("en")).
+		IssueTemporaryPassword(signInPassword, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	return e.create(t, u)
+}
+
+func (e *signInEnv) create(t *testing.T, u user.User) user.User {
+	t.Helper()
+	created, err := e.users.Create(e.Ctx, u)
+	require.NoError(t, err)
+	return created
+}
+
+func (e *signInEnv) sessionStatuses(t *testing.T, u user.User) []session.SessionStatus {
+	t.Helper()
+	sessions, err := itf.GetService[services.SessionService](e.TestEnvironment).GetByUserID(e.Ctx, u.ID())
+	require.NoError(t, err)
+	statuses := make([]session.SessionStatus, 0, len(sessions))
+	for _, sess := range sessions {
+		statuses = append(statuses, sess.Status())
+	}
+	return statuses
+}
+
+type signInResponse struct {
+	Data map[string]*struct {
+		Token string `json:"token"`
+	} `json:"data"`
+	Errors []struct {
+		Message    string         `json:"message"`
+		Extensions map[string]any `json:"extensions"`
+	} `json:"errors"`
+	cookies []*http.Cookie
+	raw     string
+}
+
+func (r signInResponse) code() any {
+	if len(r.Errors) == 0 {
+		return nil
+	}
+	return r.Errors[0].Extensions["code"]
+}
+
+func signInMutation(email, password string, aliases ...string) string {
+	if len(aliases) == 0 {
+		aliases = []string{"authenticate"}
+	}
+	var fields strings.Builder
+	for _, alias := range aliases {
+		fmt.Fprintf(&fields, "%s: authenticate(email: %q, password: %q) { token } ", alias, email, password)
+	}
+	return "mutation { " + fields.String() + "}"
+}
+
+func (e *signInEnv) query(t *testing.T, ip, query string) signInResponse {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"query": query})
+	require.NoError(t, err)
+	r := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(string(body)))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Real-IP", ip)
+	w := httptest.NewRecorder()
+	e.handler.ServeHTTP(w, r)
+	response := signInResponse{cookies: w.Result().Cookies(), raw: w.Body.String()}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response), response.raw)
+	return response
+}
+
+func (e *signInEnv) open(path string, edit func(*http.Request)) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, path, nil)
+	edit(r)
+	w := httptest.NewRecorder()
+	e.handler.ServeHTTP(w, r)
+	return w
+}
+
+func withCookies(jar []*http.Cookie) func(*http.Request) {
+	return func(r *http.Request) {
+		for _, cookie := range jar {
+			r.AddCookie(cookie)
+		}
+	}
+}
+
+// Falsely green if the signed-in route refused everyone or the mutation failed
+// for every account: the plain user opens the route with the same requests.
+func TestGraphQLAuthenticate_AppliesWebLoginRules(t *testing.T) {
+	refused := map[string]bool{}
+	e := newSignInEnv(t, &controllers.LoginControllerOptions{
+		LoginAccessCheck: func(_ context.Context, u user.User) error {
+			if refused[u.Email().Value()] {
+				return errors.New("This account has no access here.")
+			}
+			return nil
+		},
+	})
+	plain := e.newUser(t)
+
+	t.Run("a user without a second factor gets a working session", func(t *testing.T) {
+		response := e.query(t, "192.0.2.1", signInMutation(plain.Email().Value(), signInPassword))
+		require.Empty(t, response.Errors, response.raw)
+		require.NotNil(t, response.Data["authenticate"])
+		token := response.Data["authenticate"].Token
+		require.NotEmpty(t, token)
+		require.NotEmpty(t, response.cookies)
+		assert.Equal(t, http.StatusNoContent, e.open(signedInRoute, func(r *http.Request) { r.Header.Set("Authorization", token) }).Code)
+		assert.Equal(t, http.StatusNoContent, e.open(signedInRoute, withCookies(response.cookies)).Code)
+		assert.Equal(t, []session.SessionStatus{session.StatusActive}, e.sessionStatuses(t, plain))
+	})
+
+	requirePending := func(t *testing.T, u user.User, response signInResponse, code, redirectPrefix string, status session.SessionStatus) {
+		t.Helper()
+		require.Equal(t, code, response.code(), response.raw)
+		assert.NotEmpty(t, response.Errors[0].Message)
+		redirect, _ := response.Errors[0].Extensions["redirectUrl"].(string)
+		require.True(t, strings.HasPrefix(redirect, redirectPrefix), redirect)
+		assert.NotContains(t, response.raw, `"token"`)
+		require.Equal(t, []session.SessionStatus{status}, e.sessionStatuses(t, u))
+		require.NotEmpty(t, response.cookies)
+		assert.NotEqual(t, http.StatusNoContent, e.open(signedInRoute, withCookies(response.cookies)).Code)
+		// The browser continues where the error points to.
+		next := e.open(redirect, withCookies(response.cookies))
+		assert.NotContains(t, []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound}, next.Code, next.Body.String())
+		assert.NotContains(t, next.Header().Get("Location"), "/login?")
+	}
+
+	t.Run("a user with a second factor must confirm it", func(t *testing.T) {
+		u := e.newUser(t, user.WithTwoFactorMethod(twofactor.MethodTOTP), user.WithTwoFactorEnabledAt(time.Now()))
+		response := e.query(t, "192.0.2.2", signInMutation(u.Email().Value(), signInPassword))
+		requirePending(t, u, response, graph.SignInCodeTwoFactorRequired, "/login/2fa/verify?", session.StatusPending2FA)
+	})
+
+	t.Run("a policy set after composition requires a second factor", func(t *testing.T) {
+		flow := itf.GetService[services.AuthFlowService](e.TestEnvironment)
+		flow.SetTwoFactorPolicy(policyFunc(func(attempt twofactor.AuthAttempt) bool {
+			return attempt.Method == twofactor.AuthMethodPassword
+		}))
+		defer flow.SetTwoFactorPolicy(nil)
+		flow.SetEnrollmentMethods(coretwofactor.EnrollmentMethods{twofactor.MethodTOTP})
+		u := e.newUser(t)
+		response := e.query(t, "192.0.2.3", signInMutation(u.Email().Value(), signInPassword))
+		require.Equal(t, graph.SignInCodeTwoFactorRequired, response.code(), response.raw)
+		assert.Contains(t, response.Errors[0].Extensions["redirectUrl"], "/login/2fa/setup?")
+		assert.Equal(t, []session.SessionStatus{session.StatusPending2FA}, e.sessionStatuses(t, u))
+		assert.NotEqual(t, http.StatusNoContent, e.open(signedInRoute, withCookies(response.cookies)).Code)
+	})
+
+	t.Run("a temporary password opens onboarding only", func(t *testing.T) {
+		u := e.newUserWithTemporaryPassword(t)
+		response := e.query(t, "192.0.2.4", signInMutation(u.Email().Value(), signInPassword))
+		requirePending(t, u, response, graph.SignInCodeOnboardingRequired, services.OnboardingPath, session.StatusPendingOnboarding)
+	})
+
+	t.Run("the login access check refuses without a session", func(t *testing.T) {
+		u := e.newUser(t)
+		refused[u.Email().Value()] = true
+		response := e.query(t, "192.0.2.5", signInMutation(u.Email().Value(), signInPassword))
+		require.Equal(t, graph.SignInCodeRefused, response.code(), response.raw)
+		assert.Equal(t, "This account has no access here.", response.Errors[0].Message)
+		assert.Empty(t, response.cookies)
+		assert.Empty(t, e.sessionStatuses(t, u))
+	})
+
+	t.Run("a blocked user gets no session", func(t *testing.T) {
+		u := e.newUser(t)
+		require.NoError(t, e.users.Update(e.Ctx, u.Block("test", plain.ID(), plain.TenantID())))
+		response := e.query(t, "192.0.2.6", signInMutation(u.Email().Value(), signInPassword))
+		require.Equal(t, graph.SignInCodeRefused, response.code(), response.raw)
+		assert.Empty(t, e.sessionStatuses(t, u))
+	})
+
+	t.Run("an unknown email takes as long as a wrong password", func(t *testing.T) {
+		auth := itf.GetService[services.AuthService](e.TestEnvironment)
+		fastest := func(email string) time.Duration {
+			best := time.Hour
+			for range 3 {
+				started := time.Now()
+				_, err := auth.VerifyPassword(e.Ctx, email, "wrong")
+				require.Error(t, err)
+				best = min(best, time.Since(started))
+			}
+			return best
+		}
+		wrong := fastest(plain.Email().Value())
+		assert.Greater(t, fastest(uuid.NewString()+"@example.com"), wrong/4)
+	})
+
+	t.Run("an unknown email and a wrong password look the same", func(t *testing.T) {
+		exhausted := e.newUserWithTemporaryPassword(t)
+		for range user.MaxTemporaryPasswordAttempts {
+			_, err := itf.GetService[services.AuthService](e.TestEnvironment).VerifyPassword(e.Ctx, exhausted.Email().Value(), "wrong")
+			require.ErrorIs(t, err, composables.ErrInvalidPassword)
+		}
+		unknown := e.query(t, "192.0.2.7", signInMutation(uuid.NewString()+"@example.com", "wrong"))
+		require.Equal(t, graph.SignInCodeInvalidCredentials, unknown.code(), unknown.raw)
+		for _, email := range []string{plain.Email().Value(), exhausted.Email().Value()} {
+			wrong := e.query(t, "192.0.2.7", signInMutation(email, "wrong"))
+			assert.Equal(t, unknown.raw, wrong.raw)
+			assert.Empty(t, wrong.cookies)
+		}
+	})
+}
+
+// Falsely green if the limit refused every attempt: the tenth one still signs in.
+func TestGraphQLAuthenticate_AttemptLimit(t *testing.T) {
+	e := newSignInEnv(t, nil)
+	u := e.newUser(t)
+	email := u.Email().Value()
+
+	t.Run("every attempt of one operation counts", func(t *testing.T) {
+		for range 9 {
+			response := e.query(t, "192.0.2.10", signInMutation(email, "wrong"))
+			require.Equal(t, graph.SignInCodeInvalidCredentials, response.code(), response.raw)
+		}
+		require.Empty(t, e.query(t, "192.0.2.10", signInMutation(email, signInPassword)).Errors)
+		require.Equal(t, graph.SignInCodeRateLimited, e.query(t, "192.0.2.10", signInMutation(email, signInPassword)).code())
+
+		var aliases []string
+		for i := range 11 {
+			aliases = append(aliases, fmt.Sprintf("a%d", i))
+		}
+		batch := e.query(t, "192.0.2.11", signInMutation(email, "wrong", aliases...))
+		require.Len(t, batch.Errors, 11, batch.raw)
+		for _, attempt := range batch.Errors[:10] {
+			assert.Equal(t, graph.SignInCodeInvalidCredentials, attempt.Extensions["code"])
+		}
+		assert.Equal(t, graph.SignInCodeRateLimited, batch.Errors[10].Extensions["code"])
+	})
+
+	t.Run("the web login shares the budget", func(t *testing.T) {
+		login := func() int {
+			r := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("Email="+email+"&Password=wrong"))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.Header.Set("X-Real-IP", "192.0.2.12")
+			w := httptest.NewRecorder()
+			e.handler.ServeHTTP(w, r)
+			return w.Code
+		}
+		for range 10 {
+			require.Equal(t, http.StatusFound, login())
+		}
+		require.Equal(t, http.StatusTooManyRequests, login())
+		assert.Equal(t, graph.SignInCodeRateLimited, e.query(t, "192.0.2.12", signInMutation(email, signInPassword)).code())
+		assert.Empty(t, e.query(t, "192.0.2.13", signInMutation(email, signInPassword)).Errors)
+	})
+}
+
+// A WebSocket connection is one HTTP request with many operations.
+func TestGraphQLAuthenticate_WebSocketFollowsTheSameRules(t *testing.T) {
+	e := newSignInEnv(t, nil)
+	u := e.newUser(t, user.WithTwoFactorMethod(twofactor.MethodTOTP), user.WithTwoFactorEnabledAt(time.Now()))
+	srv := httptest.NewServer(e.handler)
+	defer srv.Close()
+	dialer := websocket.Dialer{Subprotocols: []string{"graphql-transport-ws"}, HandshakeTimeout: 5 * time.Second}
+	conn, res, err := dialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/query", http.Header{"X-Real-IP": {"192.0.2.20"}})
+	require.NoError(t, err)
+	defer func() { _ = res.Body.Close(); _ = conn.Close() }()
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(20*time.Second)))
+	require.NoError(t, conn.WriteJSON(map[string]any{"type": "connection_init"}))
+
+	attempt := func(id, password string) string {
+		require.NoError(t, conn.WriteJSON(map[string]any{
+			"id": id, "type": "subscribe",
+			"payload": map[string]any{"query": signInMutation(u.Email().Value(), password)},
+		}))
+		answer := ""
+		for {
+			var message struct {
+				ID      string
+				Type    string
+				Payload json.RawMessage
+			}
+			require.NoError(t, conn.ReadJSON(&message))
+			if message.ID == id {
+				answer += string(message.Payload)
+			}
+			if message.ID == id && (message.Type == "complete" || message.Type == "error") {
+				return answer
+			}
+		}
+	}
+	for i := range 9 {
+		require.Contains(t, attempt(fmt.Sprintf("wrong-%d", i), "wrong"), graph.SignInCodeInvalidCredentials)
+	}
+	pending := attempt("pending", signInPassword)
+	require.Contains(t, pending, graph.SignInCodeTwoFactorRequired)
+	assert.NotContains(t, pending, `"token"`)
+	assert.Equal(t, []session.SessionStatus{session.StatusPending2FA}, e.sessionStatuses(t, u))
+	assert.Contains(t, attempt("limited", signInPassword), graph.SignInCodeRateLimited)
+}
+
+func TestGraphQLAuthenticate_RefusesWithoutSignInRules(t *testing.T) {
+	e := newSignInEnv(t, nil, controllers.WithResolverOptions(graph.WithSignIn(graph.SignIn{})))
+	u := e.newUser(t)
+	response := e.query(t, "192.0.2.30", signInMutation(u.Email().Value(), signInPassword))
+	require.Equal(t, graph.SignInCodeUnavailable, response.code(), response.raw)
+	assert.Empty(t, e.sessionStatuses(t, u))
+}

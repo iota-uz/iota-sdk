@@ -45,6 +45,9 @@ type FinalizeAuthenticationOptions struct {
 type FinalizeAuthenticationResult struct {
 	Cookie      *http.Cookie
 	RedirectURL string
+	// Session is active only when the sign-in is complete; its token must not
+	// be handed out otherwise.
+	Session session.Session
 }
 
 type UserVisibleError struct {
@@ -192,6 +195,9 @@ func (s *AuthFlowService) FinalizeAuthentication(
 		}
 	}
 
+	if auth.User.IsBlocked() {
+		return nil, serrors.Wrap(op, ErrUserBlocked)
+	}
 	if auth.User.IsPendingOnboarding() {
 		return s.startOnboarding(ctx, auth, opts)
 	}
@@ -241,6 +247,7 @@ func (s *AuthFlowService) FinalizeAuthentication(
 		return &FinalizeAuthenticationResult{
 			Cookie:      cookie,
 			RedirectURL: redirectURL,
+			Session:     pendingSession,
 		}, nil
 	}
 
@@ -251,6 +258,7 @@ func (s *AuthFlowService) FinalizeAuthentication(
 	return &FinalizeAuthenticationResult{
 		Cookie:      cookie,
 		RedirectURL: validatedNextURL,
+		Session:     sess,
 	}, nil
 }
 
@@ -263,9 +271,6 @@ func (s *AuthFlowService) startOnboarding(
 ) (*FinalizeAuthenticationResult, error) {
 	const op serrors.Op = "core.AuthFlowService.startOnboarding"
 
-	if auth.User.IsBlocked() {
-		return nil, serrors.Wrap(op, ErrUserBlocked)
-	}
 	if !auth.temporaryPasswordVerified {
 		return nil, serrors.Wrap(op, ErrOnboardingRequired)
 	}
@@ -280,6 +285,7 @@ func (s *AuthFlowService) startOnboarding(
 	return &FinalizeAuthenticationResult{
 		Cookie:      cookie,
 		RedirectURL: OnboardingPath,
+		Session:     sess,
 	}, nil
 }
 

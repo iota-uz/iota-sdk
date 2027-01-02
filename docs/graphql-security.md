@@ -53,6 +53,48 @@ annotated fields are already enforced.
   `@authenticated` / `@can`) resolved to a non-nil value and can deny that
   object, e.g. a policy that belongs to another customer.
 
+## Signing in with the `authenticate` mutation
+
+The core mutation `authenticate(email, password)` follows the web login: the
+same `AuthFlowService` (two-factor enrollment and policy, onboarding), the
+`LoginAccessCheck` of `core.ModuleOptions.LoginControllerOptions` and the same
+attempt limit. `POST /login` and the mutation share one budget, 10 attempts per
+minute per IP unless `LoginControllerOptions.PasswordAttemptLimit` replaces it.
+Every attempt counts, also several in one operation or on one WebSocket
+connection.
+
+A complete sign-in returns `Session` and sets the session cookie. Anything else
+returns an error without a token:
+
+| `extensions.code` | Meaning |
+| --- | --- |
+| `TWO_FACTOR_REQUIRED` | the cookie holds a pending session; continue at `extensions.redirectUrl` |
+| `ONBOARDING_REQUIRED` | the temporary password is correct; the cookie opens only `extensions.redirectUrl` |
+| `SIGN_IN_REFUSED` | the access check refused (the message is the one it returned), or the account is blocked |
+| `INVALID_CREDENTIALS` | unknown email or wrong password; the two are not distinguished |
+| `TEMPORARY_PASSWORD_EXPIRED` | the temporary password is correct but no longer valid |
+| `RATE_LIMITED` | the attempt limit is used up |
+| `SIGN_IN_UNAVAILABLE` | the resolver has no sign-in rules |
+
+A WebSocket response cannot set a cookie, so a client that has to continue at
+`redirectUrl` must sign in over HTTP.
+
+Nothing has to be wired when the application uses the core component: the
+resolver takes the rules (`*graph.SignIn`) from the composition container. An
+application that
+
+- replaces the core login controller must still put its access check into
+  `ModuleOptions.LoginControllerOptions`, or pass its own rules with
+  `controllers.WithResolverOptions(graph.WithSignIn(...))`;
+- changes the limit in `CustomizePostMiddlewares` must set
+  `PasswordAttemptLimit` for the mutation to follow;
+- builds `graph.NewResolver` without the core component must pass
+  `graph.WithSignIn`, otherwise the mutation refuses every sign-in.
+
+`AuthService.Authenticate*`, `CookieAuthenticate*`, `AuthenticateGoogle*` and
+`CreateSession` create a full session and apply none of these rules. Use
+`AuthFlowService` in a custom sign-in endpoint.
+
 ## Operation limits
 
 | Option | Default | Effect |

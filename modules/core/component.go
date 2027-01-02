@@ -434,6 +434,7 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, newCoreAuthService)
 	composition.ProvideFunc(builder, c.coreEnrollmentMethods)
 	composition.ProvideFunc(builder, c.newCoreAuthFlowService)
+	composition.ProvideFunc(builder, c.newCoreSignIn)
 	composition.ProvideFunc(builder, services.NewCurrencyService)
 	composition.ProvideFunc(builder, services.NewRoleService)
 	composition.ProvideFunc(builder, services.NewPermissionService)
@@ -522,6 +523,10 @@ func (c *component) Build(builder *composition.Builder) error {
 		if err != nil {
 			return nil, serrors.Wrap(op, err)
 		}
+		signIn, err := composition.Resolve[*graph.SignIn](container)
+		if err != nil {
+			return nil, serrors.Wrap(op, err)
+		}
 		httpCfg, err := composition.Resolve[*httpconfig.Config](container)
 		if err != nil {
 			return nil, err
@@ -537,7 +542,7 @@ func (c *component) Build(builder *composition.Builder) error {
 		return []application.GraphSchema{
 			{
 				Value: graph.NewExecutableSchema(graph.Config{
-					Resolvers: graph.NewResolver(app, userSvc, uploadSvc, authSvc, browserSessions, httpCfg, cookiesCfg, appCfg),
+					Resolvers: graph.NewResolver(app, userSvc, uploadSvc, authSvc, browserSessions, httpCfg, cookiesCfg, appCfg, graph.WithSignIn(*signIn)),
 				}),
 				BasePath: "/",
 			},
@@ -615,6 +620,7 @@ func (c *component) Build(builder *composition.Builder) error {
 			userService *services.UserService,
 			authService *services.AuthService,
 			authFlowService *services.AuthFlowService,
+			signIn *graph.SignIn,
 			browserSessions *services.BrowserSessionService,
 			tenantService *services.TenantService,
 			groupService *services.GroupService,
@@ -641,7 +647,7 @@ func (c *component) Build(builder *composition.Builder) error {
 			// Auth and infrastructure controllers — always registered.
 			ctrls := []application.Controller{
 				controllers.NewHealthController(app),
-				controllers.NewLoginControllerWithBrowserSessions(authService, authFlowService, browserSessions, httpCfg, cookiesCfg, headersCfg, googleCfg, opts.LoginControllerOptions),
+				controllers.NewLoginControllerWithBrowserSessions(authService, authFlowService, browserSessions, httpCfg, cookiesCfg, headersCfg, googleCfg, loginControllerOptions(opts.LoginControllerOptions, signIn)),
 				controllers.NewTwoFactorSetupController(twoFactorService, sessionService, userService, httpCfg, sessionCfg, browserSessions),
 				controllers.NewTwoFactorVerifyController(twoFactorService, sessionService, userService, httpCfg, sessionCfg, browserSessions),
 				controllers.NewAccountControllerWithContactEligibility(app, userService, tenantService, uploadService, sessionService, cookiesCfg, opts.ContactEligibility),
@@ -764,6 +770,28 @@ func (c *component) newCoreAuthFlowService(
 	flow.SetEnrollmentMethods(methods)
 	flow.SetEnrollmentContactEligibility(c.options.ContactEligibility)
 	return flow
+}
+
+// newCoreSignIn gives the GraphQL sign-in the rules of the login controller.
+func (c *component) newCoreSignIn(flow *services.AuthFlowService, headersCfg *headers.Config) *graph.SignIn {
+	signIn := &graph.SignIn{Flow: flow}
+	if options := c.options.LoginControllerOptions; options != nil {
+		signIn.AccessCheck = options.LoginAccessCheck
+		signIn.AttemptLimit = options.PasswordAttemptLimit
+	}
+	if signIn.AttemptLimit == nil {
+		signIn.AttemptLimit = controllers.DefaultPasswordAttemptLimit(headersCfg)
+	}
+	return signIn
+}
+
+func loginControllerOptions(configured *controllers.LoginControllerOptions, signIn *graph.SignIn) *controllers.LoginControllerOptions {
+	options := controllers.LoginControllerOptions{}
+	if configured != nil {
+		options = *configured
+	}
+	options.PasswordAttemptLimit = signIn.AttemptLimit
+	return &options
 }
 
 func (c *component) coreEnrollmentMethods(
