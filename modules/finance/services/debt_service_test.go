@@ -312,7 +312,7 @@ func TestDebtService_Update_KeepsSettlementMadeMeanwhile(t *testing.T) {
 	require.Equal(t, debt.DebtStatusPartial, stored.Status())
 	require.Equal(t, &transferID, stored.SettlementTransactionID())
 
-	_, err = f.debts.Update(ctx, stored.UpdateOriginalAmount(money.New(900000, "UZS")))
+	_, err = f.debts.Update(ctx, stored.UpdateOriginalAmount(money.New(5000, "UZS")))
 	require.ErrorIs(t, err, services.ErrDebtCurrencyChange)
 }
 

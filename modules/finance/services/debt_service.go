@@ -110,11 +110,11 @@ func checkChange(existing, entity debt.Debt) error {
 		return nil
 	}
 	paid := existing.OriginalAmount().Amount() - existing.OutstandingAmount().Amount()
-	if entity.OriginalAmount().Amount() < paid {
-		return ErrDebtAmountBelowPaid
-	}
 	if paid != 0 && !entity.OriginalAmount().SameCurrency(existing.OriginalAmount()) {
 		return ErrDebtCurrencyChange
+	}
+	if entity.OriginalAmount().Amount() < paid {
+		return ErrDebtAmountBelowPaid
 	}
 	return nil
 }
