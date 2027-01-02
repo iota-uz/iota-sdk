@@ -21,6 +21,8 @@ CREATE TABLE employees (
     hourly_rate numeric(9, 2) NOT NULL,
     coefficient float NOT NULL,
     avatar_id int REFERENCES uploads (id) ON DELETE SET NULL,
+    level varchar(32),
+    employment_status varchar(32),
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     UNIQUE (tenant_id, email),

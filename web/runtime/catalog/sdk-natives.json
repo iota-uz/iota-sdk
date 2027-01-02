@@ -2734,7 +2734,7 @@
         {
           "id": "hrm.employee.created.v1",
           "kind": "event",
-          "contractHash": "5b6408fdc5360822fe01a05c549ad4d94d48845cdd5dd6ec211cacd42b07ce0c",
+          "contractHash": "0345c8de0542e891521e1ed9ef14da11492420a4bfa34b0c7fbb43811ab8c82e",
           "label": {
             "en": "Employee created",
             "ru": "Сотрудник создан",
@@ -2780,6 +2780,30 @@
                 "name": "hireDate",
                 "type": {
                   "kind": "date"
+                }
+              },
+              {
+                "name": "positions",
+                "type": {
+                  "kind": "array",
+                  "optional": true,
+                  "items": {
+                    "kind": "string"
+                  }
+                }
+              },
+              {
+                "name": "level",
+                "type": {
+                  "kind": "string",
+                  "optional": true
+                }
+              },
+              {
+                "name": "employmentStatus",
+                "type": {
+                  "kind": "string",
+                  "optional": true
                 }
               }
             ]

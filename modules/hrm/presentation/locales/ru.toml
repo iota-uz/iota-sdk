@@ -42,6 +42,15 @@ AllStatuses = "Все"
 active = "Действующий"
 former = "Бывший"
 
+[Employees.Level]
+junior = "Младший"
+middle = "Средний"
+senior = "Старший"
+
+[Employees.EmploymentStatus]
+part_time = "Неполная занятость"
+full_time = "Полная занятость"
+
 [Employees.Single]
 Edit = "Редактировать сотрудника"
 Delete = "Удалить сотрудника"
@@ -67,7 +76,7 @@ Placeholder = "name@example.com"
 Label = "Дата рождения"
 [Employees.Public.Position]
 Label = "Должность"
-Placeholder = "Выберите должность"
+Placeholder = "Введите или выберите должность"
 [Employees.Public.HireDate]
 Label = "Дата трудоустройства"
 [Employees.Public.ResignationDate]

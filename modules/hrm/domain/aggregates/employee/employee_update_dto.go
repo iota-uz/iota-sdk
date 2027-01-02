@@ -4,6 +4,7 @@ package employee
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,6 +35,20 @@ type UpdateDTO struct {
 	SecondaryLanguage string
 	AvatarID          uint
 	Notes             string
+	// A nil job field was not submitted and keeps the stored value; an empty
+	// one clears it.
+	Level            *Level
+	EmploymentStatus *EmploymentStatus
+	// Positions are the names of all positions the employee holds;
+	// EmployeeService finds or creates them.
+	Positions []string `form:"Position"`
+}
+
+func valueOr[T any](v *T, fallback T) T {
+	if v == nil {
+		return fallback
+	}
+	return *v
 }
 
 func (d *UpdateDTO) Ok(ctx context.Context) (map[string]string, bool) {
@@ -101,11 +116,15 @@ func (d *UpdateDTO) Ok(ctx context.Context) (map[string]string, bool) {
 		}
 	}
 
+	maps.Copy(validationErrors, validateJobInfo(valueOr(d.Level, ""), valueOr(d.EmploymentStatus, ""), d.Positions))
+
 	// Localize all validation errors
 	errorMessages := validate.Map(validationErrors, l)
 	return errorMessages, len(errorMessages) == 0
 }
 
+// ToEntity maps the submitted fields. EmployeeService completes the job fields
+// that were not submitted.
 func (d *UpdateDTO) ToEntity(id uint) (Employee, error) {
 	mail, err := internet.NewEmail(d.Email)
 	if err != nil {
@@ -119,7 +138,11 @@ func (d *UpdateDTO) ToEntity(id uint) (Employee, error) {
 	if err != nil {
 		return nil, err
 	}
-	var opts []Option
+	level, status := valueOr(d.Level, ""), valueOr(d.EmploymentStatus, "")
+	if err := jobInfoError(level, status, d.Positions); err != nil {
+		return nil, err
+	}
+	opts := []Option{WithLevel(level), WithEmploymentStatus(status)}
 	if d.AvatarID != 0 {
 		opts = append(opts, WithAvatarID(d.AvatarID))
 	}

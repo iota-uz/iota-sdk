@@ -64,6 +64,10 @@ type EmployeeCreatedPayload struct {
 	Email      string  `json:"email"`
 	Phone      *string `json:"phone,omitempty"`
 	HireDate   string  `json:"hireDate" wire:"date"`
+
+	Positions        *[]string `json:"positions,omitempty"`
+	Level            *string   `json:"level,omitempty"`
+	EmploymentStatus *string   `json:"employmentStatus,omitempty"`
 }
 
 // EmployeeUpdatedPayload is the payload of hrm.employee.updated.v1: the IDs of
@@ -125,6 +129,7 @@ var employeeEntityFields = []struct{ snapshot, field string }{
 	{"birth_date", "birthDate"}, {"salary", "salary"}, {"tin", "tin"}, {"pin", "pin"},
 	{"primary_language", "primaryLanguage"}, {"secondary_language", "secondaryLanguage"},
 	{"notes", "notes"}, {"avatar_id", "avatarId"},
+	{"position", "positions"}, {"level", "level"}, {"employment_status", "employmentStatus"},
 }
 
 // employeeEventValues are the values a changed list compares: the history
@@ -164,6 +169,15 @@ func publishEmployeeCreated(ctx context.Context, created employee.Employee) erro
 	}
 	if phone := created.Phone(); phone != "" {
 		p.Phone = &phone
+	}
+	if positions := positionNames(created); len(positions) > 0 {
+		p.Positions = &positions
+	}
+	if level := string(created.Level()); level != "" {
+		p.Level = &level
+	}
+	if status := string(created.EmploymentStatus()); status != "" {
+		p.EmploymentStatus = &status
 	}
 	return serrors.Wrap("EmployeeService.publishEmployeeCreated", events.PublishInTx(ctx, created.TenantID(), EmployeeCreatedEvent, employeeRef(created.ID()), p))
 }

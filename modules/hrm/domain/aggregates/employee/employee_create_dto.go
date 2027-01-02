@@ -4,6 +4,7 @@ package employee
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/go-playground/validator/v10"
@@ -48,6 +49,10 @@ type CreateDTO struct {
 	SecondaryLanguage string
 	AvatarID          uint
 	Notes             string
+	Level             Level
+	EmploymentStatus  EmploymentStatus
+	// Positions are position names; EmployeeService finds or creates them.
+	Positions []string `form:"Position"`
 }
 
 // SalaryAmount returns the submitted salary, or 0 when none was submitted.
@@ -114,6 +119,8 @@ func (d *CreateDTO) Ok(ctx context.Context) (map[string]string, bool) {
 		}
 	}
 
+	maps.Copy(validationErrors, validateJobInfo(d.Level, d.EmploymentStatus, d.Positions))
+
 	// Localize all validation errors
 	errorMessages := validate.Map(validationErrors, l)
 	return errorMessages, len(errorMessages) == 0
@@ -132,7 +139,10 @@ func (d *CreateDTO) ToEntity() (Employee, error) {
 	if err != nil {
 		return nil, err
 	}
-	var opts []Option
+	if err := jobInfoError(d.Level, d.EmploymentStatus, d.Positions); err != nil {
+		return nil, err
+	}
+	opts := []Option{WithLevel(d.Level), WithEmploymentStatus(d.EmploymentStatus)}
 	if d.AvatarID != 0 {
 		opts = append(opts, WithAvatarID(d.AvatarID))
 	}

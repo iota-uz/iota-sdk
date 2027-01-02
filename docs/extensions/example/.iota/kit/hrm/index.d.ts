@@ -22,6 +22,9 @@ export const Created: import("@iota-uz/sdk/runtime").Event<"hrm.employee.created
     email: import("@iota-uz/sdk/runtime").Schema<string, "req", "string">;
     phone: import("@iota-uz/sdk/runtime").Schema<string, "opt", "string">;
     hireDate: import("@iota-uz/sdk/runtime").Schema<import("@iota-uz/sdk/runtime").ISODate, "req", "date">;
+    positions: import("@iota-uz/sdk/runtime").Schema<string[], "opt", "array">;
+    level: import("@iota-uz/sdk/runtime").Schema<string, "opt", "string">;
+    employmentStatus: import("@iota-uz/sdk/runtime").Schema<string, "opt", "string">;
 }>>;
 export const Updated: import("@iota-uz/sdk/runtime").Event<"hrm.employee.updated.v1", import("@iota-uz/sdk/runtime").Entity<"hrm.employee", {
     firstName: import("@iota-uz/sdk/runtime").Field<string, "req", "string">;

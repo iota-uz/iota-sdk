@@ -34,6 +34,15 @@
     active = "Active"
     former = "Former"
 
+  [Employees.Level]
+    junior = "Junior"
+    middle = "Middle"
+    senior = "Senior"
+
+  [Employees.EmploymentStatus]
+    part_time = "Part time"
+    full_time = "Full time"
+
   [Employees.Tabs]
     Public = "Public"
     Private = "Sensitive"
@@ -67,7 +76,7 @@
       Label = "Birth date"
     [Employees.Public.Position]
       Label = "Position"
-      Placeholder = "Choose position"
+      Placeholder = "Enter or choose position"
     [Employees.Public.HireDate]
       Label = "Employment start date"
     [Employees.Public.ResignationDate]

@@ -34,6 +34,15 @@
     active = "Ishlayapti"
     former = "Sobiq"
 
+  [Employees.Level]
+    junior = "Kichik"
+    middle = "O'rta"
+    senior = "Katta"
+
+  [Employees.EmploymentStatus]
+    part_time = "To'liqsiz bandlik"
+    full_time = "To'liq bandlik"
+
   [Employees.Tabs]
     Public = "Umumiy"
     Private = "Maxfiy"
@@ -67,7 +76,7 @@
       Label = "Tug'ilgan sana"
     [Employees.Public.Position]
       Label = "Lavozimi"
-      Placeholder = "Lavozimni tanlang"
+      Placeholder = "Lavozimni kiriting yoki tanlang"
     [Employees.Public.HireDate]
       Label = "Ishga kirgan sana"
     [Employees.Public.ResignationDate]

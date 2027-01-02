@@ -117,6 +117,8 @@ func (c *EmployeeController) GetNew(w http.ResponseWriter, r *http.Request) {
 		Errors:   map[string]string{},
 		Employee: mappers.EmployeeToViewModel(entity),
 		PostPath: c.basePath,
+
+		PositionOptions: c.positionOptions(r.Context()),
 	}
 	templ.Handler(employees.New(props), templ.WithStreaming()).ServeHTTP(w, r)
 }
@@ -138,8 +140,20 @@ func (c *EmployeeController) GetEdit(w http.ResponseWriter, r *http.Request) {
 		Errors:    map[string]string{},
 		SaveURL:   fmt.Sprintf("%s/%d", c.basePath, id),
 		DeleteURL: fmt.Sprintf("%s/%d", c.basePath, id),
+
+		PositionOptions: c.positionOptions(r.Context()),
 	}
 	templ.Handler(employees.Edit(props), templ.WithStreaming()).ServeHTTP(w, r)
+}
+
+// positionOptions are the suggestions of the position input. The form works
+// without them, so a failure is only logged.
+func (c *EmployeeController) positionOptions(ctx context.Context) []string {
+	names, err := c.employeeService.PositionNames(ctx)
+	if err != nil {
+		composables.UseLogger(ctx).WithError(err).Error("failed to list position names")
+	}
+	return names
 }
 
 // salaryFieldValue is the salary text for re-rendering the form; an unsubmitted
@@ -173,8 +187,14 @@ func (c *EmployeeController) Create(w http.ResponseWriter, r *http.Request) {
 				Tin:             dto.Tin,
 				Pin:             dto.Pin,
 				Notes:           dto.Notes,
+
+				Positions:        employee.PositionNames(dto.Positions),
+				Level:            string(dto.Level),
+				EmploymentStatus: string(dto.EmploymentStatus),
 			},
 			PostPath: c.basePath,
+
+			PositionOptions: c.positionOptions(r.Context()),
 		}
 		templ.Handler(employees.CreateForm(props), templ.WithStreaming()).ServeHTTP(w, r)
 		return
@@ -227,8 +247,14 @@ func (c *EmployeeController) Create(w http.ResponseWriter, r *http.Request) {
 				Tin:             dto.Tin,
 				Pin:             dto.Pin,
 				Notes:           dto.Notes,
+
+				Positions:        employee.PositionNames(dto.Positions),
+				Level:            string(dto.Level),
+				EmploymentStatus: string(dto.EmploymentStatus),
 			},
 			PostPath: c.basePath,
+
+			PositionOptions: c.positionOptions(r.Context()),
 		}
 		templ.Handler(employees.CreateForm(props), templ.WithStreaming()).ServeHTTP(w, r)
 		return
@@ -293,6 +319,8 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 				Errors:    errorsMap,
 				SaveURL:   fmt.Sprintf("%s/%d", c.basePath, id),
 				DeleteURL: fmt.Sprintf("%s/%d", c.basePath, id),
+
+				PositionOptions: c.positionOptions(r.Context()),
 			}
 			templ.Handler(employees.EditForm(props), templ.WithStreaming()).ServeHTTP(w, r)
 			return
@@ -308,6 +336,8 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 			Errors:    errorsMap,
 			SaveURL:   fmt.Sprintf("%s/%d", c.basePath, id),
 			DeleteURL: fmt.Sprintf("%s/%d", c.basePath, id),
+
+			PositionOptions: c.positionOptions(r.Context()),
 		}
 		templ.Handler(employees.EditForm(props), templ.WithStreaming()).ServeHTTP(w, r)
 		return

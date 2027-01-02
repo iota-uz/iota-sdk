@@ -24,7 +24,9 @@ Central entity for HR tracking:
 - **Personal info** - Name, contact details
 - **Salary data** - Compensation information
 - **Passport** - Identification documents
-- **Position** - Job role assignment
+- **Position** - Job role assignment, see below
+- **Level** - `junior`, `middle` or `senior`, optional
+- **Employment status** - `part_time` or `full_time`, optional
 - **Dates** - Hire date, resignation date
 - **PIN** - Tax identification number
 
@@ -35,6 +37,25 @@ Job role definitions:
 - **Department** - Organizational unit
 - **Salary range** - Compensation band
 - **Reports to** - Management hierarchy
+
+### Job fields of an employee
+
+The employee form takes the position as a name and suggests the positions of the
+tenant. A name the tenant does not have yet creates the position in the same
+transaction. An employee with several positions has one input for each of them,
+so saving the form unchanged keeps them all.
+
+A form or an API caller sets the fields through `employee.CreateDTO` and
+`employee.UpdateDTO`:
+
+| Form field | Not sent | Blank | Refused with a field error |
+|------------|----------|-------|----------------------------|
+| `Position` (repeatable) | Positions are kept | Positions are removed | Longer than 255 characters |
+| `Level` | Kept | Cleared | Not one of the codes |
+| `EmploymentStatus` | Kept | Cleared | Not one of the codes |
+
+The submitted positions replace the stored ones. `employee.Repository` refuses a
+position of another tenant with `employee.ErrInvalidPosition`.
 
 ## Architecture
 

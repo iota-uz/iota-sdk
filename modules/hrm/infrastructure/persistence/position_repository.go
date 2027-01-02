@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/iota-uz/iota-sdk/modules/hrm/domain/entities/position"
 	"github.com/iota-uz/iota-sdk/modules/hrm/infrastructure/persistence/models"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
@@ -129,6 +131,50 @@ func (g *GormPositionRepository) Create(ctx context.Context, data *position.Posi
 		return err
 	}
 	return nil
+}
+
+// FindOrCreate implements position.Repository.
+func (g *GormPositionRepository) FindOrCreate(ctx context.Context, name string) (*position.Position, bool, error) {
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to get tenant from context: %w", err)
+	}
+	tx, err := composables.UseTx(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	find := func() (int64, error) {
+		var id int64
+		err := tx.QueryRow(ctx, `
+			SELECT id FROM positions
+			WHERE tenant_id = $1 AND btrim(name) = btrim($2::text)
+			ORDER BY name = $2::text DESC, id
+			LIMIT 1`, tenantID, name).Scan(&id)
+		return id, err
+	}
+	id, err := find()
+	if err == nil {
+		found, err := g.GetByID(ctx, id)
+		return found, false, err
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, err
+	}
+	created := true
+	err = tx.QueryRow(ctx, `
+		INSERT INTO positions (tenant_id, name) VALUES ($1, btrim($2::text))
+		ON CONFLICT (tenant_id, name) DO NOTHING
+		RETURNING id`, tenantID, name).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// A concurrent transaction created it and has committed.
+		created = false
+		id, err = find()
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	found, err := g.GetByID(ctx, id)
+	return found, created, err
 }
 
 func (g *GormPositionRepository) Update(ctx context.Context, data *position.Position) error {

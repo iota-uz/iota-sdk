@@ -1,6 +1,8 @@
 package services
 
 import (
+	"strings"
+
 	"github.com/iota-uz/iota-sdk/modules/hrm/domain/aggregates/employee"
 	"github.com/iota-uz/iota-sdk/modules/hrm/domain/entities/position"
 	"github.com/iota-uz/iota-sdk/modules/hrm/permissions"
@@ -30,6 +32,9 @@ func HistoryDefinitions() []history.Definition {
 		{Name: "phone", LabelKey: "Employees.Public.Phone.Label", Type: history.ValueString},
 		{Name: "hire_date", LabelKey: "Employees.Public.HireDate.Label", Type: history.ValueDate},
 		{Name: "resignation_date", LabelKey: "Employees.Public.ResignationDate.Label", Type: history.ValueDate},
+		{Name: "position", LabelKey: "Employees.Public.Position.Label", Type: history.ValueString},
+		{Name: "level", LabelKey: "Employees.Public.Level.Label", Type: history.ValueString, ValueKeyPrefix: "Employees.Level"},
+		{Name: "employment_status", LabelKey: "Employees.Public.EmploymentStatus.Label", Type: history.ValueString, ValueKeyPrefix: "Employees.EmploymentStatus"},
 		{Name: "birth_date", LabelKey: "Employees.Public.BirthDate.Label", Type: history.ValueDate, ReadPermission: &employeeRead},
 		{Name: "salary", LabelKey: "Employees.Private.Salary.Label", Type: history.ValueMoney, ReadPermission: &employeeRead},
 		{Name: "tin", LabelKey: "Employees.Private.TIN.Label", Type: history.ValueString, ReadPermission: &employeeRead},
@@ -55,6 +60,19 @@ func employeeSnapshot(e employee.Employee) history.Snapshot {
 		"resignation_date": nil,
 		"tin":              nil,
 		"pin":              nil,
+
+		"position":          nil,
+		"level":             nil,
+		"employment_status": nil,
+	}
+	if names := positionNames(e); len(names) > 0 {
+		s["position"] = strings.Join(names, ", ")
+	}
+	if e.Level() != "" {
+		s["level"] = string(e.Level())
+	}
+	if e.EmploymentStatus() != "" {
+		s["employment_status"] = string(e.EmploymentStatus())
 	}
 	if e.Email() != nil {
 		s["email"] = e.Email().Value()
@@ -69,6 +87,14 @@ func employeeSnapshot(e employee.Employee) history.Snapshot {
 		s["pin"] = e.Pin().Value()
 	}
 	return s
+}
+
+func positionNames(e employee.Employee) []string {
+	names := make([]string, 0, len(e.Positions()))
+	for _, p := range e.Positions() {
+		names = append(names, p.Name)
+	}
+	return names
 }
 
 func positionSnapshot(p *position.Position) history.Snapshot {

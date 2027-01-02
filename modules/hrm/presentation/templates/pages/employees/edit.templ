@@ -2,7 +2,6 @@ package employees
 
 import (
 	icons "github.com/iota-uz/icons/phosphor"
-	"github.com/iota-uz/iota-sdk/components/base"
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/base/card"
 	"github.com/iota-uz/iota-sdk/components/base/dialog"
@@ -18,6 +17,8 @@ type EditPageProps struct {
 	Errors    map[string]string
 	SaveURL   string
 	DeleteURL string
+
+	PositionOptions []string
 }
 
 templ EditForm(props *EditPageProps) {
@@ -26,6 +27,8 @@ templ EditForm(props *EditPageProps) {
 			Employee: props.Employee,
 			Errors:   props.Errors,
 			Form:     "save-form",
+
+			PositionOptions: props.PositionOptions,
 		}
 	}}
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
@@ -118,37 +121,9 @@ templ EditForm(props *EditPageProps) {
 					}) {
 						@JoinDateInput(sharedProps)
 						@ResignationDateInput(sharedProps)
-						@base.Select(&base.SelectProps{
-							Label:       pageCtx.T("Employees.Public.Position.Label"),
-							Placeholder: pageCtx.T("Employees.Public.Position.Placeholder"),
-							Attrs: templ.Attributes{
-								"form": "save-form",
-							},
-						}) {
-							<option>PM</option>
-							<option>Developer</option>
-						}
-						@base.Select(&base.SelectProps{
-							Label:       pageCtx.T("Employees.Public.Level.Label"),
-							Placeholder: pageCtx.T("Employees.Public.Level.Placeholder"),
-							Attrs: templ.Attributes{
-								"form": "save-form",
-							},
-						}) {
-							<option>Junior</option>
-							<option>Middle</option>
-							<option>Senior</option>
-						}
-						@base.Select(&base.SelectProps{
-							Label:       pageCtx.T("Employees.Public.EmploymentStatus.Label"),
-							Placeholder: pageCtx.T("Employees.Public.EmploymentStatus.Placeholder"),
-							Attrs: templ.Attributes{
-								"form": "save-form",
-							},
-						}) {
-							<option>Part time</option>
-							<option>Full time</option>
-						}
+						@PositionInputs(sharedProps)
+						@LevelSelect(sharedProps)
+						@EmploymentStatusSelect(sharedProps)
 					}
 				</div>
 				<div x-show="selectedTab === 'private'">

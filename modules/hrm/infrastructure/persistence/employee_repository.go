@@ -4,10 +4,13 @@ package persistence
 import (
 	"context"
 	"fmt"
+	"slices"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/iota-uz/iota-sdk/modules/hrm/domain/aggregates/employee"
+	"github.com/iota-uz/iota-sdk/modules/hrm/domain/entities/position"
 	"github.com/iota-uz/iota-sdk/modules/hrm/infrastructure/persistence/models"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
@@ -33,6 +36,8 @@ const (
 		       e.hourly_rate,
 		       e.coefficient,
 		       e.avatar_id,
+		       e.level,
+		       e.employment_status,
 		       e.created_at,
 		       e.updated_at,
 		       em.primary_language,
@@ -48,8 +53,9 @@ const (
 	employeeInsertQuery = `
 		INSERT INTO employees (
 			tenant_id, first_name, last_name, middle_name, email, phone, salary, salary_currency_id,
-			hourly_rate, coefficient, avatar_id, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`
+			hourly_rate, coefficient, avatar_id, created_at, updated_at,
+			level, employment_status
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`
 	employeeMetaInsertQuery = `
 		INSERT INTO employee_meta (
 			employee_id,
@@ -67,14 +73,34 @@ const (
 		UPDATE employees
 		   SET first_name = $1, last_name = $2, middle_name = $3, email = $4, phone = $5,
 		       salary = $6, salary_currency_id = $7, hourly_rate = $8, coefficient = $9,
-		       avatar_id = $10, updated_at = $11
-		WHERE id = $12 AND tenant_id = $13`
+		       avatar_id = $10, updated_at = $11, level = $12, employment_status = $13
+		WHERE id = $14 AND tenant_id = $15`
 
 	employeeUpdateMetaQuery = `
 		UPDATE employee_meta
 		   SET primary_language = $1, secondary_language = $2, tin = $3, notes = $4,
 		       birth_date = $5, hire_date = $6, resignation_date = $7
 		WHERE employee_id = $8`
+
+	employeePositionsQuery = `
+		SELECT ep.employee_id, p.id, p.tenant_id, p.name, p.description, p.created_at, p.updated_at
+		  FROM employee_positions ep
+		       JOIN employees e ON e.id = ep.employee_id
+		       JOIN positions p ON p.id = ep.position_id AND p.tenant_id = e.tenant_id
+		 WHERE ep.employee_id = ANY($1)
+		 ORDER BY ep.employee_id, p.id`
+	employeePositionsKnownQuery  = `SELECT COUNT(*) FROM positions WHERE tenant_id = $1 AND id = ANY($2)`
+	employeePositionsDeleteQuery = `
+		DELETE FROM employee_positions ep
+		 USING employees e
+		 WHERE e.id = ep.employee_id AND e.id = $1 AND e.tenant_id = $2 AND ep.position_id <> ALL($3)`
+	employeePositionsInsertQuery = `
+		INSERT INTO employee_positions (employee_id, position_id)
+		SELECT e.id, p.id
+		  FROM employees e
+		       JOIN positions p ON p.tenant_id = e.tenant_id
+		 WHERE e.id = $1 AND e.tenant_id = $2 AND p.id = ANY($3)
+		ON CONFLICT DO NOTHING`
 
 	employeeDeleteQuery     = `DELETE FROM employees WHERE id = $1 AND tenant_id = $2`
 	employeeMetaDeleteQuery = `DELETE FROM employee_meta WHERE employee_id = $1`
@@ -203,6 +229,8 @@ func (g *GormEmployeeRepository) Create(ctx context.Context, data employee.Emplo
 		dbEmployee.AvatarID,
 		dbEmployee.CreatedAt,
 		dbEmployee.UpdatedAt,
+		dbEmployee.Level,
+		dbEmployee.EmploymentStatus,
 	)
 	var id uint
 	if err := row.Scan(&id); err != nil {
@@ -220,6 +248,9 @@ func (g *GormEmployeeRepository) Create(ctx context.Context, data employee.Emplo
 		dbMeta.ResignationDate,
 	); err != nil {
 		return nil, errors.Wrap(err, "failed to create employee meta")
+	}
+	if err := savePositions(ctx, tenantID, id, data.Positions()); err != nil {
+		return nil, err
 	}
 	return g.GetByID(ctx, id)
 }
@@ -245,9 +276,14 @@ func (g *GormEmployeeRepository) Update(ctx context.Context, data employee.Emplo
 		dbEmployee.Coefficient,
 		dbEmployee.AvatarID,
 		dbEmployee.UpdatedAt,
+		dbEmployee.Level,
+		dbEmployee.EmploymentStatus,
 		dbEmployee.ID,
 		tenantID,
 	); err != nil {
+		return err
+	}
+	if err := savePositions(ctx, tenantID, dbEmployee.ID, data.Positions()); err != nil {
 		return err
 	}
 	return g.execQuery(
@@ -286,7 +322,11 @@ func (g *GormEmployeeRepository) queryEmployees(ctx context.Context, query strin
 		return nil, err
 	}
 	defer rows.Close()
-	var employees []employee.Employee
+	type employeeRecord struct {
+		row  models.Employee
+		meta models.EmployeeMeta
+	}
+	var records []employeeRecord
 	for rows.Next() {
 		var employeeRow models.Employee
 		var metaRow models.EmployeeMeta
@@ -303,6 +343,8 @@ func (g *GormEmployeeRepository) queryEmployees(ctx context.Context, query strin
 			&employeeRow.HourlyRate,
 			&employeeRow.Coefficient,
 			&employeeRow.AvatarID,
+			&employeeRow.Level,
+			&employeeRow.EmploymentStatus,
 			&employeeRow.CreatedAt,
 			&employeeRow.UpdatedAt,
 			&metaRow.PrimaryLanguage,
@@ -315,13 +357,93 @@ func (g *GormEmployeeRepository) queryEmployees(ctx context.Context, query strin
 		); err != nil {
 			return nil, err
 		}
-		employeeEntity, err := toDomainEmployee(&employeeRow, &metaRow)
+		records = append(records, employeeRecord{row: employeeRow, meta: metaRow})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(records) == 0 {
+		return nil, nil
+	}
+	ids := make([]int64, 0, len(records))
+	for _, r := range records {
+		ids = append(ids, int64(r.row.ID))
+	}
+	positions, err := queryEmployeePositions(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	employees := make([]employee.Employee, 0, len(records))
+	for _, r := range records {
+		held := positions[r.row.ID]
+		if held == nil {
+			held = []*position.Position{}
+		}
+		employeeEntity, err := toDomainEmployee(&r.row, &r.meta, held)
 		if err != nil {
 			return nil, err
 		}
 		employees = append(employees, employeeEntity)
 	}
 	return employees, nil
+}
+
+func queryEmployeePositions(ctx context.Context, employeeIDs []int64) (map[uint][]*position.Position, error) {
+	tx, err := composables.UseTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, employeePositionsQuery, employeeIDs)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get employee positions")
+	}
+	defer rows.Close()
+	positions := make(map[uint][]*position.Position)
+	for rows.Next() {
+		var employeeID uint
+		var row models.Position
+		if err := rows.Scan(&employeeID, &row.ID, &row.TenantID, &row.Name, &row.Description, &row.CreatedAt, &row.UpdatedAt); err != nil {
+			return nil, err
+		}
+		p, err := toDomainPosition(&row)
+		if err != nil {
+			return nil, err
+		}
+		positions[employeeID] = append(positions[employeeID], p)
+	}
+	return positions, rows.Err()
+}
+
+// savePositions makes positions the positions the employee holds and refuses
+// one of another tenant. Nil positions are unknown, the stored ones stay.
+func savePositions(ctx context.Context, tenantID uuid.UUID, employeeID uint, positions []*position.Position) error {
+	if positions == nil {
+		return nil
+	}
+	tx, err := composables.UseTx(ctx)
+	if err != nil {
+		return err
+	}
+	ids := make([]int64, 0, len(positions))
+	for _, p := range positions {
+		if !slices.Contains(ids, int64(p.ID)) {
+			ids = append(ids, int64(p.ID))
+		}
+	}
+	var known int
+	if err := tx.QueryRow(ctx, employeePositionsKnownQuery, tenantID, ids).Scan(&known); err != nil {
+		return errors.Wrap(err, "failed to check employee positions")
+	}
+	if known != len(ids) {
+		return employee.ErrInvalidPosition
+	}
+	if _, err := tx.Exec(ctx, employeePositionsDeleteQuery, employeeID, tenantID, ids); err != nil {
+		return errors.Wrap(err, "failed to remove employee positions")
+	}
+	if _, err := tx.Exec(ctx, employeePositionsInsertQuery, employeeID, tenantID, ids); err != nil {
+		return errors.Wrap(err, "failed to save employee positions")
+	}
+	return nil
 }
 
 func (g *GormEmployeeRepository) execQuery(ctx context.Context, query string, args ...interface{}) error {
