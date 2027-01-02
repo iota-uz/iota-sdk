@@ -33,6 +33,25 @@ function isSessionNotFoundError(err: unknown): boolean {
     }
     return err.code === 'not_found' || err.code === 'session_not_found';
 }
+/** Every page of a chat's artifacts. What was read before a failure is still shown. */
+async function fetchAllArtifacts(id: string, fetchArtifacts: FetchSessionArtifactsFn): Promise<SessionArtifact[]> {
+    const all = new Map<string, SessionArtifact>();
+    try {
+        for (let offset = 0;;) {
+            const page = await fetchArtifacts(id, { limit: 200, offset });
+            // An artifact added meanwhile moves the pages, so one may come twice.
+            for (const artifact of page.artifacts || [])
+                all.set(artifact.id, artifact);
+            if (!page.hasMore || !page.nextOffset || page.nextOffset <= offset)
+                break;
+            offset = page.nextOffset;
+        }
+    }
+    catch (err) {
+        console.warn('Failed to fetch session artifacts:', err);
+    }
+    return [...all.values()];
+}
 // ---------------------------------------------------------------------------
 // Session CRUD functions
 // ---------------------------------------------------------------------------
@@ -42,15 +61,12 @@ export async function createSession(callRPC: RPCCaller): Promise<Session> {
 }
 export async function fetchSession(id: string, callRPC: RPCCaller, fetchArtifacts: FetchSessionArtifactsFn): Promise<SessionState | null> {
     try {
-        const [data, artifactsData] = await Promise.all([
+        const [data, artifacts] = await Promise.all([
             callRPC('bichat.session.get', { id }),
-            fetchArtifacts(id, { limit: 200, offset: 0 }).catch((err) => {
-                console.warn('Failed to fetch session artifacts:', err);
-                return { artifacts: [] as SessionArtifact[], hasMore: false, nextOffset: 0 };
-            }),
+            fetchAllArtifacts(id, fetchArtifacts),
         ]);
         const sanitizedTurns = sanitizeConversationTurns(data.turns, id);
-        const turns = attachArtifactsToTurns(normalizeTurns(sanitizedTurns), artifactsData.artifacts || []);
+        const turns = attachArtifactsToTurns(normalizeTurns(sanitizedTurns), artifacts);
         const pendingQuestion = sanitizePendingQuestion(data.pendingQuestion, id);
         if (data.pendingQuestion && pendingQuestion && pendingQuestion.questions.length === 0) {
             warnMalformedSessionPayload('Pending question normalized to zero renderable questions', {

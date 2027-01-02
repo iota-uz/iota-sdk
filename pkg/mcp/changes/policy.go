@@ -1,6 +1,7 @@
 package changes
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -15,9 +16,13 @@ import (
 )
 
 const (
+	// PolicyDefaultsScopeType identifies the stored policy_rules row carrying
+	// per-tenant auto_guarded threshold overrides encoded as JSON in Description.
+	PolicyDefaultsScopeType = "tenant_defaults"
+
 	// DefaultAutoGuardedMaxBatch is the maximum batch size allowed without
 	// explicit approval under the default auto_guarded profile.
-	DefaultAutoGuardedMaxBatch = 10
+	DefaultAutoGuardedMaxBatch = 100
 
 	// DefaultAutoGuardedMaxUZSMinor is 10,000,000 UZS expressed in tiyin (minor units).
 	DefaultAutoGuardedMaxUZSMinor int64 = 10_000_000_00
@@ -234,6 +239,7 @@ func (e *PolicyEngine) Evaluate(p mcp.Principal, items []PolicyEvalItem, rules [
 	})
 
 	batchSize := len(items)
+	autoGuardedCfg := resolveAutoGuardedConfig(e.autoGuarded, allRules)
 	var reasons []string
 	reasonSeen := make(map[string]bool)
 	addReason := func(r string) {
@@ -248,7 +254,7 @@ func (e *PolicyEngine) Evaluate(p mcp.Principal, items []PolicyEvalItem, rules [
 	var matchedRuleID, matchedGrantID string
 
 	for _, item := range items {
-		itemMode, itemReasons, ruleID, grantID := e.evaluateItem(p, item, batchSize, allRules, grants, now)
+		itemMode, itemReasons, ruleID, grantID := e.evaluateItem(p, item, batchSize, autoGuardedCfg, allRules, grants, now)
 		if grantID != "" && matchedGrantID == "" {
 			matchedGrantID = grantID
 		}
@@ -274,7 +280,7 @@ func (e *PolicyEngine) Evaluate(p mcp.Principal, items []PolicyEvalItem, rules [
 	}
 }
 
-func (e *PolicyEngine) evaluateItem(p mcp.Principal, item PolicyEvalItem, batchSize int, rules []PolicyRule, grants []PolicyGrant, now time.Time) (ExecutionMode, []string, string, string) {
+func (e *PolicyEngine) evaluateItem(p mcp.Principal, item PolicyEvalItem, batchSize int, cfg AutoGuardedConfig, rules []PolicyRule, grants []PolicyGrant, now time.Time) (ExecutionMode, []string, string, string) {
 	// 1. Active standing grants.
 	for _, g := range grants {
 		if matchGrant(g, p, item, batchSize, now) {
@@ -311,7 +317,7 @@ func (e *PolicyEngine) evaluateItem(p mcp.Principal, item PolicyEvalItem, batchS
 		case ModeDraft:
 			return ModeDraft, nil, r.ID, ""
 		case ModeAutoGuarded:
-			mode, reasons := e.evalAutoGuarded(item, batchSize)
+			mode, reasons := e.evalAutoGuarded(item, batchSize, cfg)
 			return mode, reasons, r.ID, ""
 		}
 	}
@@ -328,17 +334,64 @@ func (e *PolicyEngine) evaluateItem(p mcp.Principal, item PolicyEvalItem, batchS
 	case ModeDraft:
 		return ModeDraft, nil, "", ""
 	case ModeAutoGuarded:
-		mode, reasons := e.evalAutoGuarded(item, batchSize)
+		mode, reasons := e.evalAutoGuarded(item, batchSize, cfg)
 		return mode, reasons, "", ""
 	default:
-		mode, reasons := e.evalAutoGuarded(item, batchSize)
+		mode, reasons := e.evalAutoGuarded(item, batchSize, cfg)
 		return mode, reasons, "", ""
 	}
 }
 
-func (e *PolicyEngine) evalAutoGuarded(item PolicyEvalItem, batchSize int) (ExecutionMode, []string) {
+type storedTenantDefaults struct {
+	MaxBatchSize             *int             `json:"max_batch_size,omitempty"`
+	MaxAmountMinorByCurrency map[string]int64 `json:"max_amount_minor_by_currency,omitempty"`
+	ApprovalOps              []string         `json:"approval_ops,omitempty"`
+	ApprovalCategories       []string         `json:"approval_categories,omitempty"`
+}
+
+func resolveAutoGuardedConfig(base AutoGuardedConfig, rules []PolicyRule) AutoGuardedConfig {
+	cfg := AutoGuardedConfig{
+		MaxBatchSize:             base.MaxBatchSize,
+		MaxAmountMinorByCurrency: make(map[string]int64, len(base.MaxAmountMinorByCurrency)),
+		ApprovalCategories:       slices.Clone(base.ApprovalCategories),
+		ApprovalOps:              slices.Clone(base.ApprovalOps),
+	}
+	maps.Copy(cfg.MaxAmountMinorByCurrency, base.MaxAmountMinorByCurrency)
+
+	for _, r := range rules {
+		if r.ScopeType != PolicyDefaultsScopeType {
+			continue
+		}
+		raw := strings.TrimSpace(r.Description)
+		if raw == "" {
+			continue
+		}
+		var parsed storedTenantDefaults
+		if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+			continue
+		}
+		if parsed.MaxBatchSize != nil && *parsed.MaxBatchSize >= 0 {
+			cfg.MaxBatchSize = *parsed.MaxBatchSize
+		}
+		if len(parsed.MaxAmountMinorByCurrency) > 0 {
+			for k, v := range parsed.MaxAmountMinorByCurrency {
+				if kk := strings.ToUpper(strings.TrimSpace(k)); kk != "" {
+					cfg.MaxAmountMinorByCurrency[kk] = v
+				}
+			}
+		}
+		if parsed.ApprovalOps != nil {
+			cfg.ApprovalOps = slices.Clone(parsed.ApprovalOps)
+		}
+		if parsed.ApprovalCategories != nil {
+			cfg.ApprovalCategories = slices.Clone(parsed.ApprovalCategories)
+		}
+	}
+	return cfg
+}
+
+func (e *PolicyEngine) evalAutoGuarded(item PolicyEvalItem, batchSize int, cfg AutoGuardedConfig) (ExecutionMode, []string) {
 	var reasons []string
-	cfg := e.autoGuarded
 
 	if item.Profile.Destructive {
 		reasons = append(reasons, fmt.Sprintf("%s.%s is a destructive operation", item.Change.Entity, item.Change.Op))

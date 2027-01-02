@@ -19,6 +19,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/di"
 	"github.com/iota-uz/iota-sdk/pkg/filterq"
 	"github.com/iota-uz/iota-sdk/pkg/htmx"
+	"github.com/iota-uz/iota-sdk/pkg/lens/action"
 	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/iota-uz/iota-sdk/pkg/shared"
 )
@@ -36,6 +37,8 @@ func (c *NotificationController) Register(r *mux.Router) {
 	router.HandleFunc("/dropdown", di.H(c.Dropdown)).Methods(http.MethodGet)
 	router.HandleFunc("/summary", di.H(c.Summary)).Methods(http.MethodGet)
 	router.HandleFunc("/read-all", di.H(c.MarkAllRead)).Methods(http.MethodPost)
+	router.HandleFunc("/read-all/undo", di.H(c.UndoMarkAllRead)).Methods(http.MethodPost)
+	router.HandleFunc("/{id}/open", di.H(c.Open)).Methods(http.MethodGet)
 	router.HandleFunc("/{id}/read", di.H(c.MarkRead)).Methods(http.MethodPost)
 }
 func (c *NotificationController) Index(r *http.Request, w http.ResponseWriter, service *services.NotificationService) {
@@ -46,13 +49,14 @@ func (c *NotificationController) Index(r *http.Request, w http.ResponseWriter, s
 	}
 	registry := notificationFilterRegistry(r)
 	conditions := registry.Decode(legacyUnreadQuery(r.URL.Query()))
+	now := composables.Now(r.Context())
 	params := notification.FindParams{
 		Limit: 21, Cursor: cursor,
 		Filters: filterq.RepoFilters(conditions, registry.Schema(), map[string]filterq.RepoField[notification.Field]{
 			notificationFilterUnread:    {Column: notification.FieldReadAt, Expr: func(col string) string { return col + " IS NULL" }},
 			notificationFilterLevel:     {Column: notification.FieldLevel},
-			notificationFilterCreatedAt: {Column: notification.FieldCreatedAt},
-		}, time.Now()),
+			notificationFilterCreatedAt: {Column: notification.FieldCreatedAt, Timestamp: true},
+		}, now),
 	}
 	items, err := service.List(r.Context(), params)
 	if err != nil {
@@ -66,7 +70,7 @@ func (c *NotificationController) Index(r *http.Request, w http.ResponseWriter, s
 	}
 	props := &notifications.Props{
 		Notifications: items, UnreadCount: count, Cursor: cursor, HasMore: len(items) > 20,
-		Filters: filterbuilder.Props{Registry: registry, Filters: conditions, ID: "notification-filters", ShowResetAlways: true},
+		Filters: filterbuilder.Props{Registry: registry, Filters: conditions, ID: "notification-filters", ShowResetAlways: true, Now: now},
 	}
 	if props.HasMore {
 		props.Notifications = items[:20]
@@ -133,30 +137,26 @@ func (c *NotificationController) Summary(r *http.Request, w http.ResponseWriter,
 	}
 	templ.Handler(layouts.NotificationBellCount(count)).ServeHTTP(w, r)
 }
+
+// Open is where a notification's row leads: it marks the notification read and
+// goes to the page the notification is about.
+func (c *NotificationController) Open(r *http.Request, w http.ResponseWriter, service *services.NotificationService) {
+	opened, ok := openNotification(r, w, service)
+	if !ok {
+		return
+	}
+	target, safe := action.SafeRelativeURL(opened.ActionURL())
+	if !safe {
+		target = "/notifications"
+	}
+	shared.Redirect(w, r, target)
+}
+
+// MarkRead is the click on a notification that leads nowhere.
 func (c *NotificationController) MarkRead(r *http.Request, w http.ResponseWriter, service *services.NotificationService) {
-	id, err := uuid.Parse(mux.Vars(r)["id"])
-	if err != nil {
-		http.Error(w, "Invalid notification ID", http.StatusBadRequest)
+	if _, ok := openNotification(r, w, service); !ok {
 		return
 	}
-	if err := service.MarkRead(r.Context(), id); err != nil {
-		if errors.Is(err, notification.ErrNotFound) {
-			http.NotFound(w, r)
-			return
-		}
-		http.Error(w, "Unable to mark notification read", http.StatusInternalServerError)
-		return
-	}
-	notificationReadResponse(w, r)
-}
-func (c *NotificationController) MarkAllRead(r *http.Request, w http.ResponseWriter, service *services.NotificationService) {
-	if err := service.MarkAllRead(r.Context()); err != nil {
-		http.Error(w, "Unable to mark notifications read", http.StatusInternalServerError)
-		return
-	}
-	notificationReadResponse(w, r)
-}
-func notificationReadResponse(w http.ResponseWriter, r *http.Request) {
 	if htmx.IsHxRequest(r) {
 		htmx.SetTrigger(w, "notificationsChanged", "{}")
 		w.WriteHeader(http.StatusNoContent)
@@ -164,9 +164,61 @@ func notificationReadResponse(w http.ResponseWriter, r *http.Request) {
 	}
 	shared.Redirect(w, r, "/notifications")
 }
+func openNotification(r *http.Request, w http.ResponseWriter, service *services.NotificationService) (notification.Notification, bool) {
+	id, err := uuid.Parse(mux.Vars(r)["id"])
+	if err != nil {
+		http.Error(w, "Invalid notification ID", http.StatusBadRequest)
+		return nil, false
+	}
+	opened, err := service.Open(r.Context(), id)
+	if errors.Is(err, notification.ErrNotFound) {
+		http.NotFound(w, r)
+		return nil, false
+	}
+	if err != nil {
+		http.Error(w, "Unable to mark notification read", http.StatusInternalServerError)
+		return nil, false
+	}
+	return opened, true
+}
 
+// MarkAllRead answers with the bar that takes it back.
+func (c *NotificationController) MarkAllRead(r *http.Request, w http.ResponseWriter, service *services.NotificationService) {
+	batch, err := service.MarkAllRead(r.Context())
+	if err != nil {
+		http.Error(w, "Unable to mark notifications read", http.StatusInternalServerError)
+		return
+	}
+	if !htmx.IsHxRequest(r) {
+		shared.Redirect(w, r, "/notifications")
+		return
+	}
+	htmx.SetTrigger(w, "notificationsChanged", "{}")
+	templ.Handler(layouts.NotificationUndoBar(batch)).ServeHTTP(w, r)
+}
+func (c *NotificationController) UndoMarkAllRead(r *http.Request, w http.ResponseWriter, service *services.NotificationService) {
+	readAt, err := time.Parse(time.RFC3339Nano, r.PostFormValue("read_at"))
+	if err != nil {
+		http.Error(w, "Invalid read_at", http.StatusBadRequest)
+		return
+	}
+	if err := service.UndoMarkAllRead(r.Context(), readAt); err != nil {
+		http.Error(w, "Unable to restore notifications", http.StatusInternalServerError)
+		return
+	}
+	if !htmx.IsHxRequest(r) {
+		shared.Redirect(w, r, "/notifications")
+		return
+	}
+	// The empty answer replaces the bar.
+	htmx.SetTrigger(w, "notificationsChanged", "{}")
+	w.WriteHeader(http.StatusOK)
+}
+
+// Dropdown lists the newest notifications under the bell: the new ones, or all of them with ?tab=all.
 func (c *NotificationController) Dropdown(r *http.Request, w http.ResponseWriter, service *services.NotificationService) {
-	items, err := service.List(r.Context(), notification.FindParams{Limit: 10})
+	all := r.URL.Query().Get("tab") == "all"
+	items, err := service.List(r.Context(), notification.FindParams{Limit: 10, UnreadOnly: !all})
 	if err != nil {
 		http.Error(w, "Unable to retrieve notifications", http.StatusInternalServerError)
 		return
@@ -176,5 +228,5 @@ func (c *NotificationController) Dropdown(r *http.Request, w http.ResponseWriter
 		http.Error(w, "Unable to retrieve notifications", http.StatusInternalServerError)
 		return
 	}
-	templ.Handler(layouts.NotificationDropdown(items, count)).ServeHTTP(w, r)
+	templ.Handler(layouts.NotificationDropdown(items, count, all)).ServeHTTP(w, r)
 }

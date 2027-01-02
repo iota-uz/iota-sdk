@@ -82,6 +82,7 @@ func TestComponentSettingsContributions(t *testing.T) {
 		core.SettingsPageGroups,
 		core.SettingsPageDepartments,
 		core.SettingsPagePositions,
+		core.SettingsPageRuntime,
 	}
 
 	t.Run("defaults", func(t *testing.T) {
@@ -93,6 +94,8 @@ func TestComponentSettingsContributions(t *testing.T) {
 		}
 		assert.Equal(t, "/users", pages[core.SettingsPageUsers].Href)
 		assert.Equal(t, "/admin/history", pages[logging.SettingsPageHistory].Href)
+		assert.Equal(t, "/settings/runtime", pages[core.SettingsPageRuntime].Href)
+		assert.Equal(t, types.PermissionLogicAny, pages[core.SettingsPageRuntime].Logic)
 	})
 
 	t.Run("custom paths follow controller options", func(t *testing.T) {

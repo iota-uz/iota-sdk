@@ -1,6 +1,8 @@
 // Package details provides this package.
 package details
 
+import "strconv"
+
 type OctoOption func(d *octoDetails)
 
 func OctoWithOctoShopID(octoShopID int32) OctoOption {
@@ -212,8 +214,26 @@ type octoDetails struct {
 	errMessage        string
 }
 
+// MerchantAccount is the Octo shop id the payment was prepared under, "" when none is recorded.
+func (d *octoDetails) MerchantAccount() string {
+	if d.octoShopID == 0 {
+		return ""
+	}
+	return strconv.FormatInt(int64(d.octoShopID), 10)
+}
+
 func (d *octoDetails) OctoShopID() int32 {
 	return d.octoShopID
+}
+
+// OperationKey is the shop transaction id Octo knows the payment by.
+func (d *octoDetails) OperationKey() ([]string, string) {
+	return []string{"shop_transaction_id"}, d.shopTransactionID
+}
+
+// ProviderDone reports whether Octo has prepared the payment.
+func (d *octoDetails) ProviderDone() bool {
+	return d.octoPaymentUUID != ""
 }
 
 func (d *octoDetails) ShopTransactionID() string {

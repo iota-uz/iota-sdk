@@ -1,36 +1,38 @@
+import { differenceInCalendarDays, differenceInDays, differenceInHours, differenceInMinutes } from 'date-fns';
+import { formatDate } from './format';
+type Translate = (key: string, params?: Record<string, string | number>) => string;
 /**
- * Date formatting utilities using date-fns
+ * Short relative time ("5m ago", "2h ago"); a full date once it is older than a week.
+ * Keys: BiChat.RelativeTime.{JustNow,MinutesAgo,HoursAgo,DaysAgo}. English is used without `t`.
  */
-import { differenceInMinutes, differenceInHours, differenceInDays, format } from 'date-fns';
-/**
- * Format a date as relative time (e.g., "5m ago", "2h ago")
- * Falls back to HH:mm format for dates older than 24 hours
- *
- * Accepts an optional `t` function for i18n. Translation keys used:
- * - BiChat.RelativeTime.JustNow
- * - BiChat.RelativeTime.MinutesAgo (receives `{count}`)
- * - BiChat.RelativeTime.HoursAgo   (receives `{count}`)
- * - BiChat.RelativeTime.DaysAgo    (receives `{count}`)
- *
- * If no `t` function is provided, falls back to English defaults.
- */
-export function formatRelativeTime(date: string | Date, t?: (key: string, params?: Record<string, string | number>) => string): string {
+export function formatRelativeTime(date: string | Date, t?: Translate, locale?: string): string {
     const messageDate = new Date(date);
+    if (Number.isNaN(messageDate.getTime())) {
+        return '';
+    }
     const now = new Date();
-    const diffMins = differenceInMinutes(now, messageDate);
-    const diffHours = differenceInHours(now, messageDate);
-    const diffDays = differenceInDays(now, messageDate);
-    if (diffMins < 1) {
+    const minutes = differenceInMinutes(now, messageDate);
+    const hours = differenceInHours(now, messageDate);
+    const days = differenceInDays(now, messageDate);
+    if (minutes < 1) {
         return t ? t('BiChat.RelativeTime.JustNow') : 'Just now';
     }
-    if (diffMins < 60) {
-        return t ? t('BiChat.RelativeTime.MinutesAgo', { count: diffMins }) : `${diffMins}m ago`;
+    if (minutes < 60) {
+        return t ? t('BiChat.RelativeTime.MinutesAgo', { count: minutes }) : `${minutes}m ago`;
     }
-    if (diffHours < 24) {
-        return t ? t('BiChat.RelativeTime.HoursAgo', { count: diffHours }) : `${diffHours}h ago`;
+    if (hours < 24) {
+        return t ? t('BiChat.RelativeTime.HoursAgo', { count: hours }) : `${hours}h ago`;
     }
-    if (diffDays <= 7) {
-        return t ? t('BiChat.RelativeTime.DaysAgo', { count: diffDays }) : `${diffDays}d ago`;
+    if (days <= 7) {
+        return t ? t('BiChat.RelativeTime.DaysAgo', { count: days }) : `${days}d ago`;
     }
-    return format(messageDate, 'HH:mm');
+    return formatDate(messageDate, locale ?? (t ? 'ru' : 'en'));
+}
+/** "Today", "Yesterday" or a date for a calendar day in the viewer's zone. */
+export function formatDayLabel(date: Date, t: Translate, locale?: string): string {
+    const days = differenceInCalendarDays(new Date(), date);
+    if (days === 0) {
+        return t('BiChat.DateGroup.Today');
+    }
+    return days === 1 ? t('BiChat.DateGroup.Yesterday') : formatDate(date, locale);
 }

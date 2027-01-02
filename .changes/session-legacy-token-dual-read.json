@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Add HTTP_SESSION_LEGACYTOKENS (session.Config.LegacyTokens, persistence.WithLegacyTokens; off by default). When on, the SQL session repository also matches legacy unhashed session tokens written by v0.68.1 and earlier: in credential lookups, updates and revocations, and in /settings/sessions reference operations. A host that controls its migrations can then replace changes-1796700000.sql with the documented expand and contract steps, run old and new instances side by side, and roll back without signing out pre-upgrade sessions. Legacy rows are exposed only by sha256 reference, legacy restricted.* sessions stay restricted, and a session stored in both formats is listed once. See docs/http-logging-session-security.md."
+}

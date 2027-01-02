@@ -12,7 +12,8 @@ serves the Content-Security-Policy violation report endpoint.
 | `X-Frame-Options` | `SAMEORIGIN` | not on `SkipPrefixes` |
 | `Content-Security-Policy` | `frame-ancestors 'self'` | report-only and off modes; not on `SkipPrefixes` |
 
-Framing is restricted in every mode, independent of the script policy rollout.
+Other origins are blocked from embedding the app in every mode, independent
+of the script policy rollout.
 Browsers ignore `frame-ancestors` inside `Content-Security-Policy-Report-Only`,
 so report-only mode sends an enforcing framing-only policy beside the
 report-only page policy. In enforce mode the full page policy carries
@@ -48,6 +49,14 @@ The page policy (`middleware.CSPPolicy`) allows scripts from `'self'`, from the
 per-request nonce and from `CSPOptions.ExtraOrigins`; it keeps `'unsafe-eval'`
 for Alpine and `style-src 'unsafe-inline'` for Tailwind, Alpine and htmx.
 `ExtraOrigins` entries are reduced to `scheme://host[:port]`.
+
+`CSPOptions.ExtraFrameOrigins` adds HTTP(S) origins to `frame-src 'self'` in
+the enforce and report-only page policies. Entries are reduced to
+`scheme://host[:port]` and deduplicated. Use explicit hostnames, with
+Punycode for internationalized names. Wildcards are ignored. With no valid
+entries, frames are governed by `default-src 'self'`. The frame allowlist
+affects child iframes only. Script and connection sources still come from
+`ExtraOrigins`, and parent frames are still governed by `frame-ancestors 'self'`.
 
 ## Nonce
 
@@ -96,9 +105,8 @@ upload controller sends its own headers there, `X-Frame-Options: SAMEORIGIN`
 and `frame-ancestors 'self'` included, and answers `405` to methods other than
 `GET` and `HEAD` (see [upload-policy.md](upload-policy.md#serving-headers)).
 
-- `server.WithSecurityHeaders(middleware.CSPOptions{...})` sets the options,
-  e.g. to add `ExtraOrigins` for an analytics host. An empty `Mode` keeps
-  `HTTP_CSP_MODE` and nil `SkipPrefixes` keep the uploads prefix.
+- `server.WithSecurityHeaders(middleware.CSPOptions{...})` sets the options.
+  An empty `Mode` keeps `HTTP_CSP_MODE` and nil `SkipPrefixes` keeps the uploads prefix.
 - `server.WithoutSecurityHeaders()` removes it, for applications that mount
   `middleware.CSP` themselves or set these headers at a proxy.
 
@@ -119,14 +127,93 @@ authentication.
    cover handler attributes.
 4. Add every external origin pages load scripts from or connect to to
    `ExtraOrigins`.
-5. The policy has no `frame-src`, so `default-src 'self'` limits the pages
-   may embed in an `<iframe>`. The BiChat artifact preview embeds an
-   external office document viewer and absolute artifact URLs; those are
-   reported now and would be blocked in enforce mode.
-6. htmx executes inline scripts of swapped fragments; such a fragment rendered
-   in its own request carries that request's nonce, not the page's. Move
-   fragment scripts into external files or Alpine components. The SDK does not
-   set htmx `inlineScriptNonce`: it would give the page nonce to every script
-   in any swapped response, including one injected into it. SDK fragments
-   (the CRM selected chat, for example) carry no inline script.
+5. Add external iframe origins the app uses to `ExtraFrameOrigins`. For
+   example, an app using BiChat's Office preview can configure
+   `https://view.officeapps.live.com` and any external origins it uses for
+   artifact iframes.
+6. Move code needed by swapped components into same-origin assets or the
+   SDK's Alpine runtime. Keep nonce-bearing inline scripts in document
+   responses. See [HTMX swaps](#htmx-swaps).
 7. Switch `HTTP_CSP_MODE=enforce` once reports stop.
+
+### HTMX swaps
+
+The browser keeps enforcing the document's policy across swaps. An HTMX
+response still gets a fresh nonce, so its inline scripts cannot run in the
+existing document. The SDK leaves HTMX's `inlineScriptNonce` unset. Setting it
+to the document nonce would authorize every inline script in a swapped
+response.
+
+Components that can arrive through swaps, including UploadInput, multilingual
+fields and the finance transfer drawer, use same-origin initializers and
+scoped event listeners. Upload consumers can keep rendering
+`components.UploadHelpersScript()` to load the existing `window.__upload`
+helpers. Serve the SDK core assets so the component script URLs resolve.
+`layouts.Base` loads the shared navigation and recovery-code listeners.
+Custom document layouts can load `/assets/js/ui-controls.js` directly.
+
+### Charts
+
+`charts.Chart` renders charts in documents and HTMX fragments using the
+same-origin SDK runtime. Built-in formatters such as `charts.Count`,
+`charts.LabeledCount`, and `charts.ConditionalCurrency` work in either
+response. Chart options and callback arguments travel as JSON.
+
+Register custom formatters and chart event callbacks in an application
+JavaScript asset. This factory handles drilldown for a report.
+
+```js
+window.iotaCharts.registerCallback('reports.drilldown', reportID => (_event, chart, options) => {
+    openReportDetail(reportID, options.seriesIndex, options.dataPointIndex);
+});
+```
+
+Reference the factory from the option field that takes the event callback.
+
+```go
+DataPointSelection: charts.Callback("reports.drilldown", reportID),
+```
+
+Load the application asset after the chart runtime and before the chart
+mounts. `layouts.DefaultHead()` includes the runtime. Custom layouts that
+register callbacks can render `charts.RuntimeScript()` before their
+registration asset and should continue loading ApexCharts. Use a factory
+that accepts data and returns the callback ApexCharts will invoke.
+
+Trusted raw `templ.JSExpression` callbacks, including the arbitrary
+condition passed to `charts.Conditional`, still work in full documents.
+In enforcing documents, HTMX swaps omit those callbacks when the browser
+blocks their fragment script. Migrate them to registered factories before
+enforcing CSP on the page.
+
+### Scaffold actions
+
+`actions.ActionProps.OnClick` and `actions.WithOnClick` remain available for
+consumers that permit native inline handlers. Migrate these callers before
+enforcing CSP. Set `Href` for navigation or use `actions.WithAttrs` to supply
+HTMX request and swap attributes.
+
+```go
+actions.CustomAction("Load attachment form", nil, actions.WithAttrs(templ.Attributes{
+    "type":      "button",
+    "hx-get":    "/attachments/form",
+    "hx-target": "#attachment-form",
+}))
+```
+
+For application-specific behavior, give the action a `data-*` marker and use a
+delegated listener in your own same-origin asset. This also handles actions
+added by a swap. Keep callback code in that asset and pass values through
+attributes as data.
+
+### Browser regression
+
+Run the CSP component spec from the repository root after installing the E2E
+npm dependencies and Playwright Chromium. It starts a local Go fixture using
+the real CSP middleware and SDK components. Chromium checks same-origin and
+configured child frames, and verifies that CSP blocks unconfigured child
+frames and cross-origin parents.
+
+```sh
+pnpm --dir e2e exec playwright test --config playwright.components.config.ts nonce-csp
+```

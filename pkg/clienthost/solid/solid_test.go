@@ -3,6 +3,7 @@ package solid
 import (
 	"testing"
 
+	"github.com/iota-uz/iota-sdk/pkg/entitlements"
 	"github.com/stretchr/testify/require"
 )
 
@@ -43,6 +44,15 @@ func TestImportRejectsInvalidRPCDeclarations(t *testing.T) {
 			require.Panics(t, run)
 		})
 	}
+}
+
+func TestImportFeatureKey(t *testing.T) {
+	t.Parallel()
+	const feature entitlements.FeatureKey = "example.edit"
+	require.Equal(t, feature, Import[props]("./Screen.tsx", WithFeature(feature)).FeatureKey())
+	require.Empty(t, Import[props]("./Screen.tsx").FeatureKey())
+	require.Panics(t, func() { Import[props]("./Screen.tsx", WithFeature("invalid key")) })
+	require.Panics(t, func() { Import[props]("./Screen.tsx", WithFeature(feature), WithFeature(feature)) })
 }
 
 func TestImportRejectsUnsafeSourcePaths(t *testing.T) {

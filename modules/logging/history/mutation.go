@@ -2,8 +2,6 @@ package history
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"math/big"
 	"sort"
@@ -36,7 +34,8 @@ type Mutation struct {
 
 // RecordMutation records the mutation in the transaction carried by ctx. An update that changed
 // none of the recorded fields records nothing. Updates are keyed by their changes, so distinct
-// updates of one object within one operation are separate events while a retried one is not.
+// updates of one object within one operation are separate events while a retried one is not; see
+// Input.KeyByChanges for redacted fields.
 func RecordMutation(ctx context.Context, w Writer, m Mutation) error {
 	const op serrors.Op = "history.RecordMutation"
 	change, err := m.change()
@@ -53,14 +52,7 @@ func RecordMutation(ctx context.Context, w Writer, m Mutation) error {
 		Subjects: []businessevent.Subject{{Resource: m.Resource, ID: m.ID, Label: m.Label}},
 		Changes:  []businessevent.Change{change},
 	}
-	if m.Before != nil && m.After != nil {
-		data, err := json.Marshal(change.Fields)
-		if err != nil {
-			return serrors.Wrap(op, err)
-		}
-		sum := sha256.Sum256(data)
-		in.Key = subjectRef(m.Resource, m.ID) + "\n" + hex.EncodeToString(sum[:])
-	}
+	in.KeyByChanges = m.Before != nil && m.After != nil
 	if _, err := w.Record(ctx, in); err != nil {
 		return serrors.Wrap(op, err)
 	}

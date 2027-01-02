@@ -231,7 +231,7 @@ func (c *PositionsController) List(
 	departmentService *services.DepartmentService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.PositionRead); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.PositionRead)
 		return
 	}
 	params := composables.UsePaginated(r)
@@ -320,7 +320,7 @@ func (c *PositionsController) GetNew(
 	departmentService *services.DepartmentService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.PositionCreate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.PositionCreate)
 		return
 	}
 	userOpts, _, err := c.userPickerData(r, userService)
@@ -354,7 +354,7 @@ func (c *PositionsController) GetEdit(
 	departmentService *services.DepartmentService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.PositionRead); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.PositionRead)
 		return
 	}
 	id, err := uuid.Parse(mux.Vars(r)["id"])
@@ -401,7 +401,7 @@ func (c *PositionsController) Create(
 	departmentService *services.DepartmentService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.PositionCreate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.PositionCreate)
 		return
 	}
 	dto, err := composables.UseForm(&dtos.CreateUserPositionDTO{}, r)
@@ -480,7 +480,7 @@ func (c *PositionsController) Update(
 	departmentService *services.DepartmentService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.PositionUpdate); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.PositionUpdate)
 		return
 	}
 	id, err := uuid.Parse(mux.Vars(r)["id"])
@@ -562,7 +562,7 @@ func (c *PositionsController) Delete(
 	service *services.UserPositionService,
 ) {
 	if err := composables.CanUser(r.Context(), permissions.PositionDelete); err != nil {
-		RenderForbidden(w, r)
+		RenderForbiddenFor(w, r, permissions.PositionDelete)
 		return
 	}
 	id, err := uuid.Parse(mux.Vars(r)["id"])

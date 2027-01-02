@@ -29,8 +29,9 @@ func Watch(ctx context.Context, cfg Config, report func(Result, error)) error {
 	if err := addWatchDirectories(watcher, root); err != nil {
 		return err
 	}
+	cfg.ModuleRoot = root
 	run := func() {
-		result, runErr := Run(Config{ModuleRoot: root, Catalog: cfg.Catalog})
+		result, runErr := Run(cfg)
 		report(result, runErr)
 	}
 	run()

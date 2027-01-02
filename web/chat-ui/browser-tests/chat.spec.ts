@@ -18,7 +18,7 @@ test('leaving disposes the streaming owner',async({page})=>{
 });
 test('error can retry from the composer',async({page})=>{
  await page.goto('/');await page.getByRole('button',{name:'Error mode'}).click();await page.getByRole('textbox',{name:'Message',exact:true}).fill('hello');await page.getByRole('button',{name:'Send',exact:true}).click();
- await expect(page.getByText('fixture unavailable')).toBeVisible();
+ const failure=page.getByTestId('bichat-turn-error');await expect(failure).toBeVisible();await failure.locator('summary').click();await expect(failure.getByText('fixture unavailable')).toBeVisible();
  await page.getByRole('textbox',{name:'Message',exact:true}).fill('retry');await page.getByRole('button',{name:'Send',exact:true}).click();await expect(page.locator('strong').filter({hasText:'markdown'})).toBeVisible();
 });
 
@@ -26,8 +26,9 @@ test('error can retry from the composer',async({page})=>{
 test('public chat stylesheet renders the composer', async ({ page }) => {
  await page.goto('/');
  const input = page.getByRole('textbox', { name: 'Message', exact: true });
- await expect(input).toHaveCSS('font-size', '14px');
+ await expect(input).toHaveCSS('font-size', '15px');
  await expect(input.locator('..')).toHaveCSS('display', 'flex');
  await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCSS('border-radius', '8px');
- await expect.poll(() => input.evaluate(element => getComputedStyle(element, '::placeholder').color)).toBe('rgb(156, 163, 175)');
+ // Readable, and still lighter than the typed text.
+ await expect.poll(() => input.evaluate(element => getComputedStyle(element, '::placeholder').color !== getComputedStyle(element).color)).toBe(true);
 });

@@ -20,7 +20,7 @@ import { useDashboard, useDocumentState, useDrawer, useDrawerHeader, useFilters,
 import { ExportMenu } from './panels/ExportMenu'
 import { RegisteredPanel, type PanelRegistry } from './panels/registry'
 import { ShareSliceButton } from './panels/ShareSliceButton'
-import { StatMetric, StatusChip } from './panels/StatPanel'
+import { createFigureStrip, FigureStripContext, StatMetric, StatusChip } from './panels/StatPanel'
 import { PanelChromeContext, PlacementLayoutContext, usePlacementLayout, type PanelChrome } from './panels/context'
 import { ArrowClockwise, CircleNotch, Clock, X } from './icons'
 import { ExplorePanel } from './explore'
@@ -41,6 +41,7 @@ import type { DashboardEditor } from './reports/dashboardEdit'
 import type { LensDashboardChrome, LensDashboardEditing } from './reports/dashboardEditTypes'
 import { DashboardEmptyState } from './reports/DashboardEmptyState'
 import type { LensThemeMode } from './runtime'
+import { dateFormat, relativeTimeText } from './runtime/intl'
 
 type EditModule = typeof import('./reports/dashboardEdit')
 
@@ -117,37 +118,7 @@ export function clusterRow(items: LayoutItem[]): LayoutCluster[] {
 /** Beyond this, a strip's cells are slivers whatever the viewport. */
 const metricColumnCap = 6
 
-/**
- * The widest strip on the dashboard, which is how many columns every strip on
- * it is drawn on.
- *
- * A strip is identified by its group id, which is stable per strip, so counting
- * members by id is the same partition the renderer clusters into.
- */
-export function metricColumnCount(rows: LayoutRow[]): number {
-  const sizes = new Map<string, number>()
-  for (const row of rows) {
-    for (const item of row.panels) {
-      for (const group of chainOf(item)) {
-        if (group.kind !== 'metrics') continue
-        sizes.set(group.id, (sizes.get(group.id) ?? 0) + 1)
-      }
-    }
-  }
-  const widest = Math.max(1, ...sizes.values())
-  return Math.min(metricColumnCap, widest)
-}
-
-/**
- * How many of the strip's columns each member occupies.
- *
- * Every strip on a dashboard is drawn on one column grid — that is what makes
- * the vertical rules of a three-member strip and a four-member strip meet
- * instead of zig-zagging past each other. A strip whose member count does not
- * fill its last row hands the leftover columns to the cells that are there, so
- * the row still reaches the card's edge (no half-row of white reading as a card
- * that failed to load) while every seam still lands on a column line.
- */
+/** Spread a partial final row across the available columns. */
 export function metricSpans(count: number, columns: number): number[] {
   const cols = Math.max(1, Math.floor(columns))
   if (count <= 0) return []
@@ -161,13 +132,6 @@ export function metricSpans(count: number, columns: number): number[] {
   }
   return spans
 }
-
-/**
- * The strip's column count. Set once per document from the widest strip so a
- * member can compute its span; 4 is the shape a producer chunks strips into
- * when nothing else is known.
- */
-const MetricColumnsContext = createContext<number>(4)
 
 /**
  * Per-group active-tab memory keyed by group id, held for the dashboard's
@@ -209,7 +173,7 @@ function MissingPanel(props: { panelId: string }) {
 /** A placement card's edit-mode chrome: the handle, the width slider and the drop target. */
 type GroupCardEdit = ReturnType<DashboardEditor['cardEdit']>
 
-function GroupCard(props: { group: LayoutGroup; items?: LayoutItem[]; panels?: Map<string, Panel>; edit?: GroupCardEdit; children: JSX.Element }) {
+function GroupCard(props: { group: LayoutGroup; modifier?: string; items?: LayoutItem[]; panels?: Map<string, Panel>; edit?: GroupCardEdit; children: JSX.Element }) {
   const documentState = useDocumentState()
   const { document } = useDashboard()
   const translate = useTranslate()
@@ -290,7 +254,7 @@ function GroupCard(props: { group: LayoutGroup; items?: LayoutItem[]; panels?: M
     >
       <section
         aria-label={title() || undefined}
-        class={`lens-panel lens-panel-group ${`lens-panel-group-${props.group.kind}`}${flat() ? ' lens-panel-group-flat' : ''}`}
+        class={`lens-panel lens-panel-group ${`lens-panel-group-${props.group.kind}`}${flat() ? ' lens-panel-group-flat' : ''}${props.modifier ? ` ${props.modifier}` : ''}`}
         data-report-placement={placement() ? props.group.id : undefined}
         data-state={state()}
         tabindex={placement() ? -1 : undefined}
@@ -354,7 +318,7 @@ function LeafItem(props: {
     )
   }
   return (
-    <div class="lens-grid-item" data-tile={panel.kind === 'stat' || undefined} style={spanStyle(props.item.span)}>
+    <div class="lens-grid-item" data-tile={panel.kind === 'stat' ? (props.item.span >= 12 ? 'full' : 'share') : undefined} style={spanStyle(props.item.span)}>
       <PanelSlot panel={panel} registry={props.registry} />
     </div>
   )
@@ -411,47 +375,50 @@ function MetricsGroup(props: {
   panels: Map<string, Panel>
   registry?: PanelRegistry
 }) {
-  const columns = useContext(MetricColumnsContext)
-  // One span per breakpoint: the document's own column count on a wide card,
-  // two columns on a narrow one. The cell carries both, and the sheet picks
-  // which one applies — a container query cannot compute an integer.
-  const spans = metricSpans(props.items.length, columns)
-  const spansNarrow = metricSpans(props.items.length, 2)
+  const columns = createMemo(() => Math.min(metricColumnCap, Math.max(1, props.items.length)))
+  const spans = createMemo(() => metricSpans(props.items.length, columns()))
+  const spansNarrow = createMemo(() => metricSpans(props.items.length, 2))
+  const figures = createFigureStrip()
   return (
     <GroupCard group={props.group} items={props.items} panels={props.panels}>
       {/* Class names stay literal: Tailwind's content scan cannot see an
           interpolated modifier and would drop the rule. */}
-      <div class={`lens-metric-row ${props.group.layout === 'rows' ? 'lens-metric-row-rows' : 'lens-metric-row-columns'}`}>
-        <For each={props.items}>
-          {(item, index) => {
-            const gated = useGatedPanel(() => props.panels.get(item.panelId))
-            const panel = gated()
-            // Every member sits in the same kind of box, whatever it contains.
-            // A cell that wrapped its own content (a navigable stat used to) sized
-            // itself differently from one that did not, which is how one strip
-            // ended up with 447px and 480px cells side by side.
-            return (
-              <div
-                class="lens-metric-cell"
-                style={{
-                  '--lens-metric-span': spans[index()] ?? 1,
-                  '--lens-metric-span-2': spansNarrow[index()] ?? 1,
-                } as JSX.CSSProperties}
-              >
-                {!panel
-                  ? <MissingPanel panelId={item.panelId} />
+      <div
+        class={`lens-metric-row ${props.group.layout === 'rows' ? 'lens-metric-row-rows' : 'lens-metric-row-columns'}`}
+        style={{ '--lens-metric-columns': columns() } as JSX.CSSProperties}
+      >
+        <FigureStripContext.Provider value={figures}>
+          <For each={props.items}>
+            {(item, index) => {
+              const gated = useGatedPanel(() => props.panels.get(item.panelId))
+              const panel = gated()
+              // Every member sits in the same kind of box, whatever it contains.
+              // A cell that wrapped its own content (a navigable stat used to) sized
+              // itself differently from one that did not, which is how one strip
+              // ended up with 447px and 480px cells side by side.
+              return (
+                <div
+                  class="lens-metric-cell"
+                  style={{
+                    '--lens-metric-span': spans()[index()] ?? 1,
+                    '--lens-metric-span-2': spansNarrow()[index()] ?? 1,
+                  } as JSX.CSSProperties}
+                >
+                  {!panel
+                    ? <MissingPanel panelId={item.panelId} />
                   // Only stat panels have a chrome-free metric form; anything else
                   // keeps its own card so the group degrades instead of breaking.
                   // A stat that hosts a drill root needs its card chrome (the trail
                   // and the breakdown affordance live there), so it opts out of the
                   // compact metric form rather than losing its exploration.
-                  : panel.kind === 'stat' && !panel.drillRoot && !panel.renderer
-                    ? <StatMetric panel={panel} />
-                    : <PanelSlot panel={panel} registry={props.registry} />}
-              </div>
-            )
-          }}
-        </For>
+                    : panel.kind === 'stat' && !panel.drillRoot && !panel.renderer
+                      ? <StatMetric panel={panel} />
+                      : <PanelSlot panel={panel} registry={props.registry} />}
+                </div>
+              )
+            }}
+          </For>
+        </FigureStripContext.Provider>
       </div>
     </GroupCard>
   )
@@ -543,8 +510,16 @@ function TabsGroup(props: {
     filter.placement?.groupId === props.group.id && filter.placement.tab === tab
   ))
 
+  // One frame, not two. When every tab holds a single panel the group is that
+  // panel's card and the tabs are its header. When a tab holds several, each of
+  // them is a card already, and the group is only the switch above them.
+  const singles = createMemo(() => tabs.every((tab) => {
+    const members = props.items.filter((item) => (groupAt(item, props.depth)?.tab ?? '') === tab)
+    return members.length === 1 && chainOf(members[0]!).length <= props.depth + 1
+  }))
+
   return (
-    <GroupCard group={props.group}>
+    <GroupCard group={props.group} modifier={singles() ? 'lens-tab-group-card' : 'lens-tab-group-open'}>
       {/* An unlabelled group would otherwise expose its raw id to a screen
           reader; a translated generic name is the honest fallback. */}
       <div class="lens-tabstrip" role="tablist" aria-label={props.group.label || translate('dashboard.tabs', 'Tabs')}>
@@ -623,14 +598,13 @@ function TabsGroup(props: {
  */
 function relativeTime(timestamp: number, locale: string): string {
   const seconds = Math.round((timestamp - Date.now()) / 1000)
-  const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' })
   const abs = Math.abs(seconds)
-  if (abs < 60) return format.format(seconds, 'second')
+  if (abs < 60) return relativeTimeText(locale, seconds, 'second')
   const minutes = Math.round(seconds / 60)
-  if (Math.abs(minutes) < 60) return format.format(minutes, 'minute')
+  if (Math.abs(minutes) < 60) return relativeTimeText(locale, minutes, 'minute')
   const hours = Math.round(minutes / 60)
-  if (Math.abs(hours) < 24) return format.format(hours, 'hour')
-  return format.format(Math.round(hours / 24), 'day')
+  if (Math.abs(hours) < 24) return relativeTimeText(locale, hours, 'hour')
+  return relativeTimeText(locale, Math.round(hours / 24), 'day')
 }
 
 /**
@@ -666,7 +640,7 @@ function useFreshness(): Accessor<{ label: string; isRefreshing: boolean; absolu
     const label = documentState.isRefreshing
       ? translate('panel.updating', 'Updating')
       : translate('dashboard.updated', 'Updated {time}', { time: relativeTime(generatedAt, document.meta.locale) })
-    const absolute = new Intl.DateTimeFormat(document.meta.locale, { dateStyle: 'medium', timeStyle: 'short' })
+    const absolute = dateFormat(document.meta.locale, { dateStyle: 'medium', timeStyle: 'short' })
       .format(generatedAt)
     return { label, isRefreshing: documentState.isRefreshing, absolute, stale: Date.now() - generatedAt > stalenessThresholdMs }
   })
@@ -976,7 +950,6 @@ export function DashboardPanels(props: DashboardPanelsProps) {
   }
   const documentEmpty = () => !(document.layout.rows.length > 0 && document.panels.length > 0)
   const empty = (editor?: DashboardEditor) => editor ? editor.session.ids().length === 0 : documentEmpty()
-  const columns = createMemo(() => metricColumnCount(document.layout.rows))
   // Comparison is a property of the dashboard, not of the panels that happen to
   // carry a delta: with it on, every strip reserves the chip's row. Otherwise
   // turning it on grows one strip by 26px and leaves the strip beneath it where
@@ -1023,7 +996,6 @@ export function DashboardPanels(props: DashboardPanelsProps) {
             aria-label={(identityTitle() || (chrome().title === false || chrome().header === false ? documentTitle() : '')) || undefined}
             class={`lens-dashboard${comparing() ? ' lens-dashboard-comparing' : ''}`}
             data-editing={editing() || undefined}
-            style={{ '--lens-metric-columns': columns() } as JSX.CSSProperties}
           >
             <Show when={hasHeader(editor)}>
               <header class="lens-dashboard-header">
@@ -1073,28 +1045,26 @@ export function DashboardPanels(props: DashboardPanelsProps) {
             </Show>
             <Show when={editor && editing()}>{editor!.Notices()}</Show>
             {props.toolbar?.({ get document() { return dashboard.document } })}
-            <MetricColumnsContext.Provider value={columns()}>
-              <PlacementLayoutContext.Provider value={chrome().placements === 'flat' && documentPlacements(document.layout.rows).size > 1 ? 'flat' : 'cards'}>
-                <Show when={!empty(editor)} fallback={<DashboardEmptyState onAdd={editor?.session.host.catalog ? (trigger) => editor.addReport(trigger) : undefined} />}>
-                  <Show fallback={documentRows()} when={editor}>
-                    <ReportPlacementProvider host={editor!.placementHost(placementHost)}>
-                      <DraftLayout
-                        csrf={props.csrf}
-                        editor={editor!}
-                        entrance={entrance}
-                        fetcher={props.fetcher}
-                        filterToday={props.filterToday}
-                        locale={props.locale}
-                        panels={panels()}
-                        registry={props.registry}
-                        rows={document.layout.rows}
-                        theme={theme()}
-                      />
-                    </ReportPlacementProvider>
-                  </Show>
+            <PlacementLayoutContext.Provider value={chrome().placements === 'flat' && documentPlacements(document.layout.rows).size > 1 ? 'flat' : 'cards'}>
+              <Show when={!empty(editor)} fallback={<DashboardEmptyState onAdd={editor?.session.host.catalog ? (trigger) => editor.addReport(trigger) : undefined} />}>
+                <Show fallback={documentRows()} when={editor}>
+                  <ReportPlacementProvider host={editor!.placementHost(placementHost)}>
+                    <DraftLayout
+                      csrf={props.csrf}
+                      editor={editor!}
+                      entrance={entrance}
+                      fetcher={props.fetcher}
+                      filterToday={props.filterToday}
+                      locale={props.locale}
+                      panels={panels()}
+                      registry={props.registry}
+                      rows={document.layout.rows}
+                      theme={theme()}
+                    />
+                  </ReportPlacementProvider>
                 </Show>
-              </PlacementLayoutContext.Provider>
-            </MetricColumnsContext.Provider>
+              </Show>
+            </PlacementLayoutContext.Provider>
             <Show when={editor}>{editor!.Dialogs()}</Show>
             <Show when={print.active}>
               <Suspense fallback={null}>

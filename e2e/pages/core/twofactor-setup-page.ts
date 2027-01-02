@@ -24,12 +24,14 @@ export class TwoFactorSetupPage {
 	 *
 	 * @param method - The 2FA method ('totp', 'sms', or 'email')
 	 */
-	async selectMethod(method: 'totp' | 'sms' | 'email') {
-		// The radios are intentionally visually hidden (sr-only), so force check is required.
-		await this.page.locator(`input[name="Method"][value="${method}"]`).check({ force: true });
-
-		// Submit the form
-		await this.page.click('button[type="submit"]');
+	async selectMethod(method: 'totp' | 'sms' | 'email', password = 'TestPass123!') {
+		const form = this.page.locator('form[action="/login/2fa/setup"]');
+		await form.locator(`input[name="Method"][value="${method}"]`).check();
+		const currentPassword = form.locator('[name="CurrentPassword"]');
+		if (await currentPassword.isVisible()) {
+			await currentPassword.fill(password);
+		}
+		await form.locator('button[type="submit"]').click();
 
 		// Wait for navigation after form submission
 		if (method === 'totp') {

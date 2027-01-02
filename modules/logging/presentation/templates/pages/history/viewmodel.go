@@ -2,6 +2,7 @@ package history
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,17 +30,84 @@ const (
 	FieldEventType = "event_type"
 	FieldChannel   = "channel"
 	FieldOutcome   = "outcome"
+	FieldActor     = "actor"
 )
+
+// Tab narrows the timeline by who usually looks for what: people's work, calls of other
+// applications, or what the system did by itself.
+type Tab string
+
+const (
+	TabPeople Tab = "people"
+	TabAPI    Tab = "api"
+	TabAuto   Tab = "auto"
+	TabAll    Tab = "all"
+)
+
+// Tabs are the tabs in display order.
+var Tabs = []Tab{TabPeople, TabAPI, TabAuto, TabAll}
+
+// PeopleChannels are the channels a person works through.
+var PeopleChannels = []businessevent.Channel{
+	businessevent.ChannelUI, businessevent.ChannelMCP, businessevent.ChannelChat, businessevent.ChannelImport,
+}
+
+// channels are the channels of the tab; nil means every one, the former action log included.
+func (t Tab) channels() []string {
+	switch t {
+	case TabPeople:
+		channels := make([]string, len(PeopleChannels))
+		for i, c := range PeopleChannels {
+			channels[i] = string(c)
+		}
+		return channels
+	case TabAPI:
+		return []string{string(businessevent.ChannelAPI)}
+	case TabAuto:
+		return []string{string(businessevent.ChannelJob)}
+	case TabAll:
+	}
+	return nil
+}
 
 // Filters are the page's URL parameters. Resource and ID pin the page to one resource or object
 // and come from links; the chip builder owns the rest as Conditions.
 type Filters struct {
-	Resource   string
-	ID         string
-	Actor      string
-	ActorName  string
+	Resource  string
+	ID        string
+	Actor     string
+	ActorName string
+	// Search is what the reader typed to find an object by.
+	Search string
+	// Tab is the tab the reader chose; ActiveTab is the one shown.
+	Tab        Tab
 	Conditions filterq.FilterSet
 	Cursor     string
+	// Day is the last day already on screen when the next page is appended.
+	Day string
+}
+
+// ActiveTab is the chosen tab. Without a choice the journal opens on people's work, but one object, one
+// actor or a search shows everything there is. A channel filter already says what the tabs do, so it
+// replaces them.
+func (f Filters) ActiveTab() Tab {
+	if f.Conditions.Has(FieldChannel) {
+		return TabAll
+	}
+	if slices.Contains(Tabs, f.Tab) {
+		return f.Tab
+	}
+	if f.ID != "" || f.Actor != "" || f.Search != "" || f.Conditions.Has(FieldActor) {
+		return TabAll
+	}
+	return TabPeople
+}
+
+// TabURL opens another tab with the same filters but the channel, which the tab decides.
+func (f Filters) TabURL(basePath string, tab Tab) string {
+	f.Conditions = slices.DeleteFunc(slices.Clone(f.Conditions), func(c filterq.Condition) bool { return c.Field == FieldChannel })
+	f.Tab = tab
+	return f.URL(basePath)
 }
 
 // ParseFilters reads the page's URL parameters; schema is the chip builder's. A bare resource
@@ -49,6 +117,9 @@ func ParseFilters(values url.Values, schema filterq.Schema) Filters {
 		ID:         values.Get("id"),
 		Actor:      values.Get("actor"),
 		ActorName:  values.Get("actor_name"),
+		Search:     strings.TrimSpace(values.Get("q")),
+		Tab:        Tab(values.Get("tab")),
+		Day:        values.Get("day"),
 		Conditions: filterq.Decode(values, schema),
 		Cursor:     values.Get("cursor"),
 	}
@@ -67,11 +138,11 @@ func (f Filters) Query(loc *time.Location, now time.Time) history.Query {
 	if loc == nil {
 		loc = time.UTC
 	}
-	q := history.Query{Scope: history.Scope{Kind: history.ScopeAll}, ActorID: f.Actor, Cursor: f.Cursor}
+	q := history.Query{Scope: history.Scope{Kind: history.ScopeAll}, Search: f.Search, ActorID: f.Actor, Channels: f.ActiveTab().channels(), Cursor: f.Cursor}
 	if f.ID != "" {
 		q.Scope = history.Scope{Kind: history.ScopeEntity, Resource: f.Resource, ID: f.ID}
 	}
-	var from, to time.Time
+	var from, to *time.Time
 	for _, c := range f.Conditions {
 		switch c.Field {
 		case FieldResource:
@@ -82,65 +153,39 @@ func (f Filters) Query(loc *time.Location, now time.Time) history.Query {
 			q.EventTypes = c.Values
 		case FieldChannel:
 			q.Channels = c.Values
+		case FieldActor:
+			q.ActorIDs = c.Values
 		case FieldOutcome:
 			q.Outcomes = make([]businessevent.Outcome, len(c.Values))
 			for i, v := range c.Values {
 				q.Outcomes[i] = businessevent.Outcome(v)
 			}
 		case FieldPeriod:
-			lo, hi, ok := dayRange(c, loc, now.In(loc))
+			lo, hi, ok := c.DayBounds(now.In(loc))
 			if !ok {
 				continue
 			}
-			if !lo.IsZero() && lo.After(from) {
+			if lo != nil && (from == nil || lo.After(*from)) {
 				from = lo
 			}
-			if !hi.IsZero() && (to.IsZero() || hi.Before(to)) {
+			if hi != nil && (to == nil || hi.Before(*to)) {
 				to = hi
 			}
 		}
 	}
-	if !from.IsZero() {
+	if from != nil {
 		q.From = from.Format(time.RFC3339)
 	}
-	if !to.IsZero() {
+	if to != nil {
 		q.To = to.Format(time.RFC3339)
 	}
 	return q
 }
 
-// dayRange resolves a period condition to a half-open time range whose bounds are day starts in
-// loc; a zero bound is open.
-func dayRange(c filterq.Condition, loc *time.Location, now time.Time) (time.Time, time.Time, bool) {
-	day := func(i int) (time.Time, bool) {
-		if i >= len(c.Values) {
-			return time.Time{}, false
-		}
-		d, err := time.ParseInLocation(filterq.DateLayout, c.Values[i], loc)
-		return d, err == nil
-	}
-	switch c.Op {
-	case filterq.OpOn:
-		d, ok := day(0)
-		return d, d.AddDate(0, 0, 1), ok
-	case filterq.OpBefore:
-		d, ok := day(0)
-		return time.Time{}, d, ok
-	case filterq.OpAfter:
-		d, ok := day(0)
-		return d.AddDate(0, 0, 1), time.Time{}, ok
-	case filterq.OpBetween:
-		lo, hi, ok := c.DateRange(now)
-		return lo, hi.AddDate(0, 0, 1), ok
-	case filterq.OpIs, filterq.OpIsNot, filterq.OpEq, filterq.OpGt, filterq.OpLt, filterq.OpEmpty:
-	}
-	return time.Time{}, time.Time{}, false
-}
-
 // URL keeps the scope and filters while replacing the given parameters; an empty value removes one.
 func (f Filters) URL(basePath string, set ...string) string {
 	values := url.Values{}
-	for key, value := range map[string]string{"id": f.ID, "actor": f.Actor, "actor_name": f.ActorName} {
+	for key, value := range map[string]string{"id": f.ID, "actor": f.Actor, "actor_name": f.ActorName, "q": f.Search, "tab": string(f.Tab)} {
 		if value != "" {
 			values.Set(key, value)
 		}
@@ -171,7 +216,7 @@ func (f Filters) Scope() Filters {
 }
 
 func (f Filters) Filtered() bool {
-	return f.Actor != "" || len(f.Conditions) > 0
+	return f.Actor != "" || f.Search != "" || len(f.Conditions) > 0
 }
 
 type PageProps struct {
@@ -187,27 +232,110 @@ type EventsProps struct {
 	RetryURL string
 	Filters  Filters
 	State    State
-	Groups   [][]Event
+	Days     []Day
 	NextURL  string
+	// Location is the time zone of the days and times on the page.
+	Location *time.Location
+}
+
+// Day is the events of one calendar day.
+type Day struct {
+	// Key is the day as 2006-01-02.
+	Key string
+	// Date is a time on the day. It is not midnight, which a clock change can skip.
+	Date   time.Time
+	Groups [][]Event
 }
 
 type Event struct {
 	history.Item
 }
 
-// Group joins consecutive events of one operation, so a bulk action reads as one entry.
-func Group(items []history.Item) [][]Event {
-	groups := make([][]Event, 0, len(items))
+// Days splits events, newest first, by calendar day in loc, and joins consecutive events of one
+// operation, so a bulk action reads as one entry.
+func Days(items []history.Item, loc *time.Location) []Day {
+	var days []Day
 	for _, item := range items {
+		at := item.OccurredAt.In(loc)
+		key := at.Format(time.DateOnly)
+		if len(days) == 0 || days[len(days)-1].Key != key {
+			days = append(days, Day{Key: key, Date: at})
+		}
+		day := &days[len(days)-1]
 		event := Event{Item: item}
-		last := len(groups) - 1
-		if last >= 0 && item.OperationID != nil && groups[last][0].OperationID != nil && *groups[last][0].OperationID == *item.OperationID {
-			groups[last] = append(groups[last], event)
+		last := len(day.Groups) - 1
+		if last >= 0 && item.OperationID != nil && day.Groups[last][0].OperationID != nil && *day.Groups[last][0].OperationID == *item.OperationID {
+			day.Groups[last] = append(day.Groups[last], event)
 			continue
 		}
-		groups = append(groups, []Event{event})
+		day.Groups = append(day.Groups, []Event{event})
 	}
-	return groups
+	return days
+}
+
+// maxHighlights is how many changed fields fit in an event's row.
+const maxHighlights = 2
+
+// Highlights are the first fields the event gave a new readable value, shown without opening it. The
+// creation or deletion of an object has none: its title says it all. Neither has a value the row already
+// shows as the name of its object, such as a number it was given.
+func (e Event) Highlights() []history.FieldDisplay {
+	var out []history.FieldDisplay
+	for _, c := range e.Display {
+		if !hasBefore(c) || !hasAfter(c) {
+			continue
+		}
+		for _, f := range c.Fields {
+			if f.Before.State == fielddiff.StateRedacted || f.After.State == fielddiff.StateRedacted || Blank(f.After) || e.names(f.After.Text) {
+				continue
+			}
+			if out = append(out, f); len(out) == maxHighlights {
+				return out
+			}
+		}
+	}
+	return out
+}
+
+func (e Event) names(text string) bool {
+	return slices.ContainsFunc(e.Subjects, func(s history.Subject) bool { return s.Name == text })
+}
+
+// ChangeTable is the change of one object as a table: only the columns and rows that say something.
+type ChangeTable struct {
+	history.ChangeDisplay
+	Before, After bool
+}
+
+// Tables drops the empty side of a created or deleted object together with the fields it left empty.
+func (e Event) Tables() []ChangeTable {
+	tables := make([]ChangeTable, 0, len(e.Display))
+	for _, c := range e.Display {
+		table := ChangeTable{ChangeDisplay: c, Before: hasBefore(c), After: hasAfter(c)}
+		if !table.Before && !table.After {
+			table.Before, table.After = true, true
+		}
+		if table.Before != table.After {
+			table.Fields = slices.DeleteFunc(slices.Clone(c.Fields), func(f history.FieldDisplay) bool { return Blank(f.Before) && Blank(f.After) })
+		}
+		tables = append(tables, table)
+	}
+	return tables
+}
+
+// hasBefore reports that the object existed before the event. A field that was empty then is a value
+// too: only an object that was not there has every field absent.
+func hasBefore(c history.ChangeDisplay) bool {
+	return slices.ContainsFunc(c.Fields, func(f history.FieldDisplay) bool { return f.Before.State != fielddiff.StateAbsent })
+}
+
+func hasAfter(c history.ChangeDisplay) bool {
+	return slices.ContainsFunc(c.Fields, func(f history.FieldDisplay) bool { return f.After.State != fielddiff.StateAbsent })
+}
+
+// Blank reports a value that is not there; a hidden value is there.
+func Blank(v history.ValueDisplay) bool {
+	return v.State == fielddiff.StateAbsent || v.State == fielddiff.StateValue && (v.Text == "" || v.Text == "—")
 }
 
 func ActorName(a *businessevent.ActorSnapshot) string {

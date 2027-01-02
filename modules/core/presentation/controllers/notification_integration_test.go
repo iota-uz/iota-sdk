@@ -60,7 +60,7 @@ func TestNotificationController_PersistedInbox(t *testing.T) {
 	require.NotContains(t, body, "Other user private")
 	require.NotContains(t, body, "Other tenant private")
 	require.Contains(t, body, "Safe &lt;script&gt; payload")
-	require.Contains(t, body, `href="/users"`)
+	require.Contains(t, body, "/open")
 	pageItems, err := repo.List(ctx, suite.Env().User.ID(), notification.FindParams{Limit: 20})
 	require.NoError(t, err)
 	require.Len(t, pageItems, 20)
@@ -69,7 +69,7 @@ func TestNotificationController_PersistedInbox(t *testing.T) {
 	summary := suite.GET("/notifications/summary").Expect(t).Status(http.StatusOK).Body()
 	require.Contains(t, summary, `title="21"`)
 	require.Contains(t, summary, ">9+</span>")
-	suite.POST("/notifications/" + first.ID().String() + "/read").HTMX().Expect(t).Status(http.StatusNoContent)
+	suite.GET("/notifications/" + first.ID().String() + "/open").Expect(t).Status(http.StatusFound).RedirectTo("/users")
 	count, err := repo.UnreadCount(ctx, suite.Env().User.ID())
 	require.NoError(t, err)
 	require.EqualValues(t, 20, count)
@@ -77,8 +77,9 @@ func TestNotificationController_PersistedInbox(t *testing.T) {
 	require.NotContains(t, body, first.Title())
 	for _, id := range []string{foreign.ID().String(), foreignTenantNotification.ID().String()} {
 		suite.POST("/notifications/" + id + "/read").HTMX().Expect(t).Status(http.StatusNotFound)
+		suite.GET("/notifications/" + id + "/open").Expect(t).Status(http.StatusNotFound)
 	}
-	suite.POST("/notifications/read-all").HTMX().Expect(t).Status(http.StatusNoContent)
+	suite.POST("/notifications/read-all").HTMX().Expect(t).Status(http.StatusOK)
 	count, err = repo.UnreadCount(ctx, suite.Env().User.ID())
 	require.NoError(t, err)
 	require.Zero(t, count)

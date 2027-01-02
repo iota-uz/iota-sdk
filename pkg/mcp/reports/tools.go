@@ -76,6 +76,16 @@ type drillInput struct {
 	Token    string `json:"token"`
 }
 
+func resolveReportID(reportID string) (string, error) {
+	id := strings.TrimSpace(reportID)
+	if id == "" {
+		return "", mcp.Fail(mcp.CodeInvalidInput, mcp.RecoveryFixInput,
+			`report_id is required (use "report_id", not "report")`,
+			mcp.Issue{Path: "/report_id", Code: "required", Message: `missing required property "report_id"`})
+	}
+	return id, nil
+}
+
 // Tools builds the 3 read-only MCP tools (reports_list, reports_run, reports_drill)
 // backed by reg.
 func Tools(reg *Registry, opts ...ToolsOption) ([]mcp.Tool, error) {
@@ -169,10 +179,14 @@ func Tools(reg *Registry, opts ...ToolsOption) ([]mcp.Tool, error) {
 		Policy:      cfg.policy,
 		Meta:        map[string]any{"module": "reports"},
 	}, func(ctx context.Context, in runInput) (*ReportDocument, error) {
-		spec, ok := reg.Find(in.ReportID)
+		reportID, err := resolveReportID(in.ReportID)
+		if err != nil {
+			return nil, err
+		}
+		spec, ok := reg.Find(reportID)
 		if !ok {
 			return nil, mcp.Fail(mcp.CodeNotFound, mcp.RecoveryFixInput,
-				"unknown report "+in.ReportID,
+				"unknown report "+reportID,
 				mcp.Issue{Path: "/report_id", Code: "not_found", Message: "report not found"}).
 				WithNext(`call reports_list({}) to see available reports`)
 		}
@@ -224,10 +238,14 @@ func Tools(reg *Registry, opts ...ToolsOption) ([]mcp.Tool, error) {
 		Policy:      cfg.policy,
 		Meta:        map[string]any{"module": "reports"},
 	}, func(ctx context.Context, in drillInput) (*DrillResult, error) {
-		spec, ok := reg.Find(in.ReportID)
+		reportID, err := resolveReportID(in.ReportID)
+		if err != nil {
+			return nil, err
+		}
+		spec, ok := reg.Find(reportID)
 		if !ok {
 			return nil, mcp.Fail(mcp.CodeNotFound, mcp.RecoveryFixInput,
-				"unknown report "+in.ReportID,
+				"unknown report "+reportID,
 				mcp.Issue{Path: "/report_id", Code: "not_found", Message: "report not found"}).
 				WithNext(`call reports_list({}) to see available reports`)
 		}

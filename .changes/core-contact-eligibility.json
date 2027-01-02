@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Let Core applications filter profile and two-factor contacts, configure enrollment methods, and supply an OTP sender for delivery and resends."
+}

@@ -133,9 +133,19 @@ func (c *consumer) Deliver(ctx context.Context, tx pgx.Tx, ev events.Envelope) e
 			by = nil
 		}
 	}
+	if r.cfg.BeforeRoute != nil {
+		if err := r.cfg.BeforeRoute(ctx, tx, ev); err != nil {
+			return &host.InfraError{Err: err}
+		}
+	}
 	triggers, err := r.fanTriggers(ctx, tx, ev)
 	if err != nil {
 		return err
+	}
+	if r.testHook != nil {
+		if err := r.testHook(ctx, tx, "route-selected"); err != nil {
+			return err
+		}
 	}
 	waits, err := r.fanWaits(ctx, tx, ev, by.correlation())
 	if err != nil {
@@ -243,7 +253,7 @@ func (r *Runtime) fanOut(ctx context.Context, tx pgx.Tx, ev events.Envelope, sub
 	req := startRequest{
 		tenant: ev.TenantID, automationID: t.automationID, version: t.version, triggerID: t.triggerID, kind: t.kind,
 		eventID: ev.ID, key: fmt.Sprintf("%s@%d:%s", t.automationID, t.version, ev.ID), subject: subject,
-		initiator: ev.InitiatorUserID, eventSeq: ev.Seq,
+		initiator: ev.InitiatorUserID, eventSeq: ev.Seq, triggerSeq: ev.Seq,
 	}
 	if by.fromRun() {
 		req.depth, req.cause = by.Depth+1, &by.RunID
@@ -255,8 +265,13 @@ func (r *Runtime) fanOut(ctx context.Context, tx pgx.Tx, ev events.Envelope, sub
 		}
 		req.startState, req.reason = startFilterFailed, "invalid_graph: "+err.Error()
 		req.key = diagnosticKey(req.key, t.triggerID)
-		if _, err := r.startRun(ctx, tx, req); err != nil && !notEligible(err) {
-			return infra(err)
+		if _, err := r.startRun(ctx, tx, req); err != nil {
+			if errors.Is(err, errVersionMoved) {
+				return &host.InfraError{Err: err}
+			}
+			if !notEligible(err) {
+				return infra(err)
+			}
 		}
 		return nil
 	}
@@ -315,6 +330,11 @@ func (r *Runtime) fanOut(ctx context.Context, tx pgx.Tx, ev events.Envelope, sub
 			req.reason = CodeLimitExceeded + ": " + e.Message
 		}
 	case mismatch != "":
+		// The filter of the version selected: when another version was enabled since, the event is that
+		// version's to judge, so the delivery is retried instead of acknowledged.
+		if err := stillEnabled(ctx, tx, ev.TenantID, t.automationID, t.version); err != nil {
+			return err
+		}
 		return nil
 	case as == nil:
 		req.startState, req.reason = startBlocked, "no_owner"
@@ -328,8 +348,15 @@ func (r *Runtime) fanOut(ctx context.Context, tx pgx.Tx, ev events.Envelope, sub
 	} else if trig, ok := ie.in.Trigger(t.triggerID); ok && trig.Collect != nil {
 		return r.collect(ctx, tx, ev, t, trig, req, gctx)
 	}
-	if _, err := r.startRun(ctx, tx, req); err != nil && !notEligible(err) {
-		return infra(err)
+	if _, err := r.startRun(ctx, tx, req); err != nil {
+		// A version enabled since the selection takes the event: the delivery is retried (its receipt is not
+		// committed) and selects the new version. A disabled or deleted graph starts nothing.
+		if errors.Is(err, errVersionMoved) {
+			return &host.InfraError{Err: err}
+		}
+		if !notEligible(err) {
+			return infra(err)
+		}
 	}
 	return nil
 }

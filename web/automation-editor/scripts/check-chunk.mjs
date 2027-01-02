@@ -1,6 +1,6 @@
 // The package's bounds, measured as a consumer ships them (minified, gzip, solid-js external):
 // - the entry stays small and holds neither @xyflow/system nor d3;
-// - the lazy canvas chunk with @xyflow/system and d3 is at most 52 KB gzip;
+// - the lazy canvas chunk with @xyflow/system and d3 is at most 52.25 KB gzip;
 // - d3-color stays out of it (src/xy/d3-color.ts stands in).
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -14,9 +14,10 @@ const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pack
 // follow their item. 51 KB as well before the runs view (#1347): the editor holds the Runs tab, the Dry
 // run / Test node docks and the loaders of their own lazy chunk (the list, the run view, the drawer and
 // both panels live there). 47.7 KB since #1431: d3-color, which the editor never runs, is a stub.
-export const CHUNK_GZIP_LIMIT = 52 * 1024
+// #1578 adds localized outcome captions and sizes the canvas ports to match.
+export const CHUNK_GZIP_LIMIT = 52.25 * 1024
 // 24 KB before Tidy v2 (#1391), whose layout and its public helpers (tidyLayout, ensureLayout, placeNew) live in the entry.
-const ENTRY_GZIP_LIMIT = 26 * 1024
+const ENTRY_GZIP_LIMIT = 26.25 * 1024
 const CANVAS = /XYPanZoom|zoomIdentity|d3-zoom|__zoom/
 
 const files = (await readdir(dist)).filter((name) => name.endsWith('.js') && !name.includes('.server'))

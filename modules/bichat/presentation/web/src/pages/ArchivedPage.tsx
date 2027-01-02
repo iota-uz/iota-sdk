@@ -4,7 +4,7 @@ import { useAppContext } from '../context/appContext'
 import { createBichatRPCClient, RPCError } from '../rpc/client'
 import type { Session } from '../rpc.generated'
 import { useAppToast } from '../ui/toast'
-import { useI18n } from '../i18n/i18n'
+import { sessionTitle, useI18n } from '../i18n/i18n'
 
 function formatSessionDate(value: string): string {
   const parsed = new Date(value)
@@ -56,7 +56,7 @@ export function ArchivedPage(): JSX.Element {
                       onClick={() => void navigate(`/session/${session.id}`)}
                     >
                       <span class="block truncate text-sm font-medium text-neutral-900">
-                        {session.title}
+                        {sessionTitle(session.title, i18n.t)}
                       </span>
                       <span class="text-xs text-neutral-500">{formatSessionDate(session.updatedAt)}</span>
                     </button>

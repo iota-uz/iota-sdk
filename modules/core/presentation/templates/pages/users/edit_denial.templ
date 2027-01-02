@@ -1,0 +1,107 @@
+package users
+
+import (
+	"context"
+	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/modules/core/permissions"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/roles"
+	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
+	"github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
+	"github.com/iota-uz/iota-sdk/pkg/types"
+	"slices"
+	"strings"
+)
+
+const denialPreviewSize = 5
+
+// showsEditDenial reports whether the viewer is told why u cannot be edited:
+// only a signed-in viewer who may update users, since the reason may name
+// permissions of u.
+func showsEditDenial(ctx context.Context, u *viewmodels.User) bool {
+	return !u.CanUpdate && u.EditDenial != nil && composables.CanUserStrict(ctx, permissions.UserUpdate) == nil
+}
+
+func editDenialReason(pageCtx types.PageContext, denial *viewmodels.UserEditDenial) string {
+	switch services.UserManageDenialReason(denial.Reason) {
+	case services.UserDenialSelf:
+		return pageCtx.T("Users.EditDenial.Self")
+	case services.UserDenialSystem:
+		return pageCtx.T("Users.EditDenial.System")
+	case services.UserDenialMissingPermissions:
+		return pageCtx.T("Users.EditDenial.Missing")
+	case services.UserDenialOther:
+		return pageCtx.T("Users.EditDenial.Unavailable")
+	}
+	return pageCtx.T("Users.EditDenial.Unavailable")
+}
+
+// missingPermissionLabels returns the first missing permissions and the
+// rest, in alphabetical order.
+func missingPermissionLabels(pageCtx types.PageContext, denial *viewmodels.UserEditDenial) ([]string, []string) {
+	labels := make([]string, 0, len(denial.MissingPermissions))
+	for _, name := range denial.MissingPermissions {
+		labels = append(labels, roles.PermissionLabel(pageCtx, name))
+	}
+	slices.Sort(labels)
+	shown := min(denialPreviewSize, len(labels))
+	return labels[:shown], labels[shown:]
+}
+
+func moreMissing(pageCtx types.PageContext, count int) string {
+	return pageCtx.T("Users.EditDenial.More", map[string]interface{}{"Count": count})
+}
+
+// editDenialSummary is the whole reason as one line of text.
+func editDenialSummary(pageCtx types.PageContext, denial *viewmodels.UserEditDenial) string {
+	summary := pageCtx.T("Users.EditDenial.Title") + ". " + editDenialReason(pageCtx, denial)
+	shown, rest := missingPermissionLabels(pageCtx, denial)
+	if len(shown) > 0 {
+		summary += " " + strings.Join(shown, ", ")
+	}
+	if len(rest) > 0 {
+		summary += ", " + moreMissing(pageCtx, len(rest))
+	}
+	return summary
+}
+
+// editDenialIcon takes the place of the Edit link in a list row. It stays
+// focusable, so the reason is available to the keyboard, touch and screen
+// readers.
+templ editDenialIcon(user *viewmodels.User) {
+	{{ summary := editDenialSummary(composables.UsePageCtx(ctx), user.EditDenial) }}
+	<button
+		type="button"
+		aria-disabled="true"
+		aria-label={ summary }
+		x-data
+		x-tooltip.raw={ summary }
+		class="btn btn-secondary btn-sm btn-fixed cursor-help opacity-60"
+		data-test-id="user-edit-denial"
+	>
+		@icons.Lock(icons.Props{Size: "20", Attributes: templ.Attributes{"aria-hidden": "true"}})
+	</button>
+}
+
+templ editDenialText(denial *viewmodels.UserEditDenial) {
+	{{
+		pageCtx := composables.UsePageCtx(ctx)
+		shown, rest := missingPermissionLabels(pageCtx, denial)
+	}}
+	<div class="mt-2 flex items-start gap-2 text-sm text-200" data-test-id="user-edit-denial">
+		@icons.Lock(icons.Props{Size: "18", Class: "mt-0.5 shrink-0", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		<div class="min-w-0">
+			<p class="font-medium text-100">{ pageCtx.T("Users.EditDenial.Title") }</p>
+			<p>{ editDenialReason(pageCtx, denial) }</p>
+			if len(shown) > 0 {
+				<p class="text-100">{ strings.Join(shown, ", ") }</p>
+			}
+			if len(rest) > 0 {
+				<details>
+					<summary class="w-fit cursor-pointer rounded-sm py-1 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">{ moreMissing(pageCtx, len(rest)) }</summary>
+					<p class="text-100">{ strings.Join(rest, ", ") }</p>
+				</details>
+			}
+		</div>
+	</div>
+}

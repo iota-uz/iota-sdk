@@ -24,12 +24,23 @@
       "Generic": "An error occurred",
       "Label": "Error",
       "SomethingWentWrong": "Something went wrong",
-      "UnexpectedError": "An unexpected error occurred. Please try again."
+      "UnexpectedError": "An unexpected error occurred. Please try again.",
+      "Offline": "No connection. Check the internet and try again.",
+      "Timeout": "The server took too long to answer. Try again.",
+      "Aborted": "The request was cancelled.",
+      "Forbidden": "You do not have access to this action.",
+      "NotFound": "Not found. It may have been deleted.",
+      "PayloadTooLarge": "The files are too large. Remove some and send again.",
+      "InvalidRequest": "The request was not accepted. Reload the page and try again.",
+      "TooManyRequests": "Too many requests. Wait a little and try again.",
+      "Server": "Server error. Try again a little later.",
+      "Network": "Could not reach the server. Check the connection and try again.",
+      "SessionLoadFailed": "Could not open the chat"
     },
     "Retry": {
       "Title": "Retry",
-      "Subtitle": "Something went wrong. Would you like to try again?",
-      "Button": "Try again",
+      "Subtitle": "The answer was not received.",
+      "Button": "Retry",
       "Label": "Retry"
     },
     "Cancel": "Cancel",
@@ -52,17 +63,21 @@
       "CompactedSummary": "Compacted Summary"
     },
     "InlineQuestion": {
-      "InputNeeded": "Input needed",
+      "InputNeeded": "A question for you",
       "WaitingForDetails": "Waiting for the question details from the assistant...",
       "AnswerSubmitted": "Answer submitted",
       "DismissalSubmitted": "Dismissal submitted",
-      "ResumeInProgress": "Continuing the run",
+      "ResumeInProgress": "Continuing",
       "Next": "Next",
       "Back": "Back",
       "OtherOption": "Other",
-      "TypeYourAnswer": "Type your answer...",
-      "SelectAllThatApply": "Select all that apply",
-      "Dismiss": "Dismiss"
+      "TypeYourAnswer": "Your own answer",
+      "SelectAllThatApply": "You can choose several",
+      "Dismiss": "Dismiss",
+      "SubmitFailed": "Could not send the answer",
+      "DismissFailed": "Could not close the question",
+      "RetryHint": "The answer was not accepted. Check it and send again.",
+      "Unavailable": "The question could not be shown. Close it and ask again."
     },
     "Thinking": {
       "Thinking": "Thinking",
@@ -71,30 +86,31 @@
       "Synthesizing": "Synthesizing",
       "Computing": "Computing",
       "WorkingOnIt": "Working on it",
-      "AriaLabel": "AI is {{verb}}"
+      "AriaLabel": "AI is {{verb}}",
+      "Done": "Thought it through"
     },
     "Tools": {
-      "sql_execute": "Querying database",
-      "schema_list": "Listing available tables",
-      "schema_describe_batch": "Analyzing table structure",
-      "load_skill": "Loading skill instructions",
+      "sql_execute": "Getting the data",
+      "schema_list": "Looking at what data there is",
+      "schema_describe_batch": "Checking what the data contains",
+      "load_skill": "Reading instructions on the topic",
       "draw_chart": "Creating chart",
       "kb_search": "Searching knowledge base",
-      "search_learnings": "Searching saved learnings",
-      "save_learning": "Saving learning",
-      "search_validated_queries": "Searching validated queries",
-      "save_validated_query": "Saving validated query",
+      "search_learnings": "Searching my notes",
+      "save_learning": "Saving a note",
+      "search_validated_queries": "Looking for similar checked calculations",
+      "save_validated_query": "Saving a checked calculation",
       "web_search": "Searching the web",
-      "web_fetch": "Fetching from web",
-      "code_interpreter": "Running code",
-      "export_data_to_excel": "Exporting to Excel",
-      "export_query_to_excel": "Exporting query to Excel",
-      "export_to_pdf": "Exporting to PDF",
+      "web_fetch": "Reading a web page",
+      "code_interpreter": "Calculating",
+      "export_data_to_excel": "Saving to Excel",
+      "export_query_to_excel": "Saving the data to Excel",
+      "export_to_pdf": "Saving to PDF",
       "artifact_reader": "Reading uploaded file",
       "ask_user_question": "Asking for your input",
-      "task": "Delegating to {{agent}}",
-      "get_current_time": "Getting current time",
-      "render_table": "Building interactive table"
+      "task": "Delegating: {{agent}}",
+      "get_current_time": "Checking the date and time",
+      "render_table": "Preparing a table"
     },
     "Search": {
       "Clear": "Clear search"
@@ -106,7 +122,7 @@
     "ContextMenu": "Context menu",
     "Archive": {
       "Banner": "Archive banner",
-      "Archived": "This chat session has been archived",
+      "Archived": "This chat is archived",
       "Restore": "Restore",
       "Restoring": "Restoring...",
       "RestoreFailed": "Restore Failed"
@@ -123,13 +139,24 @@
       "Copied": "Copied",
       "Save": "Save",
       "Cancel": "Cancel",
-      "CopyFailed": "Failed"
+      "CopyFailed": "Could not copy",
+      "EditHint": "Ctrl+Enter to send, Esc to cancel",
+      "SaveAndSend": "Send"
     },
     "Attachment": {
       "PreviewUnavailable": "Preview unavailable",
       "Remove": "Remove attachment",
       "InvalidFile": "Invalid file",
-      "SelectFiles": "Select files"
+      "SelectFiles": "Select files",
+      "ErrorType": "“{{name}}” cannot be attached: this file type is not supported",
+      "ErrorSize": "“{{name}}” is larger than {{max}} MB",
+      "ErrorCount": "You can attach up to {{max}} files",
+      "ErrorRead": "Could not read “{{name}}”",
+      "View": "Open {{name}}",
+      "RemoveNamed": "Remove {{name}}",
+      "Empty": "No files attached",
+      "Count": "{{count}} files",
+      "More": "{{count}} more"
     },
     "Image": {
       "Close": "Close",
@@ -139,7 +166,8 @@
       "Next": "Next image",
       "ZoomOut": "Zoom out",
       "ZoomIn": "Zoom in",
-      "ResetZoom": "Reset zoom"
+      "ResetZoom": "Reset zoom",
+      "RotateRight": "Rotate"
     },
     "Sources": {
       "Source": "source",
@@ -158,11 +186,30 @@
       "ExportUnavailable": "Export is unavailable",
       "NoRows": "No rows to display.",
       "Showing": "Showing {{from}}-{{to}} of {{total}}",
-      "RowsLabel": "Rows",
+      "RowsLabel": "Rows per page",
       "Prev": "Prev",
       "Next": "Next",
-      "PageOf": "Page {{page}} / {{total}}",
-      "TruncatedNotice": "This table is truncated by the tool response limit. Refine the SQL query or export for a fuller dataset."
+      "PageOf": "{{page}} of {{total}}",
+      "TruncatedNotice": "Only part of the rows is shown. Narrow the question or export the table.",
+      "RowCount": "{{count}} rows",
+      "PartOfRows": "Incomplete table: {{loaded}} of {{total}} rows loaded.",
+      "PartOfRowsUnknown": "Incomplete table: {{loaded}} rows loaded, the rest are not shown.",
+      "FilteredBySearch": "Only rows matching “{{query}}”: {{shown}} of {{total}}."
+    },
+    "Records": {
+      "Open": "Show the records behind this figure",
+      "OpenFigure": "{{value}}: show the records behind this figure",
+      "Loading": "Loading records",
+      "Failed": "The records could not be loaded.",
+      "Retry": "Try again",
+      "Count": "Records: {{count}}",
+      "Total": "Total: {{total}}",
+      "Uzs": "UZS",
+      "Mismatch": "The data has changed since this answer: it shows {{figure}}, the records now add up to {{total}}.",
+      "Capped": "The first {{shown}} of {{count}} records are listed. The total covers all of them.",
+      "Forbidden": "You do not have access to the records of this report. Ask your administrator for access.",
+      "DefinitionChanged": "The definition of this report has changed since this answer. Ask the question again to see the current records.",
+      "Unavailable": "The records behind this figure are not available."
     },
     "DataTable": {
       "Search": "Search...",
@@ -175,29 +222,45 @@
       "SummarizeColumn": "Summarize column",
       "UniqueValues": "Show unique values",
       "HideColumn": "Hide column",
-      "ToggleColumns": "Toggle columns",
+      "ToggleColumns": "Choose columns",
       "Columns": "Columns",
       "ShowAllColumns": "Show all columns",
       "StatsSum": "Sum",
-      "StatsAvg": "Avg",
-      "StatsMin": "Min",
-      "StatsMax": "Max",
+      "StatsAvg": "Average",
+      "StatsMin": "Minimum",
+      "StatsMax": "Maximum",
       "Prompt": {
         "SummarizeColumn": "Summarize the \"{{column}}\" column from the query results",
-        "UniqueValues": "List unique values in the \"{{column}}\" column from the query results"
+        "UniqueValues": "List unique values in the \"{{column}}\" column from the query results",
+        "WhyRow": "Table \"{{table}}\", row: {{row}}. Explain where these figures come from and what they are made up of.",
+        "RowDetails": "Table \"{{table}}\", row: {{row}}. Break this row down: show the records behind it."
       },
       "NoMatchingRows": "No rows match your search",
       "ClearSearchAction": "Clear search",
       "SortedBy": "Sorted by: {{column}}",
       "ClearSort": "Clear sort",
       "Copy": "Copy",
-      "CopyTable": "Copy table to clipboard",
+      "CopyTable": "Copy table",
       "TableCopied": "Table copied to clipboard",
       "FirstPage": "First page",
       "LastPage": "Last page",
-      "SummaryRow": "Summary",
+      "SummaryRow": "Totals",
       "Expand": "Expand",
-      "Collapse": "Collapse"
+      "Collapse": "Collapse",
+      "Yes": "Yes",
+      "No": "No",
+      "Pages": "Table pages",
+      "RowNumber": "#",
+      "Month": "{{month}} {{year}}",
+      "MonthNames": "January,February,March,April,May,June,July,August,September,October,November,December",
+      "Quarter": "Q{{quarter}} {{year}}",
+      "RowActions": "Ask about this row",
+      "WhyRow": "Where do these figures come from?",
+      "RowDetails": "Break this row down",
+      "ChartMeasure": "Measure",
+      "ChartUnavailable": "These rows cannot be drawn as a chart. Change the search or the columns, or go back to the table.",
+      "ChartWithoutTotals": "Total rows left out of the chart: {{count}}.",
+      "ChartDateGaps": "Some dates are missing: the points are evenly spaced, but the time between them is not."
     },
     "Sidebar": {
       "ChatHistory": "Chat history",
@@ -221,7 +284,6 @@
       "RenameChat": "Rename Chat",
       "RegenerateTitle": "Regenerate Title",
       "ArchiveChat": "Archive Chat",
-      "ArchiveChatSession": "Archive Chat Session",
       "ArchiveChatMessage": "Archive this chat? You can restore it later from the Archived Chats section.",
       "ArchiveButton": "Archive",
       "MyChats": "My Chats",
@@ -240,17 +302,36 @@
       "Expand": "Expand",
       "NoChatsFound": "No results for \"{{query}}\"",
       "Settings": "Settings",
-      "MissingPermission": "Missing permission for BiChat"
+      "MissingPermission": "Missing permission for BiChat",
+      "SearchOlder": "Search older chats",
+      "ShowOlder": "Show older chats"
+    },
+    "Signals": {
+      "Unread": "New answer",
+      "Interrupted": "The answer was interrupted",
+      "UnreadElsewhere": "There is a new answer in another chat",
+      "NotifyOffer": "Notify you when the answer is ready?",
+      "NotifyEnable": "Notify me",
+      "NotifyDecline": "No, thanks",
+      "NotifyOn": "You will get a notification when the answer is ready.",
+      "NotifyDisable": "Turn off",
+      "NotifySetting": "Answer notifications",
+      "NotifySettingOn": "On",
+      "NotifySettingOff": "Off",
+      "NotifyBlocked": "Your browser blocks them. Allow notifications in the site settings.",
+      "NotificationTitle": "New answer in your chat",
+      "NotificationBody": "Click to open the chat.",
+      "NotificationInterruptedTitle": "The answer was interrupted",
+      "NotificationInterruptedBody": "Open the chat to ask again."
     },
     "Welcome": {
       "QuickStart": "Quick Start",
       "Disclaimer": "Powered by AI. Mistakes are possible.",
-      "Prompt1Category": "Data Analysis",
       "Prompt1Text": "Show me a summary of key metrics",
-      "Prompt2Category": "Reports",
       "Prompt2Text": "Generate a report for the current period",
-      "Prompt3Category": "Insights",
-      "Prompt3Text": "What trends can you identify in the data?"
+      "Prompt3Text": "What trends can you identify in the data?",
+      "Title": "How can I help?",
+      "Subtitle": "Ask about your data in your own words."
     },
     "Common": {
       "Loading": "Loading...",
@@ -269,32 +350,29 @@
       "Confirm": "Confirm",
       "Undo": "Undo",
       "TryAgain": "Try Again",
-      "PleaseWait": "Please wait..."
+      "PleaseWait": "Please wait...",
+      "Dialog": "Dialog",
+      "Delete": "Delete"
     },
     "ScrollToBottom": {
       "NewMessages": "New messages"
     },
     "Chat": {
+      "UntitledSession": "Untitled Session",
       "NewChat": "New Chat",
       "GoBack": "Go back",
       "Pinned": "Pinned",
       "ReadOnly": "Read-only",
       "Archived": "Archived",
       "Retry": "Retry",
-      "DismissNotification": "Dismiss notification",
-      "OneMember": "1 member",
-      "MemberCount": "{{count}} members",
-      "MemberCount_one": "{{count}} member",
-      "MemberCount_few": "{{count}} members",
-      "MemberCount_many": "{{count}} members",
-      "MemberCount_other": "{{count}} members"
+      "DismissNotification": "Dismiss notification"
     },
     "Share": {
-      "Title": "Share",
+      "Title": "Chat access",
       "Button": "Share",
       "RoleLabel": "Role",
-      "RoleEditor": "Editor",
-      "RoleViewer": "Viewer",
+      "RoleEditor": "Can write",
+      "RoleViewer": "Can read",
       "RoleOwner": "Owner",
       "RoleReadOnly": "Read-only",
       "Members": "Members",
@@ -304,16 +382,17 @@
       "NoUsersAvailable": "No users available",
       "NoSearchResults": "No results found",
       "Add": "Add",
-      "Remove": "Remove",
-      "RemoveConfirmTitle": "Remove member",
-      "RemoveConfirmMessage": "Remove {{name}} from this session?",
+      "Remove": "Remove access",
+      "RemoveConfirmTitle": "Remove access?",
+      "RemoveConfirmMessage": "{{name}} will no longer see this chat.",
       "Unsupported": "Sharing is not available for this session",
       "LoadFailed": "Failed to load members",
       "MemberAdded": "Member added",
       "AddFailed": "Failed to add member",
       "UpdateFailed": "Failed to update role",
       "MemberRemoved": "Member removed",
-      "RemoveFailed": "Failed to remove member"
+      "RemoveFailed": "Failed to remove member",
+      "MembersCount": "{{count}} members"
     },
     "Archived": {
       "RestoreButton": "Restore",
@@ -344,7 +423,10 @@
       "NoActiveChatsInOrg": "No active chats in this organization",
       "ChatFound": "{{count}} chat found",
       "ChatsFound": "{{count}} chats found",
-      "NoChatsFromUser": "No chats from {{firstName}} {{lastName}}"
+      "NoChatsFromUser": "No chats from {{firstName}} {{lastName}}",
+      "UserFilter": "Employee",
+      "ClearUser": "Show chats of all employees",
+      "UnknownOwner": "Owner unknown"
     },
     "Artifacts": {
       "Title": "Artifacts",
@@ -362,13 +444,13 @@
       "Unsupported": "Artifacts panel is not available for this data source.",
       "Download": "Download",
       "OpenInNewTab": "Open in new tab",
-      "DownloadUnavailable": "Download URL is not available for this artifact.",
+      "DownloadUnavailable": "The file is no longer available",
       "ImageUnavailable": "Image URL is not available for this artifact.",
-      "ChartUnavailable": "Chart metadata is not in a renderable format.",
+      "ChartUnavailable": "The chart could not be drawn",
       "PreviewLoading": "Loading preview...",
       "PreviewUnavailable": "Preview is unavailable for this artifact.",
-      "PreviewNotSupported": "This file type cannot be previewed inline.",
-      "OfficePreviewUnavailable": "Office preview is unavailable. Open or download the file.",
+      "PreviewNotSupported": "No preview for this file type",
+      "OfficePreviewUnavailable": "Download the file to view it.",
       "TextPreviewFailed": "Failed to load text preview.",
       "TextPreviewTruncated": "Preview is truncated. Open the file to view full content.",
       "Rename": "Rename artifact",
@@ -383,7 +465,9 @@
       "GroupAttachments": "Attachments",
       "GroupOther": "Other",
       "EmptyHint": "Drag and drop files here or use the attach button",
-      "AttachFiles": "Attach files"
+      "AttachFiles": "Attach files",
+      "Untitled": "Untitled",
+      "UploadFailed": "Could not upload the files"
     },
     "Input": {
       "Placeholder": "Type your message...",
@@ -393,7 +477,7 @@
       "DropFiles": "Drop files here",
       "FilesAdded": "Files added",
       "DismissError": "Dismiss error",
-      "ShiftEnterHint": "Shift+Enter for new line",
+      "ShiftEnterHint": "Shift+Enter for a new line",
       "FileInput": "File input",
       "MessageInput": "Message input",
       "MessagesQueued": "{{count}} queued",
@@ -405,14 +489,22 @@
       "ReasoningEffortLow": "Low",
       "ReasoningEffortMedium": "Medium",
       "ReasoningEffortHigh": "High",
-      "ReasoningEffortXHigh": "Maximum"
+      "ReasoningEffortXHigh": "Maximum",
+      "RateLimited": "Too many messages in a row. Try again in {{seconds}} s.",
+      "TextRequired": "Add a question about the attached files",
+      "QueueHint": "The message will be sent after this answer",
+      "Stop": "Stop",
+      "AddToQueue": "Send after this answer",
+      "QueueTitle": "Next in line",
+      "Model": "Model"
     },
     "Assistant": {
       "Explanation": "Explanation"
     },
     "CodeOutput": {
       "Title": "Code Output",
-      "CodeOutput": "Code output"
+      "CodeOutput": "Code output",
+      "Failed": "The code did not finish"
     },
     "System": {
       "ConversationSummary": "Conversation Summary",
@@ -432,66 +524,76 @@
       "Confirm": "Confirm",
       "Submitting": "Submitting...",
       "ReviewTitle": "Review your answers",
-      "ReviewDescription": "Please review your answers before submitting",
-      "Skip": "Skip"
+      "ReviewDescription": "Check your answers before sending",
+      "Skip": "No answer",
+      "Step": "{{current}} of {{total}}"
     },
-  "StreamError": {
-    "Retry": "Retry",
-    "Regenerate": "Regenerate",
-    "Failed": {
-      "Title": "Could not get a response",
-      "Details": "Something went wrong while processing your request. Try again."
+    "StreamError": {
+      "Retry": "Retry",
+      "Regenerate": "Regenerate",
+      "Failed": {
+        "Title": "Could not get a response",
+        "Details": "Something went wrong while processing your request. Try again."
+      },
+      "AdminAction": "A system administrator must resolve this issue.",
+      "OpenBilling": "Open OpenAI billing",
+      "OpenAPIKeys": "Open API keys",
+      "OpenStatus": "Check OpenAI status",
+      "ProviderBalance": {
+        "Title": "AI is temporarily unavailable",
+        "Details": "The AI service account has run out of balance."
+      },
+      "ProviderBilling": {
+        "Title": "AI spending limit reached",
+        "Details": "The organization or project has reached a spending or usage limit."
+      },
+      "ProviderAuth": {
+        "Title": "AI service credentials need attention",
+        "Details": "The API key, organization membership, or IP access configuration is invalid."
+      },
+      "ProviderAccess": {
+        "Title": "Access to the AI service is restricted",
+        "Details": "The current account, network, or region is not permitted to make this request."
+      },
+      "ProviderRateLimit": {
+        "Title": "Too many requests to the AI service",
+        "Details": "Wait briefly and try again. Repeated retries may make the delay longer."
+      },
+      "ProviderContextLimit": {
+        "Title": "The conversation is too large",
+        "Details": "Start a shorter conversation, remove large attachments, or compact the current context."
+      },
+      "ProviderRequest": {
+        "Title": "The AI request configuration is invalid",
+        "Details": "A system administrator must check the selected model and request configuration."
+      },
+      "ProviderConnection": {
+        "Title": "Could not reach the AI service",
+        "Details": "The request timed out or the connection was interrupted. Try again."
+      },
+      "ProviderUnavailable": {
+        "Title": "The AI service is temporarily unavailable",
+        "Details": "Try again shortly."
+      },
+      "ProviderIncomplete": {
+        "Title": "The answer is incomplete",
+        "Details": "The partial answer was preserved. Continue or retry to complete it."
+      },
+      "Unknown": {
+        "Title": "The answer was interrupted",
+        "Details": "Try again. If the error repeats, tell your administrator."
+      },
+      "TechnicalDetails": "Technical details"
     },
-    "AdminAction": "A system administrator must resolve this issue.",
-    "OpenBilling": "Open OpenAI billing",
-    "OpenAPIKeys": "Open API keys",
-    "OpenStatus": "Check OpenAI status",
-    "ProviderBalance": {
-      "Title": "OpenAI balance has run out",
-      "Details": "AI requests are temporarily unavailable because the OpenAI API account has no remaining balance."
-    },
-    "ProviderBilling": {
-      "Title": "OpenAI billing limit reached",
-      "Details": "The organization or project has reached an OpenAI spending or usage limit."
-    },
-    "ProviderAuth": {
-      "Title": "OpenAI credentials need attention",
-      "Details": "The API key, organization membership, or IP access configuration is invalid."
-    },
-    "ProviderAccess": {
-      "Title": "OpenAI access is restricted",
-      "Details": "The current account, network, or region is not permitted to make this request."
-    },
-    "ProviderRateLimit": {
-      "Title": "OpenAI is receiving too many requests",
-      "Details": "Wait briefly and try again. Repeated retries may make the delay longer."
-    },
-    "ProviderContextLimit": {
-      "Title": "The conversation is too large",
-      "Details": "Start a shorter conversation, remove large attachments, or compact the current context."
-    },
-    "ProviderRequest": {
-      "Title": "OpenAI request configuration is invalid",
-      "Details": "A system administrator must check the selected model and request configuration."
-    },
-    "ProviderConnection": {
-      "Title": "Could not reach OpenAI",
-      "Details": "The request timed out or the connection was interrupted. Try again."
-    },
-    "ProviderUnavailable": {
-      "Title": "OpenAI is temporarily unavailable",
-      "Details": "The provider could not complete the request. Try again shortly."
-    },
-    "ProviderIncomplete": {
-      "Title": "OpenAI returned an incomplete answer",
-      "Details": "The partial answer was preserved. Continue or retry to complete it."
-    }
-  },
     "Chart": {
       "NoData": "No data available",
       "Download": "Download chart",
       "DownloadPNG": "Download PNG",
-      "Exporting": "Exporting..."
+      "Exporting": "Exporting...",
+      "Title": "Chart",
+      "RestOfSlices": "Other",
+      "ShowTable": "Show as a table",
+      "ShowChart": "Show as a chart"
     },
     "Alert": {
       "Retry": "Retry"
@@ -504,18 +606,26 @@
     },
     "Slash": {
       "CommandsList": "Commands",
-      "ClearDescription": "Clear conversation",
-      "DebugDescription": "Toggle debug panel",
-      "CompactDescription": "Compact conversation",
+      "ClearDescription": "Permanently deletes all messages and files of this chat.",
+      "ClearQueueDescription": "Unsent messages in the queue are deleted too.",
+      "DebugDescription": "Shows or hides the request steps and token usage.",
+      "CompactDescription": "Permanently replaces the messages with a short summary and deletes the files of the chat.",
       "NoMatches": "No matching commands",
-      "CompactingTitle": "Compacting conversation...",
+      "CompactingTitle": "Shortening the chat history...",
       "CompactingSubtitle": "This may take a moment",
-      "ErrorNoArguments": "Slash commands do not accept arguments",
-      "ErrorSessionRequired": "This command requires an active chat session",
-      "ErrorClearFailed": "Failed to clear conversation",
-      "ErrorCompactFailed": "Failed to compact conversation",
+      "ErrorNoArguments": "Type the command on its own, without any text after it",
+      "ErrorSessionRequired": "This command works only in a chat that has messages",
+      "ErrorAnswerInProgress": "Wait until the answer is finished, then repeat the command",
+      "ErrorNewAnswer": "A new answer has appeared in the chat. Read it, then repeat the command",
+      "ErrorClearFailed": "Could not clear the chat",
+      "ErrorCompactFailed": "Could not shorten the chat history",
       "ErrorUnknownCommand": "Unknown command",
-      "ErrorNoAttachments": "Slash commands do not support attachments"
+      "ErrorNoAttachments": "Commands cannot be sent with files",
+      "CompactTitle": "Shorten the chat history",
+      "ClearTitle": "Clear the chat",
+      "CompactConfirmTitle": "Shorten the chat history?",
+      "ClearConfirmTitle": "Clear the chat?",
+      "DebugTitle": "Answer debugging"
     },
     "DateGroup": {
       "Today": "Today",
@@ -529,6 +639,11 @@
       "MinutesAgo": "{{count}}m ago",
       "HoursAgo": "{{count}}h ago",
       "DaysAgo": "{{count}}d ago"
+    },
+    "Activity": {
+      "Failed": "failed",
+      "Completed": "done",
+      "InProgress": "in progress"
     }
   }
 }

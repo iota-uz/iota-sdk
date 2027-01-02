@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { type JSX, mergeProps, createSignal, createMemo, createEffect, on, onMount, onCleanup, untrack, createContext, useContext, lazy, Suspense, createUniqueId, Show, For } from "solid-js";
+import { createMemo } from 'solid-js';
 /**
  * Router adapter for BiChat sidebar and archived list.
  * Consumes a navigate function and location (pathname) and returns

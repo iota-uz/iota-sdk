@@ -50,6 +50,7 @@ var commonAliases = map[string][]string{
 	"count":       {"limit"},
 	"q":           {"query"},
 	"search":      {"query"},
+	"report":      {"report_id"},
 }
 
 var clampableNumericKeys = map[string]bool{

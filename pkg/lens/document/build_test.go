@@ -606,7 +606,7 @@ func TestBuild_TableProjectsColumnsAndCarriesMetadata(t *testing.T) {
 	// as an absent field: an absent precision means "locale default", which is
 	// how a money headline used to pick up three decimals.
 	require.Equal(t, FieldFormat{
-		Kind: FormatMoney, Currency: "UZS", Precision: PrecisionOf(0), Symbol: "so’m",
+		Kind: FormatMoney, Currency: "UZS", Precision: PrecisionOf(0), Symbol: "сум",
 	}, wirePanel.Format["amount"])
 	// Delta secondaries carry percent-unit values, so the wire format defaults
 	// to percent when the column declares no formatter of its own.
@@ -933,7 +933,7 @@ func TestBuild_ExplicitDeltaFormatterBeatsPercentDefault(t *testing.T) {
 
 	doc, err := Build(spec, executed, BuildOptions{SnapshotID: "s", GeneratedAt: time.Unix(1, 0), Locale: "en"})
 	require.NoError(t, err)
-	require.Equal(t, FieldFormat{Kind: FormatMoney, Currency: "UZS", Precision: PrecisionOf(2), Symbol: "so’m"}, doc.Panels[0].Format["delta_pct"])
+	require.Equal(t, FieldFormat{Kind: FormatMoney, Currency: "UZS", Precision: PrecisionOf(2), Symbol: "UZS"}, doc.Panels[0].Format["delta_pct"])
 }
 
 func TestBuild_TableWithoutColumnsKeepsEveryField(t *testing.T) {
@@ -961,7 +961,7 @@ func TestBuild_TableWithoutColumnsKeepsEveryField(t *testing.T) {
 	require.Equal(t, [][]any{{"Alpha", 10.0}}, wireFrame.Rows)
 }
 
-func TestBuild_CompactFormatterPinsSeparator(t *testing.T) {
+func TestBuild_CurrencySymbolsUseDocumentLocale(t *testing.T) {
 	t.Parallel()
 	primary, err := frame.New("rows",
 		frame.Field{Name: "label", Type: frame.FieldTypeString, Values: []any{"Alpha"}},
@@ -972,19 +972,58 @@ func TestBuild_CompactFormatterPinsSeparator(t *testing.T) {
 	require.NoError(t, err)
 
 	compact := format.MoneyCompact("UZS")
+	exact := format.Money("UZS", 2)
 	spec := lensbuild.Dashboard("rows", "Rows",
-		lensbuild.Row(panel.Pie("p", "P", "rows").Format(compact).Terminal().Build()),
+		lensbuild.Row(
+			panel.Pie("p", "P", "rows").Format(compact).Terminal().Build(),
+			panel.Table("t", "T", "rows").IDField("label").Columns(
+				panel.TableColumn{Field: "value", Label: "Value", Formatter: &exact},
+			).Terminal().Build(),
+		),
 	).Datasets(lensbuild.StaticDataset("rows", frames)).Build()
 	executed, err := runtime.New(runtime.Options{}).Execute(
 		context.Background(), spec, runtime.Request{Locale: "ru", DataScope: "tenant:1"}, runtime.DashboardScope(),
 	)
 	require.NoError(t, err)
 
-	doc, err := Build(spec, executed, BuildOptions{SnapshotID: "s", GeneratedAt: time.Unix(1, 0), Locale: "ru"})
-	require.NoError(t, err)
-	require.Equal(t, FieldFormat{
-		Kind: FormatMoney, Currency: "UZS", Precision: PrecisionOf(2), Compact: true, Symbol: "so’m",
-	}, doc.Panels[0].Format["value"])
+	for _, item := range []struct {
+		name, locale, wantLocale, symbol string
+		resolver                         func(string, string) string
+	}{
+		{name: "runtime locale", wantLocale: "ru", symbol: "сум"},
+		{name: "Russian region", locale: "ru-RU", wantLocale: "ru-RU", symbol: "сум"},
+		{name: "Uzbek Latin", locale: "uz", wantLocale: "uz", symbol: "so'm"},
+		{name: "Uzbek Cyrillic", locale: "uz-Cyrl", wantLocale: "uz-Cyrl", symbol: "сум"},
+		{name: "Uzbek Cyrillic region", locale: "uz-Cyrl-UZ", wantLocale: "uz-Cyrl-UZ", symbol: "сум"},
+		{name: "Uzbek Cyrillic alias", locale: "oz", wantLocale: "oz", symbol: "сум"},
+		{name: "English", locale: "en", wantLocale: "en", symbol: "UZS"},
+		{name: "blank override uses default", wantLocale: "ru", symbol: "сум", resolver: func(_, _ string) string { return " " }},
+		{name: "custom override", locale: "en", wantLocale: "en", symbol: "som", resolver: func(code, locale string) string {
+			if code == "UZS" && locale == "en" {
+				return "som"
+			}
+			return ""
+		}},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			doc, err := Build(spec, executed, BuildOptions{Locale: item.locale, CurrencySymbolResolver: item.resolver})
+			require.NoError(t, err)
+			require.Equal(t, item.wantLocale, doc.Meta.Locale)
+			require.Equal(t, FieldFormat{
+				Kind: FormatMoney, Currency: "UZS", Precision: PrecisionOf(2), Compact: true, Symbol: item.symbol,
+			}, doc.Panels[0].Format["value"])
+			require.Equal(t, FieldFormat{
+				Kind: FormatMoney, Currency: "UZS", Precision: PrecisionOf(2), Symbol: item.symbol,
+			}, doc.Panels[1].Format["value"])
+		})
+	}
+}
+
+func TestDefaultCurrencySymbol_FallsBackToISO(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{"USD", "EUR", "RUB", "ZZZ"} {
+		require.Equal(t, code, defaultCurrencySymbol(code, "ru"))
+	}
 }
 
 func TestBuild_StatGroupAndTabsBecomeLayoutGroups(t *testing.T) {

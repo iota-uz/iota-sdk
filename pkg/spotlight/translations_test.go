@@ -2,6 +2,7 @@ package spotlight
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/iota-uz/go-i18n/v2/i18n"
@@ -9,6 +10,22 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/text/language"
 )
+
+func TestHitToComponent_ExactPolicyNumberAppearsOnce(t *testing.T) {
+	bundle := i18n.NewBundle(language.Russian)
+	require.NoError(t, RegisterTranslations(bundle))
+	ctx := intl.WithLocalizer(context.Background(), i18n.NewLocalizer(bundle, "ru"))
+	const number = "POL-1575-0001"
+	hit := SearchHit{
+		Document:   SearchDocument{ID: "policy-1", Title: number, EntityType: "policy", URL: "/policies/1"},
+		WhyMatched: "exact_terms",
+	}
+	var html strings.Builder
+	require.NoError(t, HitToComponent(hit, number).Render(ctx, &html))
+	require.Equal(t, 1, strings.Count(html.String(), number))
+	require.Contains(t, html.String(), ">Точно<")
+	require.NotContains(t, html.String(), "Точное совпадение")
+}
 
 func TestRegisterTranslations_LocalizesSpotlightDefaults(t *testing.T) {
 	bundle := i18n.NewBundle(language.Russian)

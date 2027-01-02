@@ -7,7 +7,7 @@ import { DashboardRuntimeProvider, DocumentProvider } from '../runtime'
 import type { ChartAdapter, ChartInput } from '../charts/adapter'
 import { ChartPanel } from './ChartPanel'
 import { CoveragePanel } from './CoveragePanel'
-import { infoTipTailOffset, positionInfoTip } from './InfoTip'
+import { infoTipMaxHeight, infoTipTailOffset, positionInfoTip } from './InfoTip'
 import { StatMetric, StatPanel } from './StatPanel'
 import { PanelSkeletonBody } from './Skeleton'
 import { TablePanel } from './TablePanel'
@@ -59,6 +59,17 @@ const statFrame: Frame = {
 }
 
 describe('stat panels', () => {
+  it.each([StatPanel, StatMetric])('renders the executed caption in %s', (Renderer) => {
+    const panel = { ...statPanel, caption: 'Declared caption' }
+    renderDocument(
+      documentWith([panel], { [panel.frame]: { ...statFrame, caption: 'Executed caption' } }),
+      () => <Renderer panel={panel} />,
+    )
+
+    expect(screen.getByText('Executed caption')).toBeVisible()
+    expect(screen.queryByText('Declared caption')).toBeNull()
+  })
+
   it('renders the metric form with an uppercase label and status chip, and no accent bullet', () => {
     const { container } = renderDocument(
       documentWith([statPanel], { 'stat:root': statFrame }),
@@ -184,6 +195,17 @@ describe('info tip placement', () => {
     )).toEqual({ left: 400, top: 514, side: 'above' })
   })
 
+  it('caps a bubble to the roomier side so it never covers its trigger', () => {
+    // A ƒ mid-screen: 306px below, 346px above. A taller bubble would fit
+    // neither side and be clamped over the trigger, swallowing its click.
+    const anchor = { left: 400, top: 360, bottom: 378 }
+    const height = infoTipMaxHeight(anchor, 720)
+    expect(height).toBe(346)
+    const placed = positionInfoTip(anchor, { width: 384, height }, { width: 1280, height: 720 })
+    expect(placed).toEqual({ left: 400, top: 8, side: 'above' })
+    expect(placed.top + height).toBeLessThanOrEqual(anchor.top)
+  })
+
   it('points the tail at its trigger, and never past the bubble corners', () => {
     expect(infoTipTailOffset(600, 560, 320)).toBe(40)
     expect(infoTipTailOffset(561, 560, 320)).toBe(14)
@@ -206,6 +228,17 @@ const coverageFrame: Frame = {
 }
 
 describe('coverage panel', () => {
+  it('shows the caption of the frame being rendered', () => {
+    const caption = 'Breakdown totals 40. The parent total is 100.'
+    renderDocument(
+      documentWith([coveragePanel], { [coveragePanel.frame]: { ...coverageFrame, caption } }),
+      () => <CoveragePanel panel={coveragePanel} />,
+    )
+
+    expect(screen.getByText(caption)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'About Claims paid' })).toBeNull()
+  })
+
   it('renders a headline, caption, segmented track and legend rows with shares', () => {
     const { container } = renderDocument(
       documentWith([coveragePanel], { 'coverage:root': coverageFrame }),
@@ -324,7 +357,7 @@ describe('table parity treatments', () => {
     expect(screen.getAllByText('Open')).toHaveLength(2)
 
     // The panel-level leaf action reaches the DOM in columns mode.
-    const openRecord = screen.getAllByText('Open record')
+    const openRecord = screen.getAllByRole('link', { name: 'Open record' })
     expect(openRecord).toHaveLength(2)
     expect(openRecord[0]).toHaveAttribute('href', expect.stringContaining('/groups/a'))
   })
@@ -753,14 +786,12 @@ describe('chart legend series toggle', () => {
   })
 
   it('answers hide-all with an empty state that offers the way back', async () => {
+    const channels = ['Direct', 'Broker', 'Inward', 'Partner', 'Agent', 'Bank', 'Online', 'Office', 'Retail']
     const frame: Frame = {
       ...pieFrame,
-      // Five rows, because bulk controls only appear past four: at four the
+      // Nine rows, because bulk controls only appear past eight: up to there the
       // legend is short enough to switch one row at a time.
-      rows: [
-        ['direct', 'Direct', 550], ['broker', 'Broker', 300], ['inward', 'Inward', 100],
-        ['partner', 'Partner', 50], ['other', 'Other', 25],
-      ],
+      rows: channels.map((name, index) => [name.toLowerCase(), name, 100 - index]),
     }
     const { container, inputs } = renderPie(frame)
     await waitFor(() => expect(inputs.length).toBeGreaterThan(0))
@@ -775,6 +806,6 @@ describe('chart legend series toggle', () => {
     expect(container.querySelector('.lens-plot-total')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Show all series' }))
-    await waitFor(() => expect(inputs.at(-1)?.frame.rows.map((row) => row[0])).toEqual(['direct', 'broker', 'inward', 'partner', 'other']))
+    await waitFor(() => expect(inputs.at(-1)?.frame.rows.map((row) => row[0])).toEqual(channels.map((name) => name.toLowerCase())))
   })
 })

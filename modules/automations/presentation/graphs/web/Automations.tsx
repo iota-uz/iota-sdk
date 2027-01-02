@@ -1,4 +1,4 @@
-import { ErrorBoundary, Match, Switch, createSignal, lazy, onCleanup, onMount, Suspense, type Component, type JSX } from 'solid-js'
+import { ErrorBoundary, Match, Switch, createSignal, lazy, onMount, Suspense, type Component, type JSX } from 'solid-js'
 import { FetchRPCTransport, RPCClient, useClientHost, type SolidRouteProps } from '@iota-uz/sdk/solid'
 import { EditorSkeleton } from '@iota-uz/sdk/automation-editor'
 import { Button, Skeleton, ToastProvider, useToast } from '@iota-uz/sdk/solid-ui'
@@ -12,8 +12,10 @@ import { editorLocale, errorCode, errorText, graphPath, translator } from './mod
 const EditorPage = lazy(() => import('./EditorPage'))
 // The section «Backtests» of a graph (#1389) loads only on its page.
 const BacktestsPage = lazy(() => import('./Backtests'))
+// The section «Notifications» (#1351) loads only on its page.
+const NotificationsPage = lazy(() => import('./NotificationsPage'))
 
-/** Automations is the screen of /automations, /automations/new and /automations/{id}. */
+/** Automations is the screen of /automations, /automations/new, /automations/notifications and /automations/{id}. */
 const Automations: Component<SolidRouteProps<Props>> = (props) => (
   <ToastProvider>
     <Screen {...props} />
@@ -33,16 +35,12 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
       ? client.query(contract, params, signal)
       : client.mutate(contract, params, signal)
   }
-  const [now, setNow] = createSignal(new Date())
-  const timer = setInterval(() => setNow(new Date()), 60_000)
-  onCleanup(() => clearInterval(timer))
   const ctx: Ctx = {
     t: translator((k) => host.locale.t(k)),
     lang,
     call,
     props: init,
     toast,
-    now,
     navigate: (path) => window.location.assign(path),
   }
   return (
@@ -71,6 +69,28 @@ const Screen: Component<SolidRouteProps<Props>> = (props) => {
                 </div>
               }>
                 <BacktestsPage />
+              </Suspense>
+            </ErrorBoundary>
+          </Match>
+          <Match when={init.view === 'notifications'}>
+            <ErrorBoundary fallback={(error) => {
+              console.warn('automations: the notifications section did not load', error)
+              return (
+                <div role="alert" class="m-4 flex flex-col items-start gap-3 rounded-lg border border-subtle p-6" data-testid="notifications-load-error">
+                  <p>{ctx.t('Notifications.LoadFailed')}</p>
+                  {/* The browser keeps a failed module import: a retry loads the page again. */}
+                  <Button variant="secondary" onClick={() => window.location.reload()}>{ctx.t('Common.Retry')}</Button>
+                </div>
+              )
+            }}>
+              {/* S2: the chunk's wait draws the page's shape, not an empty box. */}
+              <Suspense fallback={
+                <div class="flex flex-col gap-4 p-4 md:p-6" role="status" aria-busy="true" aria-label={ctx.t('Common.Loading')} data-testid="notifications-chunk-loading">
+                  <Skeleton variant="table" lines={3} />
+                  <Skeleton variant="table" lines={5} />
+                </div>
+              }>
+                <NotificationsPage />
               </Suspense>
             </ErrorBoundary>
           </Match>

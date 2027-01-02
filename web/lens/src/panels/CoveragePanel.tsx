@@ -127,7 +127,11 @@ export function CoveragePanel(props: CoveragePanelProps) {
   const translate = useTranslate()
   const valueField = panelField(panel, 'value') ?? 'value'
   const formatValue = useFormat(panel.format[valueField])
-  const formatPercent = useFormat({ kind: 'percent', minorUnits: false, precision: 0 })
+  // The share is the panel's own figure, written the way the document writes
+  // the rest of them.
+  const formatPercent = useFormat({
+    kind: 'percent', minorUnits: false, precision: 0, decimalSeparator: panel.format[valueField]?.decimalSeparator,
+  })
   const { document } = useDashboard()
   const coverage = createMemo(() => frame.data
     ? buildCoverageSegments(panel, frame.data, seriesColorResolver(document.theme, panel, { labels: colorLabels(frame.data, panel) }))

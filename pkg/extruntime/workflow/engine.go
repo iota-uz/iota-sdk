@@ -388,8 +388,6 @@ func (e *Engine) deps() packageDeps {
 // catalog is the contract catalog, nil without one.
 func (e *Engine) catalog() spi.Catalog { return e.deps().catalog }
 
-func boolPtr(b bool) *bool { return &b }
-
 var (
 	_ host.WorkflowHandler = (*Engine)(nil)
 	_ spi.Starter          = (*Engine)(nil)

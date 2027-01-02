@@ -3,12 +3,14 @@ package users
 import (
 	"fmt"
 	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/components/base/breadcrumb"
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/base/card"
 	descriptionlist "github.com/iota-uz/iota-sdk/components/base/description-list"
 	"github.com/iota-uz/iota-sdk/components/base/slot"
 	sfui "github.com/iota-uz/iota-sdk/components/scaffold/table"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	"github.com/iota-uz/iota-sdk/modules/core/permissions"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/layouts"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/roles"
@@ -108,19 +110,26 @@ templ Single(props *SingleProps) {
 
 templ UserInfoHeader(user *viewmodels.User) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
-	<div class="flex justify-between items-center gap-3 border-b border-subtle p-4">
-		<span class="font-medium min-w-0 truncate">
-			{ user.Title() }
-		</span>
-		if user.CanUpdate && composables.CanUser(ctx, permissions.UserUpdate) == nil {
-			@button.Secondary(button.Props{
-				Size:  button.SizeSM,
-				Href:  fmt.Sprintf("/users/%s/edit", user.ID),
-				Icon:  icons.PencilSimple(icons.Props{Size: "16"}),
-				Attrs: templ.Attributes{"data-testid": "user-edit-button"},
-			}) {
-				{ pageCtx.T("Users.Single.Edit") }
+	<div class="border-b border-subtle p-4">
+		<div class="flex justify-between items-center gap-3">
+			<span class="font-medium min-w-0 truncate">
+				{ user.Title() }
+			</span>
+			if user.CanUpdate {
+				@accessrequest.Action(accessrequest.ActionProps{Permissions: []permission.Permission{permissions.UserUpdate}, Label: pageCtx.T("Users.Single.Edit"), Compact: true}) {
+					@button.Secondary(button.Props{
+						Size:  button.SizeSM,
+						Href:  fmt.Sprintf("/users/%s/edit", user.ID),
+						Icon:  icons.PencilSimple(icons.Props{Size: "16"}),
+						Attrs: templ.Attributes{"data-testid": "user-edit-button"},
+					}) {
+						{ pageCtx.T("Users.Single.Edit") }
+					}
+				}
 			}
+		</div>
+		if showsEditDenial(ctx, user) {
+			@editDenialText(user.EditDenial)
 		}
 	</div>
 }

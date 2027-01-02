@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -129,4 +130,38 @@ func TestEmailAttachmentServableIsAnchoredToThePrivateRoot(t *testing.T) {
 	for stored, want := range cases {
 		assert.Equal(t, want, services.EmailAttachmentServable(stored), stored)
 	}
+}
+
+func TestDidoxUploadReferenceSupportsBigintAndLegacyIDs(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "16ce9e79-de67-82bb-8c1d-e3c90000002a", services.DidoxUploadID(42).String())
+	for _, id := range []uint64{1, math.MaxUint32, math.MaxUint32 + 1, math.MaxInt64} {
+		got, ok := services.ParseDidoxUploadID(services.DidoxUploadID(id).String())
+		assert.Equal(t, id <= uint64(^uint(0)), ok)
+		if ok {
+			assert.Equal(t, id, uint64(got))
+		}
+	}
+}
+
+func TestDidoxPDFRequiresItsPrivateNamespace(t *testing.T) {
+	e := newEnv(t)
+	cfg := &uploadsconfig.Config{Path: t.TempDir()}
+	storage, err := persistence.NewFSStorage(cfg)
+	require.NoError(t, err)
+	core := coreservices.NewConfiguredUploadService(persistence.NewUploadRepository(), storage, eventbus.NewEventPublisher(logrus.New()), cfg)
+	up := services.NewPrivateAttachments(core, e.db, cfg.PrivatePath(), services.DidoxDocumentsNamespace, "didoxdocument")
+	ctx := up.Scope(t.Context(), e.tenant)
+	public := "%PDF-1.4\npublic bytes"
+	_, err = core.Create(ctx, &upload.CreateDTO{File: bytesReader(public), Name: "public.pdf", Size: len(public)})
+	require.NoError(t, err)
+	_, err = up.Save(ctx, e.tenant, "didox.pdf", []byte(public))
+	require.ErrorIs(t, err, services.ErrPrivateAttachmentConflict)
+
+	private := []byte("%PDF-1.4\nprivate bytes")
+	first, err := up.Save(ctx, e.tenant, "didox.pdf", private)
+	require.NoError(t, err)
+	again, err := up.Save(ctx, e.tenant, "same.pdf", private)
+	require.NoError(t, err)
+	assert.Equal(t, first, again)
 }

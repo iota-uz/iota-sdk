@@ -1,4 +1,4 @@
-import { createMemo, createSignal, onCleanup, Show } from 'solid-js';
+import { createMemo, Show } from 'solid-js';
 import Prism from 'prismjs';
 import 'prismjs/components/prism-javascript';
 import 'prismjs/components/prism-typescript';
@@ -18,6 +18,7 @@ import 'prismjs/components/prism-ruby';
 import 'prismjs/components/prism-markup-templating';
 import 'prismjs/components/prism-php';
 import { Copy, Check } from '../icons';
+import { createCopyFeedback } from '../hooks/createCopyFeedback';
 import { useTranslation } from '../hooks/useTranslation';
 interface CodeBlockProps {
     language: string;
@@ -29,44 +30,26 @@ interface CodeBlockProps {
 const aliases: Record<string, string> = { js: 'javascript', ts: 'typescript', py: 'python', rb: 'ruby', yml: 'yaml', sh: 'bash', xml: 'markup', html: 'markup' };
 export function CodeBlock(props: CodeBlockProps) {
     const { t } = useTranslation();
-    const [copied, setCopied] = createSignal(false);
-    const [failed, setFailed] = createSignal(false);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let disposed = false;
-    onCleanup(() => { disposed = true; clearTimeout(timer); });
-    const language = createMemo(() => aliases[props.language.toLowerCase()] ?? props.language.toLowerCase() ?? 'text');
+    const { state, run } = createCopyFeedback(() => navigator.clipboard.writeText(props.value));
+    const language = createMemo(() => aliases[props.language.toLowerCase()] ?? (props.language.toLowerCase() || 'text'));
     const html = createMemo(() => {
         const grammar = Prism.languages[language()];
         return grammar ? Prism.highlight(props.value, grammar, language()) : String(Prism.util.encode(props.value));
     });
-    const copy = async () => {
-        try {
-            await navigator.clipboard.writeText(props.value);
-            if (disposed)
-                return;
-            setCopied(true);
-            setFailed(false);
-        }
-        catch {
-            if (disposed)
-                return;
-            setFailed(true);
-            setCopied(false);
-        }
-        clearTimeout(timer);
-        timer = setTimeout(() => { setCopied(false); setFailed(false); }, 2000);
-    };
-    return <Show when={!props.inline} fallback={<code class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-sm dark:bg-gray-800">{props.value}</code>}>
-  <div class="group relative my-4 overflow-hidden rounded-lg border border-gray-300 dark:border-gray-700">
-   <div class="flex items-center justify-between border-b border-gray-300 bg-gray-100 px-4 py-2 dark:border-gray-700 dark:bg-gray-800">
-    <span class="text-xs font-medium uppercase text-gray-600 dark:text-gray-400">{language()}</span>
-    <button type="button" onClick={() => void copy()} class="flex items-center gap-1.5 text-xs" aria-live="polite" title={props.copyLabel ?? t('BiChat.Message.Copy')}>
-     <Show when={copied()} fallback={<Copy size={16}/>}><Check size={16}/></Show>
-     {failed() ? t('BiChat.Message.CopyFailed') : copied() ? props.copiedLabel ?? t('BiChat.Message.Copied') : props.copyLabel ?? t('BiChat.Message.Copy')}
-    </button>
-   </div>
-   <pre class="bichat-code overflow-x-auto p-4 text-sm leading-6"><code class={'language-' + language()} innerHTML={html()}/></pre>
-  </div>
- </Show>;
+    const label = () => state() === 'failed' ? t('BiChat.Message.CopyFailed')
+        : state() === 'done' ? props.copiedLabel ?? t('BiChat.Message.Copied')
+            : props.copyLabel ?? t('BiChat.Message.Copy');
+    return (<Show when={!props.inline} fallback={<code>{props.value}</code>}>
+      <div class="my-4 min-w-0 overflow-hidden rounded-lg bichat-fill">
+        <div class="flex items-center justify-between gap-3 pl-3.5 pr-1.5 pt-1">
+          <span class="bichat-meta">{language() === 'text' ? '' : language()}</span>
+          <button type="button" onClick={() => void run()} class="bichat-btn bichat-btn--quiet px-2" aria-live="polite">
+            <Show when={state() === 'done'} fallback={<Copy size={14}/>}><Check size={14}/></Show>
+            {label()}
+          </button>
+        </div>
+        <pre class="bichat-code m-0 overflow-x-auto px-3.5 pb-3 pt-1 text-[13px] leading-6"><code class={'language-' + language()} innerHTML={html()}/></pre>
+      </div>
+    </Show>);
 }
 export default CodeBlock;

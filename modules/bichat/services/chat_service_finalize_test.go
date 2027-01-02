@@ -224,3 +224,32 @@ func TestChatService_SendMessageStream_CriticalPersistFailureSurfacesError(t *te
 	require.Len(t, messages, 1)
 	assert.Equal(t, types.RoleUser, messages[0].Role())
 }
+
+// Two different tables under one title are two tables of the answer, and a call
+// that was made twice is one, although each made a file of its own.
+//
+// Falsely green if the titles differed: the title alone used to tell them apart.
+func TestChatService_KeepsTablesWithTheSameTitle(t *testing.T) {
+	t.Parallel()
+	repo := newMockChatRepository()
+	session := mustSession(t, withSessionTenantID(uuid.New()), withSessionUserID(1))
+	require.NoError(t, repo.CreateSession(t.Context(), session))
+	table := func(callID, file string, premium int) agents.ExecutorEvent {
+		return agents.ExecutorEvent{Type: agents.EventTypeToolEnd, Tool: &agents.ToolEvent{CallID: callID, Name: "render_table", Arguments: "{}", Result: "ok", Artifacts: []types.ToolArtifact{{
+			Type: string(domain.ArtifactTypeTable), Name: "Премия", Metadata: map[string]any{"columns": []string{"premium"}, "rows": [][]any{{premium}}, "export": map[string]any{"url": file}},
+		}}}}
+	}
+	svc, err := NewChatService(repo, &stubAgentService{processEvents: []agents.ExecutorEvent{
+		table("call-1", "/a.xlsx", 1), table("call-2", "/b.xlsx", 2), table("call-2", "/b.xlsx", 2), table("call-3", "/c.xlsx", 2),
+		{Type: agents.EventTypeContent, Content: "answer"}, {Type: agents.EventTypeDone},
+	}}, nil, nil, nil)
+	require.NoError(t, err)
+	require.NoError(t, svc.SendMessageStream(t.Context(), bichatservices.SendMessageRequest{SessionID: session.ID(), Content: "ask"}, func(bichatservices.StreamChunk) {}))
+	artifacts, err := repo.GetSessionArtifacts(t.Context(), session.ID(), domain.ListOptions{Limit: 10})
+	require.NoError(t, err)
+	premiums := []any{}
+	for _, artifact := range artifacts {
+		premiums = append(premiums, artifact.Metadata()["rows"].([][]any)[0][0])
+	}
+	require.ElementsMatch(t, []any{1, 2}, premiums)
+}

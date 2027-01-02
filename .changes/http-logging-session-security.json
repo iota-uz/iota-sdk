@@ -1,0 +1,4 @@
+{
+  "bump": "minor",
+  "summary": "Redact credential headers, URL query values, and JSON/form body fields by default in WithLogger and LogTransport, with additive RedactHeaders/RedactKeys extensions. Remove session token fragments from sign-in logs. Migration changes-1796700000.sql hashes existing sessions.token values with SHA-256 while preserving client cookies; stop old instances before migrating and deploy the new SDK together. Downgrading invalidates all sessions. Session list results now contain non-authenticating references; custom session.Repository implementations must add tenant-scoped GetByReference. See docs/http-logging-session-security.md."
+}

@@ -37,8 +37,7 @@
 		"UnknownActor": "Yozilmagan",
 		"AllEvents": "Barcha amallar",
 		"OnlyAccessible": "Sizga ruxsat berilgan amallar ko'rsatilgan",
-		"Next": "Keyingi hodisalar",
-		"First": "Eng yangilariga",
+		"Next": "Yana ko'rsatish",
 		"Meta": {
 			"Title": "Amallar jurnali",
 			"Subtitle": "Sizga ochiq resurslar bo'yicha biznes amallar"
@@ -71,7 +70,8 @@
 			"Loading": "Amallar yuklanmoqda…",
 			"Empty": {
 				"Title": "Amallar topilmadi",
-				"Text": "Tanlangan jurnal va filtrlar bo'yicha hech narsa yo'q."
+				"Text": "Tanlangan jurnal va filtrlar bo'yicha hech narsa yo'q.",
+				"ShowAll": "Barcha hodisalarni ko'rsatish"
 			},
 			"Denied": {
 				"Title": "Ruxsat yo'q",
@@ -102,7 +102,20 @@
 			"Operation": "Operatsiya",
 			"Request": "So'rov",
 			"Run": "Ishga tushirish",
-			"Event": "Hodisa"
+			"Event": "Hodisa",
+			"Technical": "Texnik tafsilotlar"
+		},
+		"Search": "Obyekt raqami yoki ID",
+		"Today": "Bugun",
+		"Yesterday": "Kecha",
+		"Tabs": {
+			"people": "Xodimlar",
+			"api": "Sayt va API",
+			"auto": "Avtomatika",
+			"all": "Hammasi"
+		},
+		"Currencies": {
+			"UZS": "so'm"
 		}
 	},
 	"NavigationLinks": {

@@ -50,6 +50,7 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, persistence.NewCounterpartyRepository)
 	composition.ProvideFunc(builder, persistence.NewInventoryRepository)
 	composition.ProvideFunc(builder, persistence.NewDebtRepository)
+	composition.ProvideFunc(builder, persistence.NewAccrualRepository)
 	composition.ProvideFunc(builder, query.NewPgFinancialReportsQueryRepository)
 
 	historyDefinitions := history.WithResource(services.HistoryDefinitions(), services.CounterpartyResource, func(r *history.Resource) {
@@ -68,6 +69,7 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, services.NewCounterpartyService)
 	composition.ProvideFunc(builder, services.NewInventoryService)
 	composition.ProvideFunc(builder, services.NewDebtService)
+	composition.ProvideFunc(builder, services.NewAccrualService)
 	composition.ProvideFunc(builder, services.NewBalanceService)
 	composition.ProvideDefault[services.ProjectDirectory](builder, services.NewNoProjects())
 	composition.ProvideFunc(builder, services.NewFinancialReportService)

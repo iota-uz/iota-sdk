@@ -17,6 +17,7 @@ const (
 	ResourcePosition          permission.Resource = "position"
 	ResourceNotificationRules permission.Resource = "notification_rules"
 	ResourceExtension         permission.Resource = "extension"
+	ResourceRuntimeSettings   permission.Resource = "runtime_settings"
 )
 
 // Extension runtime management. Author edits drafts and runs check/build/test;
@@ -57,6 +58,14 @@ var (
 	NotificationRulesManage = permission.MustCreate(
 		uuid.MustParse("3a72dc29-2048-421b-807b-4307b7080868"),
 		"NotificationRules.Manage", ResourceNotificationRules, permission.ActionUpdate, permission.ModifierAll,
+	)
+	RuntimeSettingsRead = permission.MustCreate(
+		uuid.MustParse("c7d419d2-9c83-4c28-9217-12e54f2b8a01"),
+		"RuntimeSettings.Read", ResourceRuntimeSettings, permission.ActionRead, permission.ModifierAll,
+	)
+	RuntimeSettingsUpdate = permission.MustCreate(
+		uuid.MustParse("c7d419d2-9c83-4c28-9217-12e54f2b8a02"),
+		"RuntimeSettings.Update", ResourceRuntimeSettings, permission.ActionUpdate, permission.ModifierAll,
 	)
 	UserCreate = permission.MustCreate(
 		uuid.MustParse("8b6060b3-af5e-4ae0-b32d-b33695141066"),
@@ -271,6 +280,8 @@ var Permissions = []permission.Permission{
 	ExtensionsOperate,
 	NotificationRulesRead,
 	NotificationRulesManage,
+	RuntimeSettingsRead,
+	RuntimeSettingsUpdate,
 	UserCreate,
 	UserRead,
 	UserUpdate,

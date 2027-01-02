@@ -222,7 +222,7 @@ func (r *Runtime) closeWindow(ctx context.Context, tx pgx.Tx, tenant, automation
 	req := startRequest{
 		tenant: tenant, automationID: automation, version: version, in: ie.in, triggerID: trigger, kind: KindInbound,
 		eventID: last.ID, key: fmt.Sprintf("%s@%d:collect:%s", automation, version, first.ID), subject: last.Subject,
-		initiator: last.Initiator, eventSeq: first.Seq, event: lastEvent, events: evs,
+		initiator: last.Initiator, eventSeq: first.Seq, triggerSeq: last.Seq, event: lastEvent, events: evs,
 	}
 	// The run is as deep as its deepest event's cause, as a run started by one event would be.
 	for _, it := range items {

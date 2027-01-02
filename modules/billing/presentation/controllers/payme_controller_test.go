@@ -2,6 +2,8 @@ package controllers
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -9,7 +11,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/billing"
 	"github.com/iota-uz/iota-sdk/modules/billing/domain/aggregates/details"
+	"github.com/iota-uz/iota-sdk/modules/billing/infrastructure/credentials"
 	"github.com/iota-uz/iota-sdk/modules/billing/services"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/paymentsconfig"
 	"github.com/iota-uz/iota-sdk/pkg/constants"
 	"github.com/iota-uz/iota-sdk/pkg/repo"
 	paymeapi "github.com/iota-uz/payme"
@@ -42,7 +46,7 @@ func TestPaymeController_Create_UsesActiveTransactionWhenTerminalRowsMatchAccoun
 	})
 
 	ctx, outbox := newOutboxCtx()
-	resp, errRPC := controller.create(ctx, &paymeapi.CreateTransactionRequest{
+	resp, errRPC := controller.create(paymeRequest(ctx), &paymeapi.CreateTransactionRequest{
 		Id:      "payme-tx-1",
 		Time:    1710000001000,
 		Amount:  12500,
@@ -85,7 +89,7 @@ func TestPaymeController_CheckPerform_UsesActiveTransactionWhenTerminalRowsMatch
 	})
 
 	ctx, outbox := newOutboxCtx()
-	resp, errRPC := controller.checkPerform(ctx, &paymeapi.CheckPerformTransactionRequest{
+	resp, errRPC := controller.checkPerform(paymeRequest(ctx), &paymeapi.CheckPerformTransactionRequest{
 		Amount:  12500,
 		Account: account,
 	}, logrus.New().WithField("test", true))
@@ -122,7 +126,7 @@ func TestPaymeController_Create_RejectsDuplicateActiveTransactions(t *testing.T)
 	}, nil)
 
 	ctx, _ := newOutboxCtx()
-	resp, errRPC := controller.create(ctx, &paymeapi.CreateTransactionRequest{
+	resp, errRPC := controller.create(paymeRequest(ctx), &paymeapi.CreateTransactionRequest{
 		Id:      "payme-tx-1",
 		Time:    1710000001000,
 		Amount:  12500,
@@ -152,7 +156,7 @@ func TestPaymeController_CheckPerform_RejectsDuplicateActiveTransactions(t *test
 	}, nil)
 
 	ctx, _ := newOutboxCtx()
-	resp, errRPC := controller.checkPerform(ctx, &paymeapi.CheckPerformTransactionRequest{
+	resp, errRPC := controller.checkPerform(paymeRequest(ctx), &paymeapi.CheckPerformTransactionRequest{
 		Amount:  12500,
 		Account: account,
 	}, logrus.New().WithField("test", true))
@@ -185,7 +189,7 @@ func TestPaymeController_Perform_RefusesACancelledTransaction(t *testing.T) {
 	})
 
 	ctx, _ := newOutboxCtx()
-	resp, errRPC := controller.perform(ctx, &paymeapi.PerformTransactionRequest{
+	resp, errRPC := controller.perform(paymeRequest(ctx), &paymeapi.PerformTransactionRequest{
 		Id: "payme-tx-1",
 	}, logrus.New().WithField("test", true))
 
@@ -214,7 +218,7 @@ func TestPaymeController_Perform_StaysIdempotentOnACompletedTransaction(t *testi
 	}, nil)
 
 	ctx, outbox := newOutboxCtx()
-	resp, errRPC := controller.perform(ctx, &paymeapi.PerformTransactionRequest{
+	resp, errRPC := controller.perform(paymeRequest(ctx), &paymeapi.PerformTransactionRequest{
 		Id: "payme-tx-1",
 	}, logrus.New().WithField("test", true))
 
@@ -256,10 +260,10 @@ func newTestPaymePerformController(
 		},
 	}
 
-	billingService := services.NewBillingService(repo, nil, noopEventBus{})
+	billingService := services.NewBillingService(repo, nil, noopEventBus{}, services.WithCredentials(testPaymeCredentials()))
 	billingService.RegisterCallback(callback)
 
-	return &PaymeController{billingService: billingService}
+	return &PaymeController{billingService: billingService, payme: paymentsconfig.PaymeConfig{User: "Paycom"}}
 }
 
 func newTestPaymeController(
@@ -287,7 +291,8 @@ func newTestPaymeController(
 	}
 
 	return &PaymeController{
-		billingService: services.NewBillingService(repo, nil, noopEventBus{}),
+		billingService: services.NewBillingService(repo, nil, noopEventBus{}, services.WithCredentials(testPaymeCredentials())),
+		payme:          paymentsconfig.PaymeConfig{User: "Paycom"},
 	}
 }
 
@@ -334,7 +339,31 @@ func newPaymeControllerTestTransaction(
 		billing.WithID(uuid.New()),
 		billing.WithTenantID(uuid.New()),
 		billing.WithStatus(status),
+		billing.WithMerchant(billing.MerchantBinding{ConnectionID: credentials.EnvConnectionID, Version: 1, Account: testPaymeMerchantID}),
 	)
+}
+
+const (
+	testPaymeMerchantID = "test-merchant"
+	testPaymeKey        = "test-key"
+)
+
+// testPaymeCredentials serves one Payme cashbox to every company.
+func testPaymeCredentials() *billing.CredentialsResolver {
+	return billing.NewCredentialsResolver(credentials.NewEnvSource(&paymentsconfig.Config{
+		Payme: paymentsconfig.PaymeConfig{MerchantID: testPaymeMerchantID, SecretKey: testPaymeKey},
+	}))
+}
+
+// paymeRequest is a Payme Merchant API call carrying ctx and the key of testPaymeCredentials.
+func paymeRequest(ctx context.Context) *http.Request {
+	return paymeRequestWithKey(ctx, testPaymeKey)
+}
+
+func paymeRequestWithKey(ctx context.Context, key string) *http.Request {
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/billing/payme", nil)
+	r.SetBasicAuth("Paycom", key)
+	return r
 }
 
 // outboxTx is a transaction that only records what is written to the outbox.

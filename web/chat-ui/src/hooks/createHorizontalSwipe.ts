@@ -13,6 +13,8 @@ export function createHorizontalSwipe(options: {
     enabled?: () => boolean;
     left?: number;
     right?: number;
+    /** Elements a swipe must not start on. */
+    ignore?: string;
     onStart?: () => void;
     onEnd?: (event: PointerEvent, info: SwipeInfo) => void;
 }) {
@@ -45,7 +47,7 @@ export function createHorizontalSwipe(options: {
             onPointerDown(event: PointerEvent & {
                 currentTarget: HTMLElement;
             }) {
-                if (options.enabled?.() === false || event.button !== 0 || (event.target as Element)?.closest('button,a,input,textarea,select'))
+                if (options.enabled?.() === false || event.button !== 0 || (event.target as Element)?.closest(options.ignore ?? 'button,a,input,textarea,select'))
                     return;
                 active = { id: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastAt: event.timeStamp, velocity: 0, element: event.currentTarget, dragging: false };
             },

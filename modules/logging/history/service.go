@@ -22,6 +22,10 @@ import (
 const (
 	DefaultLimit = 50
 	MaxLimit     = 200
+	// MaxSearchMatches bounds the objects of one resource a text search looks for.
+	MaxSearchMatches = 200
+	// MaxActors bounds the list of people offered as a filter.
+	MaxActors = 500
 	// LegacyChannel is the channel of records migrated from the former action log, which stored none.
 	LegacyChannel = "legacy"
 	// maxResultBytes bounds a page; a page cut short by it is marked truncated.
@@ -49,11 +53,14 @@ type Scope struct {
 
 // Query is the input of the history read, shared by the UI and the MCP tool. Omitted (nil)
 // lists do not filter; empty ones are rejected. Resources keeps events about any of the listed
-// resources and combines with the all scope only.
+// resources and combines with the all scope only. Search keeps events about the objects a resource's
+// Search finds, or about the object whose ID it is.
 type Query struct {
 	Scope      Scope                   `json:"scope"`
 	Resources  []string                `json:"resources,omitempty"`
+	Search     string                  `json:"search,omitempty"`
 	ActorID    string                  `json:"actor_id,omitempty"`
+	ActorIDs   []string                `json:"actor_ids,omitempty"`
 	EventTypes []string                `json:"event_types,omitempty"`
 	Channels   []string                `json:"channels,omitempty"`
 	From       string                  `json:"from,omitempty"`
@@ -69,8 +76,9 @@ type Subject struct {
 	// Name is the object's caption (Resource.Labels, else the one recorded with the event); empty if unknown.
 	Name string `json:"name,omitempty"`
 	// Label names the object for reading: the resource label with Name, or with the ID when Name is empty.
-	Label string  `json:"label"`
-	URL   *string `json:"url"`
+	Label string `json:"label"`
+	// URL is the object's page (Resource.URLs); nil if it has none.
+	URL *string `json:"url"`
 }
 
 type Item struct {
@@ -137,6 +145,9 @@ func (s *Service) History(ctx context.Context, q Query) (Result, error) {
 	if params.Readable, params.Restricted, err = s.access(ctx, u.Can); err != nil {
 		return Result{}, serrors.Wrap(op, err)
 	}
+	if params.SubjectRefs, err = s.search(ctx, q.Search, u.Can); err != nil {
+		return Result{}, serrors.Wrap(op, err)
+	}
 	binding, err := cursorBinding(tenantID, u.ID(), q)
 	if err != nil {
 		return Result{}, serrors.Wrap(op, err)
@@ -158,7 +169,7 @@ func (s *Service) History(ctx context.Context, q Query) (Result, error) {
 	for i, e := range page {
 		readable[i] = s.registry.ForReader(e, u.Can)
 	}
-	names := s.subjectNames(ctx, readable)
+	texts := s.subjectTexts(ctx, readable)
 	result := Result{Items: make([]Item, 0, len(page))}
 	if len(events) > limit {
 		if result.NextCursor, err = encodeCursor(events[limit-1].Position(), binding); err != nil {
@@ -167,7 +178,7 @@ func (s *Service) History(ctx context.Context, q Query) (Result, error) {
 	}
 	size := 0
 	for i, e := range readable {
-		item := s.item(ctx, e, names)
+		item := s.item(ctx, e, texts)
 		data, err := json.Marshal(item)
 		if err != nil {
 			return Result{}, serrors.Wrap(op, err)
@@ -182,6 +193,59 @@ func (s *Service) History(ctx context.Context, q Query) (Result, error) {
 		result.Items = append(result.Items, item)
 	}
 	return result, nil
+}
+
+// search lists the objects of readable resources that query names, or nil when it is blank: the object
+// with exactly that ID, and what the resource's provider finds. A provider
+// error fails the read: an incomplete answer would look like there is nothing to find.
+func (s *Service) search(ctx context.Context, query string, can func(permission.Permission) bool) ([]string, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, nil
+	}
+	refs := []string{}
+	exact := []string{query}
+	if _, err := uuid.Parse(query); err == nil && strings.ToLower(query) != query {
+		exact = append(exact, strings.ToLower(query))
+	}
+	for _, r := range s.registry.Resources() {
+		if !s.registry.Readable(r.Name, can) {
+			continue
+		}
+		for _, id := range exact {
+			refs = append(refs, subjectRef(r.Name, id))
+		}
+		if r.Search == nil {
+			continue
+		}
+		ids, err := r.Search(ctx, query)
+		if err != nil {
+			return nil, fmt.Errorf("search of %s: %w", r.Name, err)
+		}
+		for _, id := range ids[:min(len(ids), MaxSearchMatches)] {
+			refs = append(refs, subjectRef(r.Name, id))
+		}
+	}
+	return refs, nil
+}
+
+// Actors lists the people whose events of the given channels the reader in ctx may see, ordered by
+// name, e.g. as options of a filter; no channels means every one. At most MaxActors are returned.
+func (s *Service) Actors(ctx context.Context, channels ...businessevent.Channel) ([]businessevent.ActorSnapshot, error) {
+	const op serrors.Op = "history.Service.Actors"
+	u, err := composables.UseUser(ctx)
+	if err != nil || u == nil || !u.Can(permissions.ViewLogs) {
+		return nil, serrors.Wrap(op, ErrForbidden)
+	}
+	params := businessevent.FindParams{Channels: channels, Limit: MaxActors}
+	if params.Readable, params.Restricted, err = s.access(ctx, u.Can); err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	actors, err := s.repo.Actors(ctx, params)
+	if err != nil {
+		return nil, serrors.Wrap(op, err)
+	}
+	return actors, nil
 }
 
 // Subject returns the caption of one object for the reader in ctx, e.g. for the title of its history
@@ -200,8 +264,7 @@ func (s *Service) Subject(ctx context.Context, resource, id string) (Subject, bo
 	if err != nil || len(events) == 0 {
 		return Subject{}, false
 	}
-	names := s.subjectNames(ctx, events[:1])
-	return s.subject(ctx, resource, id, names[subjectRef(resource, id)]), true
+	return s.subject(ctx, resource, id, s.subjectTexts(ctx, events[:1])), true
 }
 
 // access lists the resources the reader may see and the object restrictions of every resource that
@@ -229,10 +292,17 @@ func (s *Service) access(ctx context.Context, can func(permission.Permission) bo
 	return readable, restricted, nil
 }
 
-// subjectNames captions the subjects of the events, keyed by subjectRef: one provider call per
-// resource with every ID, then the caption recorded with the newest event naming the object.
-func (s *Service) subjectNames(ctx context.Context, events []businessevent.Event) map[string]string {
-	names := map[string]string{}
+// subjectTexts are what the subjects of a page are called and where their pages are, keyed by
+// subjectRef.
+type subjectTexts struct {
+	names, urls map[string]string
+}
+
+// subjectTexts captions and links the subjects of the events: one call per provider with every ID; a
+// subject its provider does not name takes the caption recorded with the newest event naming it. A
+// provider error leaves its texts out: the page is still worth reading.
+func (s *Service) subjectTexts(ctx context.Context, events []businessevent.Event) subjectTexts {
+	texts := subjectTexts{names: map[string]string{}, urls: map[string]string{}}
 	ids := map[string][]string{}
 	seen := map[string]bool{}
 	for _, e := range events {
@@ -245,30 +315,34 @@ func (s *Service) subjectNames(ctx context.Context, events []businessevent.Event
 			ids[subject.Resource] = append(ids[subject.Resource], subject.ID)
 		}
 	}
-	for _, r := range s.registry.Resources() {
-		if r.Labels == nil || len(ids[r.Name]) == 0 {
-			continue
+	collect := func(resource, what string, provider func(context.Context, []string) (map[string]string, error), into map[string]string) {
+		if provider == nil || len(ids[resource]) == 0 {
+			return
 		}
-		labels, err := r.Labels(ctx, ids[r.Name])
+		found, err := provider(ctx, ids[resource])
 		if err != nil {
-			composables.UseLogger(ctx).WithError(err).WithField("resource", r.Name).Warn("business history: object captions are unavailable")
-			continue
+			composables.UseLogger(ctx).WithError(err).WithField("resource", resource).Warn("business history: object " + what + " are unavailable")
+			return
 		}
-		for _, id := range ids[r.Name] {
-			if label := strings.TrimSpace(labels[id]); label != "" {
-				names[subjectRef(r.Name, id)] = label
+		for _, id := range ids[resource] {
+			if text := strings.TrimSpace(found[id]); text != "" {
+				into[subjectRef(resource, id)] = text
 			}
 		}
+	}
+	for _, r := range s.registry.Resources() {
+		collect(r.Name, "captions", r.Labels, texts.names)
+		collect(r.Name, "links", r.URLs, texts.urls)
 	}
 	for _, e := range events {
 		for _, subject := range e.Subjects {
 			ref := subjectRef(subject.Resource, subject.ID)
-			if _, ok := names[ref]; !ok && subject.Label != "" {
-				names[ref] = subject.Label
+			if _, ok := texts.names[ref]; !ok && subject.Label != "" {
+				texts.names[ref] = subject.Label
 			}
 		}
 	}
-	return names
+	return texts
 }
 
 // Visible reports whether the user in ctx may read history about the resource.
@@ -313,7 +387,14 @@ func (s *Service) params(q Query) (businessevent.FindParams, int, error) {
 		}
 		params.Resources = q.Resources
 	}
+	if len(q.Search) > 200 {
+		return params, 0, invalidInput("search is too long")
+	}
 	params.ActorID = q.ActorID
+	if q.ActorIDs != nil && len(q.ActorIDs) == 0 {
+		return params, 0, invalidInput("actor_ids must not be empty")
+	}
+	params.ActorIDs = q.ActorIDs
 	if q.EventTypes != nil {
 		if len(q.EventTypes) == 0 {
 			return params, 0, invalidInput("event_types must not be empty")
@@ -375,7 +456,7 @@ func (s *Service) params(q Query) (businessevent.FindParams, int, error) {
 	return params, limit, nil
 }
 
-func (s *Service) item(ctx context.Context, e businessevent.Event, names map[string]string) Item {
+func (s *Service) item(ctx context.Context, e businessevent.Event, texts subjectTexts) Item {
 	item := Item{
 		EventID:       e.ID.String(),
 		EventType:     e.Type,
@@ -408,14 +489,14 @@ func (s *Service) item(ctx context.Context, e businessevent.Event, names map[str
 		item.LegacyIncomplete = e.Legacy.Incomplete
 	}
 	for i, subject := range e.Subjects {
-		item.Subjects[i] = s.subject(ctx, subject.Resource, subject.ID, names[subjectRef(subject.Resource, subject.ID)])
+		item.Subjects[i] = s.subject(ctx, subject.Resource, subject.ID, texts)
 	}
 	for _, c := range e.Changes {
 		resource, _ := def.resource(c.Resource)
 		display := ChangeDisplay{
 			Resource: c.Resource,
 			ID:       c.ID,
-			Subject:  s.subject(ctx, c.Resource, c.ID, names[subjectRef(c.Resource, c.ID)]).Label,
+			Subject:  s.subject(ctx, c.Resource, c.ID, texts).Label,
 			Fields:   make([]FieldDisplay, len(c.Fields)),
 		}
 		for j, d := range c.Fields {
@@ -437,17 +518,22 @@ func (s *Service) item(ctx context.Context, e businessevent.Event, names map[str
 }
 
 // subject captions an object as "<resource label>: <name>", or "<resource label> #<id>" without a name.
-func (s *Service) subject(ctx context.Context, resource, id, name string) Subject {
+func (s *Service) subject(ctx context.Context, resource, id string, texts subjectTexts) Subject {
 	label := resource
 	for _, r := range s.registry.Resources() {
 		if r.Name == resource && r.LabelKey != "" {
 			label = intl.TWithDefault(ctx, r.LabelKey, resource)
 		}
 	}
-	if name == "" {
-		return Subject{Resource: resource, ID: id, Label: label + " #" + id}
+	ref := subjectRef(resource, id)
+	subject := Subject{Resource: resource, ID: id, Name: texts.names[ref], Label: label + " #" + id}
+	if subject.Name != "" {
+		subject.Label = label + ": " + subject.Name
 	}
-	return Subject{Resource: resource, ID: id, Name: name, Label: label + ": " + name}
+	if url := texts.urls[ref]; url != "" {
+		subject.URL = &url
+	}
+	return subject
 }
 
 type cursor struct {

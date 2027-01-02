@@ -76,8 +76,8 @@ templ ImportContent(props *ImportPageProps) {
 				@button.Secondary(button.Props{
 					Size: button.SizeMD,
 					Attrs: templ.Attributes{
-						"type":    "button",
-						"onclick": "history.back()",
+						"type":                   "button",
+						"data-iota-history-back": true,
 					},
 				}) {
 					Cancel

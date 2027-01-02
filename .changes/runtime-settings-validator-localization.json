@@ -1,0 +1,4 @@
+{
+  "bump": "patch",
+  "summary": "Preserve public messages and localization arguments from typed runtime setting validators in settings API responses and inline value errors."
+}

@@ -5,6 +5,7 @@ import (
 
 	"github.com/iota-uz/iota-sdk/pkg/lens/action"
 	"github.com/iota-uz/iota-sdk/pkg/lens/panel"
+	"github.com/iota-uz/iota-sdk/pkg/mapping"
 	"github.com/stretchr/testify/require"
 )
 
@@ -93,7 +94,7 @@ func TestSpecValidate_RejectsInvalidGraphs(t *testing.T) {
 		{
 			name: "edge with target and action",
 			mutate: func(spec *Spec) {
-				spec.Branches[0].Perspectives[0].Nodes[0].Edges[0].Action = actionSpec(action.Navigate("/items"))
+				spec.Branches[0].Perspectives[0].Nodes[0].Edges[0].Action = mapping.Ptr(action.Navigate("/items"))
 			},
 			wantErr: "exactly one",
 		},
@@ -284,5 +285,3 @@ func testSpec() Spec {
 		},
 	}
 }
-
-func actionSpec(spec action.Spec) *action.Spec { return &spec }

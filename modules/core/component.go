@@ -24,12 +24,14 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/notifications/webpush"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/assets"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/controllers"
+	runtimesettingsui "github.com/iota-uz/iota-sdk/modules/core/presentation/runtimesettings"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/modules/core/resumableupload"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	coreservices2fa "github.com/iota-uz/iota-sdk/modules/core/services/twofactor"
 	"github.com/iota-uz/iota-sdk/modules/core/validators"
 	"github.com/iota-uz/iota-sdk/modules/logging/history"
+	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
@@ -46,6 +48,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/health"
 	"github.com/iota-uz/iota-sdk/pkg/rbac"
+	"github.com/iota-uz/iota-sdk/pkg/runtimesettings"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/iota-uz/iota-sdk/pkg/spotlight"
 	pkgtwofactor "github.com/iota-uz/iota-sdk/pkg/twofactor"
@@ -60,6 +63,14 @@ import (
 var LocaleFiles embed.FS
 
 type ModuleOptions struct {
+	// ContactEligibility filters contacts in the account profile and two-factor flows.
+	ContactEligibility coreservices2fa.ContactEligibility
+	// TwoFactorMethods overrides the methods available for new enrollment.
+	// Nil uses the configured defaults. An empty slice disables new enrollment.
+	TwoFactorMethods coreservices2fa.EnrollmentMethods
+	// TwoFactorOTPSender replaces the OTP sender for all enabled OTP channels.
+	TwoFactorOTPSender pkgtwofactor.OTPSender
+
 	// DisableNotificationWorker leaves durable jobs for a dedicated worker process.
 	// It also keeps core's fallback outbox dispatcher stopped.
 	DisableNotificationWorker bool
@@ -184,6 +195,7 @@ func (c *component) Build(builder *composition.Builder) error {
 		return persistence.NewNotificationRecipientDirectory(c.options.NotificationRecipientGroups...)
 	})
 	composition.ProvideFunc(builder, persistence.NewNotificationDispatchRepository)
+	composition.ProvideFunc(builder, persistence.NewNotificationCutoverRepository)
 	composition.ProvideFunc(builder, persistence.NewRoleRepository)
 	composition.ProvideFunc(builder, persistence.NewTenantRepository)
 	composition.ProvideFunc(builder, persistence.NewPermissionRepository)
@@ -354,6 +366,17 @@ func (c *component) Build(builder *composition.Builder) error {
 		}
 		return []mux.MiddlewareFunc{services.WithNotificationSummary(service)}, nil
 	})
+	// The host enables access requests by providing an accessrequest.Handler.
+	composition.ContributeMiddleware(builder, func(container *composition.Container) ([]mux.MiddlewareFunc, error) {
+		if !composition.Has[accessrequest.Handler](container) {
+			return nil, nil
+		}
+		handler, err := composition.Resolve[accessrequest.Handler](container)
+		if err != nil {
+			return nil, err
+		}
+		return []mux.MiddlewareFunc{accessrequest.Middleware(handler)}, nil
+	})
 	if !c.options.DisableNotificationWorker && (builder.Context().HasCapability(composition.CapabilityAPI) || builder.Context().HasCapability(composition.CapabilityWorker)) {
 		composition.ContributeHooks(builder, func(container *composition.Container) ([]composition.Hook, error) {
 			worker, err := composition.Resolve[*services.NotificationDispatchWorker](container)
@@ -409,7 +432,8 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, services.NewRoleQueryService)
 	composition.ProvideFunc(builder, services.NewExcelExportService)
 	composition.ProvideFunc(builder, newCoreAuthService)
-	composition.ProvideFunc(builder, services.NewAuthFlowServiceWithBrowserSessions)
+	composition.ProvideFunc(builder, c.coreEnrollmentMethods)
+	composition.ProvideFunc(builder, c.newCoreAuthFlowService)
 	composition.ProvideFunc(builder, services.NewCurrencyService)
 	composition.ProvideFunc(builder, services.NewRoleService)
 	composition.ProvideFunc(builder, services.NewPermissionService)
@@ -417,7 +441,8 @@ func (c *component) Build(builder *composition.Builder) error {
 	composition.ProvideFunc(builder, services.NewDepartmentService)
 	composition.ProvideFunc(builder, services.NewUserPositionService)
 	composition.ProvideFunc(builder, services.NewOrgQueryService)
-	composition.ProvideFunc(builder, newCoreTwoFactorService)
+	composition.ProvideFunc(builder, services.NewTwoFactorManagement)
+	composition.ProvideFunc(builder, c.newCoreTwoFactorService)
 
 	// ----- Event handlers -----
 	// Revoke active sessions whenever a user's password changes so that
@@ -429,7 +454,31 @@ func (c *component) Build(builder *composition.Builder) error {
 	// Realtime websocket broadcasts for user CRUD events — one subscription
 	// per event kind, torn down cleanly via the hook lifecycle.
 	if builder.Context().HasCapability(composition.CapabilityAPI) {
-		composition.ProvideFunc(builder, controllers.NewUserRealtimeUpdates)
+		composition.Provide[*controllers.UserRealtimeUpdates](builder, func(container *composition.Container) (*controllers.UserRealtimeUpdates, error) {
+			app, err := composition.Resolve[application.Application](container)
+			if err != nil {
+				return nil, err
+			}
+			logger, err := composition.Resolve[*logrus.Logger](container)
+			if err != nil {
+				return nil, err
+			}
+			policy, err := composition.Resolve[*services.PrivilegeGrantPolicy](container)
+			if err != nil {
+				return nil, err
+			}
+			// Realtime rows offer Edit only where the HTTP list does.
+			updates := controllers.NewUserRealtimeUpdates(app, logger).WithManagePolicy(policy)
+			// Realtime rows render the locked request controls of the HTTP list.
+			if composition.Has[accessrequest.Handler](container) {
+				handler, err := composition.Resolve[accessrequest.Handler](container)
+				if err != nil {
+					return nil, err
+				}
+				updates.WithAccessRequestHandler(handler)
+			}
+			return updates, nil
+		})
 		composition.ContributeEventHandlerFunc(builder, func(ru *controllers.UserRealtimeUpdates) any {
 			return ru.OnUserCreated
 		})
@@ -495,6 +544,26 @@ func (c *component) Build(builder *composition.Builder) error {
 		}, nil
 	})
 
+	// ----- Runtime settings LISTEN/NOTIFY invalidation hook -----
+	composition.ContributeHooks(builder, func(container *composition.Container) ([]composition.Hook, error) {
+		if !composition.Has[*runtimesettings.PostgresStore](container) {
+			return nil, nil
+		}
+		pgStore, err := composition.Resolve[*runtimesettings.PostgresStore](container)
+		if err != nil {
+			return nil, err
+		}
+		if pgStore == nil {
+			return nil, nil
+		}
+		return []composition.Hook{{
+			Name: "runtime-settings-listener",
+			Start: func(ctx context.Context) (composition.StopFn, error) {
+				return pgStore.Start(ctx)
+			},
+		}}, nil
+	})
+
 	// ----- Spotlight startup hook -----
 	if builder.Context().HasCapability(composition.CapabilityAPI) {
 		composition.ContributeHooks(builder, func(container *composition.Container) ([]composition.Hook, error) {
@@ -526,6 +595,16 @@ func (c *component) Build(builder *composition.Builder) error {
 	// ----- HTTP controllers -----
 	if builder.Context().HasCapability(composition.CapabilityAPI) {
 		opts := c.options
+		// The /settings/runtime page carries its own embedded bundle; without it (a broken build) the
+		// API still serves and the hub has no card for a page that does not exist.
+		var runtimeSettingsBundle *runtimesettingsui.Bundle
+		if !opts.SkipAdminControllers {
+			if bundle, err := runtimesettingsui.DefaultBundle(); err == nil {
+				runtimeSettingsBundle = &bundle
+			} else if logger := builder.Context().Logger(); logger != nil {
+				logger.Warnf("core: the runtime settings page is not mounted: %v", err)
+			}
+		}
 		composition.ContributeControllersFunc(builder, func(
 			container *composition.Container,
 			app application.Application,
@@ -565,12 +644,13 @@ func (c *component) Build(builder *composition.Builder) error {
 				controllers.NewLoginControllerWithBrowserSessions(authService, authFlowService, browserSessions, httpCfg, cookiesCfg, headersCfg, googleCfg, opts.LoginControllerOptions),
 				controllers.NewTwoFactorSetupController(twoFactorService, sessionService, userService, httpCfg, sessionCfg, browserSessions),
 				controllers.NewTwoFactorVerifyController(twoFactorService, sessionService, userService, httpCfg, sessionCfg, browserSessions),
-				controllers.NewAccountController(app, userService, tenantService, uploadService, sessionService, cookiesCfg),
-				controllers.NewAccountNotificationsController(),
+				controllers.NewAccountControllerWithContactEligibility(app, userService, tenantService, uploadService, sessionService, cookiesCfg, opts.ContactEligibility),
+				controllers.NewAccountNotificationsControllerWithContactEligibility(opts.ContactEligibility),
 				controllers.NewLogoutController(httpCfg, browserSessions),
 				controllers.NewOnboardingController(app, userService, uploadService, browserSessions),
 				controllers.NewUploadController(uploadService, uploadsCfg),
 				controllers.NewUploadTusController(tusService),
+				controllers.NewAccessRequestController(),
 			}
 			if webPush != nil {
 				ctrls = append(ctrls, controllers.NewNotificationPushController(webPush))
@@ -615,6 +695,16 @@ func (c *component) Build(builder *composition.Builder) error {
 					controllers.NewSessionController("/settings/sessions", cookiesCfg),
 					buildSystemInfoController(container, app.DB(), appCfg),
 				)
+				if rtStore, err := composition.Resolve[runtimesettings.Store](container); err == nil && rtStore != nil {
+					ctrls = append(ctrls, controllers.NewRuntimeSettingsAPIController(rtStore))
+					if runtimeSettingsBundle != nil {
+						page, err := runtimeSettingsPage(*runtimeSettingsBundle)
+						if err != nil {
+							return nil, err
+						}
+						ctrls = append(ctrls, page)
+					}
+				}
 				// NewCrudShowcaseController returns nil in the `!dev` build so
 				// we must nil-guard the append rather than splatting it into
 				// the literal above.
@@ -629,7 +719,7 @@ func (c *component) Build(builder *composition.Builder) error {
 			return ctrls, nil
 		})
 		if !opts.SkipAdminControllers {
-			composition.AddSettings(builder, coreSettingsSections(coreUserBasePath(opts.UserControllerOptions), opts.SettingsLinkPermissions)...)
+			composition.AddSettings(builder, coreSettingsSections(coreUserBasePath(opts.UserControllerOptions), opts.SettingsLinkPermissions, runtimeSettingsBundle != nil)...)
 		}
 	}
 
@@ -665,9 +755,53 @@ func newCoreUserService(
 	return services.NewUserService(repo, validators.NewUserValidator(repo), bus, sessionService, policy, historyWriter)
 }
 
+func (c *component) newCoreAuthFlowService(
+	auth *services.AuthService, sessions *services.SessionService,
+	httpCfg *httpconfig.Config, cookieCfg *cookies.Config, appCfg *appconfig.Config,
+	browser *services.BrowserSessionService, methods coreservices2fa.EnrollmentMethods,
+) *services.AuthFlowService {
+	flow := services.NewAuthFlowServiceWithBrowserSessions(auth, sessions, httpCfg, cookieCfg, appCfg, browser)
+	flow.SetEnrollmentMethods(methods)
+	flow.SetEnrollmentContactEligibility(c.options.ContactEligibility)
+	return flow
+}
+
+func (c *component) coreEnrollmentMethods(
+	appCfg *appconfig.Config, cfg *twofactorconfig.Config,
+	smtp *smtpconfig.Config, twilio *twilioconfig.Config, writer history.Writer,
+) coreservices2fa.EnrollmentMethods {
+	if writer == history.Disabled() {
+		return coreservices2fa.EnrollmentMethods{}
+	}
+	if c.options.TwoFactorMethods != nil {
+		return slices.Clone(c.options.TwoFactorMethods)
+	}
+	if appCfg.EnableTestEndpoints {
+		return coreservices2fa.EnrollmentMethods{pkgtwofactor.MethodTOTP, pkgtwofactor.MethodSMS, pkgtwofactor.MethodEmail}
+	}
+	var methods coreservices2fa.EnrollmentMethods
+	if !cfg.Enabled {
+		return methods
+	}
+	if !appCfg.Env().IsDeployed() || cfg.EncryptionKey != "" {
+		methods = append(methods, pkgtwofactor.MethodTOTP)
+	}
+	if appCfg.Env().IsDeployed() {
+		if cfg.OTP.EnableEmail && smtp.Host != "" {
+			methods = append(methods, pkgtwofactor.MethodEmail)
+		}
+		if cfg.OTP.EnableSMS && twilio.IsConfigured() {
+			methods = append(methods, pkgtwofactor.MethodSMS)
+		}
+	}
+	return methods
+}
+
 // newCoreTwoFactorService bootstraps the 2FA service from typed configs.
 // All values flow through the DI graph; no calls to configuration.Use().
-func newCoreTwoFactorService(
+func (c *component) newCoreTwoFactorService(
+	management coreservices2fa.Management,
+	methods coreservices2fa.EnrollmentMethods,
 	otpRepo twofactorentity.OTPRepository,
 	recoveryCodeRepo twofactorentity.RecoveryCodeRepository,
 	userRepo user.Repository,
@@ -686,7 +820,7 @@ func newCoreTwoFactorService(
 	}
 	if !appCfg.EnableTestEndpoints &&
 		appCfg.IsProduction() &&
-		twoFactorCfg.Enabled &&
+		(twoFactorCfg.Enabled || slices.Contains(methods, pkgtwofactor.MethodTOTP)) &&
 		twoFactorCfg.EncryptionKey == "" {
 		return nil, serrors.New(serrors.Invalid, "").WithOp(op).WithCause(errors.New("TOTP encryption key is required in production"))
 	}
@@ -703,6 +837,8 @@ func newCoreTwoFactorService(
 
 	var otpSender pkgtwofactor.OTPSender
 	switch {
+	case c.options.TwoFactorOTPSender != nil:
+		otpSender = c.options.TwoFactorOTPSender
 	case appCfg.EnableTestEndpoints:
 		otpSender = pkgtwofactor.NewNoopSender()
 	case appCfg.Env().IsDeployed():
@@ -738,6 +874,9 @@ func newCoreTwoFactorService(
 		otpRepo,
 		recoveryCodeRepo,
 		userRepo,
+		coreservices2fa.WithManagement(management),
+		coreservices2fa.WithMethods(methods...),
+		coreservices2fa.WithContactEligibility(c.options.ContactEligibility),
 		coreservices2fa.WithIssuer(twoFactorCfg.TOTPIssuer),
 		coreservices2fa.WithOTPLength(twoFactorCfg.OTP.CodeLength),
 		coreservices2fa.WithOTPExpiry(time.Duration(twoFactorCfg.OTP.TTLSeconds)*time.Second),
@@ -778,12 +917,17 @@ func buildSystemInfoController(
 	if registry, err := composition.Resolve[health.CapabilityRegistry](container); err == nil && registry != nil {
 		capSvc = health.NewCapabilityService(registry)
 	}
+	var rtStore runtimesettings.Store
+	if store, err := composition.Resolve[runtimesettings.Store](container); err == nil && store != nil {
+		rtStore = store
+	}
 	return controllers.NewHealthUIController(map[string]any{
 		"options": &controllers.HealthUIControllerOptions{
 			BuildViewModel: viewmodels.DefaultBuildViewModel(viewmodels.SystemInfoBuilderOptions{
-				Pool:         pool,
-				Capabilities: capSvc,
-				App:          appCfg,
+				Pool:            pool,
+				Capabilities:    capSvc,
+				RuntimeSettings: rtStore,
+				App:             appCfg,
 			}),
 		},
 	})

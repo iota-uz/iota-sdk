@@ -162,6 +162,11 @@ func (s *ExpenseService) Delete(ctx context.Context, id uuid.UUID) (expense.Expe
 		if err := s.repo.Delete(txCtx, id); err != nil {
 			return err
 		}
+		if entity.Account() != nil && entity.Account().ID() != uuid.Nil {
+			if err := s.accountService.RecalculateBalance(txCtx, entity.Account().ID()); err != nil {
+				return err
+			}
+		}
 		return history.RecordMutation(txCtx, s.historyWriter, history.Mutation{
 			Type: ExpenseDeleted, Version: 1, Resource: ExpenseResource, ID: id.String(),
 			Before: expenseSnapshot(entity),
