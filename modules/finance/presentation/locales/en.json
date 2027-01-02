@@ -697,7 +697,9 @@
     },
     "Errors": {
       "AccountCurrency": "The account holds a different currency than the debt",
-      "AmountBelowPaid": "The amount is less than what has already been paid"
+      "AmountBelowPaid": "The amount is less than what has already been paid",
+      "Overpayment": "The amount is larger than what is still owed: {{.Outstanding}}",
+      "NotOpen": "This debt is already closed, nothing can be settled on it"
     },
     "Actions": {
       "Created": "Debt created successfully",

@@ -247,6 +247,84 @@ func TestDebtController_Update_AmountBelowPaidKeepsInput(t *testing.T) {
 	require.Equal(t, debtAggregate.DebtStatusPartial, unchanged.Status())
 }
 
+// An open debt whose amount is lowered to what was already paid is paid in full.
+func TestDebtController_Update_AmountEqualToPaidSettles(t *testing.T) {
+	t.Parallel()
+	f := newObligationFixture(t)
+	created := f.createPayable(t, 300, nil)
+	_, err := f.debtService.Settle(f.env.Ctx, created.ID(), 100, nil)
+	require.NoError(t, err)
+
+	response := f.suite.POST(fmt.Sprintf("%s/%s", DebtBasePath, created.ID())).
+		Form(f.obligationForm("100.00", "")).HTMX().Expect(t).Status(200)
+	require.Equal(t, DebtBasePath, response.Header("HX-Redirect"))
+
+	updated, err := f.debtService.GetByID(f.env.Ctx, created.ID())
+	require.NoError(t, err)
+	require.Zero(t, updated.OutstandingAmount().Amount())
+	require.Equal(t, debtAggregate.DebtStatusSettled, updated.Status())
+}
+
+// A settlement larger than the debt changes nothing. The form keeps the typed
+// amount and names what is still owed.
+func TestDebtController_Settle_OverpaymentIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newObligationFixture(t)
+	created := f.createPayable(t, 300, nil)
+	_, err := f.debtService.Settle(f.env.Ctx, created.ID(), 100, nil)
+	require.NoError(t, err)
+
+	html := f.suite.GET(fmt.Sprintf("%s/%s/drawer", DebtBasePath, created.ID())).Expect(t).Status(200).HTML()
+	html.Element("//input[@name='SettlementAmount' and @max='200.00']").Exists()
+
+	response := f.suite.POST(fmt.Sprintf("%s/%s/settle", DebtBasePath, created.ID())).
+		FormString("SettlementAmount", "500").
+		HTMX().
+		Expect(t).
+		Status(200)
+	require.Empty(t, response.Header("HX-Redirect"))
+	html = response.HTML()
+	require.Contains(t, html.Element("//small[@data-testid='field-error']").Text(), money.New(20000, "USD").Display())
+	html.Element("//input[@name='SettlementAmount' and @value='500']").Exists()
+
+	// A caller without HTMX reads the refusal from the status.
+	path := fmt.Sprintf("%s/%s/settle", DebtBasePath, created.ID())
+	body := f.suite.POST(path).FormString("SettlementAmount", "500").Expect(t).Status(422).Body()
+	require.Contains(t, body, money.New(20000, "USD").Display())
+	for _, amount := range []string{"Inf", "0", "-1", "0.001"} {
+		f.suite.POST(path).FormString("SettlementAmount", amount).Expect(t).Status(400)
+	}
+
+	unchanged, err := f.debtService.GetByID(f.env.Ctx, created.ID())
+	require.NoError(t, err)
+	require.Equal(t, int64(20000), unchanged.OutstandingAmount().Amount())
+	require.Equal(t, debtAggregate.DebtStatusPartial, unchanged.Status())
+}
+
+// Someone else closed the debt while the drawer was open: the drawer comes back
+// with the current status and says why nothing was settled.
+func TestDebtController_Settle_ClosedDebt(t *testing.T) {
+	t.Parallel()
+	f := newObligationFixture(t)
+	created := f.createPayable(t, 300, nil)
+	_, err := f.debtService.Cancel(f.env.Ctx, created.ID())
+	require.NoError(t, err)
+
+	response := f.suite.POST(fmt.Sprintf("%s/%s/settle", DebtBasePath, created.ID())).
+		FormString("SettlementAmount", "300").
+		HTMX().
+		Expect(t).
+		Status(200)
+	require.Empty(t, response.Header("HX-Redirect"))
+	require.NotEmpty(t, response.HTML().Element("//p[@role='alert']").Text())
+	f.suite.POST(fmt.Sprintf("%s/%s/settle", DebtBasePath, created.ID())).
+		FormString("SettlementAmount", "300").Expect(t).Status(409)
+
+	unchanged, err := f.debtService.GetByID(f.env.Ctx, created.ID())
+	require.NoError(t, err)
+	require.Equal(t, debtAggregate.DebtStatusCancelled, unchanged.Status())
+}
+
 func TestDebtController_Update_ClosedDebtStaysClosed(t *testing.T) {
 	t.Parallel()
 	f := newObligationFixture(t)

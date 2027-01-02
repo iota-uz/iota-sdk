@@ -697,7 +697,9 @@
     },
     "Errors": {
       "AccountCurrency": "A conta tem uma moeda diferente da dívida",
-      "AmountBelowPaid": "O valor é menor do que o já pago"
+      "AmountBelowPaid": "O valor é menor do que o já pago",
+      "Overpayment": "O valor é maior do que o saldo devedor: {{.Outstanding}}",
+      "NotOpen": "Esta dívida já está encerrada e não pode ser liquidada"
     },
     "Actions": {
       "Created": "Dívida criada com sucesso",

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/google/uuid"
 	"github.com/iota-uz/iota-sdk/modules/finance/domain/aggregates/debt"
@@ -27,7 +28,22 @@ var (
 	ErrDebtProject = errors.New("debt project not found")
 	// ErrDebtAmountBelowPaid means the new amount of an open debt is less than what was already paid on it.
 	ErrDebtAmountBelowPaid = errors.New("debt amount is less than already paid")
+	// ErrDebtCurrencyChange means an edit gives another currency to a debt that is already partly paid.
+	ErrDebtCurrencyChange = errors.New("currency of a partly paid debt cannot change")
+	// ErrDebtSettlementAmount means a settlement is not a number or pays less than one minor unit.
+	ErrDebtSettlementAmount = errors.New("settlement amount must be positive")
 )
+
+// DebtOverpaymentError means a settlement is larger than what is still owed.
+// Nothing is saved.
+type DebtOverpaymentError struct {
+	// Outstanding is what was owed when the settlement was refused.
+	Outstanding *money.Money
+}
+
+func (e *DebtOverpaymentError) Error() string {
+	return fmt.Sprintf("settlement is larger than the outstanding amount of %s", e.Outstanding.Display())
+}
 
 type DebtService struct {
 	repo          debt.Repository
@@ -94,10 +110,34 @@ func checkChange(existing, entity debt.Debt) error {
 		return nil
 	}
 	paid := existing.OriginalAmount().Amount() - existing.OutstandingAmount().Amount()
+	if paid != 0 && !entity.OriginalAmount().SameCurrency(existing.OriginalAmount()) {
+		return ErrDebtCurrencyChange
+	}
 	if entity.OriginalAmount().Amount() < paid {
 		return ErrDebtAmountBelowPaid
 	}
 	return nil
+}
+
+// keepPaid gives an open debt the balance that follows from its new amount and
+// what was already paid on the stored one, and the transaction of that payment.
+func keepPaid(existing, entity debt.Debt) debt.Debt {
+	if !existing.Status().IsOpen() || !entity.Status().IsOpen() {
+		return entity
+	}
+	paid := existing.OriginalAmount().Amount() - existing.OutstandingAmount().Amount()
+	outstanding := money.New(entity.OriginalAmount().Amount()-paid, entity.OriginalAmount().Currency().Code)
+	entity = entity.
+		UpdateOutstandingAmount(outstanding).
+		UpdateSettlementTransactionID(existing.SettlementTransactionID())
+	switch {
+	case paid <= 0:
+		return entity
+	case outstanding.IsZero():
+		return entity.UpdateStatus(debt.DebtStatusSettled)
+	default:
+		return entity.UpdateStatus(debt.DebtStatusPartial)
+	}
 }
 
 func (s *DebtService) GetByID(ctx context.Context, id uuid.UUID) (debt.Debt, error) {
@@ -187,18 +227,14 @@ func (s *DebtService) Create(ctx context.Context, entity debt.Debt) (debt.Debt, 
 	return createdEntity, nil
 }
 
+// Update saves the fields of a debt. What was paid on an open debt, and with which
+// transaction, is taken from the stored debt and not from entity, which may have been read before a
+// settlement; the debt becomes settled when nothing stays owed.
 func (s *DebtService) Update(ctx context.Context, entity debt.Debt) (debt.Debt, error) {
 	if err := composables.CanUser(ctx, permissions.DebtUpdate); err != nil {
 		return nil, err
 	}
 	if err := composables.CheckAfterCommit(ctx); err != nil {
-		return nil, err
-	}
-	existing, err := s.repo.GetByID(ctx, entity.ID())
-	if err != nil {
-		return nil, err
-	}
-	if err := checkChange(existing, entity); err != nil {
 		return nil, err
 	}
 	if err := s.checkAccount(ctx, entity); err != nil {
@@ -215,11 +251,17 @@ func (s *DebtService) Update(ctx context.Context, entity debt.Debt) (debt.Debt, 
 
 	var updatedEntity debt.Debt
 	err = composables.InTx(ctx, func(txCtx context.Context) error {
+		if err := s.repo.Lock(txCtx, entity.ID()); err != nil {
+			return err
+		}
 		before, err := s.repo.GetByID(txCtx, entity.ID())
 		if err != nil {
 			return err
 		}
-		updatedEntity, err = s.repo.Update(txCtx, entity)
+		if err := checkChange(before, entity); err != nil {
+			return err
+		}
+		updatedEntity, err = s.repo.Update(txCtx, keepPaid(before, entity))
 		if err != nil {
 			return err
 		}
@@ -241,12 +283,18 @@ func (s *DebtService) Update(ctx context.Context, entity debt.Debt) (debt.Debt, 
 	return updatedEntity, nil
 }
 
+// Settle records a full or partial payment of an open debt. An amount larger
+// than what is still owed is refused with a *DebtOverpaymentError, and a debt
+// that is already closed with ErrDebtNotOpen.
 func (s *DebtService) Settle(ctx context.Context, debtID uuid.UUID, settlementAmount float64, transactionID *uuid.UUID) (debt.Debt, error) {
 	if err := composables.CanUser(ctx, permissions.DebtUpdate); err != nil {
 		return nil, err
 	}
 	if err := composables.CheckAfterCommit(ctx); err != nil {
 		return nil, err
+	}
+	if math.IsNaN(settlementAmount) || math.IsInf(settlementAmount, 0) {
+		return nil, ErrDebtSettlementAmount
 	}
 
 	var updatedEntity debt.Debt
@@ -260,22 +308,28 @@ func (s *DebtService) Settle(ctx context.Context, debtID uuid.UUID, settlementAm
 		if err != nil {
 			return err
 		}
+		if !entity.Status().IsOpen() {
+			return ErrDebtNotOpen
+		}
 
 		// Calculate new outstanding amount
 		currentOutstanding := entity.OutstandingAmount()
 		settlementMoney := money.NewFromFloat(settlementAmount, currentOutstanding.Currency().Code)
+		if !settlementMoney.IsPositive() {
+			return ErrDebtSettlementAmount
+		}
 		newOutstanding, err := currentOutstanding.Subtract(settlementMoney)
 		if err != nil {
 			return fmt.Errorf("invalid settlement amount: %w", err)
 		}
+		if newOutstanding.IsNegative() {
+			return &DebtOverpaymentError{Outstanding: currentOutstanding}
+		}
 
 		// Determine status based on remaining outstanding amount
-		var newStatus debt.DebtStatus
-		if newOutstanding.Amount() <= 0 {
+		newStatus := debt.DebtStatusPartial
+		if newOutstanding.IsZero() {
 			newStatus = debt.DebtStatusSettled
-			newOutstanding = money.New(0, currentOutstanding.Currency().Code)
-		} else {
-			newStatus = debt.DebtStatusPartial
 		}
 
 		// Update debt with new status and outstanding amount

@@ -198,9 +198,17 @@ func TestDebtEvents_CommitAndRollBackWithTheDebt(t *testing.T) {
 		`"settledAmount":{"amount":"10000","currency":"USD"},"dueDate":"2026-12-01"}`, string(row.Payload))
 	require.EqualValues(t, 40000, partial.OutstandingAmount().Amount())
 
-	// The final settlement says settled; an overpayment settles only what was owed.
+	// An overpayment is refused and announces nothing.
+	before := len(outboxRows(t, f.ctx, tenant, services.DebtSettledEventID))
+	_, err := f.debts.Settle(f.ctx, created.ID(), 450.00, nil)
+	var overpayment *services.DebtOverpaymentError
+	require.ErrorAs(t, err, &overpayment)
+	require.EqualValues(t, 40000, overpayment.Outstanding.Amount())
+	require.Len(t, outboxRows(t, f.ctx, tenant, services.DebtSettledEventID), before)
+
+	// The final settlement says settled.
 	row = commitsAndRollsBack(t, f.ctx, tenant, services.DebtSettledEventID, func(ctx context.Context) {
-		_, err := f.debts.Settle(ctx, created.ID(), 450.00, nil)
+		_, err := f.debts.Settle(ctx, created.ID(), 400.00, nil)
 		require.NoError(t, err)
 	})
 	var settled services.DebtSettledPayload
@@ -332,6 +340,35 @@ func TestDebtEvents_ConcurrentSettlementsAnnounceTheirOwnTransitions(t *testing.
 		outstanding = append(outstanding, p.OutstandingAmount.Amount)
 	}
 	require.Equal(t, []int64{40000, 30000}, outstanding, "each event is consistent with the balance transition it made")
+}
+
+// Two settlements that together exceed the debt cannot both pass: the one that
+// comes second is refused with the amount the first one left.
+func TestDebtService_ConcurrentSettlementsCannotOverpay(t *testing.T) {
+	f := newFinanceEventsFixture(t)
+	created := f.newDebt(t) // 500.00 USD = 50000 minor units
+	f.env.CommitTx(t)
+	ctx := committedCtx(f.env)
+
+	errs := runConcurrently(2, func(int) error {
+		_, err := f.debts.Settle(ctx, created.ID(), 300.00, nil)
+		return err
+	})
+	refused := errs[0]
+	if refused == nil {
+		refused = errs[1]
+	} else {
+		require.NoError(t, errs[1])
+	}
+	var overpayment *services.DebtOverpaymentError
+	require.ErrorAs(t, refused, &overpayment)
+	require.EqualValues(t, 20000, overpayment.Outstanding.Amount())
+
+	stored, err := f.debts.GetByID(ctx, created.ID())
+	require.NoError(t, err)
+	require.EqualValues(t, 20000, stored.OutstandingAmount().Amount())
+	require.Equal(t, debt.DebtStatusPartial, stored.Status())
+	require.Len(t, committedPayloads(t, f, services.DebtSettledEventID), 1)
 }
 
 // Identical updates racing on one payment change it once: the second finds the
