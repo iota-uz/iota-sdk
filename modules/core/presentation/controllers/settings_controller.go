@@ -258,19 +258,20 @@ func (c *SettingsLogoController) logoProps(r *http.Request, errors map[string]st
 		}
 	}
 
+	uploadCtx := composables.WithTenantID(r.Context(), tenant.ID())
 	var logoUpload *viewmodels.Upload
 	var logoCompactUpload *viewmodels.Upload
 
 	if tenant.LogoID() != nil {
-		upload, err := c.uploadService.GetByID(r.Context(), uint(*tenant.LogoID()))
-		if err == nil && c.uploadService.IsAccessible(r.Context(), upload) {
+		upload, err := c.uploadService.GetByID(uploadCtx, uint(*tenant.LogoID()))
+		if err == nil && c.uploadService.IsAccessible(uploadCtx, upload) {
 			logoUpload = mappers.UploadToViewModel(upload)
 		}
 	}
 
 	if tenant.LogoCompactID() != nil {
-		upload, err := c.uploadService.GetByID(r.Context(), uint(*tenant.LogoCompactID()))
-		if err == nil && c.uploadService.IsAccessible(r.Context(), upload) {
+		upload, err := c.uploadService.GetByID(uploadCtx, uint(*tenant.LogoCompactID()))
+		if err == nil && c.uploadService.IsAccessible(uploadCtx, upload) {
 			logoCompactUpload = mappers.UploadToViewModel(upload)
 		}
 	}

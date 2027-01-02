@@ -57,7 +57,6 @@ func (u UploadImages) Image(ctx context.Context, tenantID uuid.UUID, uploadID st
 	case err != nil:
 		return openai.Image{}, fmt.Errorf("read upload %d: %w", n, err)
 	case up == nil || up.TenantID() != tenantID:
-		// The repository finds an upload by id alone; the tenant's uploads are the ones it owns.
 		return openai.Image{}, openai.ErrImageNotFound
 	case int64(up.Size().Bytes()) > maxBytes:
 		return openai.Image{}, openai.ErrImageTooLarge

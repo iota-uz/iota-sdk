@@ -234,8 +234,8 @@ func (c *UploadController) Download(w http.ResponseWriter, r *http.Request) {
 		serrorhttp.WriteTextContext(ctx, w, err, http.StatusInternalServerError, nil)
 		return
 	}
-	// GetByID looks the row up by id alone; a foreign tenant's upload must
-	// look exactly like a missing one.
+	// The repository is an interface: a foreign tenant's upload looks exactly
+	// like a missing one whatever implements it.
 	tenantID, err := composables.UseTenantID(ctx)
 	if err != nil || entity.TenantID() != tenantID {
 		http.NotFound(w, r)
