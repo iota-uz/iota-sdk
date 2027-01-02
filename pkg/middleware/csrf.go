@@ -20,6 +20,7 @@ type csrfConfig struct {
 	exemptPrefixes []string
 	trustedOrigins []string
 	errorHandler   http.Handler
+	onlyCookies    bool
 }
 
 // CSRFExemptPrefixes sets URL path prefixes that are exempt from CSRF validation.
@@ -46,25 +47,23 @@ func CSRFErrorHandler(h http.Handler) CSRFOption {
 	}
 }
 
+// CSRFOnlyWithCookies checks only requests that carry a cookie, so webhooks and
+// API clients on other origins need no exemption. A handler that acts without
+// cookies has to authenticate the request by what its sender put into it (a
+// bearer token, a signature).
+func CSRFOnlyWithCookies() CSRFOption {
+	return func(c *csrfConfig) {
+		c.onlyCookies = true
+	}
+}
+
 // CSRFFromConfig creates CSRF middleware pre-configured from httpconfig.Config and appconfig.Config.
 // It reads AllowedOrigins and computes Origin from config.
 // AllowedOrigins (full URLs) are normalized to scheme-qualified origins for CSRF trust.
 // Additional opts (e.g. CSRFExemptPrefixes) are applied on top.
 func CSRFFromConfig(cfg *httpconfig.Config, appCfg *appconfig.Config, opts ...CSRFOption) mux.MiddlewareFunc {
 	baseOpts := []CSRFOption{}
-
-	defaultScheme := appCfg.Scheme()
-	var trustedOrigins []string
-	for _, origin := range cfg.AllowedOrigins {
-		if normalized, ok := normalizeTrustedOrigin(origin, defaultScheme); ok {
-			trustedOrigins = append(trustedOrigins, normalized)
-		}
-	}
-	if normalized, ok := normalizeTrustedOrigin(cfg.Origin(appCfg), defaultScheme); ok {
-		trustedOrigins = append(trustedOrigins, normalized)
-	}
-
-	if len(trustedOrigins) > 0 {
+	if trustedOrigins := ConfiguredOrigins(cfg, appCfg); len(trustedOrigins) > 0 {
 		baseOpts = append(baseOpts, CSRFTrustedOrigins(trustedOrigins...))
 	}
 
@@ -106,7 +105,7 @@ func CSRF(authKey []byte, opts ...CSRFOption) mux.MiddlewareFunc {
 					return
 				}
 			}
-			if csrfExempted(r) {
+			if csrfExempted(r) || (cfg.onlyCookies && r.Header.Get("Cookie") == "") {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -121,7 +120,8 @@ var exemptRoutes sync.Map // *mux.Route → struct{}
 
 // CSRFExemptRoute exempts one route from the CSRF middleware of the router it is registered on (a CSRF
 // installed with Router.Use sees the matched route). It is for an endpoint that authenticates every
-// request itself and never acts on a browser's cookies: a provider's webhook verified by its signature.
+// request itself and never acts on a browser's cookies (a provider's webhook verified by its signature),
+// or that checks the origin itself.
 // The same path on another router, or a request that matched no route, stays protected.
 func CSRFExemptRoute(route *mux.Route) *mux.Route {
 	if route != nil {
@@ -137,6 +137,41 @@ func csrfExempted(r *http.Request) bool {
 	}
 	_, ok := exemptRoutes.Load(route)
 	return ok
+}
+
+// ConfiguredOrigins returns the origins the configuration trusts, each as
+// scheme://host[:port]: HTTP_ALLOWEDORIGINS and the server's own origin.
+func ConfiguredOrigins(cfg *httpconfig.Config, appCfg *appconfig.Config) []string {
+	scheme := appCfg.Scheme()
+	var origins []string
+	for _, origin := range append(append([]string(nil), cfg.AllowedOrigins...), cfg.Origin(appCfg)) {
+		if normalized, ok := normalizeTrustedOrigin(strings.TrimSpace(origin), scheme); ok {
+			origins = append(origins, normalized)
+		}
+	}
+	return origins
+}
+
+// SameOrigin returns a check for WebSocket handshakes, which are GET requests
+// and therefore pass the CSRF middleware. It accepts a request made from the
+// server's own origin, from one of trusted (scheme://host[:port]), or without
+// an Origin header, which every browser sends with a handshake.
+func SameOrigin(trusted ...string) func(*http.Request) bool {
+	allowed := make(map[string]struct{}, len(trusted))
+	for _, origin := range trusted {
+		allowed[origin] = struct{}{}
+	}
+	return func(r *http.Request) bool {
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		if origin == "" || r.Header.Get("Sec-Fetch-Site") == "same-origin" {
+			return true
+		}
+		if _, ok := allowed[origin]; ok {
+			return true
+		}
+		parsed, err := url.Parse(origin)
+		return err == nil && parsed.Host != "" && strings.EqualFold(parsed.Host, r.Host)
+	}
 }
 
 func normalizeTrustedOrigin(origin, defaultScheme string) (string, bool) {

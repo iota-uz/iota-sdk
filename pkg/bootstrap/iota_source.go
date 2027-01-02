@@ -3,7 +3,6 @@ package bootstrap
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -11,13 +10,16 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/core/infrastructure/persistence"
 	"github.com/iota-uz/iota-sdk/pkg/application"
 	"github.com/iota-uz/iota-sdk/pkg/config"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/dbconfig"
+	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/httpconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/meiliconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/redisconfig"
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/telemetryconfig"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 	"github.com/iota-uz/iota-sdk/pkg/health"
 	"github.com/iota-uz/iota-sdk/pkg/logging"
+	"github.com/iota-uz/iota-sdk/pkg/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sirupsen/logrus"
 )
@@ -133,16 +135,14 @@ func IotaSourceWithServiceName(src config.Source, serviceName string) Option {
 		}
 
 		o.appFactory = func(ctx context.Context, rt *Runtime) (application.Application, error) {
-			// Read the allowed origin for WebSocket / CORS CheckOrigin from the source.
-			var allowedOrigin string
-			if _, hasOrigin := src.Get("http.origin"); hasOrigin {
-				type originOnly struct {
-					Origin string `koanf:"origin"`
-				}
-				var oo originOnly
-				if err := src.Unmarshal("http", &oo); err == nil {
-					allowedOrigin = strings.TrimSpace(oo.Origin)
-				}
+			// The origins browsers may open the realtime WebSocket from.
+			httpCfg, err := config.Register[httpconfig.Config](reg)
+			if err != nil {
+				return nil, fmt.Errorf("bootstrap: load httpconfig from source: %w", err)
+			}
+			appCfg, err := config.Register[appconfig.Config](reg)
+			if err != nil {
+				return nil, fmt.Errorf("bootstrap: load appconfig from source: %w", err)
 			}
 
 			// Wire the Spotlight search engine from the Meili source. Without
@@ -194,16 +194,7 @@ func IotaSourceWithServiceName(src config.Source, serviceName string) Option {
 					Logger:         rt.Logger,
 					Bundle:         rt.Bundle,
 					UserRepository: persistence.NewUserRepository(persistence.NewUploadRepository()),
-					CheckOrigin: func(r *http.Request) bool {
-						requestOrigin := strings.TrimSpace(r.Header.Get("Origin"))
-						if requestOrigin == "" {
-							return true
-						}
-						if allowedOrigin == "" {
-							return true
-						}
-						return requestOrigin == allowedOrigin
-					},
+					CheckOrigin:    middleware.SameOrigin(middleware.ConfiguredOrigins(httpCfg, appCfg)...),
 				}),
 			})
 			if err != nil {
