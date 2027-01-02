@@ -19,7 +19,7 @@ import (
 
 func TestGroupService_GetByID(t *testing.T) {
 	t.Parallel()
-	f := setupTest(t)
+	f := setupTestWithPermissions(t, permissions.GroupRead)
 
 	// Setup repositories for test
 	permissionRepository := persistence.NewPermissionRepository()
@@ -96,7 +96,7 @@ func TestGroupService_Count(t *testing.T) {
 
 func TestGroupService_GetPaginated(t *testing.T) {
 	t.Parallel()
-	f := setupTest(t)
+	f := setupTestWithPermissions(t, permissions.GroupRead)
 
 	// Setup repositories for test
 	permissionRepository := persistence.NewPermissionRepository()

@@ -11,22 +11,41 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
 
-// TokenRevocationHandler revokes a user's refresh tokens when the password is
-// replaced, so a reset also ends access granted to OIDC clients.
+// TokenRevocationHandler revokes a user's refresh and access tokens when the
+// password is replaced, so access granted to OIDC clients ends with it.
 type TokenRevocationHandler struct {
-	pool      *pgxpool.Pool
-	tokenRepo token.Repository
-	logger    *logrus.Logger
+	pool            *pgxpool.Pool
+	tokenRepo       token.Repository
+	accessTokenRepo token.AccessTokenRepository
+	logger          *logrus.Logger
 }
 
 func NewTokenRevocationHandler(pool *pgxpool.Pool, tokenRepo token.Repository, logger *logrus.Logger) *TokenRevocationHandler {
 	return &TokenRevocationHandler{pool: pool, tokenRepo: tokenRepo, logger: logger}
 }
 
+// WithAccessTokens makes the handler revoke issued access tokens as well;
+// without it they stay valid until they expire.
+func (h *TokenRevocationHandler) WithAccessTokens(repo token.AccessTokenRepository) *TokenRevocationHandler {
+	h.accessTokenRepo = repo
+	return h
+}
+
 func (h *TokenRevocationHandler) OnPasswordUpdated(event *user.UpdatedPasswordEvent) {
 	ctx := composables.WithPool(context.Background(), h.pool)
-	if err := h.tokenRepo.DeleteByUserID(ctx, int(event.UserID)); err != nil && h.logger != nil {
+	// One transaction: DeleteByUserID keeps tokens from being issued to the
+	// user until the access tokens are revoked as well.
+	err := composables.InTx(ctx, func(ctx context.Context) error {
+		if err := h.tokenRepo.DeleteByUserID(ctx, int(event.UserID)); err != nil {
+			return err
+		}
+		if h.accessTokenRepo == nil {
+			return nil
+		}
+		return h.accessTokenRepo.RevokeByUserID(ctx, int(event.UserID))
+	})
+	if err != nil && h.logger != nil {
 		h.logger.WithError(err).WithField("user_id", event.UserID).
-			Warn("failed to revoke refresh tokens after password change")
+			Error("failed to revoke tokens after password change")
 	}
 }

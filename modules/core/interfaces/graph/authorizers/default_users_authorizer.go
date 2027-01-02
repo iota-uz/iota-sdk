@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/iota-uz/iota-sdk/modules/core/services"
+	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/serrors"
 	"github.com/iota-uz/iota-sdk/pkg/types"
 )
@@ -39,7 +40,10 @@ func NewDefaultUsersAuthorizer(userService *services.UserService) *DefaultUsersA
 func (a *DefaultUsersAuthorizer) CanQueryUser(ctx context.Context, id int64) error {
 	const op serrors.Op = "DefaultUsersAuthorizer.CanQueryUser"
 
-	// Check if user exists
+	if _, err := composables.UseUser(ctx); err != nil {
+		return serrors.Wrap(op, err)
+	}
+
 	_, err := a.userService.GetByID(ctx, uint(id))
 	if err != nil {
 		return serrors.Wrap(op, err)

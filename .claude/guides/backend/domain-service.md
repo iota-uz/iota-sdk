@@ -243,8 +243,9 @@ func (s *service) Update(ctx context.Context, id uuid.UUID, input Input) error {
     const op serrors.Op = "service.Update"
 
     // Check permissions
-    if !sdkcomposables.CanUser(ctx, permissions.UpdateEntity) {
-        return serrors.NewPermissionDenied("insufficient permissions").WithOp(op)
+    // Refuses a context without a user too; jobs use WithUser or WithSystemAccess
+    if err := sdkcomposables.CanUser(ctx, permissions.UpdateEntity); err != nil {
+        return serrors.Wrap(op, err)
     }
 
     // Proceed with business logic

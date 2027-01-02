@@ -15,6 +15,7 @@ import (
 
 	accesscomponents "github.com/iota-uz/iota-sdk/components/accessrequest"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/session"
 	"github.com/iota-uz/iota-sdk/modules/core/presentation/templates/pages/error_pages"
 	"github.com/iota-uz/iota-sdk/modules/core/services"
 	"github.com/iota-uz/iota-sdk/pkg/accessrequest"
@@ -81,7 +82,17 @@ func resolveBrowserToken(
 	return "", browserSessions, errors.New("no active session found")
 }
 
+// Authorize signs the request in from the browser-session cookie or, without
+// one, from a raw "Authorization: <token>" header. It accepts active sessions
+// without an audience; see AuthorizeAudiences for the others.
 func Authorize() mux.MiddlewareFunc {
+	return AuthorizeAudiences()
+}
+
+// AuthorizeAudiences is Authorize that also accepts sessions issued for one of
+// audiences, sent in the header. The browser-session cookie never holds such a
+// session.
+func AuthorizeAudiences(audiences ...session.SessionAudience) mux.MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +123,7 @@ func Authorize() mux.MiddlewareFunc {
 					http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 					return
 				}
-				sess, err := authService.Authorize(ctx, token)
+				sess, err := authService.AuthorizeAudiences(ctx, token, audiences...)
 				if err != nil {
 					next.ServeHTTP(w, r)
 					return
@@ -155,8 +166,15 @@ func Authorize() mux.MiddlewareFunc {
 }
 
 // AuthorizeAnySession attaches the session context when the token is valid,
-// regardless of the session status (active, pending 2FA, etc.).
+// regardless of the session status (active, pending 2FA, etc.). It accepts
+// unexpired sessions without an audience.
 func AuthorizeAnySession() mux.MiddlewareFunc {
+	return AuthorizeAnySessionAudiences()
+}
+
+// AuthorizeAnySessionAudiences is AuthorizeAnySession that also accepts
+// sessions issued for one of audiences, sent in the header.
+func AuthorizeAnySessionAudiences(audiences ...session.SessionAudience) mux.MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
@@ -187,7 +205,7 @@ func AuthorizeAnySession() mux.MiddlewareFunc {
 					http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 					return
 				}
-				sess, err := authService.Authorize(ctx, token)
+				sess, err := authService.AuthorizeAudiences(ctx, token, audiences...)
 				if err != nil {
 					next.ServeHTTP(w, r)
 					return

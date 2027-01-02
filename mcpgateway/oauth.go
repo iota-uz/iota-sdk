@@ -50,7 +50,8 @@ type OAuth struct {
 	RequiredScopes []string
 	ClockSkew      time.Duration
 	// RevocationChecker optionally rejects revoked OAuth tokens using verified
-	// TokenMeta so consumers never need to re-parse JWTs.
+	// TokenMeta so consumers never need to re-parse JWTs. With the SDK oidc
+	// module, call its Storage.CheckAccessToken with meta.JTI here.
 	RevocationChecker func(ctx context.Context, p mcp.Principal, meta TokenMeta) error
 	// PersonalTokens optionally authenticates scoped opaque tokens (such as
 	// iota_ / iotac_ keys) alongside OAuth 2.1 JWTs on the same /mcp endpoint.
