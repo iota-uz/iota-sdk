@@ -37,6 +37,9 @@ func TestPromote_WaitsForExternalReleaseAndAppliesDependenciesOnce(t *testing.T)
 				updates++
 				return nil, os.WriteFile(filepath.Join(root, "go.mod"), []byte("new"), 0600)
 			}
+			if args[2] == "mod" {
+				return []byte(`{}`), nil
+			}
 			if args[2] == "list" {
 				require.Equal(t, modulePath, args[len(args)-1])
 				return []byte(`{"Version":"v0.6.0"}`), nil
@@ -101,6 +104,9 @@ func TestFinalize_RestoresLocalFilesWhenVerificationFails(t *testing.T) {
 		if name == "env" {
 			if args[2] == "get" {
 				return nil, os.WriteFile(path, []byte("modified"), 0600)
+			}
+			if args[2] == "mod" {
+				return []byte(`{}`), nil
 			}
 			if args[2] == "list" {
 				return []byte(`{"Version":"v0.6.0"}`), nil

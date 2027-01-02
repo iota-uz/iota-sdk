@@ -69,7 +69,9 @@ release continues after the terminal closes.
 
 After successful publication, promote updates local Go/npm locks and the release
 identity in .sdk/dependency.json, verifies matching versions, runs GOWORK=off go vet,
-and removes the managed preview workspace. Errors restore the dependency files.
+and removes the managed preview workspace. Every required module under
+`github.com/iota-uz/iota-sdk/` (for example `mcpgateway`) moves to the same version,
+and `go mod tidy` completes go.mod and go.sum. Errors restore the dependency files.
 Commit dependency files before promotion; dirty locks are never overwritten.
 Run your normal consumer tests, review, commit and push. The normal push triggers
 consumer CI. The command neither commits nor pushes nor merges a PR.
