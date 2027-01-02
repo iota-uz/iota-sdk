@@ -28,6 +28,8 @@ type Employee struct {
 	HourlyRate       float64
 	Coefficient      float64
 	AvatarID         *uint
+	Level            sql.NullString
+	EmploymentStatus sql.NullString
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 }

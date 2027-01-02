@@ -9,6 +9,7 @@ import (
 
 	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/passport"
 	"github.com/iota-uz/iota-sdk/modules/core/domain/value_objects/tax"
+	"github.com/iota-uz/iota-sdk/modules/hrm/domain/entities/position"
 	"github.com/iota-uz/iota-sdk/pkg/money"
 )
 
@@ -74,6 +75,24 @@ func WithResignationDate(resignationDate *time.Time) Option {
 	}
 }
 
+func WithLevel(level Level) Option {
+	return func(e *employee) {
+		e.level = level
+	}
+}
+
+func WithEmploymentStatus(status EmploymentStatus) Option {
+	return func(e *employee) {
+		e.employmentStatus = status
+	}
+}
+
+func WithPositions(positions []*position.Position) Option {
+	return func(e *employee) {
+		e.positions = positions
+	}
+}
+
 func WithNotes(notes string) Option {
 	return func(e *employee) {
 		e.notes = notes
@@ -111,10 +130,16 @@ type Employee interface {
 	Notes() string
 	ResignationDate() *time.Time
 	Status() Status
+	Level() Level
+	EmploymentStatus() EmploymentStatus
+	// Positions are the positions the employee holds. Nil means they are not
+	// known, and saving the employee keeps the stored ones.
+	Positions() []*position.Position
 
 	// Behavioral methods
 	UpdateName(firstName, lastName, middleName string) Employee
 	MarkAsResigned(date time.Time) Employee
+	UpdateJobInfo(positions []*position.Position, level Level, status EmploymentStatus) Employee
 
 	// Timestamps
 	CreatedAt() time.Time
@@ -155,6 +180,10 @@ func NewWithID(
 		notes:           "",
 		createdAt:       time.Now(),
 		updatedAt:       time.Now(),
+
+		level:            "",
+		employmentStatus: "",
+		positions:        nil,
 	}
 	for _, opt := range opts {
 		opt(e)
@@ -192,6 +221,10 @@ func New(
 		notes:           "",
 		createdAt:       time.Now(),
 		updatedAt:       time.Now(),
+
+		level:            "",
+		employmentStatus: "",
+		positions:        nil,
 	}
 	for _, opt := range opts {
 		opt(e)
@@ -219,6 +252,10 @@ type employee struct {
 	notes           string
 	createdAt       time.Time
 	updatedAt       time.Time
+
+	level            Level
+	employmentStatus EmploymentStatus
+	positions        []*position.Position
 }
 
 func (e *employee) ID() uint {
@@ -306,6 +343,27 @@ func (e *employee) MarkAsResigned(date time.Time) Employee {
 	result.resignationDate = &date
 	result.updatedAt = time.Now()
 	return &result
+}
+
+func (e *employee) UpdateJobInfo(positions []*position.Position, level Level, status EmploymentStatus) Employee {
+	result := *e
+	result.positions = positions
+	result.level = level
+	result.employmentStatus = status
+	result.updatedAt = time.Now()
+	return &result
+}
+
+func (e *employee) Level() Level {
+	return e.level
+}
+
+func (e *employee) EmploymentStatus() EmploymentStatus {
+	return e.employmentStatus
+}
+
+func (e *employee) Positions() []*position.Position {
+	return e.positions
 }
 
 func (e *employee) Notes() string {

@@ -2,6 +2,7 @@ package employees
 
 import (
 	icons "github.com/iota-uz/icons/phosphor"
+	"github.com/iota-uz/iota-sdk/components/base"
 	"github.com/iota-uz/iota-sdk/components/base/badge"
 	"github.com/iota-uz/iota-sdk/components/base/input"
 	"github.com/iota-uz/iota-sdk/modules/hrm/domain/aggregates/employee"
@@ -16,7 +17,34 @@ type SharedProps struct {
 	Errors   map[string]string
 	// Form binds the inputs to a form they are rendered outside of.
 	Form string
+	// PositionOptions are the position names suggested to the user.
+	PositionOptions []string
 }
+
+// positions are the values of the position inputs: one for each position of
+// the employee, so that saving keeps them all, and a blank one without any.
+func (p SharedProps) positions() []string {
+	if len(p.Employee.Positions) == 0 {
+		return []string{""}
+	}
+	return p.Employee.Positions
+}
+
+func (p SharedProps) positionAttrs(name string) templ.Attributes {
+	attrs := p.attrs("Position", name)
+	attrs["list"] = positionOptionsID
+	attrs["maxlength"] = "255"
+	attrs["autocomplete"] = "off"
+	return attrs
+}
+
+func (p SharedProps) selectAttrs(name string) templ.Attributes {
+	attrs := p.attrs(name, "")
+	delete(attrs, "value")
+	return attrs
+}
+
+const positionOptionsID = "employee-position-options"
 
 func (p SharedProps) attrs(name, value string) templ.Attributes {
 	attrs := templ.Attributes{"name": name, "value": value}
@@ -101,4 +129,49 @@ templ ResignationDateInput(props SharedProps) {
 		Error: props.Errors["ResignationDate"],
 		Attrs: props.attrs("ResignationDate", props.Employee.ResignationDate),
 	})
+}
+
+templ PositionInputs(props SharedProps) {
+	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	for _, name := range props.positions() {
+		@input.Text(&input.Props{
+			Label:       pageCtx.T("Employees.Public.Position.Label"),
+			Placeholder: pageCtx.T("Employees.Public.Position.Placeholder"),
+			Error:       props.Errors["Position"],
+			Attrs:       props.positionAttrs(name),
+		})
+	}
+	<datalist id={ positionOptionsID }>
+		for _, option := range props.PositionOptions {
+			<option value={ option }></option>
+		}
+	</datalist>
+}
+
+templ LevelSelect(props SharedProps) {
+	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	@base.Select(&base.SelectProps{
+		Label: pageCtx.T("Employees.Public.Level.Label"),
+		Error: props.Errors["Level"],
+		Attrs: props.selectAttrs("Level"),
+	}) {
+		<option value="">{ pageCtx.T("Employees.Public.Level.Placeholder") }</option>
+		for _, level := range employee.Levels() {
+			<option value={ string(level) } selected?={ props.Employee.Level == string(level) }>{ pageCtx.T("Employees.Level." + string(level)) }</option>
+		}
+	}
+}
+
+templ EmploymentStatusSelect(props SharedProps) {
+	{{ pageCtx := composables.UsePageCtx(ctx) }}
+	@base.Select(&base.SelectProps{
+		Label: pageCtx.T("Employees.Public.EmploymentStatus.Label"),
+		Error: props.Errors["EmploymentStatus"],
+		Attrs: props.selectAttrs("EmploymentStatus"),
+	}) {
+		<option value="">{ pageCtx.T("Employees.Public.EmploymentStatus.Placeholder") }</option>
+		for _, status := range employee.EmploymentStatuses() {
+			<option value={ string(status) } selected?={ props.Employee.EmploymentStatus == string(status) }>{ pageCtx.T("Employees.EmploymentStatus." + string(status)) }</option>
+		}
+	}
 }

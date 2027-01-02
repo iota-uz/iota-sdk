@@ -1,7 +1,6 @@
 package employees
 
 import (
-	"github.com/iota-uz/iota-sdk/components/base"
 	"github.com/iota-uz/iota-sdk/components/base/button"
 	"github.com/iota-uz/iota-sdk/components/base/card"
 	"github.com/iota-uz/iota-sdk/components/base/input"
@@ -15,6 +14,8 @@ type CreatePageProps struct {
 	Employee *viewmodels.Employee
 	PostPath string
 	Errors   map[string]string
+
+	PositionOptions []string
 }
 
 templ CreateForm(props *CreatePageProps) {
@@ -22,6 +23,8 @@ templ CreateForm(props *CreatePageProps) {
 		sharedProps := SharedProps{
 			Employee: props.Employee,
 			Errors:   props.Errors,
+
+			PositionOptions: props.PositionOptions,
 		}
 	}}
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
@@ -110,28 +113,9 @@ templ CreateForm(props *CreatePageProps) {
 					}) {
 						@JoinDateInput(sharedProps)
 						@ResignationDateInput(sharedProps)
-						@base.Select(&base.SelectProps{
-							Label:       pageCtx.T("Employees.Public.Position.Label"),
-							Placeholder: pageCtx.T("Employees.Public.Position.Placeholder"),
-						}) {
-							<option>PM</option>
-							<option>Developer</option>
-						}
-						@base.Select(&base.SelectProps{
-							Label:       pageCtx.T("Employees.Public.Level.Label"),
-							Placeholder: pageCtx.T("Employees.Public.Level.Placeholder"),
-						}) {
-							<option>Junior</option>
-							<option>Middle</option>
-							<option>Senior</option>
-						}
-						@base.Select(&base.SelectProps{
-							Label:       pageCtx.T("Employees.Public.EmploymentStatus.Label"),
-							Placeholder: pageCtx.T("Employees.Public.EmploymentStatus.Placeholder"),
-						}) {
-							<option>Part time</option>
-							<option>Full time</option>
-						}
+						@PositionInputs(sharedProps)
+						@LevelSelect(sharedProps)
+						@EmploymentStatusSelect(sharedProps)
 					}
 				}
 				@tab.Content("private") {

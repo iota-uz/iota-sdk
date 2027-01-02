@@ -67,6 +67,7 @@ func TestEmployeeEvents_CommitAndRollBackWithTheEmployee(t *testing.T) {
 			return employees.Create(ctx, &employee.CreateDTO{
 				FirstName: "Aziz", LastName: "Karimov", Email: suffix + "@example.com", Phone: phones[suffix], Salary: &salary,
 				Pin: "12345678901234", BirthDate: shared.DateOnly(time.Date(1992, 3, 4, 0, 0, 0, 0, time.UTC)), HireDate: hired,
+				Level: employee.LevelMiddle, EmploymentStatus: employee.EmploymentFullTime, Positions: []string{"Driver"},
 			})
 		})
 		created = got[services.EmployeeCreatedEventID][0]
@@ -78,6 +79,9 @@ func TestEmployeeEvents_CommitAndRollBackWithTheEmployee(t *testing.T) {
 		require.Equal(t, "committed@example.com", p.Email)
 		require.Equal(t, "+998901110002", *p.Phone)
 		require.Equal(t, "2025-01-10", p.HireDate)
+		require.Equal(t, []string{"Driver"}, *p.Positions)
+		require.Equal(t, "middle", *p.Level)
+		require.Equal(t, "full_time", *p.EmploymentStatus)
 		for _, private := range []string{"salary", "tin", "pin", "birthDate", "1500", "12345678901234", "1992"} {
 			require.NotContains(t, strings.ToLower(string(created.Payload)), strings.ToLower(private), "%s never travels", private)
 		}
@@ -157,6 +161,7 @@ func TestEmployeeEvents_AllPersistedFieldsAndConcurrentSaves(t *testing.T) {
 	}
 	events := func() []itf.OutboxRow { return env.OutboxRows(t, env.TenantID(), services.EmployeeUpdatedEventID) }
 
+	senior, partTime := employee.LevelSenior, employee.EmploymentPartTime
 	for _, tc := range []struct {
 		field string
 		mod   func(*employee.UpdateDTO)
@@ -164,6 +169,15 @@ func TestEmployeeEvents_AllPersistedFieldsAndConcurrentSaves(t *testing.T) {
 		{"primaryLanguage", func(d *employee.UpdateDTO) { d.PrimaryLanguage = "uz" }},
 		{"secondaryLanguage", func(d *employee.UpdateDTO) { d.PrimaryLanguage, d.SecondaryLanguage = "uz", "ru" }},
 		{"notes", func(d *employee.UpdateDTO) { d.PrimaryLanguage, d.SecondaryLanguage, d.Notes = "uz", "ru", "On leave" }},
+		{"level", func(d *employee.UpdateDTO) {
+			d.PrimaryLanguage, d.SecondaryLanguage, d.Notes, d.Level = "uz", "ru", "On leave", &senior
+		}},
+		{"employmentStatus", func(d *employee.UpdateDTO) {
+			d.PrimaryLanguage, d.SecondaryLanguage, d.Notes, d.EmploymentStatus = "uz", "ru", "On leave", &partTime
+		}},
+		{"positions", func(d *employee.UpdateDTO) {
+			d.PrimaryLanguage, d.SecondaryLanguage, d.Notes, d.Positions = "uz", "ru", "On leave", []string{"Driver"}
+		}},
 	} {
 		before := len(events())
 		require.NoError(t, employees.Update(detached, id, dto(tc.mod)))

@@ -29,7 +29,7 @@ import (
 )
 
 var allEmployeeFields = []string{
-	"birth_date", "email", "first_name", "hire_date", "last_name", "middle_name", "phone", "pin", "resignation_date", "salary", "tin",
+	"birth_date", "email", "employment_status", "first_name", "hire_date", "last_name", "level", "middle_name", "phone", "pin", "position", "resignation_date", "salary", "tin",
 }
 
 type hrmHistoryFixture struct {
@@ -220,6 +220,45 @@ func TestHRMHistory_SalaryChangeKeepsValues(t *testing.T) {
 	require.Equal(t, "salary", d.Field)
 	require.JSONEq(t, `{"amount":"1500.50","currency":"USD"}`, string(d.Before.Value))
 	require.JSONEq(t, `{"amount":"2000.00","currency":"USD"}`, string(d.After.Value))
+}
+
+func TestHRMHistory_JobFieldsChangeKeepsValues(t *testing.T) {
+	f := setupHRMHistory(t)
+	e := f.newEmployee(t, f.env.Ctx, "Gulnora")
+	dto := employeeDTO("Gulnora")
+	level, status := employee.LevelSenior, employee.EmploymentFullTime
+	ctx := itf.TestExecution(f.env.Ctx)
+
+	require.NoError(t, f.employees.Update(ctx, e.ID(), &employee.UpdateDTO{
+		FirstName: dto.FirstName, LastName: dto.LastName, Email: dto.Email, Phone: dto.Phone,
+		Salary: *dto.Salary, Pin: dto.Pin, BirthDate: dto.BirthDate, HireDate: dto.HireDate,
+		Level: &level, EmploymentStatus: &status, Positions: []string{"Accountant", "Cashier"},
+	}))
+
+	values := map[string]string{}
+	types := map[string]int{}
+	for _, event := range f.operationEvents(t, ctx) {
+		types[event.Type]++
+		if event.Type == services.EmployeeUpdated {
+			for _, d := range event.Changes[0].Fields {
+				values[d.Field] = string(d.After.Value)
+			}
+		}
+	}
+	require.Equal(t, map[string]int{services.PositionCreated: 2, services.EmployeeUpdated: 1}, types)
+	require.Equal(t, map[string]string{"position": `"Accountant, Cashier"`, "level": `"senior"`, "employment_status": `"full_time"`}, values)
+}
+
+func TestEmployeeService_RefusesInvalidJobFields(t *testing.T) {
+	f := setupHRMHistory(t)
+	e := f.newEmployee(t, f.env.Ctx, "Husan")
+	level, status := employee.Level("boss"), employee.EmploymentStatus("sometimes")
+
+	require.ErrorIs(t, f.employees.Update(f.env.Ctx, e.ID(), &employee.UpdateDTO{Email: "husan@example.com", Level: &level}), employee.ErrInvalidLevel)
+	require.ErrorIs(t, f.employees.Update(f.env.Ctx, e.ID(), &employee.UpdateDTO{Email: "husan@example.com", EmploymentStatus: &status}), employee.ErrInvalidEmploymentStatus)
+	dto := employeeDTO("Ismoil")
+	dto.Level = level
+	require.ErrorIs(t, f.employees.Create(f.env.Ctx, dto), employee.ErrInvalidLevel)
 }
 
 func TestHRMHistory_UnchangedUpdateRecordsNothing(t *testing.T) {

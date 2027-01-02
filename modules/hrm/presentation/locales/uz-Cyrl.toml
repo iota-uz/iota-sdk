@@ -24,7 +24,7 @@
   [Employees.List]
     New = "Xodim qo'shish"
     FullName = "To'liq ismi"
-    Position = "Lavozimi"
+    Position = "Лавозими"
     Email = "Elektron pochta"
     NoEmployees = { Title = "Xodimlar topilmadi", _Description = "Hali xodimlar yo'q. Yangi yaratish uchun 'Xodim qo'shish' tugmasini bosing." }
     Status = "Ҳолати"
@@ -33,6 +33,15 @@
   [Employees.Status]
     active = "Ишлаяпти"
     former = "Собиқ"
+
+  [Employees.Level]
+    junior = "Кичик"
+    middle = "Ўрта"
+    senior = "Катта"
+
+  [Employees.EmploymentStatus]
+    part_time = "Тўлиқсиз бандлик"
+    full_time = "Тўлиқ бандлик"
 
   [Employees.Tabs]
     Public = "Umumiy"
@@ -66,18 +75,18 @@
     [Employees.Public.BirthDate]
       Label = "Tug'ilgan sana"
     [Employees.Public.Position]
-      Label = "Lavozimi"
-      Placeholder = "Lavozimni tanlang"
+      Label = "Лавозими"
+      Placeholder = "Лавозимни киритинг ёки танланг"
     [Employees.Public.HireDate]
       Label = "Ishga kirgan sana"
     [Employees.Public.ResignationDate]
       Label = "Ishdan bo'shagan sana"
     [Employees.Public.EmploymentStatus]
-      Label = "Bandlik turi"
-      Placeholder = "Bandlik turini tanlang"
+      Label = "Бандлик тури"
+      Placeholder = "Бандлик турини танланг"
     [Employees.Public.Level]
-      Label = "Darajasi"
-      Placeholder = "Darajani tanlang"
+      Label = "Даражаси"
+      Placeholder = "Даражани танланг"
 
   [Employees.Private]
     [Employees.Private.Salary]

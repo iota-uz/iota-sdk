@@ -24,6 +24,11 @@ func EmployeeToViewModel(entity employee.Employee) *viewmodels.Employee {
 		resignationDate = entity.ResignationDate().Format(time.DateOnly)
 	}
 
+	positions := make([]string, 0, len(entity.Positions()))
+	for _, p := range entity.Positions() {
+		positions = append(positions, p.Name)
+	}
+
 	return &viewmodels.Employee{
 		ID:              strconv.FormatUint(uint64(entity.ID()), 10),
 		FirstName:       entity.FirstName(),
@@ -41,5 +46,9 @@ func EmployeeToViewModel(entity employee.Employee) *viewmodels.Employee {
 		Notes:           entity.Notes(),
 		UpdatedAt:       entity.UpdatedAt().Format(time.RFC3339),
 		CreatedAt:       entity.CreatedAt().Format(time.RFC3339),
+
+		Positions:        positions,
+		Level:            string(entity.Level()),
+		EmploymentStatus: string(entity.EmploymentStatus()),
 	}
 }

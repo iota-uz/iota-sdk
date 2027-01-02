@@ -14,7 +14,7 @@ import (
 	"github.com/iota-uz/iota-sdk/pkg/money"
 )
 
-func toDomainEmployee(dbEmployee *models.Employee, dbMeta *models.EmployeeMeta) (employee.Employee, error) {
+func toDomainEmployee(dbEmployee *models.Employee, dbMeta *models.EmployeeMeta, positions []*position.Position) (employee.Employee, error) {
 	tin, err := coremappers.ToDomainTin(dbMeta.Tin, country.Uzbekistan)
 	if err != nil {
 		return nil, err
@@ -56,6 +56,9 @@ func toDomainEmployee(dbEmployee *models.Employee, dbMeta *models.EmployeeMeta) 
 		employee.WithBirthDate(dbMeta.BirthDate.Time),
 		employee.WithResignationDate(mapping.SQLNullTimeToPointer(dbMeta.ResignationDate)),
 		employee.WithNotes(dbMeta.Notes.String),
+		employee.WithLevel(employee.Level(dbEmployee.Level.String)),
+		employee.WithEmploymentStatus(employee.EmploymentStatus(dbEmployee.EmploymentStatus.String)),
+		employee.WithPositions(positions),
 		employee.WithCreatedAt(dbEmployee.CreatedAt),
 		employee.WithUpdatedAt(dbEmployee.UpdatedAt),
 	), nil
@@ -74,6 +77,8 @@ func toDBEmployee(entity employee.Employee) (*models.Employee, *models.EmployeeM
 		HourlyRate:       0,
 		Coefficient:      0,
 		AvatarID:         nil,
+		Level:            mapping.ValueToSQLNullString(string(entity.Level())),
+		EmploymentStatus: mapping.ValueToSQLNullString(string(entity.EmploymentStatus())),
 		Email:            entity.Email().Value(),
 		Phone:            mapping.ValueToSQLNullString(entity.Phone()),
 		CreatedAt:        entity.CreatedAt(),

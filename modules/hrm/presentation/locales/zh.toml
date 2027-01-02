@@ -34,6 +34,15 @@
     active = "在职"
     former = "离职"
 
+  [Employees.Level]
+    junior = "初级"
+    middle = "中级"
+    senior = "高级"
+
+  [Employees.EmploymentStatus]
+    part_time = "兼职"
+    full_time = "全职"
+
   [Employees.Tabs]
     Public = "公开"
     Private = "敏感"
@@ -67,7 +76,7 @@
       Label = "出生日期"
     [Employees.Public.Position]
       Label = "职位"
-      Placeholder = "选择职位"
+      Placeholder = "输入或选择职位"
     [Employees.Public.HireDate]
       Label = "入职日期"
     [Employees.Public.ResignationDate]

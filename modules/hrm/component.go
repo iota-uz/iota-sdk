@@ -40,7 +40,7 @@ func (c *component) Build(builder *composition.Builder) error {
 	history.ContributeDefinitions(builder, services.HistoryDefinitions()...)
 	notifications.ContributeDefinitions(builder, eventNotifications()...)
 	composition.ProvideFunc(builder, services.NewPositionService)
-	composition.ProvideFunc(builder, services.NewEmployeeService)
+	composition.ProvideFunc(builder, services.NewEmployeeServiceWithPositions)
 
 	if builder.Context().HasCapability(composition.CapabilityAPI) {
 		composition.ContributeControllersFunc(builder, controllers.NewEmployeeController)

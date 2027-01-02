@@ -4,6 +4,7 @@ package services
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"github.com/iota-uz/iota-sdk/modules/hrm/domain/entities/position"
 	"github.com/iota-uz/iota-sdk/modules/logging/history"
@@ -58,6 +59,33 @@ func (s *PositionService) Create(ctx context.Context, data *position.Position) e
 	}
 	s.publisher.Publish("position.created", data)
 	return nil
+}
+
+// FindOrCreate returns the position with the trimmed name, creating it when the
+// tenant has none.
+func (s *PositionService) FindOrCreate(ctx context.Context, name string) (*position.Position, error) {
+	var found *position.Position
+	var created bool
+	err := composables.InTx(ctx, func(txCtx context.Context) error {
+		var err error
+		found, created, err = s.repo.FindOrCreate(txCtx, strings.TrimSpace(name))
+		if err != nil || !created {
+			return err
+		}
+		return history.RecordMutation(txCtx, s.historyWriter, history.Mutation{
+			Type: PositionCreated, Version: 1, Resource: PositionResource, ID: positionID(int64(found.ID)),
+			After: positionSnapshot(found),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		if err := composables.AfterCommit(ctx, func() { s.publisher.Publish("position.created", found) }); err != nil {
+			return nil, err
+		}
+	}
+	return found, nil
 }
 
 func (s *PositionService) Update(ctx context.Context, data *position.Position) error {

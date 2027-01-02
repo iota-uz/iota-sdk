@@ -32,6 +32,15 @@ AllStatuses = "Todos"
 active = "Ativo"
 former = "Ex-funcionário"
 
+[Employees.Level]
+junior = "Júnior"
+middle = "Pleno"
+senior = "Sênior"
+
+[Employees.EmploymentStatus]
+part_time = "Meio período"
+full_time = "Tempo integral"
+
 [Employees.List.NoEmployees]
 Title = "Nenhum funcionário encontrado"
 _Description = "Ainda não há funcionários. Clique em 'Adicionar funcionário' para criar um."
@@ -74,7 +83,7 @@ Label = "Data de nascimento"
 
 [Employees.Public.Position]
 Label = "Cargo"
-Placeholder = "Escolha o cargo"
+Placeholder = "Digite ou escolha o cargo"
 
 [Employees.Public.HireDate]
 Label = "Data de início do emprego"

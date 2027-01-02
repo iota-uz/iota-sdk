@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/iota-uz/iota-sdk/modules/hrm/domain/entities/position"
 	"github.com/iota-uz/iota-sdk/modules/hrm/infrastructure/persistence/models"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
@@ -16,6 +18,10 @@ import (
 var (
 	ErrPositionNotFound = errors.New("position not found")
 )
+
+// nameSpaces are the characters strings.TrimSpace removes: btrim alone removes
+// only the plain space, and a name that is suggested trimmed would not be found.
+const nameSpaces = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 
 type GormPositionRepository struct{}
 
@@ -41,7 +47,8 @@ func (g *GormPositionRepository) GetPaginated(
 	}
 
 	rows, err := pool.Query(ctx, `
-		SELECT id, tenant_id, name, description, created_at, updated_at FROM positions
+		SELECT id, tenant_id, name, description,
+		       coalesce(created_at, to_timestamp(0)), coalesce(updated_at, to_timestamp(0)) FROM positions
 		WHERE `+strings.Join(where, " AND ")+`
 		`+repo.FormatLimitOffset(params.Limit, params.Offset)+`
 	`, args...)
@@ -129,6 +136,51 @@ func (g *GormPositionRepository) Create(ctx context.Context, data *position.Posi
 		return err
 	}
 	return nil
+}
+
+// FindOrCreate implements position.Repository.
+func (g *GormPositionRepository) FindOrCreate(ctx context.Context, name string) (*position.Position, bool, error) {
+	tenantID, err := composables.UseTenantID(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to get tenant from context: %w", err)
+	}
+	tx, err := composables.UseTx(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	name = strings.TrimSpace(name)
+	find := func() (int64, error) {
+		var id int64
+		err := tx.QueryRow(ctx, `
+			SELECT id FROM positions
+			WHERE tenant_id = $1 AND btrim(name, $3::text) = $2::text
+			ORDER BY name = $2::text DESC, id
+			LIMIT 1`, tenantID, name, nameSpaces).Scan(&id)
+		return id, err
+	}
+	id, err := find()
+	if err == nil {
+		found, err := g.GetByID(ctx, id)
+		return found, false, err
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, err
+	}
+	created := true
+	err = tx.QueryRow(ctx, `
+		INSERT INTO positions (tenant_id, name) VALUES ($1, $2)
+		ON CONFLICT (tenant_id, name) DO NOTHING
+		RETURNING id`, tenantID, name).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// A concurrent transaction created it and has committed.
+		created = false
+		id, err = find()
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	found, err := g.GetByID(ctx, id)
+	return found, created, err
 }
 
 func (g *GormPositionRepository) Update(ctx context.Context, data *position.Position) error {

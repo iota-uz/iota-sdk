@@ -18,4 +18,8 @@ type Employee struct {
 	Notes           string
 	CreatedAt       string
 	UpdatedAt       string
+
+	Positions        []string
+	Level            string
+	EmploymentStatus string
 }

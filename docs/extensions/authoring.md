@@ -591,7 +591,8 @@ export const onPointsChanged = subscribe("acme.loyalty.onPointsChanged", c.Point
 })
 ```
 
-* Event IDs end in a version (`.v1`); a published payload never changes, publish `.v2` instead.
+* Event IDs end in a version (`.v1`); a published payload never changes, publish `.v2` instead. Events of the platform may gain optional
+  fields within a version.
 * `tx.emit(Event, { subject, payload })` is atomic with the data. After the commit, every active subscription receives
   the event in **its own transaction**; a receipt per `(subscription, event)` makes redelivery a no-op, and one failing
   event is retried with back-off and finally dead-lettered without blocking the others.
