@@ -190,8 +190,12 @@ the lock first, so that a token being issued at the same moment is revoked too:
 - One user and client: `token.Repository.LockGrant`, then
   `DeleteByUserAndClient`, then `AccessTokenRepository.RevokeByUserAndClient`.
 - All clients of a user: `token.Repository.DeleteByUserID`, which takes the
-  lock itself and also removes pending authorization codes, then
-  `AccessTokenRepository.RevokeByUserID`.
+  lock itself, then `AccessTokenRepository.RevokeByUserID`. Run it before the
+  transaction locks the row of the user in `users`, or after that transaction
+  has committed; a token being issued waits for that row, so the other order can
+  end in a deadlock.
+
+Both also remove pending authorization codes.
 
 Deleting `oidc.refresh_tokens` rows with SQL alone does not revoke access
 tokens.

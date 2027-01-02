@@ -449,6 +449,35 @@ func TestMCPConnectionRevocation_RevokesAccessTokensOfTheClient(t *testing.T) {
 	p.requireAccepted(other.Access)
 }
 
+func TestEndedGrant_RefusesPendingCodesOfTheClient(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]func(p *provider, idToken string){
+		"logout": func(p *provider, idToken string) {
+			recorder := httptest.NewRecorder()
+			p.router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet,
+				"/oidc/end_session?id_token_hint="+url.QueryEscape(idToken), nil).WithContext(p.ctx))
+			require.Equal(t, http.StatusFound, recorder.Code, recorder.Body.String())
+		},
+		"mcp connection": func(p *provider, _ string) {
+			require.NoError(t, mcpservices.NewPostgresConnectionStore(p.env.Pool).
+				RevokeClient(p.ctx, p.env.TenantID(), p.userID, "client-a", time.Now()))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newProvider(t, "client-a", "client-b")
+			signedIn := p.signIn("client-a")
+			pending, other := p.authorize("client-a", tokenScopes...), p.authorize("client-b", tokenScopes...)
+
+			end(p, signedIn.ID)
+
+			require.NotEqual(t, http.StatusOK, p.post("/oidc/oauth/token", "client-a", pending...).Code)
+			require.Equal(t, http.StatusOK, p.post("/oidc/oauth/token", "client-b", other...).Code)
+			p.signIn("client-a")
+		})
+	}
+}
+
 // Resource servers call it with a context that carries no pool.
 func TestCheckAccessToken_UsesTheStoragePool(t *testing.T) {
 	t.Parallel()

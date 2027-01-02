@@ -66,6 +66,7 @@ const (
 	deleteExpiredRefreshTokensQuery        = `DELETE FROM oidc.refresh_tokens WHERE expires_at < NOW()`
 	deleteRefreshTokensByUserQuery         = `DELETE FROM oidc.refresh_tokens WHERE user_id = $1`
 	deleteAuthRequestsByUserQuery          = `DELETE FROM oidc.auth_requests WHERE user_id = $1`
+	deleteAuthRequestsByUserAndClientQuery = `DELETE FROM oidc.auth_requests WHERE user_id = $1 AND client_id = $2`
 )
 
 type TokenRepository struct{}
@@ -248,12 +249,11 @@ func (r *TokenRepository) DeleteByUserAndClient(ctx context.Context, userID int,
 		return serrors.Wrap(op, err)
 	}
 
-	// Delete all refresh tokens for this user + client combination
-	_, err = tx.Exec(ctx, deleteRefreshTokenByUserAndClientQuery, userID, clientID)
-	if err != nil {
-		return serrors.FromDB(op, err)
+	for _, query := range []string{deleteAuthRequestsByUserAndClientQuery, deleteRefreshTokenByUserAndClientQuery} {
+		if _, err := tx.Exec(ctx, query, userID, clientID); err != nil {
+			return serrors.FromDB(op, err)
+		}
 	}
-
 	return nil
 }
 

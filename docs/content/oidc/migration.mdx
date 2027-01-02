@@ -104,6 +104,11 @@ revoking an MCP connection fails with the same error and changes nothing.
   not reach them, because they were not recorded at issue. This ends one access
   token lifetime after the upgrade (1 hour by default).
 - In a rolling deployment, instances of the old version do not see revocations.
+- An application with its own `token.Repository` implements the contract
+  described in its comments: `LockGrant` and `DeleteByUserID` share a user lock,
+  `Delete` removes the replacements of the token, `DeleteByUserID` and
+  `DeleteByUserAndClient` also remove authorization requests, and `RevokeReused`
+  reports only tokens that were still usable.
 - Rolling back to the old version is safe with the table in place. Apply the
   Down migration only after the old version runs everywhere.
 - Resource servers that validate tokens by JWKS, including `mcpgateway`, must

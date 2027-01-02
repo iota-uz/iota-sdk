@@ -242,8 +242,8 @@ func revocationFailed(ctx context.Context, err error) *oidc.Error {
 	return oidc.ErrServerError().WithParent(err)
 }
 
-// TerminateSession ends a user's grant to one client: its refresh tokens are
-// deleted and its access tokens revoked.
+// TerminateSession ends a user's grant to one client: its refresh tokens and
+// pending authorization codes are deleted and its access tokens revoked.
 func (s *Storage) TerminateSession(ctx context.Context, userID string, clientID string) error {
 	const operation serrors.Op = "Storage.TerminateSession"
 

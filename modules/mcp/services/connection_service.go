@@ -405,11 +405,7 @@ func (s *PostgresConnectionStore) RevokeClient(ctx context.Context, tenantID uui
 		if !hasTokens {
 			return nil
 		}
-		if _, err := s.db(ctx).Exec(ctx, `
-			DELETE FROM oidc.refresh_tokens
-			WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3`,
-			tenantID, int64(userID), clientID,
-		); err != nil {
+		if err := oidcpersistence.NewTokenRepository().DeleteByUserAndClient(ctx, int(userID), clientID); err != nil {
 			return err
 		}
 		return oidcpersistence.NewAccessTokenRepository().RevokeByUserAndClient(ctx, int(userID), clientID)

@@ -40,13 +40,17 @@ type Repository interface {
 	// DeleteByTokenHash removes a token by its hash
 	DeleteByTokenHash(ctx context.Context, tokenHash string) error
 
-	// DeleteByUserAndClient removes all tokens for a user + client combination (logout/session termination)
+	// DeleteByUserAndClient removes the refresh tokens and authorization
+	// requests of a user + client combination (logout/session termination);
+	// call LockGrant before it
 	DeleteByUserAndClient(ctx context.Context, userID int, clientID string) error
 
 	// DeleteByUserID removes all refresh tokens and authorization requests of
 	// a user (credential reset). In a transaction it waits for the tokens being
 	// issued to the user and blocks new ones until the end, so it goes before
-	// AccessTokenRepository.RevokeByUserID; do not call LockGrant before it
+	// AccessTokenRepository.RevokeByUserID; do not call LockGrant before it,
+	// nor call it while holding a lock on the row of the user: a token being
+	// issued waits for that row
 	DeleteByUserID(ctx context.Context, userID int) error
 
 	// DeleteExpired removes all expired tokens (cleanup)

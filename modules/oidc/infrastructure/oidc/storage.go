@@ -390,8 +390,9 @@ func (s *Storage) CreateAccessToken(ctx context.Context, req op.TokenRequest) (s
 }
 
 // storeAccessToken locks the grant and records the token; ctx must carry a
-// transaction. A revocation running at the same moment either sees the record
-// or has finished, and then it has removed the authorization request.
+// transaction. A password change, logout or connection revocation running at
+// the same moment either sees the record or has finished, and then it has
+// removed the authorization request.
 func (s *Storage) storeAccessToken(ctx context.Context, req op.TokenRequest, record token.AccessToken) error {
 	if err := s.tokenRepo.LockGrant(ctx, record.UserID, record.ClientID); err != nil {
 		return err
