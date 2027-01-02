@@ -57,6 +57,18 @@ The browser-session cookie never holds a session with an audience, so the named
 ones are accepted only from the `Authorization` header. Local agent sign-in and
 restricted browser sessions keep their own rules.
 
+`AuthenticateWithAudience` only checks the password. To apply the
+[rules of the web login](graphql-security.md#signing-in-with-the-authenticate-mutation)
+except the attempt limit, pass its user and session to
+`AuthFlowService.FinalizeAuthentication` with `AccessCheck` and `WithoutCookie`,
+before the token leaves the server:
+
+- a required second factor makes it a pending session of the same audience;
+- after an error, end the session with `AuthService.Logout`.
+
+The attempt limit is up to the endpoint. A user with a temporary password gets
+`ErrOnboardingRequired` and finishes onboarding through the SDK login first.
+
 All of them refuse a session after `expires_at`, whatever its status. A
 WebSocket is checked at the upgrade; a request with a refused session continues
 as an anonymous one and the route decides.
@@ -78,8 +90,8 @@ name the audience:
   attached, so the route would treat the unfinished sign-in as a signed-in user.
 - The sign-in steps of the SDK serve only sessions without an audience: with
   another one in the header `/login/2fa/*` answers 401 and `/onboarding`
-  redirects to `/login`. Sign-in with an audience finishes these steps on routes
-  of the application, behind `AuthorizeAnySessionAudiences`.
+  redirects to `/login`. Confirm the second factor of such a session on a route of
+  the application, behind `AuthorizeAnySessionAudiences`.
 
 ## Session migration and rollout
 

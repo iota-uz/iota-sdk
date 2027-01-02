@@ -735,6 +735,8 @@
     "Errors": {
 			"TemporaryPasswordExpired": "Vaqtinchalik parol endi amal qilmaydi. Administratordan yangisini so'rang.",
 			"OnboardingRequired": "Akkaunt sozlashni yakunlang: administrator bergan vaqtinchalik parol bilan kiring.",
+			"TwoFactorRequired": "Kirishni ikkinchi omil bilan tasdiqlang.",
+			"OnboardingIncomplete": "Kirish uchun akkaunt sozlashni yakunlang.",
       "PasswordInvalid": "Email yoki parol noto'g'ri",
       "OauthStateNotFound": "OAuth holati topilmadi. Iltimos, qayta urinib ko'ring.",
       "OauthStateInvalid": "OAuth holati yaroqsiz. Iltimos, qayta urinib ko'ring.",

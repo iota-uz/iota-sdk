@@ -19,8 +19,7 @@ type Resolver struct {
 	app               application.Application
 	userService       *services.UserService
 	uploadService     *services.UploadService
-	authService       *services.AuthService
-	browserSessions   *services.BrowserSessionService
+	signIn            *SignIn
 	uploadsAuthorizer types.UploadsAuthorizer
 	usersAuthorizer   types.UsersAuthorizer
 	httpCfg           *httpconfig.Config
@@ -51,6 +50,9 @@ func WithUsersAuthorizer(authorizer types.UsersAuthorizer) ResolverOption {
 // Optional authorizers can be provided via ResolverOption functions to override
 // default authorization behavior.
 //
+// The authenticate mutation signs in by the rules of WithSignIn, never through
+// the AuthService argument.
+//
 // # Usage Examples
 //
 // Default configuration (uses SDK authorizers):
@@ -67,8 +69,8 @@ func NewResolver(
 	app application.Application,
 	userService *services.UserService,
 	uploadService *services.UploadService,
-	authService *services.AuthService,
-	browserSessions *services.BrowserSessionService,
+	_ *services.AuthService,
+	_ *services.BrowserSessionService,
 	httpCfg *httpconfig.Config,
 	cookiesCfg *cookies.Config,
 	appCfg *appconfig.Config,
@@ -78,8 +80,6 @@ func NewResolver(
 		app:               app,
 		userService:       userService,
 		uploadService:     uploadService,
-		authService:       authService,
-		browserSessions:   browserSessions,
 		uploadsAuthorizer: authorizers.NewDefaultUploadsAuthorizer(),
 		usersAuthorizer:   authorizers.NewDefaultUsersAuthorizer(userService),
 		httpCfg:           httpCfg,

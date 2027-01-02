@@ -735,6 +735,8 @@
     "Errors": {
 			"TemporaryPasswordExpired": "The temporary password is no longer valid. Ask your administrator for a new one.",
 			"OnboardingRequired": "Finish setting up your account: sign in with the temporary password from your administrator.",
+			"TwoFactorRequired": "Confirm the sign-in with your second factor.",
+			"OnboardingIncomplete": "Finish setting up your account to sign in.",
       "PasswordInvalid": "Email or password is invalid",
       "OauthStateNotFound": "oAuth state not found. Please, try again.",
       "OauthStateInvalid": "Invalid oAuth state. Please, try again.",

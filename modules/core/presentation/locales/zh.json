@@ -735,6 +735,8 @@
     "Errors": {
 			"TemporaryPasswordExpired": "临时密码已失效。请向管理员索取新的临时密码。",
 			"OnboardingRequired": "请完成账户设置：使用管理员提供的临时密码登录。",
+			"TwoFactorRequired": "请使用第二重验证确认登录。",
+			"OnboardingIncomplete": "请完成账户设置后登录。",
       "PasswordInvalid": "电子邮件或密码无效",
       "OauthStateNotFound": "未找到 oAuth 状态。请重试。",
       "OauthStateInvalid": "无效的 oAuth 状态。请重试。",
