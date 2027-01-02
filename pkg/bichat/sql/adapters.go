@@ -320,8 +320,9 @@ const viewCountBatch = 40
 const viewCountTimeout = 30 * time.Second
 
 // fetchViewCounts runs batched count(*) queries for the given views. A batch
-// that fails leaves its views without a count; complete is then false.
-func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema string, views []string) (counts map[string]int64, complete bool) {
+// that fails leaves its views without a count, and the result is reported as
+// incomplete (false).
+func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema string, views []string) (map[string]int64, bool) {
 	const limit = 1_000_001
 
 	if !validIdentifier.MatchString(schema) {
@@ -350,8 +351,8 @@ func (l *QueryExecutorSchemaLister) fetchViewCounts(ctx context.Context, schema 
 
 	ctx, cancel := context.WithTimeout(ctx, viewCountTimeout)
 	defer cancel()
-	complete = true
-	counts = make(map[string]int64, len(parts))
+	complete := true
+	counts := make(map[string]int64, len(parts))
 	for batch := range slices.Chunk(parts, viewCountBatch) {
 		batchSQL := strings.Join(batch, " UNION ALL ")
 		result, err := l.executor.ExecuteQuery(withTrustedCatalogQuery(ctx, batchSQL), batchSQL, nil, viewCountTimeout)
