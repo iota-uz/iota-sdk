@@ -41,7 +41,7 @@ func TestNewCoreBrowserSessionService_FollowsIPBinding(t *testing.T) {
 	c := &component{options: &ModuleOptions{}}
 	auth := c.newCoreAuthService(nil, store, &googleoauthconfig.Config{}, &httpconfig.Config{}, &cookies.Config{},
 		&httpsession.Config{IPBinding: httpsession.IPBindingStrict}, &appconfig.Config{}, logrus.New())
-	browser := newCoreBrowserSessionService(store, unusedUsers{}, &cookies.Config{SID: "sid"}, &appconfig.Config{}, auth)
+	browser := newCoreBrowserSessionService(store, unusedUsers{}, &httpconfig.Config{}, &cookies.Config{SID: "sid"}, &appconfig.Config{}, auth)
 
 	request := httptest.NewRequest(http.MethodGet, "/login", nil)
 	request.AddCookie(&http.Cookie{Name: "sid", Value: "token"})

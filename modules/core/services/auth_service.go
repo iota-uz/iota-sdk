@@ -151,7 +151,7 @@ func (s *AuthService) CookieGoogleAuthenticate(ctx context.Context, code string)
 		Expires:  sess.ExpiresAt(),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.appCfg.IsProduction(),
+		Secure:   s.httpCfg.SecureCookies(s.appCfg),
 		Domain:   s.cookiesCfg.Domain,
 		Path:     "/",
 	}
@@ -415,7 +415,7 @@ func (s *AuthService) CookieAuthenticateWithUserID(ctx context.Context, id uint,
 		Expires:  sess.ExpiresAt(),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.appCfg.IsProduction(),
+		Secure:   s.httpCfg.SecureCookies(s.appCfg),
 		Domain:   s.cookiesCfg.Domain,
 		Path:     "/",
 	}
@@ -471,7 +471,7 @@ func (s *AuthService) CookieAuthenticate(ctx context.Context, email, password st
 		Expires:  sess.ExpiresAt(),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.appCfg.IsProduction(),
+		Secure:   s.httpCfg.SecureCookies(s.appCfg),
 		Domain:   s.cookiesCfg.Domain,
 		Path:     "/",
 	}
@@ -553,8 +553,9 @@ func (s *AuthService) generateStateOauthCookie() (*http.Cookie, error) {
 		Expires:  time.Now().Add(time.Minute * 5),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.appCfg.IsProduction(),
+		Secure:   s.httpCfg.SecureCookies(s.appCfg),
 		Domain:   s.cookiesCfg.Domain,
+		Path:     "/",
 	}
 	return cookie, nil
 }
@@ -585,7 +586,7 @@ func (s *AuthService) GoogleAuthenticateFor(w http.ResponseWriter, nextURL, auth
 		Expires:  cookie.Expires,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.appCfg.IsProduction(),
+		Secure:   s.httpCfg.SecureCookies(s.appCfg),
 		Domain:   s.cookiesCfg.Domain,
 		Path:     "/",
 	})
