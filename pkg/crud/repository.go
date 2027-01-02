@@ -15,13 +15,17 @@ import (
 type SortBy = repo.SortBy[string]
 type Filter = repo.FieldFilter[string]
 
+// FindParams selects entities.
+//
+// Filters, SortBy and Joins are set by code only: a request decoded into
+// FindParams never fills them.
 type FindParams struct {
 	Query   string
-	Filters []Filter
+	Filters []Filter `form:"-"`
 	Limit   int
 	Offset  int
-	SortBy  SortBy
-	Joins   *JoinOptions
+	SortBy  SortBy       `form:"-"`
+	Joins   *JoinOptions `form:"-"`
 }
 
 // QueryOption configures optional query parameters

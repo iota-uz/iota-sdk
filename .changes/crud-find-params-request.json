@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"crud.FindParams decoded from a request takes only Query, Limit and Offset; Filters, SortBy and Joins are set by code only."}
