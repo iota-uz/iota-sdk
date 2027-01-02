@@ -11,12 +11,14 @@ import (
 	"github.com/iota-uz/iota-sdk/components/filters"
 	"github.com/iota-uz/iota-sdk/components/scaffold/actions"
 	"github.com/iota-uz/iota-sdk/components/scaffold/table"
+	"github.com/iota-uz/iota-sdk/modules/core/domain/entities/permission"
 	coremappers "github.com/iota-uz/iota-sdk/modules/core/presentation/mappers"
 	coreviewmodels "github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
 	coreservices "github.com/iota-uz/iota-sdk/modules/core/services"
 	financeMappers "github.com/iota-uz/iota-sdk/modules/finance/presentation/mappers"
 	financeViewModels "github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/modules/finance/services"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/templates/pages/projects"
@@ -58,7 +60,7 @@ func NewProjectController() application.Controller {
 }
 
 func (c *ProjectController) Descriptor() application.ControllerDescriptor {
-	return application.Descriptor("projects.project", 0, application.Route("", c.basePath)).
+	return application.Descriptor("projects.project", 0, application.Route("", c.basePath, application.RequireAll(permissions.ProjectRead))).
 		WithNav(application.NavNode{
 			ID:       "projects.project",
 			Parent:   "projects",
@@ -68,6 +70,9 @@ func (c *ProjectController) Descriptor() application.ControllerDescriptor {
 				ID:       "projects.project.new",
 				TitleKey: "Projects.List.New",
 				Path:     c.basePath + "/new",
+				Auth: &application.AuthPolicy{
+					Permissions: []permission.Permission{permissions.ProjectCreate},
+				},
 			}},
 		})
 }
@@ -84,12 +89,12 @@ func (c *ProjectController) Register(r *mux.Router) {
 
 	router := r.PathPrefix(c.basePath).Subrouter()
 	router.Use(commonMiddleware...)
-	router.HandleFunc("", di.H(c.List)).Methods(http.MethodGet)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", di.H(c.GetEditDrawer)).Methods(http.MethodGet)
-	router.HandleFunc("/new/drawer", di.H(c.GetNewDrawer)).Methods(http.MethodGet)
-	router.HandleFunc("", di.H(c.Create)).Methods(http.MethodPost)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}", di.H(c.Update)).Methods(http.MethodPost)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}", di.H(c.Delete)).Methods(http.MethodDelete)
+	router.HandleFunc("", needs(di.H(c.List), permissions.ProjectRead)).Methods(http.MethodGet)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", needs(di.H(c.GetEditDrawer), permissions.ProjectRead)).Methods(http.MethodGet)
+	router.HandleFunc("/new/drawer", needs(di.H(c.GetNewDrawer), permissions.ProjectCreate)).Methods(http.MethodGet)
+	router.HandleFunc("", needs(di.H(c.Create), permissions.ProjectCreate)).Methods(http.MethodPost)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}", needs(di.H(c.Update), permissions.ProjectUpdate)).Methods(http.MethodPost)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}", needs(di.H(c.Delete), permissions.ProjectDelete)).Methods(http.MethodDelete)
 }
 
 func (c *ProjectController) List(
@@ -115,16 +120,14 @@ func (c *ProjectController) List(
 
 	entities, err := projectService.GetPaginated(ctx, limit, offset, sortBy)
 	if err != nil {
-		logger.Errorf("Error retrieving projects: %v", err)
-		http.Error(w, "Error retrieving projects", http.StatusInternalServerError)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
 
 	// Get total count for pagination
 	allEntities, err := projectService.GetAll(ctx)
 	if err != nil {
-		logger.Errorf("Error counting projects: %v", err)
-		http.Error(w, "Error counting projects", http.StatusInternalServerError)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
 	total := len(allEntities)
@@ -132,15 +135,19 @@ func (c *ProjectController) List(
 	// Create table definition with localized values (only for full page render)
 	var definition table.TableDefinition
 	if !htmx.IsHxRequest(r) {
-		// Create action for drawer
-		createAction := actions.CreateAction(
-			pageCtx.T("Projects.List.New"),
-			"",
-		)
-		createAction.Attrs = templ.Attributes{
-			"hx-get":    c.basePath + "/new/drawer",
-			"hx-target": "#view-drawer",
-			"hx-swap":   "innerHTML",
+		var createButton []templ.Component
+		if composables.CanUser(ctx, permissions.ProjectCreate) == nil {
+			// Create action for drawer
+			createAction := actions.CreateAction(
+				pageCtx.T("Projects.List.New"),
+				"",
+			)
+			createAction.Attrs = templ.Attributes{
+				"hx-get":    c.basePath + "/new/drawer",
+				"hx-target": "#view-drawer",
+				"hx-swap":   "innerHTML",
+			}
+			createButton = append(createButton, actions.RenderAction(createAction))
 		}
 
 		definition = table.NewTableDefinition(
@@ -153,7 +160,7 @@ func (c *ProjectController) List(
 				table.Column("counterparty", pageCtx.T("Projects.List.Counterparty")),
 				table.Column("created_at", pageCtx.T("CreatedAt")),
 			).
-			WithActions(actions.RenderAction(createAction)).
+			WithActions(createButton...).
 			WithFilters(filters.CreatedAt()).
 			WithInfiniteScroll(true).
 			Build()
@@ -248,8 +255,7 @@ func (c *ProjectController) GetEditDrawer(
 
 	entity, err := projectService.GetByID(r.Context(), id)
 	if err != nil {
-		logger.Errorf("Error retrieving project: %v", err)
-		http.Error(w, "Error retrieving project", http.StatusInternalServerError)
+		serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 		return
 	}
 
@@ -363,8 +369,7 @@ func (c *ProjectController) Update(
 	if errorsMap, ok := dto.Ok(r.Context()); ok {
 		existing, err := projectService.GetByID(r.Context(), id)
 		if err != nil {
-			logger.Errorf("Error retrieving project for update: %v", err)
-			http.Error(w, "Error retrieving project", http.StatusInternalServerError)
+			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 			return
 		}
 
@@ -383,8 +388,7 @@ func (c *ProjectController) Update(
 	} else {
 		entity, err := projectService.GetByID(r.Context(), id)
 		if err != nil {
-			logger.Errorf("Error retrieving project for form: %v", err)
-			http.Error(w, "Error retrieving project", http.StatusInternalServerError)
+			serrorhttp.WriteTextContext(r.Context(), w, err, http.StatusInternalServerError, nil)
 			return
 		}
 

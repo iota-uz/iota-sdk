@@ -9,6 +9,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/logging/history"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project"
 	"github.com/iota-uz/iota-sdk/modules/projects/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 )
@@ -28,10 +29,16 @@ func NewProjectService(repo project.Repository, publisher eventbus.EventBus, his
 }
 
 func (s *ProjectService) GetByID(ctx context.Context, id uuid.UUID) (project.Project, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectRead); err != nil {
+		return nil, err
+	}
 	return s.repo.GetByID(ctx, id)
 }
 
 func (s *ProjectService) GetAll(ctx context.Context) ([]project.Project, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectRead); err != nil {
+		return nil, err
+	}
 	return s.repo.GetAll(ctx)
 }
 
@@ -40,10 +47,16 @@ func (s *ProjectService) GetPaginated(
 	limit, offset int,
 	sortBy []string,
 ) ([]project.Project, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectRead); err != nil {
+		return nil, err
+	}
 	return s.repo.GetPaginated(ctx, limit, offset, sortBy)
 }
 
 func (s *ProjectService) GetByCounterpartyID(ctx context.Context, counterpartyID uuid.UUID) ([]project.Project, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectRead); err != nil {
+		return nil, err
+	}
 	return s.repo.GetByCounterpartyID(ctx, counterpartyID)
 }
 
@@ -59,6 +72,14 @@ func (s *ProjectService) Save(ctx context.Context, proj project.Project) (projec
 				return err
 			}
 			before = existing
+		}
+		// A new entity may already carry an ID.
+		needed := permissions.ProjectCreate
+		if before != nil {
+			needed = permissions.ProjectUpdate
+		}
+		if err := composables.CanUser(txCtx, needed); err != nil {
+			return err
 		}
 		var err error
 		savedProj, err = s.repo.Save(txCtx, proj)
@@ -103,6 +124,9 @@ func (s *ProjectService) Update(ctx context.Context, proj project.Project) error
 }
 
 func (s *ProjectService) Delete(ctx context.Context, id uuid.UUID) (project.Project, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectDelete); err != nil {
+		return nil, err
+	}
 	var entity project.Project
 	err := composables.InTx(ctx, func(txCtx context.Context) error {
 		var err error

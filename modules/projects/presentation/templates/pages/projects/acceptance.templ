@@ -7,6 +7,7 @@ import (
 	financecomponents "github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/components"
 	financeviewmodels "github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/acceptance"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	projectViewModels "github.com/iota-uz/iota-sdk/modules/projects/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/intl"
@@ -60,23 +61,26 @@ func dateValue(date time.Time) string {
 templ AcceptancePanel(props *AcceptanceProps) {
 	{{ pageCtx := composables.UsePageCtx(ctx) }}
 	{{ basePath := fmt.Sprintf("/projects/%s/acceptance", props.ProjectID) }}
+	{{ canChange := composables.CanUser(ctx, permissions.ProjectUpdate) == nil }}
 	<div class="flex flex-col gap-6">
 		@financecomponents.RevenueSummary(props.Revenue)
 		<div class="flex items-center justify-between gap-3">
 			<h3 class="text-sm font-medium">{ pageCtx.T("Projects.Acceptance.Documents") }</h3>
-			@button.Primary(button.Props{
-				Size:  button.SizeSM,
-				Class: "min-h-11 sm:min-h-0",
-				Attrs: templ.Attributes{
-					"type":         "button",
-					"hx-get":       acceptanceDrawerURL(props.ProjectID, ""),
-					"hx-target":    "body",
-					"hx-swap":      "beforeend",
-					"hx-sync":      "body:drop",
-					"data-test-id": "acceptance-new",
-				},
-			}) {
-				{ pageCtx.T("Projects.Acceptance.New") }
+			if canChange {
+				@button.Primary(button.Props{
+					Size:  button.SizeSM,
+					Class: "min-h-11 sm:min-h-0",
+					Attrs: templ.Attributes{
+						"type":         "button",
+						"hx-get":       acceptanceDrawerURL(props.ProjectID, ""),
+						"hx-target":    "body",
+						"hx-swap":      "beforeend",
+						"hx-sync":      "body:drop",
+						"data-test-id": "acceptance-new",
+					},
+				}) {
+					{ pageCtx.T("Projects.Acceptance.New") }
+				}
 			}
 		</div>
 		<section class="flex flex-col gap-2">
@@ -103,7 +107,7 @@ templ AcceptancePanel(props *AcceptanceProps) {
 					</div>
 					<div class="flex flex-wrap items-center gap-2">
 						<span class="text-sm font-medium tabular-nums whitespace-nowrap">{ document.Amount }</span>
-						if document.CanEdit {
+						if canChange && document.CanEdit {
 							@button.Secondary(button.Props{
 								Size:  button.SizeSM,
 								Class: "min-h-11 sm:min-h-0",
@@ -119,7 +123,7 @@ templ AcceptancePanel(props *AcceptanceProps) {
 								{ pageCtx.T("Projects.Acceptance.Edit") }
 							}
 						}
-						if document.CanSign {
+						if canChange && document.CanSign {
 							@button.Secondary(button.Props{
 								Size:  button.SizeSM,
 								Class: "min-h-11 sm:min-h-0",
@@ -133,7 +137,7 @@ templ AcceptancePanel(props *AcceptanceProps) {
 								{ pageCtx.T("Projects.Acceptance.Sign") }
 							}
 						}
-						if document.CanCancel {
+						if canChange && document.CanCancel {
 							@button.Secondary(button.Props{
 								Size:  button.SizeSM,
 								Class: "min-h-11 sm:min-h-0",
@@ -148,18 +152,20 @@ templ AcceptancePanel(props *AcceptanceProps) {
 								{ pageCtx.T("Projects.Acceptance.Cancel") }
 							}
 						}
-						@button.Danger(button.Props{
-							Size:  button.SizeSM,
-							Class: "min-h-11 sm:min-h-0",
-							Attrs: templ.Attributes{
-								"type":       "button",
-								"hx-delete":  fmt.Sprintf("%s/%s", basePath, document.ID),
-								"hx-confirm": pageCtx.T("Projects.Acceptance.DeleteConfirmation"),
-								"hx-target":  acceptanceTarget(props.ProjectID),
-								"hx-swap":    "innerHTML",
-							},
-						}) {
-							{ pageCtx.T("Delete") }
+						if canChange {
+							@button.Danger(button.Props{
+								Size:  button.SizeSM,
+								Class: "min-h-11 sm:min-h-0",
+								Attrs: templ.Attributes{
+									"type":       "button",
+									"hx-delete":  fmt.Sprintf("%s/%s", basePath, document.ID),
+									"hx-confirm": pageCtx.T("Projects.Acceptance.DeleteConfirmation"),
+									"hx-target":  acceptanceTarget(props.ProjectID),
+									"hx-swap":    "innerHTML",
+								},
+							}) {
+								{ pageCtx.T("Delete") }
+							}
 						}
 					</div>
 				</div>

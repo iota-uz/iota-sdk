@@ -21,6 +21,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/projects"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/acceptance"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/modules/projects/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/defaults"
@@ -80,7 +81,7 @@ func TestAcceptanceEvents_SignedCommitsAndRollsBackWithTheDocument(t *testing.T)
 		core.NewComponent(&core.ModuleOptions{PermissionSchema: defaults.PermissionSchema()}),
 		finance.NewComponent(),
 		projects.NewComponent(),
-	), itf.WithUser(itf.User()))
+	), itf.WithUser(itf.User(permissions.Permissions...)))
 	// The acting user belongs to the tenant, as a signed-in user does.
 	env.User = user.New("", "", env.User.Email(), "", user.WithID(env.User.ID()), user.WithRoles(env.User.Roles()), user.WithTenantID(env.Tenant.ID))
 	env.Ctx = composables.WithUser(env.Ctx, env.User)
@@ -151,7 +152,7 @@ func TestAcceptanceEvents_ConcurrentSigningsAnnounceOnce(t *testing.T) {
 		core.NewComponent(&core.ModuleOptions{PermissionSchema: defaults.PermissionSchema()}),
 		finance.NewComponent(),
 		projects.NewComponent(),
-	), itf.WithUser(itf.User()))
+	), itf.WithUser(itf.User(permissions.Permissions...)))
 	ctx := env.Ctx
 	require.NoError(t, itf.GetService[coreservices.CurrencyService](env).Create(ctx, &currency.CreateDTO{
 		Code: string(currency.USD.Code()), Name: currency.USD.Name(), Symbol: string(currency.USD.Symbol()),

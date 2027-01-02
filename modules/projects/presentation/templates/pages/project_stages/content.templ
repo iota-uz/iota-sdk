@@ -6,6 +6,7 @@ import (
 	"github.com/iota-uz/iota-sdk/components/filters"
 	sdkhelp "github.com/iota-uz/iota-sdk/components/help"
 	"github.com/iota-uz/iota-sdk/components/scaffold/filterbuilder"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 )
 
@@ -40,17 +41,19 @@ templ ProjectStagesContent(props *IndexPageProps) {
 					})
 				</div>
 				@filters.PageSize()
-				@button.Primary(button.Props{
-					Size: button.SizeNormal,
-					Href: "/project-stages/new/drawer",
-					Icon: icons.PlusCircle(icons.Props{Size: "18"}),
-					Attrs: templ.Attributes{
-						"hx-get":    "/project-stages/new/drawer",
-						"hx-target": "#view-drawer",
-						"hx-swap":   "innerHTML",
-					},
-				}) {
-					{ pageCtx.T("ProjectStages.List.New") }
+				if composables.CanUser(ctx, permissions.ProjectStageCreate) == nil && composables.CanUser(ctx, permissions.ProjectRead) == nil {
+					@button.Primary(button.Props{
+						Size: button.SizeNormal,
+						Href: "/project-stages/new/drawer",
+						Icon: icons.PlusCircle(icons.Props{Size: "18"}),
+						Attrs: templ.Attributes{
+							"hx-get":    "/project-stages/new/drawer",
+							"hx-target": "#view-drawer",
+							"hx-swap":   "innerHTML",
+						},
+					}) {
+						{ pageCtx.T("ProjectStages.List.New") }
+					}
 				}
 				if props.Filters.Registry != nil {
 					<div class="w-full">

@@ -9,6 +9,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/logging/history"
 	projectstage "github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project_stage"
 	"github.com/iota-uz/iota-sdk/modules/projects/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/eventbus"
 )
@@ -28,10 +29,16 @@ func NewProjectStageService(repo projectstage.Repository, publisher eventbus.Eve
 }
 
 func (s *ProjectStageService) GetByID(ctx context.Context, id uuid.UUID) (projectstage.ProjectStage, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectStageRead); err != nil {
+		return nil, err
+	}
 	return s.repo.GetByID(ctx, id)
 }
 
 func (s *ProjectStageService) GetAll(ctx context.Context) ([]projectstage.ProjectStage, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectStageRead); err != nil {
+		return nil, err
+	}
 	return s.repo.GetAll(ctx)
 }
 
@@ -40,24 +47,39 @@ func (s *ProjectStageService) GetPaginated(
 	limit, offset int,
 	sortBy []string,
 ) ([]projectstage.ProjectStage, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectStageRead); err != nil {
+		return nil, err
+	}
 	return s.repo.GetPaginated(ctx, limit, offset, sortBy)
 }
 
 // Find returns a page of stages matching the search and filters of params.
 func (s *ProjectStageService) Find(ctx context.Context, params *projectstage.FindParams) ([]projectstage.ProjectStage, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectStageRead); err != nil {
+		return nil, err
+	}
 	return s.repo.Find(ctx, params)
 }
 
 // CountFound counts the stages matching params, ignoring paging.
 func (s *ProjectStageService) CountFound(ctx context.Context, params *projectstage.FindParams) (int64, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectStageRead); err != nil {
+		return 0, err
+	}
 	return s.repo.CountFound(ctx, params)
 }
 
 func (s *ProjectStageService) Count(ctx context.Context) (int64, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectStageRead); err != nil {
+		return 0, err
+	}
 	return s.repo.Count(ctx)
 }
 
 func (s *ProjectStageService) GetByProjectID(ctx context.Context, projectID uuid.UUID) ([]projectstage.ProjectStage, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectStageRead); err != nil {
+		return nil, err
+	}
 	return s.repo.GetByProjectID(ctx, projectID)
 }
 
@@ -81,6 +103,14 @@ func (s *ProjectStageService) Save(ctx context.Context, stage projectstage.Proje
 				return err
 			}
 			before = existing
+		}
+		// A new entity may already carry an ID.
+		needed := permissions.ProjectStageCreate
+		if before != nil {
+			needed = permissions.ProjectStageUpdate
+		}
+		if err := composables.CanUser(txCtx, needed); err != nil {
+			return err
 		}
 		var err error
 		savedStage, err = s.repo.Save(txCtx, stage)
@@ -125,6 +155,9 @@ func (s *ProjectStageService) Update(ctx context.Context, stage projectstage.Pro
 }
 
 func (s *ProjectStageService) Delete(ctx context.Context, id uuid.UUID) (projectstage.ProjectStage, error) {
+	if err := composables.CanUser(ctx, permissions.ProjectStageDelete); err != nil {
+		return nil, err
+	}
 	var entity projectstage.ProjectStage
 	err := composables.InTx(ctx, func(txCtx context.Context) error {
 		var err error
@@ -151,6 +184,8 @@ func (s *ProjectStageService) Delete(ctx context.Context, id uuid.UUID) (project
 	return entity, nil
 }
 
+// UpdatePaidAmounts recalculates the paid amount of a stage from its payments.
+// It changes nothing the caller chose, so the permission of the payment decides.
 func (s *ProjectStageService) UpdatePaidAmounts(ctx context.Context, stageID uuid.UUID) error {
 	return s.repo.UpdatePaidAmounts(ctx, stageID)
 }

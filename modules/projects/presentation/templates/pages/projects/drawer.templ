@@ -13,6 +13,7 @@ import (
 	coreviewmodels "github.com/iota-uz/iota-sdk/modules/core/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/templates/components"
 	"github.com/iota-uz/iota-sdk/modules/finance/presentation/viewmodels"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/controllers/dtos"
 	projectViewModels "github.com/iota-uz/iota-sdk/modules/projects/presentation/viewmodels"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
@@ -136,18 +137,20 @@ templ EditDrawer(props *DrawerEditProps) {
 							})
 						</div>
 						<div class="p-6 border-t border-subtle flex justify-between">
-							@button.Danger(button.Props{
-								Attrs: templ.Attributes{
-									"type":       "button",
-									"hx-delete":  fmt.Sprintf("/projects/%s", props.Project.ID),
-									"hx-confirm": pageCtx.T("Projects.Single.DeleteConfirmation"),
-									"hx-target":  "body",
-									"hx-swap":    "beforeend",
-								},
-							}) {
-								{ pageCtx.T("Delete") }
+							if composables.CanUser(ctx, permissions.ProjectDelete) == nil {
+								@button.Danger(button.Props{
+									Attrs: templ.Attributes{
+										"type":       "button",
+										"hx-delete":  fmt.Sprintf("/projects/%s", props.Project.ID),
+										"hx-confirm": pageCtx.T("Projects.Single.DeleteConfirmation"),
+										"hx-target":  "body",
+										"hx-swap":    "beforeend",
+									},
+								}) {
+									{ pageCtx.T("Delete") }
+								}
 							}
-							<div class="flex gap-3">
+							<div class="flex gap-3 ml-auto">
 								@button.Secondary(button.Props{
 									Attrs: templ.Attributes{
 										"type":   "button",
@@ -156,14 +159,16 @@ templ EditDrawer(props *DrawerEditProps) {
 								}) {
 									{ pageCtx.T("Cancel") }
 								}
-								@button.Primary(button.Props{
-									Attrs: templ.Attributes{
-										"type":  "submit",
-										"name":  "_action",
-										"value": "save",
-									},
-								}) {
-									{ pageCtx.T("Save") }
+								if composables.CanUser(ctx, permissions.ProjectUpdate) == nil {
+									@button.Primary(button.Props{
+										Attrs: templ.Attributes{
+											"type":  "submit",
+											"name":  "_action",
+											"value": "save",
+										},
+									}) {
+										{ pageCtx.T("Save") }
+									}
 								}
 							</div>
 						</div>

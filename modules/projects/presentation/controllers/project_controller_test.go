@@ -15,6 +15,7 @@ import (
 	financeServices "github.com/iota-uz/iota-sdk/modules/finance/services"
 	"github.com/iota-uz/iota-sdk/modules/projects"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/controllers"
 	"github.com/iota-uz/iota-sdk/modules/projects/services"
 	"github.com/iota-uz/iota-sdk/pkg/defaults"
@@ -29,7 +30,7 @@ var (
 
 func TestProjectController_List_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -86,7 +87,7 @@ func TestProjectController_List_Success(t *testing.T) {
 
 func TestProjectController_List_HTMX_Request(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -129,7 +130,7 @@ func TestProjectController_List_HTMX_Request(t *testing.T) {
 
 func TestProjectController_GetNewDrawer_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -165,7 +166,7 @@ func TestProjectController_GetNewDrawer_Success(t *testing.T) {
 
 func TestProjectController_Create_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -200,7 +201,9 @@ func TestProjectController_Create_Success(t *testing.T) {
 		Expect(t)
 
 	// Accept either successful redirect (302) or successful creation without redirect
-	statusCode := response.Raw().StatusCode
+	raw := response.Raw()
+	require.NoError(t, raw.Body.Close())
+	statusCode := raw.StatusCode
 	if statusCode != 302 && statusCode != 200 {
 		t.Fatalf("Expected status 200 or 302, got %d", statusCode)
 	}
@@ -217,7 +220,7 @@ func TestProjectController_Create_Success(t *testing.T) {
 
 func TestProjectController_Create_ValidationError(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -262,7 +265,7 @@ func TestProjectController_Create_ValidationError(t *testing.T) {
 
 func TestProjectController_GetEditDrawer_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -308,7 +311,7 @@ func TestProjectController_GetEditDrawer_Success(t *testing.T) {
 
 func TestProjectController_GetEditDrawer_NotFound(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -325,7 +328,7 @@ func TestProjectController_GetEditDrawer_NotFound(t *testing.T) {
 
 func TestProjectController_Update_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -379,7 +382,7 @@ func TestProjectController_Update_Success(t *testing.T) {
 
 func TestProjectController_Update_ValidationError(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -433,7 +436,7 @@ func TestProjectController_Update_ValidationError(t *testing.T) {
 
 func TestProjectController_Delete_Success(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -481,7 +484,7 @@ func TestProjectController_Delete_Success(t *testing.T) {
 
 func TestProjectController_Delete_NotFound(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -498,7 +501,7 @@ func TestProjectController_Delete_NotFound(t *testing.T) {
 
 func TestProjectController_InvalidUUID(t *testing.T) {
 	t.Parallel()
-	adminUser := itf.User()
+	adminUser := itf.User(permissions.Permissions...)
 
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
@@ -517,7 +520,7 @@ func TestProjectController_GetEditDrawer_ShowsContractAndCounterparty(t *testing
 	suite := itf.NewSuiteBuilder(t).WithComponents(core.NewComponent(&core.ModuleOptions{
 		PermissionSchema: defaults.PermissionSchema(),
 	}), finance.NewComponent(), projects.NewComponent()).Build().
-		AsUser(itf.User())
+		AsUser(itf.User(permissions.Permissions...))
 	suite.Register(controllers.NewProjectController())
 	env := suite.Environment()
 

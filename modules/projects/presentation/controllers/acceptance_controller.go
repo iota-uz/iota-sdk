@@ -15,6 +15,7 @@ import (
 	coreservices "github.com/iota-uz/iota-sdk/modules/core/services"
 	financemappers "github.com/iota-uz/iota-sdk/modules/finance/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/acceptance"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/controllers/dtos"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/mappers"
 	"github.com/iota-uz/iota-sdk/modules/projects/presentation/templates/pages/projects"
@@ -62,16 +63,16 @@ func (c *AcceptanceController) Register(r *mux.Router) {
 		middleware.ProvideUser(),
 		middleware.WithPageContext(),
 	)
-	router.HandleFunc("", di.H(c.Panel)).Methods(http.MethodGet)
-	router.HandleFunc("", di.H(c.Create)).Methods(http.MethodPost)
-	router.HandleFunc("/drawer", di.H(c.NewDrawer)).Methods(http.MethodGet)
-	router.HandleFunc("/drawer", di.H(c.SaveDrawer)).Methods(http.MethodPost)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", di.H(c.EditDrawer)).Methods(http.MethodGet)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", di.H(c.SaveDrawer)).Methods(http.MethodPost)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", di.H(c.DeleteDrawer)).Methods(http.MethodDelete)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}/sign", di.H(c.Sign)).Methods(http.MethodPost)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}/cancel", di.H(c.Cancel)).Methods(http.MethodPost)
-	router.HandleFunc("/{id:[0-9a-fA-F-]+}", di.H(c.Delete)).Methods(http.MethodDelete)
+	router.HandleFunc("", needs(di.H(c.Panel), permissions.ProjectRead)).Methods(http.MethodGet)
+	router.HandleFunc("", needs(di.H(c.Create), permissions.ProjectUpdate)).Methods(http.MethodPost)
+	router.HandleFunc("/drawer", needs(di.H(c.NewDrawer), permissions.ProjectUpdate)).Methods(http.MethodGet)
+	router.HandleFunc("/drawer", needs(di.H(c.SaveDrawer), permissions.ProjectUpdate)).Methods(http.MethodPost)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", needs(di.H(c.EditDrawer), permissions.ProjectUpdate)).Methods(http.MethodGet)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", needs(di.H(c.SaveDrawer), permissions.ProjectUpdate)).Methods(http.MethodPost)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}/drawer", needs(di.H(c.DeleteDrawer), permissions.ProjectUpdate)).Methods(http.MethodDelete)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}/sign", needs(di.H(c.Sign), permissions.ProjectUpdate)).Methods(http.MethodPost)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}/cancel", needs(di.H(c.Cancel), permissions.ProjectUpdate)).Methods(http.MethodPost)
+	router.HandleFunc("/{id:[0-9a-fA-F-]+}", needs(di.H(c.Delete), permissions.ProjectUpdate)).Methods(http.MethodDelete)
 }
 
 func (c *AcceptanceController) Panel(

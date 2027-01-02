@@ -22,6 +22,7 @@ import (
 	"github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project"
 	projectstage "github.com/iota-uz/iota-sdk/modules/projects/domain/aggregates/project_stage"
 	"github.com/iota-uz/iota-sdk/modules/projects/infrastructure/persistence"
+	"github.com/iota-uz/iota-sdk/modules/projects/permissions"
 	"github.com/iota-uz/iota-sdk/modules/projects/services"
 	"github.com/iota-uz/iota-sdk/pkg/composables"
 	"github.com/iota-uz/iota-sdk/pkg/composition"
@@ -48,7 +49,7 @@ func setupProjectsHistory(t *testing.T) projectsHistoryFixture {
 		core.NewComponent(&core.ModuleOptions{PermissionSchema: defaults.PermissionSchema()}),
 		finance.NewComponent(),
 		projects.NewComponent(),
-	), itf.WithUser(itf.User(financepermissions.PaymentCreate)))
+	), itf.WithUser(itf.User(append(permissions.Permissions, financepermissions.PaymentCreate)...)))
 	require.NoError(t, itf.GetService[coreservices.CurrencyService](env).Create(env.Ctx, &currency.CreateDTO{
 		Code: string(currency.USD.Code()), Name: currency.USD.Name(), Symbol: string(currency.USD.Symbol()),
 	}))
