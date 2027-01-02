@@ -1,0 +1,1 @@
+{"bump":"patch","summary":"An outbox pass tries an event once while the platform is failing, so the other consumers no longer wait for the end of an outage when a large backlog has built up."}
