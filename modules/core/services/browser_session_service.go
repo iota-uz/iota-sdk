@@ -82,6 +82,7 @@ type BrowserSessionService struct {
 	now                   func() time.Time
 	authorizationRequests AuthorizationRequestValidator
 	addresses             SessionAddressValidator
+	secureCookies         bool
 }
 
 type AuthorizationRequestValidator interface {
@@ -98,6 +99,13 @@ func (s *BrowserSessionService) SetAuthorizationRequestValidator(validator Autho
 // Without a validator every address is accepted.
 func (s *BrowserSessionService) SetSessionAddressValidator(validator SessionAddressValidator) {
 	s.addresses = validator
+}
+
+// SetSecureCookies marks the session cookie Secure outside production too, for
+// a server that browsers reach over HTTPS (httpconfig.Config.SecureCookies).
+// In production the cookie is always Secure.
+func (s *BrowserSessionService) SetSecureCookies(secure bool) {
+	s.secureCookies = secure
 }
 
 func (s *BrowserSessionService) ValidateAuthorizationRequest(ctx context.Context, id string) error {
@@ -434,7 +442,7 @@ func (s *BrowserSessionService) cookie(state browserSessionState, sessions []Bro
 		Expires:  expires,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.appCfg.IsProduction(),
+		Secure:   s.secureCookies || s.appCfg.IsProduction(),
 		Domain:   s.cookiesCfg.Domain,
 		Path:     "/",
 	}
@@ -448,7 +456,7 @@ func (s *BrowserSessionService) clearCookie() *http.Cookie {
 		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.appCfg.IsProduction(),
+		Secure:   s.secureCookies || s.appCfg.IsProduction(),
 		Domain:   s.cookiesCfg.Domain,
 		Path:     "/",
 	}

@@ -7,6 +7,7 @@ package httpconfig
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/iota-uz/iota-sdk/pkg/config/stdconfig/appconfig"
@@ -69,4 +70,11 @@ func (c *Config) Origin(app *appconfig.Config) string {
 		return fmt.Sprintf("%s://%s", app.Scheme(), c.Domain)
 	}
 	return fmt.Sprintf("%s://%s:%d", app.Scheme(), c.Domain, c.Port)
+}
+
+// SecureCookies reports whether browsers reach this server over HTTPS, so
+// cookies must carry the Secure attribute: always in production, and in any
+// other environment whose Origin is an https URL.
+func (c *Config) SecureCookies(app *appconfig.Config) bool {
+	return app.IsProduction() || c != nil && strings.HasPrefix(strings.ToLower(strings.TrimSpace(c.Origin(app))), "https://")
 }

@@ -41,7 +41,7 @@ func TestNewCoreBrowserSessionService_FollowsIPBinding(t *testing.T) {
 	c := &component{options: &ModuleOptions{}}
 	auth := c.newCoreAuthService(nil, store, &googleoauthconfig.Config{}, &httpconfig.Config{}, &cookies.Config{},
 		&httpsession.Config{IPBinding: httpsession.IPBindingStrict}, &appconfig.Config{}, logrus.New())
-	browser := newCoreBrowserSessionService(store, unusedUsers{}, &cookies.Config{SID: "sid"}, &appconfig.Config{}, auth)
+	browser := newCoreBrowserSessionService(store, unusedUsers{}, &httpconfig.Config{}, &cookies.Config{SID: "sid"}, &appconfig.Config{}, auth)
 
 	request := httptest.NewRequest(http.MethodGet, "/login", nil)
 	request.AddCookie(&http.Cookie{Name: "sid", Value: "token"})
@@ -49,6 +49,24 @@ func TestNewCoreBrowserSessionService_FollowsIPBinding(t *testing.T) {
 		composables.WithParams(context.Background(), &composables.Params{IP: "198.51.100.1"})))
 	require.NoError(t, err)
 	require.Empty(t, offered)
+}
+
+func TestNewCoreBrowserSessionService_SecureCookies(t *testing.T) {
+	t.Parallel()
+	c := &component{options: &ModuleOptions{}}
+	for origin, want := range map[string]bool{"https://staging.example.com": true, "http://staging.example.com": false} {
+		httpCfg := &httpconfig.Config{OriginOverride: origin}
+		appCfg := &appconfig.Config{Environment: "staging"}
+		store := services.NewSessionService(storedSession{}, nil, nil)
+		auth := c.newCoreAuthService(nil, store, &googleoauthconfig.Config{}, httpCfg, &cookies.Config{}, &httpsession.Config{}, appCfg, logrus.New())
+		w := httptest.NewRecorder()
+		newCoreBrowserSessionService(store, unusedUsers{}, httpCfg, &cookies.Config{SID: "sid"}, appCfg, auth).Clear(w)
+
+		result := w.Result()
+		require.NoError(t, result.Body.Close())
+		require.Len(t, result.Cookies(), 1)
+		require.Equal(t, want, result.Cookies()[0].Secure, origin)
+	}
 }
 
 type unusedUsers struct{ user.Repository }

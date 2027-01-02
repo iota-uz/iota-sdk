@@ -757,12 +757,14 @@ func (c *component) newCoreAuthService(
 func newCoreBrowserSessionService(
 	sessionService *services.SessionService,
 	userRepo user.Repository,
+	httpCfg *httpconfig.Config,
 	cookiesCfg *cookies.Config,
 	appCfg *appconfig.Config,
 	authService *services.AuthService,
 ) *services.BrowserSessionService {
 	browser := services.NewBrowserSessionService(sessionService, userRepo, cookiesCfg, appCfg)
 	browser.SetSessionAddressValidator(authService)
+	browser.SetSecureCookies(httpCfg.SecureCookies(appCfg))
 	return browser
 }
 

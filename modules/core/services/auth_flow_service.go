@@ -335,7 +335,7 @@ func (s *AuthFlowService) sessionCookie(ctx context.Context, currentValue string
 		Expires:  sess.ExpiresAt(),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.appCfg.IsProduction(),
+		Secure:   s.httpCfg.SecureCookies(s.appCfg),
 		Domain:   s.cookiesCfg.Domain,
 		Path:     "/",
 	}, nil
