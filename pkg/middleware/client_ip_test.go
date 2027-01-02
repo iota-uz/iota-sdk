@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,7 +87,7 @@ func TestWithLogger_WarnsOnceAboutUnusedForwardedAddress(t *testing.T) {
 	}
 
 	out := serve(requestFrom("198.51.100.1:1", "203.0.113.9"), requestFrom("198.51.100.1:2", "203.0.113.9"))
-	assert.Equal(t, 1, bytes.Count([]byte(out), []byte(message)))
+	assert.Equal(t, 1, strings.Count(out, message))
 
 	onlyForwardedFor := requestFrom("10.0.0.1:1", "")
 	onlyForwardedFor.Header.Set("X-Forwarded-For", "203.0.113.9")
